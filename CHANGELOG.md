@@ -5,6 +5,16 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.28
+
+A fix for Insights, plus dependency updates. Update the server.
+
+- **Insights and Ask work again after a "how rested" check-in.** Answering only "How rested do you feel?" one morning
+  (without too warm, just right or too cold) made Insights, Ask and the assistant fail for that person from then on.
+  Now only mornings with a warm or cold answer count toward the temperature tips.
+- **Dependency updates:** react-router-dom 7.18.6, glob 14.0.7, the UnifiedPush connector 3.3.6, Gradle 8.14.8, and
+  newer pinned GitHub Actions.
+
 ## 0.1.27
 
 Your side notices when you're away. Update the server; the phone app's new switch comes with this version too.
