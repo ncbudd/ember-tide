@@ -60,7 +60,8 @@ def insights(person: Person, nights: list[dict], tz: ZoneInfo, now: float) -> li
         return f"on your last {total} mornings" if k == total else f"on {k} of your last {total} mornings"
 
     # 1. feedback says warm/cold
-    fb = [n["feedback"]["temp"] for n in done if n.get("feedback")]
+    # only mornings that answered "too warm / just right / too cold" count; "how rested" alone has no temp
+    fb = [t for n in done if (t := (n.get("feedback") or {}).get("temp"))]
     c = Counter(fb)
     if fb and c["warm"] >= max(2, len(fb) // 2):
         ev = [n for n in done if (n.get("feedback") or {}).get("temp") == "warm"]
