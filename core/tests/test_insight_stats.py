@@ -52,3 +52,11 @@ def test_two_mornings_are_not_several():
     assert c["title"] == "You've said “too cold” on your last 2 mornings"
     ns.append(night("2026-11-10", fb="right"))
     assert ids(insights(person(), ns, TZ, NOW))["fb_cold"]["title"] == "You've said “too cold” on 2 of your last 3 mornings"
+
+
+def test_a_morning_with_only_how_rested_counts_for_nothing():
+    # 2026-12-01: feedback with just "rested" (no warm/cold answer) crashed insights with KeyError 'temp'
+    ns = [night("2026-11-11", fb="cold"), night("2026-11-10", fb="cold"), night("2026-11-09")]
+    ns[2]["feedback"] = {"rested": 4}
+    c = ids(insights(person(), ns, TZ, NOW))["fb_cold"]
+    assert c["title"] == "You've said “too cold” on your last 2 mornings"
