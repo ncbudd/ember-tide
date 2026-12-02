@@ -5,6 +5,14 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.29
+
+A printable bedside stand for the dial, plus dependency updates. Updating the server is optional.
+
+- **Halo dial stand.** Print files for a bedside stand for the Elecrow CrowPanel 2.1" dial are now in
+  [`hardware/dial-stand/`](hardware/dial-stand/), with pictures, the slicer settings used and assembly steps.
+- **Dependency updates:** cross-spawn 7.1.2 and minimatch 11.0.10 (web build tools).
+
 ## 0.1.28
 
 A fix for Insights, plus dependency updates. Update the server.
