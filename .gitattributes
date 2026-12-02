@@ -6,3 +6,5 @@
 *.ico binary
 *.jar binary
 *.webp binary
+*.stl binary
+*.3mf binary

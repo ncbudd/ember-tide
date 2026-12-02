@@ -148,7 +148,7 @@ SQLite file.
 - **Network:** a router or DNS server where you can add one local DNS record, for local control. Or use the maker's cloud API with a
   personal key instead (slower, needs the internet).
 - **Optional:** a mmWave presence radar and a bed scale (the most reliable presence signals), room temperature and humidity sensors,
-  Home Assistant, the bedside dial (Elecrow CrowPanel with ESP32-S3, see `core/embertide/dial/`), an Android phone (app, Health Connect),
+  Home Assistant, the bedside dial (Elecrow CrowPanel with ESP32-S3, see `core/embertide/dial/`, with a 3D-printable stand in [hardware/dial-stand](hardware/dial-stand/)), an Android phone (app, Health Connect),
   a watch or ring (Pixel, Galaxy, Oura, Withings, WHOOP, Polar, Garmin through Health Connect), a Wear OS watch for the app and tile, an iPhone for
   the web app.
 
