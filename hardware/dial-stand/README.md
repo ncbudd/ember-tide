@@ -11,8 +11,8 @@ It holds the dial tilted back 16°, hides the dial's stepped back and its cable 
 |---|---|
 | ![Back of the stand: domed cap and the cable groove across the foot](images/halo-back.png) | ![Head face down, cap rim down, base foot down](images/halo-parts.png) |
 
-**Status:** version 3.1. The parts are watertight and were checked against each other and the dial in the model, but
-this version hasn't been test-printed yet. If you print it, please open an issue with how it fits.
+**Status:** version 3.1, printed in PLA and in use on a nightstand with the dial. If you print it and something doesn't
+fit, please open an issue.
 
 ## Files
 
