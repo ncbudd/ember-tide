@@ -26,15 +26,20 @@ The files are already oriented for printing. Assembled, it's about 103 mm to the
 
 ## Printing
 
-Made for PLA with a 0.4 mm nozzle at 0.20 mm layers. These settings worked as a starting point in OrcaSlicer:
+The printed stand used these settings in OrcaSlicer: PLA, 0.4 mm nozzle, starting from the standard 0.20 mm profile
+and changing only what's listed. All three parts use the same settings.
 
-- **Walls 5, top 6 and bottom 5 layers.** A strong neck and peg, and a clean dome and face.
-- **Infill 50% gyroid**, or more for the base. The weight in the foot is what keeps it from tipping back when you press
-  the knob.
-- **Tree supports from the build plate only.** They end up inside the head's bore and inside the cap, where they're
-  hidden.
-- The top of the cap is a flat facet and the dome never gets shallower than 30°, so plain 0.20 mm layers print it
-  cleanly; variable layer height isn't needed.
+| Setting | Value | Why |
+|---|---|---|
+| Layer height | 0.20 mm | Plain layers; the cap's flat top and 30° dome don't need variable layer height |
+| Sparse infill density | **50%** | The weight in the foot keeps the stand from tipping back when you press the knob |
+| Sparse infill pattern | **Gyroid** | Strong in every direction, prints quietly |
+| Walls (wall loops) | 5 | A strong neck and peg |
+| Top / bottom shell layers | 6 / 5 | A clean dome and face |
+| Supports | Tree (auto), on build plate only, threshold angle 30° | They end up only inside the head's bore and inside the cap, where they're hidden |
+| Seam position | Aligned | One tidy seam line instead of scattered dots |
+| Outer wall speed | 100 mm/s | A smoother outer surface |
+| Brim | Auto | |
 
 All three parts together take roughly 70 g of PLA at those settings.
 
