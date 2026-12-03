@@ -5,6 +5,32 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.30
+
+One Settings page, search that understands you, and a polish pass across the app. Update the server and the phone app
+(the app updates itself from Settings → App version).
+
+- **One Settings page.** The phone's Settings and Studio's Your settings, Notifications and People & access are now one
+  page, the same on the phone and in Studio, in seven groups: You, Your nights, Notifications, Phone watch and health,
+  Home, People and access, and App. Studio's sidebar has a single Settings entry; old links open the right section.
+- **Search that understands you.** Suggestions as you type, other words ("dog" finds Pets, "too hot" finds Hot flash),
+  typos ("Did you mean notifications?"), related settings, and settings on other pages. Picking one jumps straight to it.
+- **Links straight to the setting.** Tonight's menu, the Rhythm screen, the Rhythm editor, the Sleep tab, the bed hub
+  banner and the Autopilot page now open the exact setting they mention.
+- **Suggested for you.** A card offers recommended settings you haven't turned on (problem alerts, quiet hours,
+  Autopilot suggestions), one tap to fix or "Not now".
+- **Notifications** are grouped into "About your nights" and "Problems and reminders"; alerts only the owner can act on
+  show only to owners. Autopilot's limits (including the gap between changes) now live in Settings.
+- **Water-leak shut-off in the Simple app.** The warning now shows there too, and nothing can turn a side back on until
+  it's cleared.
+- **Never stuck on Loading.** The Rhythm tab, the Rhythm editor, the Sleep tab and the sleep review show "Try again"
+  after a failed load; the can't-reach-the-server screen has "Try again now".
+- **Clearer words.** Flash buttons say "Cool down fast" and "Warm up fast"; the morning card says "Last night" after
+  4 PM; "Exit night screen"; skipping first-time setup no longer says "You're all set"; plain first-connection and
+  forgotten-password text in the app.
+- **Easier to use.** The 24-hour clock setting is used everywhere; buttons and tabs are at least 44 px; better contrast
+  on the red night screen and in the light theme; keyboard focus stays inside open sheets; reduced motion is respected.
+
 ## 0.1.29
 
 A printable bedside stand for the dial, plus dependency updates. Updating the server is optional.
