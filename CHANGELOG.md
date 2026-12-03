@@ -5,6 +5,14 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.32
+
+Two small Settings fixes. Update the server and the phone app (Settings → App version).
+
+- **No watch suggestion when you already have one.** "Suggested for you" no longer asks you to add a watch or ring
+  when one is already sending data.
+- **The line under the Settings title shows in full** on the phone; the search bar no longer covers it.
+
 ## 0.1.31
 
 The in-app updater now goes straight to the newest release. Update the server and the phone app (Settings → App version).
