@@ -151,8 +151,10 @@ export function related(best: Setting, exclude: Set<string>, ctx: { owner: boole
   const keys = new Set(norm(best.keywords ?? "").split(" ").filter(w => w.length >= 4));
   return index()
     .filter(d => d.s.id !== best.id && !exclude.has(d.s.id) && visible(d.s, ctx))
-    .map(d => ({ d, score: (d.s.section === best.section ? 2 : 0) + d.rest.filter(w => keys.has(w)).length }))
-    .filter(x => x.score > 0)
+    .map(d => ({ d, same: d.s.section === best.section, shared: d.rest.filter(w => keys.has(w)).length }))
+    // the rest of its section, or settings sharing at least two of its words (one shared word, like "phone", is noise)
+    .filter(x => x.same || x.shared >= 2)
+    .map(x => ({ d: x.d, score: (x.same ? 2 : 0) + x.shared }))
     .sort((a, b) => b.score - a.score)
     .slice(0, limit)
     .map(x => x.d.s);
