@@ -36,7 +36,7 @@ export default function Account() {
   useEffect(() => { if (open === "devices") loadSess(); }, [open]);
   if (!auth.state.enabled) {
     return <Fold id="settings.account" title="Account" summary="Sign-in is off">
-      <div className="card list"><p className="mute" style={{ fontSize: 13, padding: "10px 0" }}>Sign-in is turned off on this server, so anyone on your home network can use it. Turn it on before opening it to the internet (Studio → People &amp; access says how).</p></div>
+      <div className="card list"><p className="mute" style={{ fontSize: 13, padding: "10px 0" }}>Sign-in is turned off on this server, so anyone on your home network can use it. Turn it on before opening it to the internet (Studio → Settings → People and access says how).</p></div>
     </Fold>;
   }
   const me = auth.me!;
@@ -73,7 +73,7 @@ export default function Account() {
           <code className="secret">{inviteLink}</code>
           <div className="chips"><button className="chip" onClick={async () => { try { await navigator.clipboard.writeText(inviteLink); setMsg("Link copied. Paste it into a message."); } catch { setMsg("Select the link and copy it."); } }}>Copy link</button>
             {canShare() && <button className="chip" onClick={() => shareText("Ember & Tide", inviteLink)}>Share…</button>}</div>
-          <small className="mute">Works once, for 7 days. Their account then stays until you remove it in Studio → People &amp; access.</small>
+          <small className="mute">Works once, for 7 days. Their account then stays until you remove it in Studio → Settings → People and access.</small>
         </div>}
       </>}
       {me.kind === "user" && <>

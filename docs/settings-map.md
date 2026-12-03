@@ -1,23 +1,26 @@
 # Settings map
 
-Every stored setting, where people see and change it, and who may change it. Checked 2026-11-08.
+Every stored setting, where people see and change it, and who may change it. Checked 2026-12-02.
 
-Places: **Phone** = the phone app's Settings (More tab; Simple app = its Me tab), **Me** = Studio → Your settings,
-**Setup** = first-time setup on the phone, other Studio pages by name. "Person" = that person, plus the owner (the
-owner can pick the other person in Studio → Your settings). "Owner" = owner only. With sign-in off everyone is owner.
-Phone Settings and Studio → Your settings share their controls (components/PersonPrefs.tsx, FlashPrefs.tsx,
-screens/SettingsSleep.tsx) so the two always use the same words and limits.
+There is one Settings page (web/src/settings/SettingsPage.tsx), the same on the phone (More → Settings; Simple app =
+its Me tab) and in Studio (Settings), in seven groups: You, Your nights, Notifications, Phone watch and health, Home,
+People and access (owner), App. Every row is listed in web/src/settings/registry.ts, which drives search, "did you
+mean", links from other pages and the jump-and-highlight. In the tables, **Phone** and **Me** both mean that page
+(Me = Studio's copy, where the owner can pick the other person); **Setup** = first-time setup; other Studio pages by
+name. "Person" = that person, plus the owner. "Owner" = owner only. With sign-in off everyone is owner. Studio →
+People & access and Studio → Notifications are now sections of Settings (People and access → Accounts and invites;
+Notifications → Where they're sent); their old addresses open those sections.
 
 ## Person (PersonSettings, models.py)
 
 | Setting | Where | Who |
 |---|---|---|
 | name, persona (Run hot · Tide / Run cold · Ember / In between) | Phone, Me, Setup | Person |
-| side of the bed (Person.zone), swap sides | Phone, Me, Setup, Studio → People & access | Person (swap: either; owner) |
+| side of the bed (Person.zone), swap sides | Phone, Me, Setup, Settings → People and access | Person (swap: either; owner) |
 | `units` (°F/°C) | Phone (Tonight screen), Me (Units), Setup, Simple app → Me | Person |
 | `weight_units` (auto/lb/kg) | Phone (Tonight screen → Weights), Me (Units), Setup | Person |
 | `color` | Phone (Appearance), Me (You), Simple app → Me | Person |
-| `app_mode` (Full/Simple app) | Phone, Me (App), Setup, Studio → People & access, Simple app → Me ("Switch to the full app") | Person, owner |
+| `app_mode` (Full/Simple app) | Phone, Me (App), Setup, Settings → People and access, Simple app → Me ("Switch to the full app") | Person, owner |
 | `welcomed`, `setup_steps` | Phone → "Run first-time setup again" (resets both); Setup sets them | Person |
 | `default_view` (Tonight opens on) | Phone (Tonight screen), Me (App) | Person |
 | `simple_default`, `simple_at_night`, `simple_red` (night screen) | Phone (Tonight screen), Me (App, Full app only) | Person |
@@ -60,10 +63,10 @@ screens/SettingsSleep.tsx) so the two always use the same words and limits.
 
 | Setting | Where | Who |
 |---|---|---|
-| `pets` (name, kind, weight, size, sleeps on bed, side) | Phone (Pets on the bed), Studio → People & access (Pets), Setup | Owner |
+| `pets` (name, kind, weight, size, sleeps on bed, side) | Phone (Pets on the bed), Settings → People and access (Pets), Setup | Owner |
 | `pets_ignore` | Same pets editor ("Ignore readings that look like a pet") | Owner |
 | `guest` (GuestSide: on, temperature, turn off after they get up, ends, dial screen) | Studio → Guest mode (all); Phone (Guest mode: side, temperature, turn-off; end); Tonight guest card (on/off, temperature) | Owner (guest card: whoever can see it) |
-| bed orientation (`bed_from_foot`, kv) | Studio → People & access (Sides of the bed), Phone (My side of the bed) | Owner |
+| bed orientation (`bed_from_foot`, kv) | Settings → People and access (Sides of the bed), Phone (My side of the bed) | Owner |
 | `room_c_default`, `bed_min_c`, `bed_max_c`, `user_min_c`, `user_max_c` | Not settings: fixed safety limits of the bed (room default is unused) | — |
 
 ## Devices and calibration (sources.py)

@@ -222,7 +222,7 @@ What we found:
   events, so the log still shows them.
 - **Batching**: the morning summary carries the night in one line, anything held overnight, an open pet question,
   and a single action (tap to check in).
-- **Every type has a switch** in phone Settings → Notifications and Studio → Your settings → Notifications
+- **Every type has a switch** in Settings → Notifications (the same page on the phone and in Studio)
   (`components/NotifyPrefs.tsx`), plus quiet hours and the tone.
 
 ## Wording and tone

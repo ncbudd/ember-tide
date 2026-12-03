@@ -3,6 +3,7 @@ import { useLayout } from "./layout";
 import { api } from "../api";
 import { clock, mins, personaColor, STATE_TEXT, tempNum } from "../format";
 import type { PersonView, Snapshot } from "../types";
+import SettingLink from "../settings/SettingLink";
 
 /** Tonight gets this second column on tablets in landscape and on unfolded foldables (book posture). In portrait
  *  Tonight uses the height for a bigger chart and more of the plan; in tabletop posture the bottom half is for the
@@ -94,7 +95,7 @@ export default function Glance({ snap, me, partner }: { snap: Snapshot; me: Pers
 
     <div className="k">Autopilot</div>
     <div className="card gl-ap">
-      {!ap ? <span className="mute">Loading…</span> : ap.policy.mode === "off" ? <span className="mute">Off. Turn it on in Settings or Studio → Autopilot.</span> : <>
+      {!ap ? <span className="mute">Loading…</span> : ap.policy.mode === "off" ? <span className="mute">Off. Turn it on in <SettingLink id="autopilot">Settings → Autopilot</SettingLink>.</span> : <>
         <div className="row"><span>{ap.policy.mode === "act" ? "Adjusting within your limits" : "Suggesting only"}</span>
           <span className="mute" style={{ fontSize: 13 }}>{live ? lean : "starts once you're in bed"}</span></div>
         {live && <>

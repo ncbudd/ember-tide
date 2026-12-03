@@ -3,7 +3,7 @@ import { api } from "../api";
 import { colorKey, COLORS, weightUnit } from "../format";
 import type { PersonSettings, PersonView } from "../types";
 
-/** Small personal settings shared by the phone's Settings and Studio → Your settings. */
+/** Small personal settings used by the Settings page (phone and Studio). */
 
 /** The palette as round swatches; a note when it's the same colour as the partner's. */
 export function ColorSwatches({ zone, s, partner, onPick }: {

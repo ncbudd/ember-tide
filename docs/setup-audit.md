@@ -8,11 +8,11 @@ Written while making the app locale-neutral. What a new household meets, what wa
   the context carries temperatures already written in that unit (raw `*_c` values stay for proposals and tool calls). No
   place, country, holiday or work-week wording.
 - **Season** words in night reviews come from the household time zone (southern zones flip, zones near the equator get the
-  month only) with an override (`hemisphere`, Studio, Your settings).
+  month only) with an override (`hemisphere`, Studio, Settings).
 - **Server text** (insights, suggestions, morning and night stories, notifications, pet questions, the dial's schedule list,
   pad-lag note) follows each person's units and the new `clock` setting instead of hard-coded °F and AM/PM.
 - **Time zone**: `ET_TZ`, then `TZ`, then the machine's zone, then UTC; a bad name is skipped. The example Compose file no longer
-  ships a US zone (`Etc/UTC` with a "change me" comment). Studio, Your settings shows the zone in use and where it came from.
+  ships a US zone (`Etc/UTC` with a "change me" comment). Studio, Settings shows the zone in use and where it came from.
 - **New people** start on the browser region's unit and the device's 12/24 h style (first-time setup); existing people keep
   what they saved.
 - `.env.example` lists every variable, commented; `docs/configuration.md` has the new settings; install examples use a neutral zone.

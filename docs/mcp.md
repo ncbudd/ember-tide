@@ -96,7 +96,7 @@ Prompts: `review_my_week`, `how_was_last_night`, `make_it_comfier`.
 ## Keys
 
 Each person makes their own keys in Studio, **Connect an AI app** (look only or look and change). Keys list their last use and
-can be revoked there at any time; the owner can revoke anyone's in **People & access**. A key stops working if its account is
+can be revoked there at any time; the owner can revoke anyone's in **Settings → People and access**. A key stops working if its account is
 removed or moved to another side. A key only works for `/mcp`, never for the rest of the API. With `ET_AUTH=off` no key is
 needed and the tools act as the first person (or `/mcp?person=<id>`).
 

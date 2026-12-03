@@ -131,8 +131,8 @@ const SECTIONS: Section[] = [
       { term: "Sleeper", text: "Has their own side, rhythm and settings." },
       { term: "Viewer", text: "Can look, not change." },
       { term: "Sharing", text: "Each person decides whether their partner may start flashes or change their temperature (Settings → Sharing)." },
-      { term: "Simple or Full app", text: "Simple is just temperature, Hot flash / Cold flash and an easy schedule; Full has charts, the night's story and all settings. Anyone can switch in their own Settings; the owner can also set it in Studio → People & access." },
-      { term: "Invites", text: "Studio → People & access makes a one-time link for the partner to set their own password." },
+      { term: "Simple or Full app", text: "Simple is just temperature, Hot flash / Cold flash and an easy schedule; Full has charts, the night's story and all settings. Anyone can switch in their own Settings; the owner can also set it in Studio → Settings → People and access." },
+      { term: "Invites", text: "Studio → Settings → People and access makes a one-time link for the partner to set their own password." },
     ],
   },
   {

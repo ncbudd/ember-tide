@@ -34,7 +34,7 @@ export default function SettingsSleep({ s, upd }: { s: PersonSettings; upd: (p: 
   );
 }
 
-/** The rows themselves (also in Studio → Your settings). */
+/** The rows themselves (Settings → Sleep data). */
 export function SleepDataRows({ s, upd }: { s: PersonSettings; upd: (p: Partial<PersonSettings>) => void }) {
   const trust = s.autopilot.trust_more ?? "wearable";
   const tuned = s.in_bed_after_min != null || s.up_after_min != null;

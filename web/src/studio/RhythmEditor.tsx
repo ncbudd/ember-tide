@@ -5,6 +5,7 @@ import { useOwnPerson } from "../auth";
 import { cToF, fToC, nightsText, personaColor, stepC, temp } from "../format";
 import type { Phase, Rhythm } from "../types";
 import Tip from "../components/Tip";
+import SettingLink from "../settings/SettingLink";
 
 // minutes on a nominal night: 12:00 → 0 … 11:59 next morning → 1439; evening times keep their clock minutes
 const hmToM = (hm: string) => { const [h, m] = hm.split(":").map(Number); return (h < 12 ? h + 24 : h) * 60 + m; };
@@ -224,11 +225,12 @@ export default function RhythmEditor() {
             <label key={k} className="row" style={{ fontSize: 13.5, padding: "6px 0", borderBottom: "1px solid var(--line)" }}><span>{l}<br /><span className="faint" style={{ fontSize: 11.5 }}>{help}</span></span>
               <input type="time" value={sch[k]} onChange={e => setDraft({ ...draft, schedule: { ...sch, [k]: e.target.value } })} /></label>))}
           {([["precool_lead_min", "Start pre-conditioning before bedtime", "Time for the pad to reach your first temperature. Recommended: 45 min.", 180],
-             ["confirm_min", "In bed this long before starting", inBedOwn != null ? `Your own setting (${inBedOwn} min, in Your settings → Sleep data) is used instead for every rhythm.` : "Stops a quick sit on the bed from starting the night. Recommended: 3 min.", 30],
+             ["confirm_min", "In bed this long before starting", inBedOwn != null ? `Your own setting (${inBedOwn} min, in Settings → Sleep data) is used instead for every rhythm.` : "Stops a quick sit on the bed from starting the night. Recommended: 3 min.", 30],
              ["absent_hold_min", "Hold my side when I get up", "Keeps your temperature while you're up, then turns off until you're back. Recommended: 30 min.", 240],
              ["after_wake_min", "Turn off after wake", "How long the warm wake carries on after your wake time. Recommended: 15 min.", 180]] as const).map(([k, l, help, max]) => (
             <label key={k} className="row" style={{ fontSize: 13.5, padding: "6px 0", borderBottom: "1px solid var(--line)" }}><span>{l}<br /><span className="faint" style={{ fontSize: 11.5 }}>{help}</span></span>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><input type="number" min={0} max={max} disabled={k === "confirm_min" && inBedOwn != null} style={{ width: 72 }} value={sch[k]} onChange={e => setDraft({ ...draft, schedule: { ...sch, [k]: Math.max(0, Math.min(max, parseInt(e.target.value || "0") || 0)) } })} /><span className="faint">min</span></span></label>))}
+          {inBedOwn != null && <SettingLink id="in-bed-after" style={{ fontSize: 12.5 }}>Change "in bed this long" in Settings → Sleep data</SettingLink>}
           <label className="row" style={{ fontSize: 13.5, padding: "6px 0" }}><span>Start when I'm in bed on my side</span><input type="checkbox" className="toggle" checked={sch.start_on_presence} onChange={e => setDraft({ ...draft, schedule: { ...sch, start_on_presence: e.target.checked } })} /></label>
           {sch.start_on_presence && <label className="row" style={{ fontSize: 13.5, padding: "6px 0" }}><span>Wait until I'm settling to sleep<Tip label="About waiting until you settle" text="In bed before your usual bedtime (to read, say)? Your side holds its getting-into-bed temperature, and the later phases start once you settle to sleep: the bed goes still and your heart rate drops, your phone goes on its bedside charger or into bedtime mode, or the lights go off. At your usual bedtime at the latest." /></span><input type="checkbox" className="toggle" checked={sch.wait_for_sleep ?? true} onChange={e => setDraft({ ...draft, schedule: { ...sch, wait_for_sleep: e.target.checked } })} /></label>}
         </div>

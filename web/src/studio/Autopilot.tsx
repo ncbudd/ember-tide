@@ -3,6 +3,7 @@ import { api, useVisibleInterval } from "../api";
 import Fold from "../components/Fold";
 import ShowMore from "../components/ShowMore";
 import Tip from "../components/Tip";
+import SettingLink from "../settings/SettingLink";
 import LeftOutNights from "../components/LeftOutNights";
 import { HelpLink } from "./Help";
 import { useApp } from "../ctx";
@@ -236,7 +237,7 @@ export default function Autopilot() {
           <div className="box">
             <div className="row"><span className="k">Mode</span>
               <div className="seg" style={{ flex: "0 1 300px", minWidth: 0 }}>{(["off", "suggest", "act"] as const).map(m => <button key={m} aria-pressed={pol.mode === m} onClick={() => setMode(m)}>{m[0].toUpperCase() + m.slice(1)}</button>)}</div></div>
-            <span className="mute" style={{ fontSize: 13 }}>{modeText}</span>
+            <span className="mute" style={{ fontSize: 13 }}>{modeText} <SettingLink id="autopilot">All Autopilot settings</SettingLink></span>
             {pol.mode === "act" && <span style={{ fontSize: 12.5, color: "var(--warm)" }}>Tip: run Suggest for a week or two first and check that its suggestions look right before letting it act.</span>}
           </div>
 
@@ -390,22 +391,13 @@ export default function Autopilot() {
             </div>}
           </div>
 
-          <Fold id="studio.ap.limits" className="box" title="Limits"
-            summary={`up to ±${u === "F" ? Math.round(pol.max_delta_c * 9 / 5) : pol.max_delta_c}° · at most ${pol.max_actions} changes · ${pol.min_gap_min} min apart`}>
-            <span className="faint" style={{ fontSize: 12 }}>The most Autopilot may do in one night.<Tip label="When limits apply" text={TIPS.limits} /></span>
-            <Num help={u === "F" ? "The most it may move your temperature in one night, in total. Recommended: 3°." : "The most it may move your temperature in one night, in total. Recommended: 1.5°."} label="Total change per night" v={u === "F" ? Math.round(pol.max_delta_c * 9 / 5) : pol.max_delta_c} min={1} max={u === "F" ? 6 : 3.5} step={u === "F" ? 1 : 0.5} fmt={v => `up to ±${v}°`} set={v => upd({ max_delta_c: u === "F" ? v * 5 / 9 : v })} />
-            <Num help="How many separate changes in one night. Recommended: 4." label="Changes per night" v={pol.max_actions} min={1} max={10} step={1} fmt={v => `at most ${v}`} set={v => upd({ max_actions: v })} />
-            <Num help="Waits at least this long after a change to see if it helped. Recommended: 20 min." label="Gap between changes" v={pol.min_gap_min} min={10} max={120} step={5} fmt={v => `${v} min`} set={v => upd({ min_gap_min: v })} />
-            <Num help="After you press + or − (or a flash), it keeps its hands off for this long. Recommended: 30 min." label="Your own change wins for" v={pol.respect_manual_min} min={0} max={180} step={15} fmt={v => `${v} min`} set={v => upd({ respect_manual_min: v })} />
-            <Num help="No changes this close to your wake time, so the warm wake runs as planned. Recommended: 45 min." label="Leave it alone before wake" v={pol.quiet_before_wake_min} min={0} max={120} step={15} fmt={v => `${v} min`} set={v => upd({ quiet_before_wake_min: v })} />
-            <Num help="It never sets your side colder than this." label="Never below" v={Math.round(u === "F" ? cToF(pol.floor_c) : pol.floor_c)} min={u === "F" ? 50 : 10} max={Math.min(u === "F" ? 90 : 32, Math.round(u === "F" ? cToF(pol.ceiling_c) : pol.ceiling_c) - 2)} step={1} fmt={v => `${v}°`} set={v => upd({ floor_c: u === "F" ? (v - 32) * 5 / 9 : v })} />
+          <div className="box">
+            <div className="row"><span className="k">Limits<Tip label="When limits apply" text={TIPS.limits} /></span>
+              <SettingLink id="max-change" style={{ fontSize: 13 }}>Change in Settings →</SettingLink></div>
+            <span className="mute" style={{ fontSize: 13 }}>Up to ±{u === "F" ? Math.round(pol.max_delta_c * 9 / 5) : pol.max_delta_c.toFixed(1)}° a night, at most {pol.max_actions} changes, {pol.min_gap_min} min apart; never below {Math.round(u === "F" ? cToF(pol.floor_c) : pol.floor_c)}° or above {Math.round(u === "F" ? cToF(pol.ceiling_c) : pol.ceiling_c)}°.</span>
             {floorNote && <span className="faint" style={{ fontSize: 12 }}>{floorNote}</span>}
-            <Num help="It never sets your side warmer than this." label="Never above" v={Math.round(u === "F" ? cToF(pol.ceiling_c) : pol.ceiling_c)} min={Math.max(u === "F" ? 55 : 13, Math.round(u === "F" ? cToF(pol.floor_c) : pol.floor_c) + 2)} max={u === "F" ? 104 : 40} step={1} fmt={v => `${v}°`} set={v => upd({ ceiling_c: u === "F" ? (v - 32) * 5 / 9 : v })} />
             {ceilingNote && <span className="faint" style={{ fontSize: 12 }}>{ceilingNote}</span>}
-            <span className="k" style={{ marginTop: 6 }}>Parts of the night it may change</span>
-            <div className="chips">{(person.phases?.length ? person.phases : night?.phases ?? []).map(ph => <button key={ph.id} className="chip" aria-pressed={pol.phases.includes(ph.id)} onClick={() => upd({ phases: pol.phases.includes(ph.id) ? pol.phases.filter(x => x !== ph.id) : [...pol.phases, ph.id] })}>{ph.name}</button>)}</div>
-            <span className="faint" style={{ fontSize: 12 }} role="status">{saving ?? (dirty ? "Saving soon…" : "Changes save automatically.")}</span>
-          </Fold>
+          </div>
 
           <Fold id="studio.ap.wearable" className="box" title="Wearable data"
             summary={`${st?.has_skin ? "skin temperature arriving" : "no skin temperature yet"}${imports.length ? ` · last sync ${new Date(imports[0].ts * 1000).toLocaleDateString([], { month: "short", day: "numeric", timeZone: snap.tz })}` : ""}`}>

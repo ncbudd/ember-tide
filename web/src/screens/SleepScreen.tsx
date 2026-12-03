@@ -12,6 +12,7 @@ import SleepReview from "../components/SleepReview";
 import Tip from "../components/Tip";
 import { useApp } from "../ctx";
 import { clock, cToF, deltaText, sourceText, tempNum, h12 } from "../format";
+import SettingLink from "../settings/SettingLink";
 
 interface Moment { kind: string; ts: number; end?: number; who?: string; pet?: string | null; corrected?: boolean; count?: number; delta_c?: number; temp_c?: number | null; minutes?: number; extended?: number; stopped_at?: number; source?: string | null; phase?: string | null; phase_name?: string | null; home?: boolean | null; why?: string; text?: string; with_person?: boolean; fitted?: boolean }
 interface Night {
@@ -280,7 +281,7 @@ export default function SleepScreen() {
       ) : !n.has_data ? (
         n.in_progress
           ? <div className="card"><p>Nothing recorded yet tonight.</p><p className="mute" style={{ fontSize: 13 }}>Once you're in bed, this fills in as the night goes.</p></div>
-          : <div className="card"><p>Nothing recorded for this night.</p><p className="mute" style={{ fontSize: 13 }}>The bed didn't see anyone on your side. If you were in bed, check your side in Settings → My side of the bed.</p></div>
+          : <div className="card"><p>Nothing recorded for this night.</p><p className="mute" style={{ fontSize: 13 }}>The bed didn't see anyone on your side. If you were in bed, check your side in <SettingLink id="side">Settings → Side of the bed</SettingLink>.</p></div>
       ) : (<>
         <div className="tcols">
         <section className="tcol">

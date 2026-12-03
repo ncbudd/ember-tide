@@ -155,7 +155,7 @@ Studio in a browser on a computer:
      body: JSON.stringify({name: "Siri (Alex)", role: "sleeper", person: "p1"})}).then(r => r.json()).then(console.log)
    ```
 3. Copy the `token` from the answer (it starts with `et_`). It is shown only this once.
-4. In **Studio → People & access → Keys for devices and scripts** the key now shows as "Alex's side". Revoke it there at any time.
+4. In **Studio → Settings → People and access → Keys for devices and scripts** the key now shows as "Alex's side". Revoke it there at any time.
 
 The same request with `curl` and a temporary "Full control" key also works (make the temporary key in Studio, use it once, then revoke it):
 

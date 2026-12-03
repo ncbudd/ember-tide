@@ -10,12 +10,11 @@ import { useApp } from "../ctx";
 import { useAuth } from "../auth";
 import { clock, cToF, eventText, personaColor, sourceText, STATE_TEXT, temp, wakeSourceText, weight, weightUnit, h12 } from "../format";
 import type { EventRow, UpdateInfo } from "../types";
-import Access from "./Access";
 import Autopilot from "./Autopilot";
 import Devices from "./Devices";
 import Explorer from "./Explorer";
 import Insights from "./Insights";
-import Me from "./Me";
+import SettingsPage from "../settings/SettingsPage";
 import { sideWord } from "./deviceKinds";
 import { needsWelcome } from "../screens/Welcome";
 
@@ -24,7 +23,6 @@ const bedState = (x?: string | null) => !x ? "—" : x === "SYSTEM_ON" ? "On" : 
 import Help from "./Help";
 import Integrations from "./Integrations";
 import McpAccess from "./McpAccess";
-import Notifications from "./Notifications";
 import RhythmEditor from "./RhythmEditor";
 import Hub from "./Hub";
 import AiModel from "./AiModel";
@@ -54,20 +52,18 @@ export default function Studio() {
         <span className="brand">Ember &amp; Tide</span>
         <span className="navh">Live</span>
         <NavLink end to="/studio">Overview</NavLink>
-        <NavLink to="/studio/me">Your settings</NavLink>
         <NavLink to="/studio/guest">Guest mode</NavLink>
         <span className="navh">Analyze</span>
         <NavLink to="/studio/nights">Nights explorer</NavLink>
         <NavLink to="/studio/autopilot">Autopilot</NavLink>
         <NavLink to="/studio/insights">Insights &amp; Ask</NavLink>
         <span className="navh">Configure</span>
+        <NavLink to="/studio/settings">Settings</NavLink>
         <NavLink to="/studio/rhythm">Rhythm editor</NavLink>
         <NavLink to="/studio/devices">Devices &amp; calibration</NavLink>
         <NavLink to="/studio/integrations">Integrations</NavLink>
         {auth.isOwner && <NavLink to="/studio/ai">AI model</NavLink>}
         <NavLink to="/studio/mcp">Connect an AI app</NavLink>
-        <NavLink to="/studio/notifications">Notifications</NavLink>
-        <NavLink to="/studio/access">People &amp; access</NavLink>
         <span className="navh">Tools</span>
         {auth.isOwner && <NavLink to="/studio/hub">Bed hub</NavLink>}
         {auth.isOwner && <NavLink to="/studio/console">Bed console</NavLink>}
@@ -87,15 +83,17 @@ export default function Studio() {
         <PageBoundary>
         <Routes>
           <Route index element={<Overview />} />
-          <Route path="me" element={<Me />} />
+          <Route path="settings" element={<SettingsPage surface="studio" />} />
+          {/* these used to be pages of their own; they're sections of Settings now */}
+          <Route path="me" element={<Navigate to="/studio/settings" replace />} />
           <Route path="guest" element={<GuestPage />} />
           <Route path="nights" element={<Explorer />} />
           <Route path="insights" element={<Insights />} />
           <Route path="autopilot" element={<Autopilot />} />
           <Route path="devices" element={<Devices />} />
           <Route path="mcp" element={<McpAccess />} />
-          <Route path="access" element={<Access />} />
-          <Route path="notifications" element={<Notifications />} />
+          <Route path="access" element={<Navigate to="/studio/settings#people" replace />} />
+          <Route path="notifications" element={<Navigate to="/studio/settings#notify-where" replace />} />
           <Route path="integrations" element={<Integrations />} />
           <Route path="ai" element={auth.isOwner ? <AiModel /> : <OwnerOnly />} />
           <Route path="rhythm" element={<RhythmEditor />} />

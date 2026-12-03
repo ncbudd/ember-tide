@@ -22,7 +22,8 @@ const ROLE_TEXT: Record<string, string> = {
 };
 const day = (ts: number) => new Date(ts * 1000).toLocaleDateString([], { month: "short", day: "numeric" });
 
-export default function Access() {
+/** `embedded`: shown inside Settings, which has its own heading, side picker and pets. */
+export default function Access({ embedded = false }: { embedded?: boolean }) {
   const { snap, say, me } = useApp();
   useBedFromFoot();                                    // re-render the labels when the orientation changes
   const auth = useAuth();
@@ -106,9 +107,9 @@ export default function Access() {
       <Tip label="What ignoring a pet means" text={`A light weight on a bed scale, or a fast cat or small-dog heartbeat on the bed sensor, won't start a night, won't end an out-of-bed hold, and isn't used by Autopilot. Nothing about your pets is kept beyond a short note in the night's story ("looked like Biscuit, ignored").`} /></span>
     <PetsEditor weightUnit={weightUnit(me?.settings ?? snap.people[0]?.settings)} showIgnore learned onCount={setPetCount} />
   </Fold>;
-  const header = <div><div className="k">Configure</div><h1 style={{ fontSize: 32 }}>People &amp; access</h1>
+  const header = embedded ? null : <div><div className="k">Configure</div><h1 style={{ fontSize: 32 }}>People &amp; access</h1>
     <p className="mute" style={{ fontSize: 13 }}>Who can sign in, and keys for Home Assistant, dials and scripts.</p></div>;
-  if (!auth.state.enabled) return <>{header}{sides}{modes}{pets}<div className="box"><b style={{ fontWeight: 500 }}>Sign-in is off</b><span className="mute" style={{ fontSize: 13.5 }}>This server runs with <code>ET_AUTH=off</code>, so anyone who can reach it is treated as the owner. That's fine on a trusted home network for testing. Remove the setting and restart to require sign-in; the first visit then asks you to create the owner account.</span></div></>;
+  if (!auth.state.enabled) return <>{header}{!embedded && sides}{modes}{!embedded && pets}<div className="box"><b style={{ fontWeight: 500 }}>Sign-in is off</b><span className="mute" style={{ fontSize: 13.5 }}>This server runs with <code>ET_AUTH=off</code>, so anyone who can reach it is treated as the owner. That's fine on a trusted home network for testing. Remove the setting and restart to require sign-in; the first visit then asks you to create the owner account.</span></div></>;
   if (!auth.isOwner) return <>{header}<div className="box"><span className="mute">Only the owner can manage people and keys.</span></div></>;
   if (!usersLoaded && loadErr) return <>{header}<div className="box"><span className="mute">Couldn't load accounts and keys right now.</span><div><button className="pill" onClick={load}>Retry</button></div></div></>;
 
@@ -129,9 +130,9 @@ export default function Access() {
     <>
       {header}
       {loadErr && <div className="box"><span className="mute">Some invites or keys couldn't be loaded, so a list below may be missing items.</span><div><button className="pill" onClick={load}>Retry</button></div></div>}
-      {sides}
+      {!embedded && sides}
       {modes}
-      {pets}
+      {!embedded && pets}
       <div className="grid2 even">
         <div style={{ display: "grid", gap: 12, alignContent: "start" }}>
           <div className="box">

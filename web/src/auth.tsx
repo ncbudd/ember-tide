@@ -119,7 +119,7 @@ function Login({ done }: { done: () => void }) {
         <button className="btn pri big" disabled={busy || !u || !p}>{busy ? "Signing in…" : "Sign in"}</button>
       </form>
       {isApp() && <button type="button" className="link" style={{ textAlign: "center" }} onClick={() => { forgetAppServer(); location.reload(); }}>Server: {appServer().replace(/^https?:\/\//, "")} · change</button>}
-      <p className="faint" style={{ fontSize: 12.5 }}>Forgot it? The owner can make you a reset link in Studio → People &amp; access. Owners can run <code>reset-password</code> on the server (see the README).</p>
+      <p className="faint" style={{ fontSize: 12.5 }}>Forgot it? The owner can make you a reset link in Studio → Settings → People and access. Owners can run <code>reset-password</code> on the server (see the README).</p>
     </Shell>
   );
 }
@@ -128,7 +128,7 @@ function Setup({ people, done }: { people: { id: string; name: string }[]; done:
   const [u, setU] = useState(""), [p, setP] = useState(""), [p2, setP2] = useState("");
   // two short screens: hello, then the owner account. The account belongs to the first sleeper; the welcome that
   // follows asks which side is theirs ("This is you") and moves them there, so it isn't asked twice. An owner who
-  // doesn't sleep in the bed can unlink their account later in Studio → People & access.
+  // doesn't sleep in the bed can unlink their account later in Studio → Settings → People and access.
   const person = people[0]?.id ?? null;
   const [step, setStep] = useState(0);
   const [dir, setDir] = useState<"f" | "b">("f");

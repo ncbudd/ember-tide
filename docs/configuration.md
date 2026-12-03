@@ -9,7 +9,7 @@ day-to-day settings (rhythms, notifications, devices, people) are in the app and
 | Variable | Default | What it does |
 |---|---|---|
 | `ET_BED` | `sim` | Which bed driver to use: `sim` (built-in simulator), `orion-mqtt` (the Orion topper over local MQTT), `orion-cloud` (the maker's cloud API), `ha-climate` (bed `climate` entities in Home Assistant, e.g. BedJet or OOLER), `sleepme` (Sleepme Dock Pro), `free-sleep` (Eight Sleep Pod running free-sleep), or `python:package.module:ClassName` for your own driver (see [drivers.md](drivers.md)). |
-| `ET_TZ` | `TZ`, else the machine's zone, else `UTC` | Your IANA time zone, for example `Europe/London` or `Asia/Tokyo`. Schedules and nights are local time, so set this. The standard `TZ` variable is used when `ET_TZ` is empty. A name that is not a real zone is ignored. Studio, Your settings shows the zone in use and where it came from. |
+| `ET_TZ` | `TZ`, else the machine's zone, else `UTC` | Your IANA time zone, for example `Europe/London` or `Asia/Tokyo`. Schedules and nights are local time, so set this. The standard `TZ` variable is used when `ET_TZ` is empty. A name that is not a real zone is ignored. Studio, Settings shows the zone in use and where it came from. |
 | `ET_MQTT_URL` | `mqtt://localhost:1883` | The broker the bed talks to (`orion-mqtt` only). A login can go in the URL: `mqtt://user:password@host:1883`. |
 | `ET_ORION_SERIAL` | auto | Serial number of the bed to control. Auto-detected from the first bed that reports; set it if several beds share the broker. |
 | `ET_ORION_API_KEY` | none | Personal API key from the maker's web app (`orion-cloud` only). Never put it in a file you share. |
@@ -85,7 +85,7 @@ webhooks.
 
 ## Units, clock, language and seasons
 
-These are per person or per household settings in the app (Settings, or Studio, Your settings), not environment variables:
+These are per person or per household settings in the app (Settings, or Studio, Settings), not environment variables:
 
 - **Temperature** `°F` or `°C`. A new person starts on the unit of their browser's region (°F for the US and its territories,
   Liberia and Myanmar; °C elsewhere). Weights follow it unless picked.
@@ -94,4 +94,4 @@ These are per person or per household settings in the app (Settings, or Studio, 
 - **Assistant language** for Ask, the assistant and night reviews. Automatic: the language you write in (English for reviews).
   Screens, buttons and notification wording are English for now.
 - **Seasons** (household): the AI review mentions the time of year ("winter", "spring"). Automatic works it out from the time
-  zone (southern hemisphere zones flip the seasons; zones near the equator get no season word). Override in Studio, Your settings.
+  zone (southern hemisphere zones flip the seasons; zones near the equator get no season word). Override in Studio, Settings.

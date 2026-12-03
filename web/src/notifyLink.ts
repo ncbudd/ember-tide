@@ -7,9 +7,9 @@ import { nativeTakeLink } from "./native";
 /** The phone screens a notification can open. */
 const PHONE = new Set(["/", "/rhythm", "/sleep", "/settings"]);
 /** The Studio pages a notification can open (owners only); anything else in Studio opens its front page. */
-const STUDIO = new Set(["devices", "notifications", "integrations", "data", "hub", "access", "autopilot", "me", "nights", "insights", "rhythm", "help"]);
+const STUDIO = new Set(["settings", "devices", "notifications", "integrations", "data", "hub", "access", "autopilot", "me", "nights", "insights", "rhythm", "help"]);
 /** What a Studio page is for someone who isn't an owner. */
-const PHONE_FOR_STUDIO: Record<string, string> = { hub: "/settings#hub", devices: "/", notifications: "/settings", integrations: "/settings", data: "/settings" };
+const PHONE_FOR_STUDIO: Record<string, string> = { hub: "/settings#hub", devices: "/", notifications: "/settings#notify", integrations: "/settings", data: "/settings", settings: "/settings", me: "/settings" };
 
 /** Where a link from a notification really goes: a known screen (with its #anchor), else the front page. */
 export function resolveLink(raw: string, isOwner: boolean): string {

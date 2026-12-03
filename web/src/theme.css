@@ -400,6 +400,49 @@ body:has(.app.tab){background:var(--bg)}
 .settings [data-miss]{display:none !important}
 .settings-group{font-size:17px;font-weight:500;color:var(--text);margin:22px 2px -2px;letter-spacing:0}
 .settings-flow > .settings-group:first-child{margin-top:6px}
+/* The one Settings page (settings/SettingsPage.tsx): same on the phone and in Studio */
+.settings-studio{display:grid;gap:14px;max-width:760px;width:100%;min-width:0}
+.set-top{align-items:flex-end}
+.set-h{font-size:28px;margin:0}
+.settings-studio .set-h{font-size:34px}
+.set-status{font-size:12.5px;padding-bottom:6px;min-height:1em}
+.set-who{max-width:360px}
+.set-sticky{position:sticky;top:0;z-index:5;background:var(--bg);display:grid;gap:8px;padding:6px 0 8px;margin:-6px 0 0}
+.set-groups{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.set-groups::-webkit-scrollbar{display:none}
+.set-groups .chip{white-space:nowrap;min-height:36px;flex:none}
+.settings-group,.settings [data-section]{scroll-margin-top:110px}
+@media (max-width:900px){.settings-studio .set-sticky{top:48px}.settings-studio .settings-group,.settings-studio [data-section]{scroll-margin-top:160px}}
+.set-intro{font-size:13px;margin:0}
+.set-link{text-decoration:none;color:var(--text)}
+.set-embed .grid2{grid-template-columns:minmax(0,1fr)}
+.set-embed{display:grid;gap:14px;min-width:0}
+.notify-sub{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em;padding:14px 0 4px !important}
+.suggested{gap:10px}
+.sugg{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.sugg-btns{display:flex;align-items:center;gap:12px;margin-left:auto}
+.sugg-btns .btn{min-height:44px}
+.sugg-btns .link{min-height:44px;padding:0 4px}
+/* search with suggestions */
+.ss{position:relative}
+.ss-field{position:relative}
+.ss-field input{width:100%;box-sizing:border-box;font-size:16px;padding:11px 44px 11px 14px;border-radius:12px;min-height:46px}
+.ss-field input::-webkit-search-cancel-button{display:none}
+.ss-clear{position:absolute;right:2px;top:50%;transform:translateY(-50%);width:44px;height:44px;border:0;background:none;color:var(--mute);font-size:22px;cursor:pointer;border-radius:10px}
+.ss-clear:focus-visible{outline:2px solid var(--acc)}
+.ss-pop{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:20;background:var(--raise);border:1px solid var(--line2);border-radius:14px;box-shadow:0 12px 32px rgba(0,0,0,.35);padding:6px;display:grid;gap:2px;max-height:min(60vh,420px);overflow-y:auto}
+.ss-list{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.ss-opt{display:grid;gap:2px;padding:10px 12px;border-radius:10px;cursor:pointer;min-height:44px;box-sizing:border-box;align-content:center}
+.ss-opt.on{background:color-mix(in srgb,var(--acc) 16%,transparent)}
+.ss-t{font-size:15px;color:var(--text)}
+.ss-c{font-size:12px;color:var(--mute)}
+.ss-h{font-size:11.5px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em;padding:10px 12px 4px}
+.ss-fix{display:block;width:100%;text-align:left;border:0;background:color-mix(in srgb,var(--warn) 12%,transparent);color:var(--text);font-size:14px;padding:10px 12px;border-radius:10px;cursor:pointer;min-height:44px}
+.ss-note{font-size:13px;color:var(--mute);margin:0;padding:10px 12px}
+/* where a link landed: a soft glow that fades */
+.jump-hl{animation:jump-hl 2.4s ease-out;border-radius:10px}
+@keyframes jump-hl{0%,35%{background:color-mix(in srgb,var(--acc) 22%,transparent);box-shadow:0 0 0 2px color-mix(in srgb,var(--acc) 55%,transparent)}100%{background:transparent;box-shadow:0 0 0 2px transparent}}
+@media (prefers-reduced-motion:reduce){.jump-hl{animation:none;box-shadow:0 0 0 2px var(--acc)}}
 .app.tab .settings-flow > .settings-group{break-after:avoid;margin:18px 2px 8px}
 .app.tab .settings-flow{display:block;column-count:2;column-gap:32px}
 .app.tab .settings-flow > *{margin-bottom:14px}
@@ -791,7 +834,7 @@ table.t td{overflow-wrap:anywhere}
   .studio .hapick-tags{grid-column:2/-1;justify-content:flex-start}
 }
 
-/* Pets editor (welcome, phone Settings, Studio → People & access) */
+/* Pets editor (welcome, phone Settings, Studio → Settings → People and access) */
 .pets{display:grid;gap:12px}
 .pet-card{border:1px solid var(--line2);border-radius:var(--r-md);padding:12px 14px;display:grid;gap:10px;background:var(--surf)}
 .pet-row{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end}

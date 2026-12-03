@@ -49,10 +49,10 @@ export default function PhoneNotifications() {
 
       {!canFcm && !canUp ? (
         !mine.fcm && !mine.server ? <p className="mute" style={{ fontSize: 13, padding: "10px 0" }}>
-          Notifications aren't set up on this server yet. The owner turns them on in Studio → Notifications.</p>
+          Notifications aren't set up on this server yet. The owner turns them on in Studio → Settings → Notifications.</p>
         : mine.fcm && !st.fcm_available && noGoogle ? <p className="mute" style={{ fontSize: 13, padding: "10px 0" }}>
           Google push isn't part of this build of the app (the no-Google version), and this server sends through Google push only.
-          Install the Google push version of the app, or ask the owner to turn on ntfy in Studio → Notifications.</p>
+          Install the Google push version of the app, or ask the owner to turn on ntfy in Studio → Settings → Notifications.</p>
         : mine.fcm && !st.fcm_available ? <p className="mute" style={{ fontSize: 13, padding: "10px 0" }}>
           This copy of the app was built without Google push. Update the app to get notifications.</p>
         : <>

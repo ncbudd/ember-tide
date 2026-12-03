@@ -1,4 +1,5 @@
 import { rhythmNights } from "../components/WorkDays";
+import SettingLink from "../settings/SettingLink";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
@@ -67,7 +68,7 @@ export default function RhythmScreen() {
   return (
     <div className="screen">
       <div><div className="k">Rhythm</div><h1 style={{ fontSize: 28 }}>{r.name}</h1>
-        <div className="mute" style={{ fontSize: 13 }}>{rhythmNights(r)}{tonight ? " · tonight" : ""}</div></div>
+        <div className="mute" style={{ fontSize: 13 }}>{rhythmNights(r)}{tonight ? " · tonight" : ""}{r.nights && <> · <SettingLink id="workdays">Work days</SettingLink></>}</div></div>
       {rhythms.length > 1 && <div className="seg">{rhythms.map(x => <button key={x.id} aria-pressed={x.id === r.id} onClick={() => setSel(x.id)}>{x.name}</button>)}</div>}
 
       <div className="tcols">

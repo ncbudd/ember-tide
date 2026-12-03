@@ -16,6 +16,7 @@ import { useAuth } from "./auth";
 import { useNotificationLink } from "./notifyLink";
 import SleepScreen from "./screens/SleepScreen";
 import Tonight from "./screens/Tonight";
+import SettingLink from "./settings/SettingLink";
 
 // Studio is the computer-sized power tool: loaded only when opened, so phones never download it
 const Studio = lazy(() => import("./studio/Studio"));
@@ -109,7 +110,7 @@ function PhoneApp() {
         : !snap.system.online ? <div className="banner" role="status">The bed isn't answering right now. What you see may be out of date.</div>
         : snap.system.hub && !snap.system.hub.ok && (easy || simpleOn || loc.pathname === "/") ? <div className="banner" role="status">
           {snap.system.hub.line === "Check the water" ? "The bed hub's water needs a look." : `Bed hub: ${snap.system.hub.line ?? "something needs a look"}.`}
-          {auth.isOwner && " See Settings → Bed hub."}</div>
+          {auth.isOwner && <> See <SettingLink id="hub">Settings → Bed hub</SettingLink>.</>}</div>
         : null}
       <ErrorBoundary full name="phone" resetKey={`${loc.pathname}|${easy}|${simpleOn}`}>
       {me && !welcomeDone && needsWelcome(me, auth.state.enabled, auth.me?.person) ? <Welcome me={me} onDone={() => { setWelcomeDone(true); setArrive(true); }} /> :

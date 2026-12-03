@@ -1,6 +1,6 @@
 """Notifications: pluggable providers, a few useful triggers, and one-tap actions.
 
-Providers (configured in Studio → Notifications, stored in kv "notify"):
+Providers (configured in Studio → Settings → Notifications, stored in kv "notify"):
 - ntfy: any ntfy server (self-hosted or ntfy.sh). Works with the ntfy Android app and UnifiedPush. Action buttons
   POST straight back to this server.
 - ha: a Home Assistant notify service (e.g. notify.mobile_app_pixel), so the HA Companion app on Android or iPhone
@@ -1407,7 +1407,7 @@ class Notifier:
                          delivered=None if (targets or devices) else False)
         if not targets and not devices:
             # nowhere to send it (notifications never switched on for this person's phone): recorded as not delivered
-            # so Studio → Notifications can say so, instead of looking sent
+            # so Studio → Settings → Notifications can say so, instead of looking sent
             self.store.event(now, "notification_undelivered", m.person, "notify", title=m.title, about=m.kind,
                              why="no phone or channel set up for notifications")
             return True
@@ -1464,7 +1464,7 @@ class Notifier:
         accepted, so a signed-in account can't make this server send requests anywhere else."""
         server = self.push_settings()["server"]
         if not server:
-            return "App notifications aren't set up on this server yet. The owner turns them on in Studio → Notifications."
+            return "App notifications aren't set up on this server yet. The owner turns them on in Studio → Settings → Notifications."
         try:
             e, s = urlsplit(endpoint), urlsplit(server)
         except ValueError:

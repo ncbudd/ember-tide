@@ -3,7 +3,7 @@ import { api } from "../api";
 import type { PersonSettings } from "../types";
 
 /**
- * Which notifications a person gets, and how they're worded. Shared by the phone's Settings and Studio → Your settings,
+ * Which notifications a person gets, and how they're worded. Used by the Settings page (phone and Studio),
  * so both always list every type the server can send (docs/notifications.md has the full inventory).
  */
 type NotifyKey = keyof PersonSettings["notify"];
@@ -32,17 +32,33 @@ export const NOTIFY_TYPES: readonly (readonly [NotifyKey, string, string])[] = [
 const QUIET: readonly [NotifyKey, string, string] = ["quiet_hours", "Quiet while I sleep",
   "nothing between bedtime and wake; anything that comes up waits for the morning summary"];
 
-export const notifyOnCount = (s: PersonSettings) => NOTIFY_TYPES.filter(([k]) => s.notify?.[k] ?? true).length;
+/** Alerts about the server and the household's devices: only owners can act on them, so only owners see them. */
+export const OWNER_ONLY = new Set<NotifyKey>(["hub", "reach", "bridge", "storage", "sensor"]);
+/** About your own nights; the rest are problems and reminders. */
+const NIGHTS = new Set<NotifyKey>(["morning", "away_precool", "empty_side", "left_on", "not_started", "review", "pet_question", "target", "bed_silent"]);
 
-/** One switch per type, plus quiet hours. `upd` saves a settings patch. */
-export function NotifyToggles({ s, upd }: { s: PersonSettings; upd: (p: Partial<PersonSettings>) => void }) {
+const shown = (owner: boolean) => NOTIFY_TYPES.filter(([k]) => owner || !OWNER_ONLY.has(k));
+export const notifyTotal = (owner = true) => shown(owner).length;
+export const notifyOnCount = (s: PersonSettings, owner = true) => shown(owner).filter(([k]) => s.notify?.[k] ?? true).length;
+
+/** One switch per type, in two groups, with quiet hours first. Owner-only alerts show for owners. `upd` saves a patch. */
+export function NotifyToggles({ s, upd, owner = true }: { s: PersonSettings; upd: (p: Partial<PersonSettings>) => void; owner?: boolean }) {
+  const row = ([k, label, sub]: readonly [NotifyKey, string, string]) => (
+    <div className="row" key={k}><span>{label}<br /><small className="mute">{sub}</small></span>
+      <input type="checkbox" className="toggle" aria-label={label} checked={s.notify?.[k] ?? true}
+        onChange={e => upd({ notify: { ...s.notify, [k]: e.target.checked } })} /></div>
+  );
+  const list = shown(owner);
+  const off = [...list, QUIET].filter(([k]) => !(s.notify?.[k] ?? true));
   return (
     <>
-      {[...NOTIFY_TYPES, QUIET].map(([k, label, sub]) => (
-        <div className="row" key={k}><span>{label}<br /><small className="mute">{sub}</small></span>
-          <input type="checkbox" className="toggle" aria-label={label} checked={s.notify?.[k] ?? true}
-            onChange={e => upd({ notify: { ...s.notify, [k]: e.target.checked } })} /></div>
-      ))}
+      {row(QUIET)}
+      <div className="item notify-sub">About your nights</div>
+      {list.filter(([k]) => NIGHTS.has(k)).map(row)}
+      <div className="item notify-sub">Problems and reminders</div>
+      {list.filter(([k]) => !NIGHTS.has(k)).map(row)}
+      {off.length > 0 && <div className="row"><span className="mute" style={{ fontSize: 13 }}>{off.length} turned off. Recommended: all on.</span>
+        <button type="button" className="btn" onClick={() => upd({ notify: { ...s.notify, ...Object.fromEntries(off.map(([k]) => [k, true])) } })}>Turn them all on</button></div>}
     </>
   );
 }

@@ -1,7 +1,7 @@
 import { cToF, fToC } from "../format";
 import type { FlashSettings, PersonSettings } from "../types";
 
-/** −/+ stepper with limits (phone Settings, Studio → Your settings). No typing, so nothing out of range can be saved. */
+/** −/+ stepper with limits (the Settings page). No typing, so nothing out of range can be saved. */
 export function Steps({ value, min, max, step, fmt, onChange, label }: { value: number; min: number; max: number; step: number; fmt: (v: number) => string; onChange: (v: number) => void; label: string }) {
   const set = (v: number) => onChange(Math.min(max, Math.max(min, Math.round(v / step) * step)));
   return (

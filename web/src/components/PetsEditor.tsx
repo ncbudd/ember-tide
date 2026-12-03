@@ -6,7 +6,7 @@ import PetLearned, { type PetReport } from "./PetLearned";
 
 /** Pets that get on the bed: used only so a cat or dog isn't mistaken for a person (it won't start a night,
  *  end an out-of-bed hold, or feed Autopilot). Owner-only to change. Shared by the welcome, phone Settings and
- *  Studio → People & access.
+ *  Studio → Settings → People and access.
  *  Flow: a form with Save (nothing is sent while typing); saved pets show as compact summary cards under it with
  *  Edit and Remove; "Add another pet" opens a fresh form. */
 

@@ -238,7 +238,7 @@ def build_notify_router(state) -> APIRouter:
         pid = _me(request, b.person)
         if b.kind == "fcm":
             if not n().fcm_ready:
-                raise HTTPException(422, "Google push is turned off on this server. The owner can turn the push relay on, or add a Firebase file (see Studio → Notifications).")
+                raise HTTPException(422, "Google push is turned off on this server. The owner can turn the push relay on, or add a Firebase file (see Studio → Settings → Notifications).")
             if not _re.fullmatch(r"[A-Za-z0-9_:\-]{100,400}", b.endpoint.strip()):
                 raise HTTPException(422, "That doesn't look like a push token.")
         else:

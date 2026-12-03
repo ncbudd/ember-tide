@@ -1,4 +1,6 @@
+import { useNavigate } from "react-router-dom";
 import Icon from "../components/Icon";
+import { settingHref } from "../settings/registry";
 import TodayCard from "../components/TodayCard";
 import { GuestCard, GuestStart } from "../components/GuestCard";
 import LeakBanner from "../components/LeakBanner";
@@ -49,6 +51,7 @@ function TurnOn({ t, units, len, setLen, endsAt, onStart, connected }: {
 
 export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => void }) {
   const { snap, me, partner, act, say, connected } = useApp();
+  const nav = useNavigate();
   // a keyboard on a large/XL phone (compact mode with room to spare): the daytime chart may grow into the height
   const roomy = useHardwareKeyboard() && window.innerHeight >= 700;
   const [view, setView] = useState<View | null>(null);
@@ -432,6 +435,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
             ? <button className="item" onClick={() => run(`${base}/away`, { away: false })}>{target.id === me.id ? "I'm back" : `${target.name} is back`}<small>{whose} nights run again from now</small></button>
             : <button className="item" onClick={() => { run(`${base}/away`, { away: true }); say(target.id === me.id ? "You're marked away. Your side stays off until you're back." : `${target.name} is marked away. Their side stays off until they're back.`); }}>Away for a few days<small>{whose} side stays off until {target.id === me.id ? "you tap I'm back" : "marked back"}</small></button>)}
           {isOwner && <button className="item" onClick={() => { setSheet(false); setGuestSheet(true); }}>Guest mode<small>lend a side, or the whole bed</small></button>}
+          {target.id === me.id && <button className="item" onClick={() => { setSheet(false); nav(settingHref("flash", "phone"), { state: { jump: Date.now() } }); }}>Flash and Autopilot settings<small>what the flash buttons do, and what Autopilot may change</small></button>}
           <button className="item" onClick={() => setSheet(false)}>Cancel<small /></button>
       </Sheet>}
       {guestSheet && <Sheet onClose={() => setGuestSheet(false)} role="dialog" aria-label="Guest mode">

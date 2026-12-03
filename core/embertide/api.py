@@ -604,7 +604,7 @@ def build_router(app_state) -> APIRouter:
 
     @r.get("/voice/samples")
     async def voice_samples(name: str = "Alex"):
-        """A few example lines per tone, for the tone picker's preview (Settings, Studio → Your settings)."""
+        """A few example lines per tone, for the tone picker's preview (Settings, Studio → Settings)."""
         from .voice import TONES, samples
         return {t: samples(t, name[:40], ctl().clock.now().date()) for t in TONES}
 

@@ -7,7 +7,7 @@ import Tip from "./Tip";
 
 /**
  * The one way to pick a side of the bed: a drawing of the bed from above, headboard and pillows at the top, and you
- * tap the half that's yours. Used by first-time setup, "who's using this phone", Settings, Studio → People & access,
+ * tap the half that's yours. Used by first-time setup, "who's using this phone", Settings, Studio → Settings → People and access,
  * guest mode and the device add flow (BedZones draws its zone map with it too).
  *
  * Left and right are always as you lie in bed (the way the bed itself names its sides). Seen from above with the

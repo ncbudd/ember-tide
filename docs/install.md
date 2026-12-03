@@ -158,7 +158,7 @@ The bed still needs a listener on port 1883 without a login; copy the two `topic
 3. Follow the short setup: one question per screen, each skippable and changeable later (name, how you sleep, units, work days,
    bedtime and wake time, Autopilot, notifications, watch or ring). On a phone it starts by itself; on a computer, the app opens
    Studio, where a **Start setup** button takes you there. **Settings, Run first-time setup again** brings it back.
-4. Invite the other sleeper: **Studio, People & access** makes a one-time link. Nothing to install on their side.
+4. Invite the other sleeper: **Studio, Settings → People and access** makes a one-time link. Nothing to install on their side.
 5. Add things you own (radar, scales, room sensors, calendar, bedside dial) in **Studio, Devices & calibration**, whenever you like.
 
 The first seven nights are a **calibration week**: Autopilot watches and stays quiet, then it starts suggesting small, explained changes.

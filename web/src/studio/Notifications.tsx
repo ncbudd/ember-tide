@@ -14,7 +14,8 @@ type Kind = keyof typeof BLANK;
 const parseHeaders = (t: string) => Object.fromEntries(t.split("\n").map(l => l.split(/:(.*)/s)).filter(x => x[0]?.trim() && x[1]?.trim()).map(x => [x[0].trim(), x[1].trim()]));
 const LABEL: Record<Kind, string> = { ntfy: "ntfy", ha: "Home Assistant", webhook: "Webhook", apprise: "Apprise" };
 
-export default function Notifications() {
+/** `embedded`: shown inside Settings (Notifications → Where they're sent), which has its own heading. */
+export default function Notifications({ embedded = false }: { embedded?: boolean }) {
   const { snap, say } = useApp();
   const auth = useAuth();
   const [items, setItems] = useState<Provider[]>([]);
@@ -39,8 +40,8 @@ export default function Notifications() {
   useEffect(() => { if (snap && person === null && snap.people[0]) setPerson(snap.people[0].id); }, [snap]);
   if (!snap) return null;
   const pname = (id: string | null) => id ? snap.people.find(p => p.id === id)?.name ?? id : "Household";
-  const header = <div><div className="k">Configure</div><h1 style={{ fontSize: 32 }}>Notifications</h1>
-    <p className="mute" style={{ fontSize: 13 }}>Where alerts go. Each person picks which ones they want, quiet hours and the tone in their phone's Settings or Studio → Your settings.</p></div>;
+  const header = embedded ? null : <div><div className="k">Configure</div><h1 style={{ fontSize: 32 }}>Notifications</h1>
+    <p className="mute" style={{ fontSize: 13 }}>Where alerts go. Each person picks which ones they want, quiet hours and the tone in Settings.</p></div>;
   if (!auth.isOwner) return <>{header}<div className="box"><span className="mute">Only the owner can set up where notifications go.</span></div></>;
 
   const add = async () => {

@@ -436,9 +436,11 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
   a little below 80°"); Autopilot then ignores the bed-temperature band (Window.room_short). No room sensor = no change.
   Tests: test_cold_room.py (sim_edges.RoomBed; SimBed._drive is the thermal hook).
 - Compact (keyboard) Tonight: compact.css squeezes only below 700 px tall; taller phones keep the chart and grow.
-- Settings: docs/settings-map.md lists every setting, where it is shown and who may change it; keep it current. Phone
-  Settings and Studio → Your settings share their controls (components/PersonPrefs.tsx, FlashPrefs.tsx,
-  screens/SettingsSleep.tsx): change one, both follow. Left/right shown to people always goes through sideTitle /
+- Settings: ONE page, settings/SettingsPage.tsx, shown on the phone (More → Settings) and in Studio (Settings), with the
+  same groups and words. settings/registry.ts lists every setting (name, other words people type, section, help,
+  recommendation); search with suggestions and "did you mean" (settings/search.ts), links from other pages
+  (SettingLink, settingHref) and the jump-and-highlight (settings/jump.ts) all read it. A new setting row gets a registry
+  entry. docs/settings-map.md lists who may change what; keep both current. Left/right shown to people always goes through sideTitle /
   sideLower / sideWord (bed orientation); stories and questions for a person say "your side".
 - Settings autosave; destructive actions confirm inline; sheets close by swipe, outside tap, Esc and Android back.
 - One calm note at a time on Tonight, highest first: no connection > bed not reporting > bed hub problem (App.tsx
