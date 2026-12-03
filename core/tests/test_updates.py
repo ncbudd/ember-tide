@@ -272,3 +272,78 @@ def test_rate_limit_60s(tmp_path, monkeypatch):
     now[0] += 61.0
     assert c.post("/api/update/check", headers=H).status_code == 200
     assert calls == 2
+
+
+def test_fresh_read_fetches_the_newest_release_when_the_saved_one_is_old(tmp_path, monkeypatch):
+    """The phone offered 0.1.29 from a day-old check while 0.1.30 was out, so updating took two installs. Opening the
+    update screen (and pressing Update) asks with fresh=1, which re-checks a saved result older than a few minutes."""
+    c = make(tmp_path)
+    payload = [valid_manifest("98.0.0", 980000)]
+    calls = 0
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(200, json=payload[0])
+
+    mock_http(monkeypatch, handler)
+    st = c.app.state.et_state
+    c.portal.call(updates.check_once, st.cfg, st.controller.store)
+    assert calls == 1
+    payload[0] = valid_manifest("99.0.0", 990000)                 # a newer release came out after that check
+    saved = st.controller.store.get(updates.LATEST_KEY)
+    st.controller.store.put(updates.LATEST_KEY, {**saved, "checked_at": saved["checked_at"] - 3600})
+
+    assert c.get("/api/update").json()["latest"] == "98.0.0"       # a plain read stays cheap: the saved result
+    g = c.get("/api/update?fresh=1").json()
+    assert calls == 2 and g["latest"] == "99.0.0" and g["version_code"] == 990000
+    assert g["android"]["minimal"]["url"].endswith("ember-tide-99.0.0-android-no-google.apk")
+
+    c.get("/api/update?fresh=1")                                    # just checked: no second fetch
+    assert calls == 2
+
+
+def test_fresh_read_rechecks_when_the_saved_release_is_older_than_this_server(tmp_path, monkeypatch):
+    """A saved check that says the latest is older than the server itself is out of date, however recent it is."""
+    c = make(tmp_path)
+    calls = 0
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(200, json=valid_manifest("99.0.0", 990000))
+
+    mock_http(monkeypatch, handler)
+    st = c.app.state.et_state
+    st.controller.store.put(updates.LATEST_KEY, {"checked_at": __import__("time").time(), "version": "0.0.1", "version_code": 1,
+                                                 "notes_url": None, "cert_sha256": None, "android": {}, "error": None})
+    g = c.get("/api/update?fresh=1").json()
+    assert calls == 1 and g["latest"] == "99.0.0"
+
+
+def test_fresh_read_never_fetches_when_checks_are_off(tmp_path, monkeypatch):
+    c = make(tmp_path, update_check=False)
+    mock_http(monkeypatch, lambda req: pytest.fail("no network when update checks are off"))
+    assert c.get("/api/update?fresh=1").status_code == 200
+
+
+def test_background_check_runs_every_few_hours():
+    assert updates.CHECK_INTERVAL_S <= 6 * 3600
+
+
+def test_a_plain_read_of_an_hour_old_check_refreshes_in_the_background(tmp_path, monkeypatch):
+    """Phone apps from before fresh=1 read /api/update plainly; an hour-old answer gets refreshed behind them."""
+    c = make(tmp_path)
+    payload = [valid_manifest("98.0.0", 980000)]
+    mock_http(monkeypatch, lambda req: httpx.Response(200, json=payload[0]))
+    st = c.app.state.et_state
+    c.portal.call(updates.check_once, st.cfg, st.controller.store)
+    payload[0] = valid_manifest("99.0.0", 990000)
+    saved = st.controller.store.get(updates.LATEST_KEY)
+    st.controller.store.put(updates.LATEST_KEY, {**saved, "checked_at": saved["checked_at"] - 2 * 3600})
+    assert c.get("/api/update").json()["latest"] == "98.0.0"      # this answer is the saved one…
+    for _ in range(50):                                             # …and the refresh lands right after
+        if c.get("/api/update").json()["latest"] == "99.0.0":
+            break
+        __import__("time").sleep(0.05)
+    assert c.get("/api/update").json()["latest"] == "99.0.0"

@@ -44,7 +44,7 @@ object WatchUpdate {
     fun checkStatus(ctx: Context): CheckResult {
         if (!WearApi.ready(ctx)) return CheckResult.Unavailable
         return try {
-            val raw = WearApi.call(ctx, "GET", "/api/update")
+            val raw = WearApi.call(ctx, "GET", "/api/update?fresh=1")   // fresh: the newest release, not the last scheduled check
             val code = getPackageInfo(ctx, 0).longVersionCode
             val offer = WatchLogic.offer(raw, code)
             when {

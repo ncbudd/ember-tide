@@ -39,7 +39,7 @@ export function AppVersion() {
   useEffect(() => {
     if (!isApp()) return;
     void appUpdateInfo().then(setAppInfo);
-    api.get<UpdateInfo>("/api/update").then(setUpdate).catch(() => {});
+    api.get<UpdateInfo>("/api/update?fresh=1").then(setUpdate).catch(() => {});   // fresh: the newest release, not the last scheduled check
   }, []);
 
   if (!appInfo) return null;
@@ -47,7 +47,7 @@ export function AppVersion() {
   const newer = !!(update?.latest && update.version_code != null && update.version_code > appInfo.versionCode && artifact);
   const upToDate = !!(update?.version_code != null && update.version_code <= appInfo.versionCode);
 
-  // the server checks GitHub once a day; this asks it to look now (at most once a minute)
+  // the server checks GitHub every few hours (and when this screen opens); this asks it to look now (at most once a minute)
   const checkNow = async () => {
     if (checking) return;
     setChecking(true);
@@ -67,7 +67,13 @@ export function AppVersion() {
     setPct(0);
     setErr(null);
     try {
-      await appUpdateInstall(artifact, p => setPct(p));
+      // ask again right before downloading, so a release that came out since the screen opened is the one installed
+      // (one update straight to the newest, never a stop at the one before)
+      const fresh = await api.get<UpdateInfo>("/api/update?fresh=1").catch(() => update);
+      if (fresh) setUpdate(fresh);
+      const target = fresh?.android?.[appInfo.flavor] ?? artifact;
+      if (fresh?.version_code != null && fresh.version_code <= appInfo.versionCode) return;   // nothing newer after all
+      await appUpdateInstall(target, p => setPct(p));
     } catch (e) {
       setErr((e as Error).message);
     } finally {

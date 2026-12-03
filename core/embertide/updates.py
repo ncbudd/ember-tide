@@ -1,4 +1,4 @@
-"""Daily release manifest check and update settings API."""
+"""Release manifest check (every few hours, and fresh when someone is about to update) and update settings API."""
 
 from __future__ import annotations
 
@@ -23,7 +23,12 @@ SETTINGS_KEY = "update_settings"
 LATEST_KEY = "update_latest"
 MAX_BODY_BYTES = 64 * 1024
 INITIAL_DELAY_S = 120
-CHECK_INTERVAL_S = 24 * 3600
+CHECK_INTERVAL_S = 6 * 3600
+# a read with fresh=1 (the update screens, and right before installing) re-checks a saved result older than this, so
+# the phone and watch always offer the newest release, not whatever the last scheduled check saw
+FRESH_MAX_AGE_S = 5 * 60
+FRESH_TIMEOUT_S = 10
+OLD_AFTER_S = 3600                                   # a plain read refreshes in the background past this
 CHECK_JITTER_S = 30 * 60
 MANUAL_COOLDOWN_S = 60
 VALID_FLAVORS = ("full", "minimal", "wear")
@@ -193,7 +198,7 @@ async def check_once(cfg: Config, store: Store) -> dict | None:
 
 
 async def update_loop(cfg: Config, store: Store) -> None:
-    """Background loop: check 120 s after startup, then roughly once a day."""
+    """Background loop: check 120 s after startup, then every few hours."""
     if cfg.demo:
         return
     try:
@@ -243,13 +248,42 @@ def build_view(cfg: Config, store: Store) -> dict:
     }
 
 
+def _stale(store: Store, max_age: float | None = None) -> bool:
+    """True when the saved check is old, or says the latest release is older than this server (so it predates it)."""
+    saved = store.get(LATEST_KEY)
+    saved = saved if isinstance(saved, dict) else {}
+    at = saved.get("checked_at")
+    if not isinstance(at, (int, float)) or time.time() - at > (FRESH_MAX_AGE_S if max_age is None else max_age):
+        return True
+    return newer(__version__, saved.get("version"))
+
+
 def build_update_router(state) -> APIRouter:
     r = APIRouter(prefix="/api/update")
     last_check: float | None = None
+    lock = asyncio.Lock()                                # several screens asking at once make one fetch
 
     @r.get("")
-    async def get_update():
-        return build_view(state.cfg, state.controller.store)
+    async def get_update(fresh: bool = False):
+        cfg, store = state.cfg, state.controller.store
+        if fresh and not cfg.demo and cfg.update_check and is_enabled(store) and _stale(store):
+            async with lock:
+                if _stale(store):                         # someone else may have just checked while we waited
+                    try:
+                        await asyncio.wait_for(check_once(cfg, store), FRESH_TIMEOUT_S)
+                    except asyncio.TimeoutError:
+                        pass                              # slow network: answer with what we have
+        elif not fresh and not cfg.demo and cfg.update_check and is_enabled(store) and _stale(store, OLD_AFTER_S) and not lock.locked():
+            # an older app asks without fresh=1: refresh in the background, so its next look shows the newest release
+            async def refresh():
+                async with lock:
+                    if _stale(store, OLD_AFTER_S):
+                        try:
+                            await check_once(cfg, store)
+                        except Exception:  # noqa: BLE001
+                            log.exception("update check failed")
+            asyncio.get_running_loop().create_task(refresh())
+        return build_view(cfg, store)
 
     @r.put("/settings")
     async def put_settings(b: UpdateSettingsBody):
