@@ -168,3 +168,5 @@
 .app.tab.compact > .screen.tn, .app.tab.compact > .screen.fill { padding-bottom: calc(var(--hint-h) + 6px); }
 .app.compact .hero .next { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (min-height: 700px) { .app.compact .hero .next { font-size: 13.5px; } }
+/* the flash buttons' second line ("Cool down fast") is left out here: the compact layout keeps every control on one screen */
+.app.compact .fl-txt small { display: none; }

@@ -73,6 +73,7 @@ function CareCard({ t, owner }: { t: CareTask; owner: boolean }) {
   const { done, later, run } = useCareActions();
   const [days, setDays] = useState(String(t.interval_days ?? ""));
   const [when, setWhen] = useState(t.last_done ?? "");
+  const [confirmRm, setConfirmRm] = useState(false);
   useEffect(() => { setDays(String(t.interval_days ?? "")); }, [t.interval_days]);
   useEffect(() => { setWhen(t.last_done ?? ""); }, [t.last_done]);
   const scheduled = t.trigger === "interval";
@@ -116,7 +117,17 @@ function CareCard({ t, owner }: { t: CareTask; owner: boolean }) {
           <input type="checkbox" className="toggle" checked={t.enabled} aria-label={`Remind me about ${t.title}`}
             onChange={e => put({ enabled: e.target.checked }, e.target.checked ? "Turned on." : "Turned off.")} />
         </label>
-        {t.custom && <button className="btn" onClick={() => { if (window.confirm(`Remove “${t.title}” from the list?`)) void run(() => api.del(`/api/care/${t.id}`), "Removed."); }}>Remove this job</button>}
+        {t.custom && (confirmRm ? (
+          <div role="alertdialog" aria-label={`Remove ${t.title}`} style={{ display: "grid", gap: 8, paddingTop: 4 }}>
+            <span style={{ fontSize: 14 }}>Remove “{t.title}” from the list?</span>
+            <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
+              <button type="button" className="btn" onClick={() => setConfirmRm(false)}>Cancel</button>
+              <button type="button" className="btn pri" onClick={() => { setConfirmRm(false); void run(() => api.del(`/api/care/${t.id}`), "Removed."); }}>Remove it</button>
+            </div>
+          </div>
+        ) : (
+          <button type="button" className="btn" onClick={() => setConfirmRm(true)}>Remove this job</button>
+        ))}
       </div>}
     </div>
   );

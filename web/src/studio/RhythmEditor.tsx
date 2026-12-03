@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { useApp } from "../ctx";
 import { useOwnPerson } from "../auth";
-import { cToF, fToC, nightsText, personaColor, stepC, temp } from "../format";
+import { cToF, fToC, hm12, nightsText, personaColor, stepC, temp } from "../format";
 import type { Phase, Rhythm } from "../types";
 import Tip from "../components/Tip";
 import SettingLink from "../settings/SettingLink";
@@ -10,7 +10,7 @@ import SettingLink from "../settings/SettingLink";
 // minutes on a nominal night: 12:00 → 0 … 11:59 next morning → 1439; evening times keep their clock minutes
 const hmToM = (hm: string) => { const [h, m] = hm.split(":").map(Number); return (h < 12 ? h + 24 : h) * 60 + m; };
 const mToHm = (m: number) => { const t = ((Math.round(m) % 1440) + 1440) % 1440; return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; };
-const fmtM = (m: number) => { const t = ((Math.round(m) % 1440) + 1440) % 1440, h = Math.floor(t / 60), mm = t % 60; return `${h % 12 || 12}:${String(mm).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
+const fmtM = (m: number) => hm12(mToHm(m));
 
 function startMin(p: Phase, bed: number, wake: number): number {
   const a = p.start;
@@ -31,6 +31,8 @@ export default function RhythmEditor() {
   const mine = useOwnPerson();
   const [pid, setPid] = useState<string | null>(null);
   const [rhythms, setRhythms] = useState<Rhythm[] | null>(null);
+  const [loadErr, setLoadErr] = useState(false);
+  const [reload, setReload] = useState(0);
   const [draft, setDraft] = useState<Rhythm | null>(null);
   type Drag = { i: number; x0: number; y0: number; c0: number; off0: number; time0: string | null };
   const [drag, setDragState] = useState<Drag | null>(null);
@@ -46,18 +48,53 @@ export default function RhythmEditor() {
   useEffect(() => { if (!wrap.current) return; const ro = new ResizeObserver(() => setW(Math.max(560, wrap.current!.clientWidth))); ro.observe(wrap.current); return () => ro.disconnect(); }, [draft?.id]);
   useEffect(() => {
     if (!person) return;
-    api.get<Rhythm[]>(`/api/people/${person.id}/rhythms`).then(r => { setRhythms(r); const id = person.schedule?.rhythm_id ?? r[0].id; setDraft(structuredClone(r.find(x => x.id === id) ?? r[0])); });
+    let live = true;
+    setLoadErr(false);
+    api.get<Rhythm[]>(`/api/people/${person.id}/rhythms`).then(r => {
+      if (!live) return;
+      setRhythms(r);
+      const id = person.schedule?.rhythm_id ?? r[0]?.id;
+      const picked = r.find(x => x.id === id) ?? r[0] ?? null;
+      setDraft(picked ? structuredClone(picked) : null);
+    }).catch(() => { if (live) setLoadErr(true); });
     api.get<{ date: string; has_data: boolean; in_progress: boolean }[]>(`/api/people/${person.id}/nights?count=7`).then(async ns => {
+      if (!live) return;
       const n = ns.find(x => x.has_data && !x.in_progress);
       if (!n) { setLast(null); return; }
       const ex = await api.get<{ tz: string; series: { id: string; points: [number, number][] }[] }>(`/api/explore?person_id=${person.id}&date=${n.date}`);
+      if (!live) return;
       const meas = ex.series.find(s => s.id === "measured")?.points ?? [];
       const toM = (t: number) => { const d = new Date(t * 1000); const parts = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "numeric", hour12: false, timeZone: ex.tz }).formatToParts(d);
         const h = Number(parts.find(p => p.type === "hour")?.value ?? 0) % 24, m = Number(parts.find(p => p.type === "minute")?.value ?? 0); return (h < 12 ? h + 24 : h) * 60 + m; };
       setLast({ date: n.date, pts: meas.map(([t, c]) => [toM(t), c] as [number, number]) });
-    }).catch(() => setLast(null));
-  }, [person?.id]);
-  if (!snap || !person || !rhythms || !draft) return null;
+    }).catch(() => { if (live) setLast(null); });
+    return () => { live = false; };
+  }, [person?.id, reload]);
+  if (!snap || !person) return null;
+  if (loadErr) return (
+    <>
+      <div><div className="k">Configure</div><h1 style={{ fontSize: 32 }}>Rhythm editor</h1></div>
+      <div className="box"><span className="mute">Couldn't load your rhythm right now.</span>
+        <div><button type="button" className="pill" onClick={() => setReload(n => n + 1)}>Try again</button></div></div>
+    </>
+  );
+  if (!rhythms) return (
+    <>
+      <div><div className="k">Configure</div><h1 style={{ fontSize: 32 }}>Rhythm editor</h1></div>
+      <div className="box"><span className="mute">Loading your rhythm…</span></div>
+    </>
+  );
+  if (!draft) return (
+    <>
+      <div className="row" style={{ flexWrap: "wrap", alignItems: "flex-end" }}>
+        <div><div className="k">Configure</div><h1 style={{ fontSize: 32 }}>Rhythm editor</h1></div>
+        <div className="pills" style={{ alignItems: "center" }}>
+          {snap.people.map(p => <button key={p.id} className="pill" aria-pressed={p.id === person.id} onClick={() => { setPid(p.id); setRhythms(null); setDraft(null); setLoadErr(false); }}>{p.name}</button>)}
+        </div>
+      </div>
+      <div className="box"><span className="mute">No rhythm yet for {person.name}.</span></div>
+    </>
+  );
 
   const u = person.settings.units;
   const sch = draft.schedule;
@@ -174,7 +211,7 @@ export default function RhythmEditor() {
             {lastPath && <path d={lastPath} fill="none" stroke="var(--text)" strokeOpacity=".35" strokeWidth="1.2" />}
             <path d={areaD} fill="url(#re-area)" />
             <path d={pathD} fill="none" stroke={color} strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />
-            {ticks.map(m => <text key={m} x={X(m)} y={H - 6} fontSize="11" textAnchor="middle" fill="var(--faint)">{fmtM(m).replace(":00", "")}</text>)}
+            {ticks.map(m => <text key={m} x={X(m)} y={H - 6} fontSize="11" textAnchor="middle" fill="var(--faint)">{fmtM(m).replace(":00 ", " ")}</text>)}
             {/* handles */}
             {pts.map((p, i) => { const cx = X(p.m + p.ramp), cy = Y(p.c), active = drag?.i === i;
               return <g key={i} style={{ cursor: "grab" }} onPointerDown={e => { e.preventDefault(); const ph = draft.phases[i]; setDrag({ i, x0: e.clientX, y0: e.clientY, c0: ph.temp_c, off0: ph.start.offset_min, time0: ph.start.time });

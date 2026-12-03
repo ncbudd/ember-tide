@@ -62,6 +62,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
   const [until, setUntil] = useState<"next_phase" | "night">("next_phase");
   const [sheet, setSheet] = useState(false);
   const [guestSheet, setGuestSheet] = useState(false);
+  const [confirmEnd, setConfirmEnd] = useState(false);
   const { isOwner } = useAuth();
   const [onTemp, setOnTemp] = useState<number | null>(null);      // what "Turn on" will use; null = the fall-asleep temperature
   const [onLen, setOnLen] = useState<number | null>(60);
@@ -178,6 +179,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
   }, [simpleDefault, simple, night]);
   const isSimple = simple === true;
   useEffect(() => { setSimpleOn(isSimple); return () => setSimpleOn(false); }, [isSimple, setSimpleOn]);
+  useEffect(() => { setConfirmEnd(false); }, [sheet, view, acting]);
 
   if (!snap || !me) return null;
   const u = me.settings.units;
@@ -231,7 +233,9 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
   const canEnd = canAdjust && !!n.running && !n.skip;
   const morning = canEnd && (!!n.lie_in || n.phase_id === "wake");
   const endNight = () => {
-    if (window.confirm(`End the night now? ${target.id === me.id ? "Your" : `${target.name}'s`} side turns off.`)) { setSheet(false); void act(`${base}/tonight`, { action: "end" }); say(target.id === me.id ? "Night ended. Your side is off." : `Night ended. ${target.name}'s side is off.`); }
+    setConfirmEnd(false); setSheet(false);
+    void act(`${base}/tonight`, { action: "end" });
+    say(target.id === me.id ? "Night ended. Your side is off." : `Night ended. ${target.name}'s side is off.`);
   };
   const showTurnOn = idle && canAdjust;
   const turnOn = () => { setOnTemp(null); return act(`${base}/adjust`, onLen ? { temp_c: pendingT, minutes: onLen, until: "next_phase" } : { temp_c: pendingT, until: "next_phase" }); };
@@ -381,15 +385,25 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
             </div>
           )}
 
-          {morning && <div className="upcard"><button className="btn pri" disabled={!connected} onClick={endNight}>I'm up. End the night</button></div>}
+          {morning && (confirmEnd ? (
+            <div className="card" role="alertdialog" aria-label="End the night" style={{ gap: 10 }}>
+              <span style={{ fontSize: 15 }}>End the night now? <span className="mute" style={{ fontSize: 13.5 }}>{target.id === me.id ? "Your" : `${target.name}'s`} side turns off.</span></span>
+              <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
+                <button type="button" className="btn" onClick={() => setConfirmEnd(false)}>Cancel</button>
+                <button type="button" className="btn pri" disabled={!connected} onClick={endNight}>End the night</button>
+              </div>
+            </div>
+          ) : (
+            <div className="upcard"><button className="btn pri" disabled={!connected} onClick={() => setConfirmEnd(true)}>I'm up. End the night</button></div>
+          ))}
         </>
       )}
       <div className="dock">
         {/* right-handed: the temperature (used most) sits under the thumb on the right, flashes on the left */}
         <div className="dockctl">
           <div className="flashes">
-            <button className="hot" disabled={!canFlash || !connected} onClick={() => act(`${base}/flash`, { kind: "hot" })}><Icon name="snow" className="fl-ico" /> Hot flash</button>
-            <button className="cold" disabled={!canFlash || !connected} onClick={() => act(`${base}/flash`, { kind: "cold" })}><Icon name="sun" className="fl-ico" /> Cold flash</button>
+            <button className="hot" disabled={!canFlash || !connected} onClick={() => act(`${base}/flash`, { kind: "hot" })}><Icon name="snow" className="fl-ico" /><span className="fl-txt">Hot flash<small>Cool down fast</small></span></button>
+            <button className="cold" disabled={!canFlash || !connected} onClick={() => act(`${base}/flash`, { kind: "cold" })}><Icon name="sun" className="fl-ico" /><span className="fl-txt">Cold flash<small>Warm up fast</small></span></button>
           </div>
           <div className="steps">
             <button aria-label="Warmer" disabled={!connected || !canAdjust || (!showTurnOn && n.target_c == null && n.state !== "paused" && n.state !== "skipped")} onClick={() => nudge(1)}>+<small>Warmer</small></button>
@@ -416,7 +430,18 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
               <button key={k} className="chip" onClick={async () => { setSheet(false); try { await api.post(`/api/people/${me.id}/feel`, { feel: k }); say(k === "just_right" ? "Noted" : `Noted. ${k === "too_hot" ? "Cooler" : "Warmer"} is one tap away if you want it now.`); } catch { say("Couldn't save that"); } }}>{l}</button>)}</div>
           </div>}
           {canAdjust && n.override && <button className="item" onClick={() => run(`${base}/adjust/clear`)}>Undo the change<small>back to the rhythm</small></button>}
-          {canEnd && !morning && <button className="item" onClick={endNight}>I'm up. End the night<small>{whose} side turns off now</small></button>}
+          {canEnd && !morning && (confirmEnd ? (
+            <div role="alertdialog" aria-label="End the night" style={{ display: "grid", gap: 8, padding: "11px 2px", borderBottom: "1px solid var(--line)" }}>
+              <span style={{ fontSize: 15 }}>End the night now?</span>
+              <span className="mute" style={{ fontSize: 13 }}>{target.id === me.id ? "Your" : `${target.name}'s`} side turns off.</span>
+              <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
+                <button type="button" className="btn" onClick={() => setConfirmEnd(false)}>Cancel</button>
+                <button type="button" className="btn pri" disabled={!connected} onClick={endNight}>End the night</button>
+              </div>
+            </div>
+          ) : (
+            <button className="item" onClick={() => setConfirmEnd(true)}>I'm up. End the night<small>{whose} side turns off now</small></button>
+          ))}
           {canAdjust && !n.started && (n.state === "waiting" || n.state === "away") && <button className="item" onClick={() => run(`${base}/tonight`, { action: "start_now" })}>Start the night now<small>for reading in bed</small></button>}
           {!canAdjust && <p className="mute" style={{ fontSize: 13, padding: "8px 0" }}>{target.name} hasn't shared control of their side. They can change that in Settings → Sharing.</p>}
           {canAdjust && n.context?.early_start && target.schedule && target.schedule.wake > n.context.early_start - 2700 && (() => {

@@ -5,7 +5,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import Tip from "../components/Tip";
 import { useApp } from "../ctx";
-import { stepC, tempNum } from "../format";
+import { hm12, stepC, tempNum } from "../format";
 import type { Phase, Rhythm, Schedule } from "../types";
 
 
@@ -14,14 +14,10 @@ function shiftHM(hm: string, min: number): string {
   const t = ((h * 60 + m + min) % 1440 + 1440) % 1440;
   return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
 }
-function fmtHM(hm: string): string {
-  const [h, m] = hm.split(":").map(Number);
-  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
-}
 function startText(p: Phase): string {
   const a = p.start, off = Math.abs(a.offset_min);
   const rel = (what: string) => (a.offset_min === 0 ? `at ${what}` : `${off} min ${a.offset_min < 0 ? "before" : "after"} ${what}`);
-  if (a.kind === "clock") return `at ${fmtHM(a.time ?? "03:00")}`;
+  if (a.kind === "clock") return `at ${hm12(a.time ?? "03:00")}`;
   if (a.kind === "bedtime") return rel("bedtime");
   if (a.kind === "in_bed") return a.offset_min === 0 ? "when you get in bed" : rel("getting in bed");
   return rel("wake");
@@ -33,7 +29,7 @@ function TimeStep({ label, value, onChange, tip }: { label: string; value: strin
       <span>{label}{tip && <Tip text={tip} label={`About ${label.toLowerCase()}`} />}</span>
       <span className="stepper">
         <button aria-label={`${label} 15 minutes earlier`} onClick={() => onChange(shiftHM(value, -15))}>−</button>
-        <span className="v num">{fmtHM(value)}</span>
+        <span className="v num">{hm12(value)}</span>
         <button aria-label={`${label} 15 minutes later`} onClick={() => onChange(shiftHM(value, 15))}>+</button>
       </span>
     </div>
@@ -43,15 +39,43 @@ function TimeStep({ label, value, onChange, tip }: { label: string; value: strin
 export default function RhythmScreen() {
   const { me, snap, say } = useApp();
   const [rhythms, setRhythms] = useState<Rhythm[] | null>(null);
+  const [loadErr, setLoadErr] = useState(false);
+  const [reload, setReload] = useState(0);
   const [sel, setSel] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const timer = useRef<number>();
   useEffect(() => {
-    if (me) api.get<Rhythm[]>(`/api/people/${me.id}/rhythms`).then(r => { setRhythms(r); setSel(s => s ?? me.schedule?.rhythm_id ?? r[0]?.id); });
-  }, [me?.id]);
-  if (!me || !rhythms || !snap) return null;
+    if (!me) return;
+    let live = true;
+    setRhythms(null);
+    setLoadErr(false);
+    api.get<Rhythm[]>(`/api/people/${me.id}/rhythms`)
+      .then(r => { if (!live) return; setRhythms(r); setSel(s => (s && r.some(x => x.id === s) ? s : me.schedule?.rhythm_id ?? r[0]?.id ?? null)); })
+      .catch(() => { if (live) setLoadErr(true); });
+    return () => { live = false; };
+  }, [me?.id, reload]);
+  if (!me || !snap) return null;
+  if (loadErr) return (
+    <div className="screen">
+      <div><div className="k">Rhythm</div><h1 style={{ fontSize: 28 }}>Rhythm</h1></div>
+      <p className="mute">Couldn't load your rhythm right now.</p>
+      <div><button type="button" className="btn" onClick={() => setReload(n => n + 1)}>Try again</button></div>
+    </div>
+  );
+  if (!rhythms) return (
+    <div className="screen">
+      <div><div className="k">Rhythm</div><h1 style={{ fontSize: 28 }}>Rhythm</h1></div>
+      <p className="mute">Loading your rhythm…</p>
+    </div>
+  );
   const u = me.settings.units;
   const r = rhythms.find(x => x.id === sel) ?? rhythms[0];
+  if (!r) return (
+    <div className="screen">
+      <div><div className="k">Rhythm</div><h1 style={{ fontSize: 28 }}>Rhythm</h1></div>
+      <p className="mute">No rhythm yet. Run first-time setup again from Settings, or make one in Studio's Rhythm editor.</p>
+    </div>
+  );
   const tonight = me.schedule?.rhythm_id === r.id;
 
   // edits apply locally at once and save after a short pause, so rapid taps don't spam the server

@@ -8,13 +8,14 @@
   --pc-teal:#5fb8b0; --pc-orange:#ee8a55; --pc-blue:#79aee8; --pc-violet:#ae9af0; --pc-rose:#ec8fae; --pc-green:#93c47e; --pc-gold:#e0b45c;
   --cool:#5fb8b0; --warm:#ee8a55; --acc:#5fb8b0;
   --good:#8fbf9a; --warn:#e0b45c; --bad:#d9705f;
+  --stage-awake:#e3b37a; --stage-rem:#a08be2; --stage-light:#7fb6cc; --stage-deep:#3f6fb5;
   --line:rgba(242,234,223,.08); --line2:rgba(242,234,223,.16);
   --brand:"Bricolage Grotesque",system-ui,sans-serif;
   --body:"Figtree",system-ui,-apple-system,"Segoe UI",sans-serif;
   --r-lg:22px; --r-md:16px;
   color-scheme:dark;
 }
-.light{--pc-teal:#176963;--pc-orange:#9c4517;--pc-blue:#1e5794;--pc-violet:#5a4398;--pc-rose:#9a2c52;--pc-green:#386629;--pc-gold:#76540c;--bg:#f3ece3;--surf:#ebe3d8;--raise:#e1d7ca;--edge:#cdbfae;--text:#16141c;--mute:#403c49;--faint:#534e5b;--line:rgba(31,29,39,.12);--line2:rgba(31,29,39,.24);--p1:#176963;--cool:#176963;--acc:#176963;--p2:#9c4517;--warm:#9c4517;--good:#316b40;--warn:#7a580d;--bad:#a03b28;color-scheme:light}
+.light{--pc-teal:#176963;--pc-orange:#9c4517;--pc-blue:#1e5794;--pc-violet:#5a4398;--pc-rose:#9a2c52;--pc-green:#386629;--pc-gold:#76540c;--bg:#f3ece3;--surf:#ebe3d8;--raise:#e1d7ca;--edge:#cdbfae;--text:#16141c;--mute:#403c49;--faint:#534e5b;--line:rgba(31,29,39,.12);--line2:rgba(31,29,39,.24);--p1:#176963;--cool:#176963;--acc:#176963;--p2:#9c4517;--warm:#9c4517;--good:#316b40;--warn:#7a580d;--bad:#a03b28;--stage-awake:#7c4b0e;--stage-rem:#5a4398;--stage-light:#195b73;--stage-deep:#1d4b8c;color-scheme:light}
 /* light: the thin display weight washes out on cream, so it gets a little more body */
 .light .big,.light .deg{font-weight:300}
 /* light: text a touch heavier and a half-step larger, so it reads as easily as the dark theme */
@@ -43,11 +44,14 @@
 .dockctl .flashes .cold{border-color:color-mix(in srgb,var(--warm) 45%,transparent);background:color-mix(in srgb,var(--warm) 10%,var(--surf));color:var(--warm)}
 .dockctl .steps button{display:grid;place-content:center;justify-items:center;font-size:26px;font-weight:300;line-height:1}
 .dockctl .steps small{font-size:11px;color:var(--mute);margin-top:3px;font-weight:450}
+.fl-txt{display:grid;justify-items:start;line-height:1.15;text-align:left}
+.fl-txt small{font-size:12px;color:var(--mute);font-weight:450;margin-top:2px}
+.dockctl .fl-txt small{font-size:11px}
 .dockctl button:disabled{opacity:.35;cursor:default}
 /* Simple screen: true black for OLED, softer text so nothing glows */
 .amoled{--bg:#000;--surf:#0b0b0c;--raise:#141416;--edge:#1c1c1f;--text:#e6ded2;--mute:#8e8790;--faint:#8d8590;--line:rgba(230,222,210,.07);--line2:rgba(230,222,210,.14);color-scheme:dark}
 /* optional red tint on the black Simple screen */
-.night{--pc-teal:#b9584c;--pc-orange:#b9584c;--pc-blue:#b9584c;--pc-violet:#b9584c;--pc-rose:#b9584c;--pc-green:#b9584c;--pc-gold:#b9584c;--bg:#000;--surf:#0f0806;--raise:#170c09;--edge:#22110d;--text:#b9584c;--mute:#7a3b31;--faint:#4d2620;--p1:#b9584c;--p2:#9c4a3f;--cool:#c4685b;--warm:#a5544a;--acc:#c4685b;--line:rgba(185,88,76,.12);--line2:rgba(185,88,76,.24);--good:#8a4a3f;color-scheme:dark}
+.night{--pc-teal:#b9584c;--pc-orange:#b9584c;--pc-blue:#b9584c;--pc-violet:#b9584c;--pc-rose:#b9584c;--pc-green:#b9584c;--pc-gold:#b9584c;--bg:#000;--surf:#0f0806;--raise:#170c09;--edge:#22110d;--text:#b9584c;--mute:#a65548;--faint:#8f473d;--p1:#b9584c;--p2:#9c4a3f;--cool:#c4685b;--warm:#a5544a;--acc:#c4685b;--line:rgba(185,88,76,.12);--line2:rgba(185,88,76,.24);--good:#8a4a3f;color-scheme:dark}
 
 *{box-sizing:border-box}
 html,body,#root{height:100%}
@@ -69,7 +73,7 @@ a{color:var(--acc)}
 .screen{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:14px;padding:max(14px,env(safe-area-inset-top)) 20px 18px}
 .screen.fill{overflow-x:hidden;overflow-y:auto}   /* only scrolls on screens too small for two plan rows */
 .tabs{display:flex;justify-content:space-around;border-top:1px solid var(--line);padding:8px 8px max(10px,env(safe-area-inset-bottom));background:var(--bg);font-size:11.5px;flex:none}
-.tabs a{display:grid;justify-items:center;gap:5px;color:var(--faint);text-decoration:none;min-width:64px;padding-top:2px}
+.tabs a{display:grid;justify-items:center;align-content:center;gap:5px;color:var(--faint);text-decoration:none;min-width:64px;min-height:44px;padding-top:2px}
 /* each tab has a light, empty pill that fills in when it's the one you're on: it reads as a choice, not a caption */
 .tabs a::before{content:"";width:22px;height:4px;border-radius:2px;background:transparent;border:1px solid var(--line2);box-sizing:border-box;transition:background .2s,border-color .2s}
 .tabs a.active{color:var(--text)}
@@ -79,7 +83,7 @@ a{color:var(--acc)}
   body:has(.app){background:radial-gradient(120% 90% at 50% 0%,#221d26 0%,#0b0a0d 70%)}
   body:has(.app.light){background:radial-gradient(120% 90% at 50% 0%,#fbf6ef 0%,#d9cfc2 75%)}
   .app{width:420px;height:min(900px,calc(100dvh - 48px));margin:24px auto;border-radius:38px;border:1px solid var(--edge);box-shadow:0 0 0 8px #070608,0 40px 90px rgba(0,0,0,.55)}
-  .desk-note{position:fixed;left:24px;bottom:20px;font-size:12px;color:#6f6772;max-width:260px}
+  .desk-note{position:fixed;left:24px;bottom:20px;font-size:12px;color:var(--mute);max-width:260px}
 }
 @media (max-width:759px){.desk-note{display:none}}
 
@@ -152,7 +156,7 @@ a{color:var(--acc)}
 
 /* sheet */
 .scrim{position:absolute;inset:0;background:rgba(0,0,0,.45);z-index:20;transition:opacity .16s}
-.sheet{position:absolute;left:0;right:0;bottom:0;z-index:21;background:var(--raise);border-radius:26px 26px 0 0;padding:10px 20px max(20px,env(safe-area-inset-bottom));display:grid;gap:6px;box-shadow:0 -20px 40px rgba(0,0,0,.4)}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:21;background:var(--raise);border-radius:26px 26px 0 0;padding:10px 20px max(20px,env(safe-area-inset-bottom));display:grid;gap:6px;box-shadow:0 -20px 40px rgba(0,0,0,.4);transition:transform .16s ease-out}
 .sheet::before{content:"";width:40px;height:4px;border-radius:2px;background:var(--line2);justify-self:center;margin-bottom:6px}
 /* never taller than the screen: it scrolls inside, and the handle (sticky at the top) is what drags it closed */
 .sheet{max-height:calc(100% - max(24px,env(safe-area-inset-top)));overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
@@ -218,6 +222,7 @@ select,input[type=text],input[type=password],input[type=search],input[type=numbe
 .simple .steps{display:grid;gap:12px}
 .simple .steps button{width:88px;height:76px;border-radius:var(--r-lg);border:1px solid var(--line2);background:var(--surf);font-size:34px;font-weight:300;cursor:pointer}
 .simple .foot{display:flex;justify-content:center;gap:20px;flex-wrap:wrap}
+.app:not(.compact) .simple .foot .link{min-height:44px;display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
 
 /* ---------- sleep ---------- */
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
@@ -277,6 +282,7 @@ table.t{width:100%;border-collapse:collapse;font-size:13px}
 table.t th,table.t td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle;font-variant-numeric:tabular-nums}
 table.t th{color:var(--mute);font-weight:500;font-size:11px;letter-spacing:.05em;text-transform:uppercase}
 .code{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:12.5px;background:color-mix(in srgb,var(--bg) 60%,#000);border-radius:10px;padding:12px;display:grid;gap:3px;color:var(--mute);max-height:260px;overflow:auto}
+.light .code{background:var(--raise);color:var(--text)}
 .studio .toast{position:fixed}
 @media (max-width:900px){.studio{grid-template-columns:1fr}.grid2,.grid3{grid-template-columns:1fr}
   /* Studio nav on narrow screens: one scrollable row of tabs pinned to the top, no section headings */
@@ -286,6 +292,7 @@ table.t th{color:var(--mute);font-weight:500;font-size:11px;letter-spacing:.05em
   .snav .navh,.snav .foot{display:none}
   .snav .brand{font-size:17px;margin:0 8px 0 4px;flex:none}
   .snav a,.snav .link{flex:none;white-space:nowrap;margin:0!important;padding:10px 12px}
+  .snav .snav-phone{order:-1}
   .smain{padding:18px 16px 60px}}
 
 /* ---------- sign-in ---------- */
@@ -1321,7 +1328,7 @@ button.bedpick-half:focus-visible,.bedpick-whole:focus-visible{outline:2px solid
 .simple .dial .s small{display:block;font-size:12.5px;color:var(--mute);opacity:.85;margin-top:2px}
 
 /* every control on the phone gets at least a 44 px target (Studio and the compact keyboard layout keep their density) */
-.app:not(.compact) .seg button{min-height:40px}
+.app:not(.compact) .seg button{min-height:44px}
 .app:not(.compact) .card .seg button,.app:not(.compact) .sheet .seg button{min-height:44px}
 .app:not(.compact) .pill,.app:not(.compact) .btn{min-height:44px}
 .app:not(.compact) .pill{display:inline-flex;align-items:center;justify-content:center}
@@ -1347,7 +1354,7 @@ button.bedpick-half:focus-visible,.bedpick-whole:focus-visible{outline:2px solid
 .toast{transition:opacity .2s ease,transform .2s ease;box-shadow:0 10px 24px rgba(0,0,0,.3)}
 .toast:empty{transform:translate(-50%,6px)}
 .light .toast{box-shadow:0 8px 20px rgba(40,30,20,.16)}
-@media (prefers-reduced-motion:reduce){.sheet,.scrim{animation:none}.toast{transition:none}}
+@media (prefers-reduced-motion:reduce){.sheet,.scrim{animation:none;transition:none}.toast,.toggle::after,.tabs a::before{transition:none}}
 
 /* a soft fade where a list scrolls (the plan list on Tonight), so it reads as "more below" */
 .plan{mask-image:linear-gradient(to bottom,#000 calc(100% - 12px),transparent);-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 12px),transparent)}
@@ -1361,7 +1368,7 @@ button.bedpick-half:focus-visible,.bedpick-whole:focus-visible{outline:2px solid
 
 /* Sleep: numbers stay on one line; two columns on a narrow phone so "6 h 26 min" fits */
 .stat .v{white-space:nowrap;font-size:22px}
-@media (max-width:400px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:480px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .sleep-story{font-size:15.5px;line-height:1.5;margin:0}
 .sleep-story .mute{font-size:14px}
 .chartlegend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--mute)}
@@ -1426,6 +1433,8 @@ button.bedpick-half:focus-visible,.bedpick-whole:focus-visible{outline:2px solid
 /* Sleep: Night / Review / History sections */
 .sleep-tabs{margin:2px 0 10px}
 .sleep-tabs button{min-height:40px;font-size:14px}
+.app:not(.compact) .sleep-tabs button{min-height:44px}
+.app:not(.compact) .shist .chips .chip{min-height:44px;padding:8px 14px;font-size:14px}
 .sleep-tabs button[aria-selected="true"]{background:var(--raise);color:var(--text)}
 .srev,.shist{display:grid;gap:10px}
 .srev-text{margin:0;font-size:14.5px;line-height:1.5;white-space:pre-wrap}

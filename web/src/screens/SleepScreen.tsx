@@ -7,7 +7,7 @@ import RingCard, { type Ring } from "../components/RingCard";
 import NapsCard, { type Nap } from "../components/NapsCard";
 import PetQuestion from "../components/PetQuestion";
 import SleepHistory from "../components/SleepHistory";
-import SleepStageBar, { STAGE_COLORS as STAGE_COLOR, STAGE_ORDER, stageLabel, stageTotal, type StageTotals } from "../components/SleepStageBar";
+import SleepStageBar, { STAGE_COLORS as STAGE_COLOR, STAGE_ORDER, STAGE_TEXT_COLORS, stageLabel, stageTotal, type StageTotals } from "../components/SleepStageBar";
 import SleepReview from "../components/SleepReview";
 import Tip from "../components/Tip";
 import { useApp } from "../ctx";
@@ -42,7 +42,7 @@ function Hypnogram({ src, tz }: { src: StageSrc; tz: string }) {
   return (
     <div ref={sc.ref} style={{ position: "relative" }} {...sc.handlers}>
     {sc.st && <div className="scrubtip" style={{ left: sc.tipLeft(sc.st.px), top: sc.st.mouse ? 4 : -48 }}>
-      <div className="row"><b>{clock(sc.st.t, tz)}</b><span style={{ color: cur ? STAGE_COLOR[cur.stage] : undefined }}>{cur ? (cur.stage === "rem" ? "REM" : cur.stage[0].toUpperCase() + cur.stage.slice(1)) : "no data"}</span></div>
+      <div className="row"><b>{clock(sc.st.t, tz)}</b><span style={{ color: cur ? STAGE_TEXT_COLORS[cur.stage] : undefined }}>{cur ? (cur.stage === "rem" ? "REM" : cur.stage[0].toUpperCase() + cur.stage.slice(1)) : "no data"}</span></div>
       {cur && <span className="mute">{clock(cur.start, tz)} – {clock(cur.end, tz)}</span>}</div>}
     <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", touchAction: "pan-y" }} role="img" aria-label="Sleep stages through the night. Slide along it to see each stage.">
       {STAGE_ROWS.map((r, i) => <line key={r} x1="0" x2={W} y1={i * rowH + rowH / 2} y2={i * rowH + rowH / 2} stroke="var(--line)" />)}
@@ -65,7 +65,7 @@ const hShort = (m: number | undefined | null) => {
 function story(n: Night, tz: string): string {
   const parts: string[] = [];
   const range = `${clock(n.in_bed_at, tz)}${!n.in_progress && n.out_at ? ` to ${clock(n.out_at, tz)}` : ""}`;
-  parts.push(n.in_progress ? `In bed since ${range} (${hm(n.in_bed_min)} so far).` : `In bed ${range}, ${hm(n.in_bed_min)} in all.`);
+  parts.push(n.in_progress ? (n.in_bed_at ? `In bed since ${range} (${hm(n.in_bed_min)} so far).` : "Not in bed yet tonight.") : `In bed ${range}, ${hm(n.in_bed_min)} in all.`);
   const s: string[] = [];
   if (n.settled_min != null && n.settled_min > 0) s.push(`asleep about ${hm(n.settled_min)}`);
   if (n.time_to_settle_min != null) s.push(n.time_to_settle_min <= 10 ? "drifted off quickly" : `took about ${hm(n.time_to_settle_min)} to drift off`);
@@ -206,10 +206,24 @@ export default function SleepScreen() {
   const [pets, setPets] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => { api.get<{ pets: { id: string; name: string }[] }>("/api/pets").then(r => setPets(r.pets)).catch(() => setPets([])); }, []);
   // before tonight has anything, open on last night
-  useEffect(() => { if (me) api.get<Night[]>(`/api/people/${me.id}/nights?count=7`).then(n => { setNights(n); setDate(d => d ?? (n[0]?.has_data || !n[1]?.has_data ? n[0]?.date : n[1].date) ?? null); }).catch(() => {}); }, [me?.id, liveTick]);
+  const [nightsErr, setNightsErr] = useState(false);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    if (!me) return;
+    setNightsErr(false);
+    api.get<Night[]>(`/api/people/${me.id}/nights?count=7`)
+      .then(n => { setNights(n); setNightsErr(false); setDate(d => d ?? (n[0]?.has_data || !n[1]?.has_data ? n[0]?.date : n[1].date) ?? null); })
+      .catch(() => setNightsErr(true));
+  }, [me?.id, liveTick, retry]);
   const [nightErr, setNightErr] = useState(false);
-  useEffect(() => { if (me && date) api.get<Night>(`/api/people/${me.id}/night?date=${date}`).then(x => { setNight(x); setNightErr(false); }).catch(() => { setNight(x => (x && x.date === date ? x : null)); setNightErr(true); }); }, [me?.id, date, liveTick]);
-  useEffect(() => { if (me && date) api.get<StageSrc[]>(`/api/people/${me.id}/stages?date=${date}`).then(setAllStages).catch(() => setAllStages([])); }, [me?.id, date, liveTick]);
+  useEffect(() => {
+    if (!me || !date) return;
+    setNightErr(false);
+    api.get<Night>(`/api/people/${me.id}/night?date=${date}`)
+      .then(x => { setNight(x); setNightErr(false); })
+      .catch(() => { setNight(x => (x && x.date === date ? x : null)); setNightErr(true); });
+  }, [me?.id, date, liveTick, retry]);
+  useEffect(() => { if (me && date) api.get<StageSrc[]>(`/api/people/${me.id}/stages?date=${date}`).then(setAllStages).catch(() => setAllStages([])); }, [me?.id, date, liveTick, retry]);
   if (!me || !snap) return null;
   const u = me.settings.units;
   const n = night;
@@ -276,7 +290,23 @@ export default function SleepScreen() {
           </div>}
         </>;
       })()}
-      {!n ? <p className="mute">{nightErr ? "Couldn't load this night. It tries again every couple of minutes, or reopen Sleep." : "Loading…"}</p> : n.away ? (
+      {!n ? (
+        nightsErr && !nights ? (
+          <div style={{ display: "grid", gap: 10, justifyItems: "start" }}>
+            <p className="mute">Couldn't load your nights right now.</p>
+            <button type="button" className="btn" onClick={() => setRetry(r => r + 1)}>Try again</button>
+          </div>
+        ) : nightErr ? (
+          <div style={{ display: "grid", gap: 10, justifyItems: "start" }}>
+            <p className="mute">Couldn't load this night right now.</p>
+            <button type="button" className="btn" onClick={() => setRetry(r => r + 1)}>Try again</button>
+          </div>
+        ) : nights && nights.length === 0 ? (
+          <p className="mute">No nights recorded yet.</p>
+        ) : (
+          <p className="mute">Loading…</p>
+        )
+      ) : n.away ? (
         <div className="card"><p>You were away.</p><p className="mute" style={{ fontSize: 13 }}>Nothing is shown for this night because you weren't in bed.</p></div>
       ) : !n.has_data ? (
         n.in_progress
@@ -294,7 +324,16 @@ export default function SleepScreen() {
           <div className="stat"><span className="v">{n.br_avg ?? "—"}</span><span className="l">breaths a minute</span></div>
           <div className="stat"><span className="v">{n.tracking_c != null ? `±${(u === "F" ? n.tracking_c * 1.8 : n.tracking_c).toFixed(1)}°` : "—"}</span><span className="l">bed vs plan, average gap</span></div>
         </div>
-        {allStages.length > 0 && (() => { const src = allStages.find(x => x.id === stageSrc) ?? allStages.find(x => x.id === n.stages?.id) ?? allStages.find(x => x.kind !== "summary") ?? allStages[0]; const t = src.totals; const tot = Object.values(t).reduce((p, q) => p + q, 0) || 1;
+        {allStages.length > 0 && (() => {
+          const seen = new Set<string>();
+          const uniqueStages = allStages.filter(x => {
+            const k = (x.kind === "estimate" ? "bed estimate" : x.label.split(" · ")[0]).trim().toLowerCase();
+            if (seen.has(k)) return false;
+            seen.add(k);
+            return true;
+          });
+          const src = uniqueStages.find(x => x.id === stageSrc) ?? uniqueStages.find(x => x.id === n.stages?.id) ?? uniqueStages.find(x => x.kind !== "summary") ?? uniqueStages[0];
+          const t = src.totals; const tot = Object.values(t).reduce((p, q) => p + q, 0) || 1;
           return <Fold id="sleep.stages" title="Sleep stages" defaultOpen
             summary={`deep ${hm(t.deep ?? 0)} · REM ${hm(t.rem ?? 0)}`}><div className="card">
             {src.kind === "estimate" && <span className="faint" style={{ fontSize: 12 }}>Estimated from the bed<Tip label="About stage sources" text="Your watch or ring's own sleep stages take this place once they arrive (Settings → Watch or ring shows each night). You can switch between sources." /></span>}
@@ -303,8 +342,8 @@ export default function SleepScreen() {
             <div style={{ display: "flex", height: 8, borderRadius: 4, overflow: "hidden" }}>{["deep", "light", "rem", "awake"].map(k => <span key={k} style={{ width: `${(t[k] ?? 0) / tot * 100}%`, background: STAGE_COLOR[k] }} />)}</div>
             <div className="stagekey">{["deep", "light", "rem", "awake"].map(k => <span key={k}><i style={{ background: STAGE_COLOR[k] }} />{k === "rem" ? "REM" : k[0].toUpperCase() + k.slice(1)}<b>{hm(t[k] ?? 0)}</b></span>)}</div>
             {src.kind !== "summary" && <Hypnogram src={src} tz={snap.tz} />}
-            {allStages.length > 1 && <div className="chips">{allStages.map(x => <button key={x.id} className="chip" aria-pressed={x.id === src.id} onClick={() => setStageSrc(x.id)}>{x.kind === "estimate" ? "Bed estimate" : x.label.split(" · ")[0]}</button>)}</div>}
-            <span className="faint" style={{ fontSize: 11.5 }}>From {src.label}{src.agree_with_first != null ? ` · agrees ${Math.round(src.agree_with_first * 100)}% with ${allStages[0].label.split(" · ")[0]}` : ""}</span>
+            {uniqueStages.length > 1 && <div className="chips">{uniqueStages.map(x => <button key={x.id} className="chip" aria-pressed={x.id === src.id} onClick={() => setStageSrc(x.id)}>{x.kind === "estimate" ? "Bed estimate" : x.label.split(" · ")[0]}</button>)}</div>}
+            <span className="faint" style={{ fontSize: 11.5 }}>From {src.label}{src.agree_with_first != null ? ` · agrees ${Math.round(src.agree_with_first * 100)}% with ${uniqueStages[0].label.split(" · ")[0]}` : ""}</span>
           </div></Fold>; })()}
         {(n.series?.length ?? 0) >= 3 && <div className="card"><NightChart n={n} units={u} tz={snap.tz} />
           <div className="chartlegend"><span style={{ color: "var(--acc)" }}><i />plan</span><span><i style={{ opacity: .45 }} />bed</span>{n.series!.some(p => p.hr != null) && <span style={{ color: "var(--warm)" }}><i />heart rate</span>}<span><i className="lg-in" />in bed</span></div></div>}

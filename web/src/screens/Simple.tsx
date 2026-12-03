@@ -75,8 +75,8 @@ export default function Simple({ person, partner, onExit, night }: { person: Per
             <button onClick={() => act(`${base}/flash/extend`)}>+{extra} min</button>
             <button onClick={() => act(`${base}/flash/stop`)}>Stop</button>
           </> : <>
-            <button className="hot" onClick={() => act(`${base}/flash`, { kind: "hot" })}><Icon name="snow" className="fl-ico" /> Hot flash</button>
-            <button className="cold" onClick={() => act(`${base}/flash`, { kind: "cold" })}><Icon name="sun" className="fl-ico" /> Cold flash</button>
+            <button className="hot" onClick={() => act(`${base}/flash`, { kind: "hot" })}><Icon name="snow" className="fl-ico" /><span className="fl-txt">Hot flash<small>Cool down fast</small></span></button>
+            <button className="cold" onClick={() => act(`${base}/flash`, { kind: "cold" })}><Icon name="sun" className="fl-ico" /><span className="fl-txt">Cold flash<small>Warm up fast</small></span></button>
           </>}
         </div>
         <div className="steps">
@@ -90,7 +90,7 @@ export default function Simple({ person, partner, onExit, night }: { person: Per
           : n.skip ? <button className="link" onClick={() => act(`${base}/tonight`, { action: "resume" })}>Turn my side back on</button>
           : <button className="link" onClick={() => act(`${base}/tonight`, { action: "skip" })}>Off tonight</button>}
         {n.override && <button className="link" onClick={() => act(`${base}/adjust/clear`)}>Undo change</button>}
-        <button className="link" onClick={onExit}>{night ? "Full app" : "Show chart"}</button>
+        <button className="link" onClick={onExit}>{night ? "Exit night screen" : "Show chart"}</button>
       </div>
     </div>
   );

@@ -31,12 +31,23 @@ export default function SleepReview({ pid, date, label, older, newer, onDate, un
   units: "F" | "C"; say: (m: string) => void;
 }) {
   const [page, setPage] = useState<Page | null>(null);
+  const [loadErr, setLoadErr] = useState(false);
   const [why, setWhy] = useState(false);
   const [done, setDone] = useState<Record<string, string>>({});
-  const load = () => api.get<Page>(`/api/people/${pid}/review${date ? `?date=${date}` : ""}`).then(setPage).catch(() => { /* offline: keep what's shown */ });
+  const load = () => {
+    setLoadErr(false);
+    return api.get<Page>(`/api/people/${pid}/review${date ? `?date=${date}` : ""}`)
+      .then(p => { setPage(p); setLoadErr(false); })
+      .catch(() => setLoadErr(true));
+  };
   useEffect(() => { setDone({}); void load(); }, [pid, date]);
   useVisibleInterval(load, page?.reviewing ? 30_000 : null, [pid, date]);
-  if (!page) return <p className="mute">Loading…</p>;
+  if (!page || (loadErr && !!date && page.date !== date)) return loadErr ? (
+    <div style={{ display: "grid", gap: 10, justifyItems: "start" }}>
+      <p className="mute">Couldn't load your nights right now.</p>
+      <button type="button" className="btn" onClick={() => void load()}>Try again</button>
+    </div>
+  ) : <p className="mute">Loading…</p>;
   const feel = async (f: string) => {
     setPage({ ...page, feel: f });
     try { await api.post(`/api/people/${pid}/feedback`, { date: page.date, temp: f }); } catch { say("Couldn't save that"); }

@@ -20,6 +20,7 @@ export const LIGHT_COLORS: readonly { name: string; rgb: [number, number, number
   { name: "White", rgb: [255, 255, 255] },
 ];
 const same = (a: number[] | null | undefined, b: number[]) => !!a && a.length === 3 && a.every((v, i) => Math.abs(v - b[i]) <= 2);
+const isLightRgb = ([r, g, b]: [number, number, number]) => 0.299 * r + 0.587 * g + 0.114 * b > 170;
 
 /** The owner's hub detail, refreshed every few seconds while the page is open. */
 export function useHubDetail(every = 5000, enabled = true): HubDetail | null {
@@ -86,8 +87,10 @@ export function LightControl({ snap }: { snap: Snapshot }) {
             onClick={() => { setLevel(0); call(() => api.put("/api/hub/light", { brightness: 0 })).finally(() => setLevel(null)); }}>Off</button>
           {LIGHT_COLORS.map(c => {
             const on = live !== 0 && same(snap.system.rgb, c.rgb);
+            const light = isLightRgb(c.rgb);
             return <button key={c.name} type="button" role="radio" aria-checked={on} aria-label={c.name} title={c.name}
-              style={{ background: `rgb(${c.rgb.join(",")})` }} onClick={() => pick(c.rgb)}>{on ? "✓" : ""}</button>;
+              style={{ background: `rgb(${c.rgb.join(",")})`, ...(light ? { color: "#16141c", ...(!on ? { border: "1px solid var(--line2)" } : {}) } : {}) }}
+              onClick={() => pick(c.rgb)}>{on ? "✓" : ""}</button>;
           })}
         </div>
       </div>}

@@ -119,7 +119,11 @@ function Login({ done }: { done: () => void }) {
         <button className="btn pri big" disabled={busy || !u || !p}>{busy ? "Signing in…" : "Sign in"}</button>
       </form>
       {isApp() && <button type="button" className="link" style={{ textAlign: "center" }} onClick={() => { forgetAppServer(); location.reload(); }}>Server: {appServer().replace(/^https?:\/\//, "")} · change</button>}
-      <p className="faint" style={{ fontSize: 12.5 }}>Forgot it? The owner can make you a reset link in Studio → Settings → People and access. Owners can run <code>reset-password</code> on the server (see the README).</p>
+      <p className="faint" style={{ fontSize: 12.5 }}>Forgot your password? Ask the owner for a reset link (Studio → Settings → People and access).</p>
+      <details className="faint" style={{ fontSize: 12.5 }}>
+        <summary style={{ cursor: "pointer" }}>I'm the owner and locked out</summary>
+        <p style={{ marginTop: 6, textAlign: "left" }}>Run <code>reset-password</code> on the server (see the README).</p>
+      </details>
     </Shell>
   );
 }
@@ -239,11 +243,14 @@ function ActPage() {
 function ServerPick({ done }: { done: () => void }) {
   const [v, setV] = useState("");
   const { busy, err, submit } = useSubmit(async () => {
-    const typed = v.trim().replace(/\/+$/, "");
-    if (!typed) throw new Error("Type your server's address first.");
-    const bare = !/^https?:\/\//i.test(typed);
-    let host = "";
-    try { host = new URL(bare ? "http://" + typed : typed).hostname; } catch { throw new Error("That doesn't look like an address."); }
+    const raw = v.trim().replace(/\/+$/, "");
+    if (!raw) throw new Error("Type your server's address first.");
+    const bare = !/^https?:\/\//i.test(raw);
+    let parsed: URL;
+    try { parsed = new URL(bare ? "http://" + raw : raw); } catch { throw new Error("That doesn't look like an address."); }
+    const host = parsed.hostname;
+    // a pasted invite link has a path/hash: keep only the server's origin (scheme, host and port)
+    const typed = bare ? parsed.host : parsed.origin;
     // plain http only inside the home: anywhere else your password and session would cross the internet unencrypted
     const home = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$)/.test(host) || host.endsWith(".local") || host.endsWith(".lan") || host.endsWith(".home.arpa");
     if (/^http:\/\//i.test(typed) && !home) throw new Error("Use https:// for an address outside your home network, so your password is encrypted.");
@@ -273,7 +280,7 @@ function ServerPick({ done }: { done: () => void }) {
   });
   return (
     <Shell>
-      <p className="mute">Where is your Ember &amp; Tide? The same address you open in a browser.</p>
+      <p className="mute">Connect to your home's Ember &amp; Tide. Ask whoever set it up for the address, or open the invite link they sent you.</p>
       <form className="authform" noValidate onSubmit={submit} onKeyDown={nextField}>
         <Field label="Server address" type="url" value={v} set={setV} auto="url" hint="For example 192.168.1.20:8790 at home, or https://sleep.example.com" />
         {err && <p className="err" role="alert">{err}</p>}
@@ -333,6 +340,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, [down, probe]);
   // only say we can't reach the server once it has kept failing for a few seconds; until then it's "Connecting…"
   const [downLong, setDownLong] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const retryNow = async () => {
+    if (retrying) return;
+    setRetrying(true);
+    try { await probe(); } finally { setRetrying(false); }
+  };
   useEffect(() => {
     if (!down) { setDownLong(false); return; }
     const t = window.setTimeout(() => setDownLong(true), 5000);
@@ -344,6 +357,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     if (location.pathname === "/act") return <ActPage />;
     if (!state) return <Shell>
       <p className="mute">{down && downLong ? "Can't reach your server. Retrying…" : "Connecting…"}</p>
+      {down && downLong && <button type="button" className="btn big" disabled={retrying} onClick={() => void retryNow()}>{retrying ? "Trying…" : "Try again now"}</button>}
       {down && downLong && isApp() && <button type="button" className="link" onClick={() => { forgetAppServer(); location.reload(); }}>
         Server: {appServer().replace(/^https?:\/\//, "")} · change
       </button>}

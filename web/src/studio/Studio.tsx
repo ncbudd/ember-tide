@@ -34,7 +34,12 @@ function PageBoundary({ children }: { children: React.ReactNode }) {
 }
 
 function OwnerOnly() {
-  return <div className="box"><span className="mute">Only the owner can open this page.</span></div>;
+  return (
+    <div className="box">
+      <span className="mute">Only the owner can open this page.</span>
+      <div><NavLink to="/studio" className="btn">Back to Overview</NavLink></div>
+    </div>
+  );
 }
 
 export default function Studio() {
@@ -61,7 +66,7 @@ export default function Studio() {
         <NavLink to="/studio/settings">Settings</NavLink>
         <NavLink to="/studio/rhythm">Rhythm editor</NavLink>
         <NavLink to="/studio/devices">Devices &amp; calibration</NavLink>
-        <NavLink to="/studio/integrations">Integrations</NavLink>
+        {auth.isOwner && <NavLink to="/studio/integrations">Integrations</NavLink>}
         {auth.isOwner && <NavLink to="/studio/ai">AI model</NavLink>}
         <NavLink to="/studio/mcp">Connect an AI app</NavLink>
         <span className="navh">Tools</span>
@@ -70,7 +75,7 @@ export default function Studio() {
         {auth.isOwner && <NavLink to="/studio/sim">Simulator</NavLink>}
         <NavLink to="/studio/data">Data export</NavLink>
         <NavLink to="/studio/help">Help</NavLink>
-        <NavLink to="/" style={{ marginTop: 10 }}>← Phone view</NavLink>
+        <NavLink to="/" className="snav-phone" style={{ marginTop: 10 }}>← Phone view</NavLink>
         {auth.state.enabled && <button className="link" style={{ margin: "10px 10px 0", textAlign: "left" }} onClick={() => auth.signOut()}>Sign out {auth.me?.name}</button>}
         <div className="foot">
           <span style={{ color: snap?.system.online ? "var(--good)" : "var(--bad)" }}>● {snap?.system.name ?? "…"}</span>

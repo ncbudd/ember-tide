@@ -39,6 +39,7 @@ const hm = (min?: number | null) => (min == null ? "—" : `${Math.floor(min / 6
 export default function MorningCards({ person, name, state, units, phases }: {
   person: string; name: string; state: string; units: "F" | "C"; phases: { id: string; name: string }[];
 }) {
+  const { snap } = useApp();
   const [feed, setFeed] = useState<Feed | null>(null);
   const working = !!feed?.cards.some(c => c.kind === "review" && c.state === "working");
   const visible = morningVisible(state);
@@ -53,17 +54,19 @@ export default function MorningCards({ person, name, state, units, phases }: {
   }, [person, visible]);
   useVisibleInterval(() => loadRef.current(), visible ? (working ? 30_000 : 120_000) : null, [person, visible, working]);
   if (!feed || !visible || feed.cards.length === 0) return null;
+  const late = snap ? Number(new Intl.DateTimeFormat("en-US", { hour: "2-digit", hourCycle: "h23", timeZone: snap.tz }).format(new Date(snap.now * 1000))) % 24 >= 16 : false;
+  const title = late ? "Last night" : "This morning";
   const away = (id: string) => {
     setFeed(f => (f ? { ...f, cards: f.cards.filter(c => c.id !== id) } : f));
     api.post(`/api/people/${person}/morning/dismiss`, { id }).catch(() => { /* hidden here anyway */ });
   };
   const patch = (id: string, p: Partial<Card>) => setFeed(f => (f ? { ...f, cards: f.cards.map(c => (c.id === id ? { ...c, ...p } : c)) } : f));
   return (
-    <section className="mcards" aria-label="This morning">
-      <div className="mcards-head"><span className="mcards-t">This morning</span><span className="faint">Swipe a card away when you're done</span></div>
+    <section className="mcards" aria-label={title}>
+      <div className="mcards-head"><span className="mcards-t">{title}</span><span className="faint">Swipe a card away when you're done</span></div>
       {feed.cards.map(c => (
         <MCard key={c.id} card={c} onAway={() => away(c.id)}>
-          {c.kind === "night" && <NightBody c={c} name={name} person={person} night={feed.night} onFeel={f => patch(c.id, { feel: f })} onDone={() => away(c.id)} />}
+          {c.kind === "night" && <NightBody c={c} name={name} late={late} person={person} night={feed.night} onFeel={f => patch(c.id, { feel: f })} onDone={() => away(c.id)} />}
           {c.kind === "review" && <ReviewBody c={c} person={person} units={units} phases={phases} />}
           {c.kind === "sugg" && <SuggBody c={c} person={person} units={units} onLeft={items => (items.length ? patch(c.id, { items }) : away(c.id))} />}
         </MCard>
@@ -89,7 +92,7 @@ function MCard({ card, onAway, children }: { card: Card; onAway: () => void; chi
   );
 }
 
-function NightBody({ c, name, person, night, onFeel, onDone }: { c: Card; name: string; person: string; night: string; onFeel: (f: string) => void; onDone: () => void }) {
+function NightBody({ c, name, late, person, night, onFeel, onDone }: { c: Card; name: string; late: boolean; person: string; night: string; onFeel: (f: string) => void; onDone: () => void }) {
   const { say } = useApp();
   const feel = async (f: string) => {
     onFeel(f);
@@ -98,7 +101,7 @@ function NightBody({ c, name, person, night, onFeel, onDone }: { c: Card; name: 
     setTimeout(onDone, 1500);                          // a moment to read the thanks, then the card goes away (Sleep, Review keeps it)
   };
   return <>
-    <h2 className="mc-h">Good morning, {name}</h2>
+    <h2 className="mc-h">{late ? "Last night" : "Good morning"}, {name}</h2>
     <div className="mc-stats">
       <div><b>{hm(c.in_bed_min)}</b><span>in bed</span></div>
       <div><b>{c.settle_min == null ? "—" : `${c.settle_min} min`}</b><span>to settle</span></div>

@@ -4,7 +4,7 @@ import { Chevron, useAuth } from "../auth";
 import { pushBack } from "../components/back";
 import { BrandMark, FinishMark, PersonaArt, PersonaScene, playFinale, type SceneMode, useKeyboardRoom, usePauseWhenHidden } from "../components/FirstRunArt";
 import { useApp } from "../ctx";
-import { colorKey, localeClock, localeUnits, personaColor, weight, weightUnit } from "../format";
+import { colorKey, hm12, localeClock, localeUnits, personaColor, scrollBehavior, weight, weightUnit } from "../format";
 import { askNotifications, pushEnable } from "../native";
 import BedSidePicker, { personHalves, type Side, sideLower, sideTitle } from "../components/BedSidePicker";
 import PetsEditor, { type Pet } from "../components/PetsEditor";
@@ -60,7 +60,6 @@ const toMin = (hm: string) => { const [h, m] = hm.split(":").map(Number); return
 const evening = (hm: string) => (toMin(hm) + 12 * 60) % 1440;              // minutes since noon, so 01:00 sorts after 23:00
 const fromEvening = (x: number) => { const t = ((x - 12 * 60) % 1440 + 1440) % 1440; return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; };
 const MORE_HINT_MIN_PX = 160;   // hidden content needed before the "More below" pill shows (more than a row of buttons)
-const hm12 = (hm: string) => { const [h, m] = hm.split(":").map(Number); return `${((h + 11) % 12) + 1}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "AM" : "PM"}`; };
 
 export default function Welcome({ me, onDone }: { me: PersonView; onDone: () => void }) {
   const auth = useAuth();
@@ -71,6 +70,7 @@ export default function Welcome({ me, onDone }: { me: PersonView; onDone: () => 
   const [i, setI] = useState(0);
   const [dir, setDir] = useState<"f" | "b">("f");           // which way the next screen slides in
   const [leaving, setLeaving] = useState(false);             // Start was tapped: the hand-off to Tonight is playing
+  const [skippedAll, setSkippedAll] = useState(false);
   const go = (to: number) => { setDir(to < i ? "b" : "f"); setI(to); };
   usePauseWhenHidden();
   useKeyboardRoom();
@@ -298,15 +298,15 @@ export default function Welcome({ me, onDone }: { me: PersonView; onDone: () => 
   ];
   // skip steps already done in an earlier run (the first and last always show)
   const steps = all.filter(st => st.key === "hi" || !done0.current.has(st.key));
-  const finishStep: Step = { key: "done", title: "You're set", nextLabel: saving ? "Saving…" : "Start", body: <>
+  const finishStep: Step = { key: "done", title: skippedAll ? "Ready to explore" : "You're set", nextLabel: saving ? "Saving…" : "Start", body: <>
     <FinishMark />
-    <h1>You're all set{shownName ? `, ${shownName}` : ""}</h1>
-    <p className="wl-lead">Tonight starts by itself when you get into bed.</p>
+    <h1>{skippedAll ? "Ready to explore" : `You're all set${shownName ? `, ${shownName}` : ""}`}</h1>
+    <p className="wl-lead">{skippedAll ? "Using the usual settings for now. Set your side and bedtime any time in Settings." : "Tonight starts by itself when you get into bed."}</p>
     <ul className="wl-sum">
       {all.filter(st => st.summary).map(st => {
         const at = steps.findIndex(x => x.key === st.key);
         return <li key={st.key}><span><small className="mute">{st.title}</small><br />{st.summary}</span>
-          {at >= 0 ? <button type="button" className="link" onClick={() => go(at)} aria-label={`Change ${st.title.toLowerCase()}`}>Change</button> : <span className="faint">in Settings</span>}</li>;
+          {at >= 0 ? <button type="button" className="link" onClick={() => { setSkippedAll(false); go(at); }} aria-label={`Change ${st.title.toLowerCase()}`}>Change</button> : <span className="faint">in Settings</span>}</li>;
       })}
       {(myCalendars.length > 0 || household.length > 0) && <li><span><small className="mute">Already set up in this home</small><br />
         {[myCalendars.length ? `your calendar (${myCalendars.map(x => x.name).join(", ")})` : "", household.length ? `${household.length} device${household.length > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ")}</span>
@@ -354,7 +354,7 @@ export default function Welcome({ me, onDone }: { me: PersonView; onDone: () => 
     } else if (cur.key !== "hi") done.current.add(cur.key);
     go(i + 1);
   };
-  const back = () => { setErr(null); go(i - 1); };
+  const back = () => { setErr(null); setSkippedAll(false); go(i - 1); };
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => { body.current?.scrollTo?.({ top: 0 }); body.current?.focus({ preventScroll: true }); }, [i]);
   // Android back (and Backspace / Esc on a keyboard): one screen back at a time, nothing while saving
@@ -401,7 +401,7 @@ export default function Welcome({ me, onDone }: { me: PersonView; onDone: () => 
           </span>
           <span className="wl-count" aria-hidden>{where}</span>
         </div>}
-        {!last && <button type="button" className="link wl-skipall" data-key="s" disabled={saving} onClick={() => { setErr(null); go(flow.length - 1); }}>Skip setup</button>}
+        {!last && <button type="button" className="link wl-skipall" data-key="s" disabled={saving} onClick={() => { setErr(null); setSkippedAll(true); go(flow.length - 1); }}>Skip setup</button>}
       </div>
       <div className={`wl-mid${more ? " more" : ""}${hint ? " hint" : ""}`}>
         <div className="wl-body" ref={body} tabIndex={-1}>
@@ -411,7 +411,7 @@ export default function Welcome({ me, onDone }: { me: PersonView; onDone: () => 
             {err && <p className="warn-text" role="alert">{err}</p>}
           </section>
         </div>
-        <button type="button" className="wl-morehint" tabIndex={-1} aria-hidden onClick={() => body.current?.scrollBy({ top: body.current.clientHeight * 0.7, behavior: reducedMotion() ? "auto" : "smooth" })}>
+        <button type="button" className="wl-morehint" tabIndex={-1} aria-hidden onClick={() => body.current?.scrollBy({ top: body.current.clientHeight * 0.7, behavior: scrollBehavior() })}>
           More below<svg viewBox="0 0 24 24" aria-hidden><path d="M6 9.5 12 15.5 18 9.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
         </button>
       </div>

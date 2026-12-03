@@ -1,5 +1,6 @@
 import { type CSSProperties, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { scrollBehavior } from "../format";
 
 /**
  * Decorative art for the first-run screens (sign-in, owner setup, the welcome): the animated brand mark, the
@@ -257,7 +258,7 @@ export function useKeyboardRoom() {
       if (!el || !el.matches("input:not([type=checkbox]):not([type=radio]), textarea, select")) return;
       window.clearTimeout(t);
       // after the keyboard has had time to open
-      t = window.setTimeout(() => { set(); el.scrollIntoView({ block: "center", behavior: "smooth" }); }, 320);
+      t = window.setTimeout(() => { set(); el.scrollIntoView({ block: "center", behavior: scrollBehavior() }); }, 320);
     };
     set();
     vv?.addEventListener("resize", set);

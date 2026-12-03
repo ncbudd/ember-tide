@@ -9,6 +9,7 @@ import { useApp } from "../ctx";
 import { clock, colorKey, COLORS, fToC, mmss, personaColor, stepC, tempNum } from "../format";
 import type { PersonSettings, PersonView, Rhythm, Snapshot } from "../types";
 import AwayNote from "../components/AwayNote";
+import LeakBanner from "../components/LeakBanner";
 import PhoneNotifications from "./PhoneNotifications";
 import PhoneSources from "./PhoneSources";
 
@@ -63,8 +64,9 @@ function Home() {
       .catch(() => {});
   }, [me?.id, morning, snap ? Math.floor(snap.now / 600) : 0]);
   if (!snap || !me) return null;
-  if (me.night.guest) return <div className="sa-home"><GuestCard person={me} /></div>;   // your side is lent to a guest
+  if (me.night.guest) return <div className="sa-home"><LeakBanner /><GuestCard person={me} /></div>;   // your side is lent to a guest
   const n = me.night, u = me.settings.units;
+  const leakHold = !!snap.leak_hold;                        // the leak shut-off: nothing may turn the side back on
   const base = `/api/people/${me.id}`;
   const f = n.flash && snap.now < n.flash.end ? n.flash : null;
   const d = describe(me, snap);
@@ -83,6 +85,7 @@ function Home() {
   return (
     <div className="screen sa sa-home">
       <div className="sa-top"><span style={{ color: personaColor(me), fontWeight: 500 }}>{me.name}</span><span className="mute num">{clock(snap.now, snap.tz)}</span></div>
+      <LeakBanner />
 
       <div className="sa-hero" aria-live="polite">
         <span className={`big sa-temp${d.on ? "" : " off"}`} style={{ color: f ? (f.kind === "hot" ? "var(--cool)" : "var(--warm)") : d.on ? "var(--text)" : "var(--mute)" }}>
@@ -108,22 +111,22 @@ function Home() {
             <button onClick={() => act(`${base}/flash/extend`)}>{me.settings[f.kind === "hot" ? "hot_flash" : "cold_flash"].extend_min} more minutes</button>
             <button onClick={() => act(`${base}/flash/stop`)}>That's enough</button>
           </> : <>
-            <button className="hot" onClick={() => act(`${base}/flash`, { kind: "hot" })}><Icon name="snow" className="fl-ico" /> Hot flash</button>
-            <button className="cold" onClick={() => act(`${base}/flash`, { kind: "cold" })}><Icon name="sun" className="fl-ico" /> Cold flash</button>
+            <button className="hot" disabled={leakHold} onClick={() => act(`${base}/flash`, { kind: "hot" })}><Icon name="snow" className="fl-ico" /><span className="fl-txt">Hot flash<small>Cool down fast</small></span></button>
+            <button className="cold" disabled={leakHold} onClick={() => act(`${base}/flash`, { kind: "cold" })}><Icon name="sun" className="fl-ico" /><span className="fl-txt">Cold flash<small>Warm up fast</small></span></button>
           </>}
         </div>
         <div className="sa-steps">
-          <button aria-label="Warmer" disabled={!!f} onClick={() => adjust(1)}>+<small>Warmer</small></button>
-          <button aria-label="Cooler" disabled={!!f} onClick={() => adjust(-1)}>−<small>Cooler</small></button>
+          <button aria-label="Warmer" disabled={!!f || leakHold} onClick={() => adjust(1)}>+<small>Warmer</small></button>
+          <button aria-label="Cooler" disabled={!!f || leakHold} onClick={() => adjust(-1)}>−<small>Cooler</small></button>
         </div>
       </div>
 
       <div className="sa-power">
-        {n.override && !n.override.manual && !f && <button className="btn" onClick={() => act(`${base}/adjust/clear`)}>Back to my usual</button>}
+        {n.override && !n.override.manual && !f && <button className="btn" disabled={leakHold} onClick={() => act(`${base}/adjust/clear`)}>Back to my usual</button>}
         {!n.away && <button className="btn" onClick={() => { void act(`${base}/away`, { away: true }); say("You're marked away. Your side stays off until you're back."); }}>Away for a few days</button>}
-        {resumable ? <button className="btn" onClick={() => act(`${base}/tonight`, { action: "resume" })}>Turn back on</button>
+        {resumable ? <button className="btn" disabled={leakHold} onClick={() => act(`${base}/tonight`, { action: "resume" })}>Turn back on</button>
           : n.override?.manual ? <button className="btn" onClick={() => act(`${base}/adjust/clear`)}>Turn off</button>
-          : idle ? <button className="btn" onClick={() => act(`${base}/adjust`, { temp_c: first, until: "next_phase" })}>Turn on now</button>
+          : idle ? <button className="btn" disabled={leakHold} onClick={() => act(`${base}/adjust`, { temp_c: first, until: "next_phase" })}>Turn on now</button>
           : <button className="btn" onClick={() => act(`${base}/tonight`, { action: "skip" })}>Off tonight</button>}
       </div>
     </div>

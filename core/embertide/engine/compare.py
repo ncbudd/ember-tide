@@ -341,6 +341,14 @@ def lean_summary(store, p, s: dict, tz, now: float) -> dict:
     return lean_on(s, cmp, stages, now)
 
 
+def wakeups_line(wear_name: str, woke: int, up: int) -> str:
+    """When the wearable's wake-ups and the bed's trips out of bed differ, in words ("woke 3 times", "didn't get up")."""
+    times = lambda k: "once" if k == 1 else f"{k} times"  # noqa: E731
+    w = f"woke {times(woke)}" if woke else "no wake-ups"
+    b = f"got up {times(up)}" if up else "didn't get up"
+    return f"In the night · {wear_name}: {w} · Bed: {b}"
+
+
 def compare_night(controller, p, d: str) -> dict:
     """The bed's night next to the wearable's: times, wake-ups, stages, heart rate; where they disagree; what's used."""
     from .stages import agreement, estimate
@@ -386,7 +394,7 @@ def compare_night(controller, p, d: str) -> dict:
         else:
             pair("awake", "up", wear["woke_at"], bed.get("out_at"), "Woke")
         if (bed.get("times_up") or 0) != wear["wake_ups"]:
-            lines.append(f"Wake-ups · {wear_name}: {wear['wake_ups']} · Bed: up {bed.get('times_up') or 0}×")
+            lines.append(wakeups_line(wear_name, wear["wake_ups"], bed.get("times_up") or 0))
         # stages: wearable asleep/awake vs the bed's settled/restless estimate, minute by minute
         to_two = lambda segs: [{**g, "stage": "awake" if g["stage"] == "awake" else "asleep"} for g in segs]  # noqa: E731
         a2 = agreement(to_two(wear["segments"]), to_two(est)) if est else None

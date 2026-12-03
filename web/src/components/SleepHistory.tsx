@@ -56,7 +56,12 @@ export default function SleepHistory({ pid, onOpen }: { pid: string; onOpen: (da
         {filters.map(([id, l]) => <button key={id} className="chip" aria-pressed={f === id} onClick={() => setF(id)}>{l}</button>)}
       </div>
       <div className="card" style={{ gap: 0, padding: "4px 12px" }}>
-        {shown.length === 0 && <p className="mute">No nights here yet.</p>}
+        {shown.length === 0 && (
+          <div style={{ display: "grid", gap: 10, justifyItems: "start", padding: "10px 0" }}>
+            <p className="mute">No nights here yet.</p>
+            {f !== "all" && <button type="button" className="btn" onClick={() => setF("all")}>Show all nights</button>}
+          </div>
+        )}
         {shown.map(n => { const d = new Date(n.date + "T12:00:00"); const fl = n.feedback?.temp ? FEEL[n.feedback.temp] : null;
           const has = n.has_data && !!n.in_bed_min && !n.away;     // (a guest night, or nobody seen on the side: nothing to open)
           return (

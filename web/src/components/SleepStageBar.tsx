@@ -7,6 +7,12 @@ export const STAGE_ORDER: SleepStage[] = ["deep", "light", "rem", "awake"];
 export const STAGE_COLORS: Record<string, string> = {
   awake: "#e3b37a", rem: "#a08be2", light: "#7fb6cc", deep: "#3f6fb5",
 };
+export const STAGE_TEXT_COLORS: Record<string, string> = {
+  awake: "var(--stage-awake, #e3b37a)",
+  rem: "var(--stage-rem, #a08be2)",
+  light: "var(--stage-light, #7fb6cc)",
+  deep: "var(--stage-deep, #3f6fb5)",
+};
 
 export function stageTotal(totals?: StageTotals | null): number {
   return STAGE_ORDER.reduce((sum, stage) => {

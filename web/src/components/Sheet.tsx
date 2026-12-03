@@ -3,6 +3,7 @@ import { pushBack } from "./back";
 
 /** Sheets that are open, oldest first: Esc only closes the one on top. */
 const openSheets: symbol[] = [];
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
 /**
  * Bottom sheet that closes the way it looks like it should: drag it down (or tap outside, or Esc).
@@ -70,7 +71,24 @@ export default function Sheet({ onClose, children, locked, form, ...aria }: {
     };
   }, []);
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === "Escape" && openSheets[openSheets.length - 1] === me.current) backPress(); };
+    const k = (e: KeyboardEvent) => {
+      if (openSheets[openSheets.length - 1] !== me.current) return;
+      if (e.key === "Escape") { backPress(); return; }
+      if (e.key !== "Tab") return;
+      const el = ref.current;
+      if (!el) return;
+      const items = Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+        x => !x.closest("[hidden]") && x.style.display !== "none" && x.style.visibility !== "hidden" && x.getAttribute("aria-hidden") !== "true",
+      );
+      if (!items.length) { e.preventDefault(); el.focus({ preventScroll: true }); return; }
+      const first = items[0], last = items[items.length - 1];
+      const cur = document.activeElement as HTMLElement | null;
+      if (e.shiftKey) {
+        if (!cur || cur === first || cur === el || !el.contains(cur)) { e.preventDefault(); last.focus(); }
+      } else {
+        if (!cur || cur === last || !el.contains(cur)) { e.preventDefault(); first.focus(); }
+      }
+    };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   });
@@ -102,8 +120,8 @@ export default function Sheet({ onClose, children, locked, form, ...aria }: {
 
   return <>
     <div className="scrim" style={{ opacity: leaving ? 0 : Math.max(0.2, 1 - dy / 300) }} onClick={form ? undefined : close} />
-    <div ref={ref} className={`sheet${handleOnly ? " sheet-scroll" : ""}`} tabIndex={-1} {...aria}
-      style={{ outline: "none",  transform: `translateY(${leaving ? "100%" : `${dy}px`})`, transition: drag.current?.moved ? "none" : "transform .16s ease-out", touchAction: handleOnly ? "pan-y" : "pan-x" }}
+    <div ref={ref} className={`sheet${handleOnly ? " sheet-scroll" : ""}`} tabIndex={-1} aria-modal="true" {...aria} role={aria.role ?? "dialog"}
+      style={{ outline: "none", transform: `translateY(${leaving ? "100%" : `${dy}px`})`, transition: drag.current?.moved ? "none" : undefined, touchAction: handleOnly ? "pan-y" : "pan-x" }}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setDy(0); }}>
       {handleOnly && <div className="sheet-handle" aria-hidden="true" />}
       {warn && <div role="status" className="mute" style={{ fontSize: 13, textAlign: "center" }}>Press back again to close without saving</div>}

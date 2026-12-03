@@ -6,7 +6,7 @@ import Tip from "../components/Tip";
 import { HelpLink } from "./Help";
 import { useApp } from "../ctx";
 import { useAuth } from "../auth";
-import { clock, cToF, kgTo, personaColor, toKg, weight, weightUnit } from "../format";
+import { clock, cToF, kgTo, personaColor, scrollBehavior, toKg, weight, weightUnit } from "../format";
 import type { PersonView } from "../types";
 import AddDevice from "./AddDevice";
 import BedZones from "./BedZones";
@@ -157,10 +157,10 @@ export default function Devices() {
     setParts(Object.fromEntries(partsOf(rep).filter(x => x.zone).map(x => [x.zone, { id: x.id, entity_id: x.params.entity_id, topic: x.params.topic, name: x.params.entity_id ?? x.params.topic ?? (x.driver === "sim" ? "Simulated" : undefined) }])));
     setZoneOn("left");
     // its group may be collapsed: the group opens (Fold reveal), then scroll once it's drawn
-    if (scroll) { let n = 0; const go = () => { const el = document.getElementById(`dev-${rep.id}`); if (el && el.offsetParent) el.scrollIntoView({ behavior: "smooth", block: "start" }); else if (n++ < 20) window.setTimeout(go, 50); }; window.setTimeout(go, 30); }
+    if (scroll) { let n = 0; const go = () => { const el = document.getElementById(`dev-${rep.id}`); if (el && el.offsetParent) el.scrollIntoView({ behavior: scrollBehavior(), block: "start" }); else if (n++ < 20) window.setTimeout(go, 50); }; window.setTimeout(go, 30); }
   };
   const editById = (id: string) => {
-    if (id.startsWith("dial:")) { setAdding({ start: "dials" }); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+    if (id.startsWith("dial:")) { setAdding({ start: "dials" }); window.scrollTo({ top: 0, behavior: scrollBehavior() }); return; }
     const s = sources.find(x => x.id === id);
     if (s) openEdit(s, true);
   };
@@ -346,7 +346,7 @@ export default function Devices() {
         onDone={() => { setAdding(null); load(); }} onCancel={() => setAdding(null)} />}
 
       {!adding && <DeviceCatalog sources={sources} people={people} dials={dials}
-        onAdd={t => { setAdding({ start: t }); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+        onAdd={t => { setAdding({ start: t }); window.scrollTo({ top: 0, behavior: scrollBehavior() }); }}
         onEdit={editById} />}
 
       {!adding && <Calibration people={people} units={units} weightUnit={wu} cal={cal} scales={sources.filter(s => s.kind === "scale")} onEdit={editById} />}
@@ -358,7 +358,7 @@ export default function Devices() {
         const n = items.length + (p ? 1 : 0);
         if (!n) return null;
         const bad = items.filter(it => it.type === "source" && partsOf(it.s as Source).some(needsAttention)).length;
-        const editDials = () => { setAdding({ start: "dials" }); window.scrollTo({ top: 0, behavior: "smooth" }); };
+        const editDials = () => { setAdding({ start: "dials" }); window.scrollTo({ top: 0, behavior: scrollBehavior() }); };
         const holdsOpen = !!open && items.some(it => it.type === "source" && partsOf(it.s as Source).some(x => x.id === open));
         return <Fold key={key} id={`devices.who.${key}`} className="box devgroup" title={label} attention={bad > 0} reveal={holdsOpen} keepSummary defaultOpen
           summary={`${n} device${n === 1 ? "" : "s"} · ${bad ? `${bad} need${bad === 1 ? "s" : ""} a look` : "all fine"}`}>

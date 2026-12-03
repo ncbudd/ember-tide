@@ -125,12 +125,17 @@ export function wakeSourceText(src?: "alarm" | "calendar" | "hand" | null): stri
   return null;
 }
 
-/** "22:15" → "10:15 PM" */
+/** "22:15" → "10:15 PM" (or "22:15" when 24-hour clock is active). */
 export function hm12(hm: string): string {
   const [h, m] = hm.split(":").map(Number);
   if (Number.isNaN(h) || Number.isNaN(m)) return hm;
+  const use12 = hour12Pref ?? (localeClock() === "12");
+  if (!use12) return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
   return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 }
+
+/** Smooth scrolling unless the person asked for reduced motion. */
+export const scrollBehavior = (): ScrollBehavior => (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
 
 /** Where a change came from, in plain words ("from the watch"); null for the app itself or when unknown. */
 export function sourceText(src: string | null | undefined): string | null {

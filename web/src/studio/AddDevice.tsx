@@ -4,7 +4,7 @@ import { api } from "../api";
 import Fold from "../components/Fold";
 import Tip from "../components/Tip";
 import { useApp } from "../ctx";
-import { toKg, weightUnit } from "../format";
+import { scrollBehavior, toKg, weightUnit } from "../format";
 import type { PersonView } from "../types";
 import { BRANDS, type Brand, gives } from "../wearables";
 import BedZones from "./BedZones";
@@ -71,7 +71,7 @@ export default function AddDevice({ start, people, types, sources, sim, say, onD
     api.get<{ providers?: { id: string; connect?: string; connected?: Record<string, boolean> }[] }>("/api/cloud/providers")   // helper framework, when present
       .then(r => { setCloud(true); setProviders(r?.providers ?? []); }).catch(() => setCloud(false));
   }, []);
-  useEffect(() => { document.querySelector(".addflow")?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [step]);
+  useEffect(() => { document.querySelector(".addflow")?.scrollIntoView({ behavior: scrollBehavior(), block: "start" }); }, [step]);
 
   const t = tile ? TILES.find(x => x.id === tile)! : null;
   const guide = !!path && GUIDE.includes(path);

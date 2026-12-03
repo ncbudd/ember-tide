@@ -383,7 +383,7 @@ export default function Autopilot() {
             <div className="row"><span className="k">AI review<Tip label="What the AI review reads" text={TIPS.ai} /></span>
               <Tip text={meta.ai ? (meta.local === false ? `Reviews use ${meta.preset_name ?? "the hosted AI provider"} (Studio → AI model). Night summaries for the review go to that provider.` : `Reviews use ${meta.preset_name ?? "the AI model"} connected in Studio → AI model.`) : "No AI model is connected, so the built-in analysis writes the review. Connect one in Studio → AI model to use an AI."}>
                 <span className="chip" style={{ cursor: "default", color: meta.ai ? "var(--good)" : "var(--mute)" }}>{meta.ai ? `AI: ${meta.model}` : "built-in (no AI model connected)"}</span></Tip></div>
-            <div className="row" style={{ justifyContent: "flex-start", gap: 8 }}><button className="btn pri" disabled={reviewing} onClick={runReview}>{reviewing ? "Thinking…" : `Review ${date ?? "last night"}`}</button>
+            <div className="row" style={{ justifyContent: "flex-start", gap: 8 }}><button className="btn pri" disabled={reviewing} onClick={runReview}>{reviewing ? "Thinking…" : `Review ${date ? new Date(`${date}T12:00:00`).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }) : "last night"}`}</button>
               <label className="row" style={{ gap: 6, fontSize: 12.5 }}><input type="checkbox" className="toggle" checked={pol.ai_review} onChange={e => upd({ ai_review: e.target.checked })} />Every morning</label></div>
             {review && <div style={{ display: "grid", gap: 6 }}>
               <div style={{ fontSize: 13.5, whiteSpace: "pre-wrap", background: "var(--raise)", borderRadius: 10, padding: "10px 12px" }}>{review.answer}</div>

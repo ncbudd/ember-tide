@@ -3,6 +3,7 @@ import { useLocation } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { useApp } from "../ctx";
+import { scrollBehavior } from "../format";
 import Fold from "../components/Fold";
 import ShowMore from "../components/ShowMore";
 import Tip from "../components/Tip";
@@ -31,7 +32,7 @@ export default function Integrations() {
   useEffect(() => { if (auth.isOwner) { load(); api.get<DialsInfo>("/api/dials").then(setDials).catch(() => {}); } }, [auth.isOwner]);
   useEffect(() => { if (!ha || ha.state === "connected" || ha.state === "off") return; const t = window.setTimeout(load, 2500); return () => clearTimeout(t); }, [ha]);
   // links like /studio/integrations#dials land on that section
-  useEffect(() => { if (loc.hash) { const t = window.setTimeout(() => document.getElementById(loc.hash.slice(1))?.scrollIntoView({ behavior: "smooth", block: "start" }), 200); return () => clearTimeout(t); } }, [loc.hash, !!ha]);
+  useEffect(() => { if (loc.hash) { const t = window.setTimeout(() => document.getElementById(loc.hash.slice(1))?.scrollIntoView({ behavior: scrollBehavior(), block: "start" }), 200); return () => clearTimeout(t); } }, [loc.hash, !!ha]);
   if (!snap) return null;
   const header = <div><div className="k">Configure</div><h1 style={{ fontSize: 32 }}>Integrations</h1>
     <p className="mute" style={{ fontSize: 13 }}>Home Assistant, bedside dials and cloud accounts: where Ember &amp; Tide reads devices from, and where it shows up.</p></div>;
@@ -49,7 +50,7 @@ export default function Integrations() {
   const problem = st && !["connected", "off", "starting"].includes(st) ? st.charAt(0).toUpperCase() + st.slice(1) : null;
   const stateColor = st === "connected" ? "var(--good)" : st === "off" ? "var(--mute)" : problem ? "var(--bad)" : "var(--warm)";
   const stateText = !ha ? "…" : st === "connected" ? `Connected to ${ha.broker}` : st === "off" ? "Off" : st === "starting" ? "Connecting…" : "Not connected";
-  const goMqtt = (e: React.MouseEvent) => { e.preventDefault(); document.getElementById("mqtt")?.scrollIntoView({ behavior: "smooth" }); };
+  const goMqtt = (e: React.MouseEvent) => { e.preventDefault(); document.getElementById("mqtt")?.scrollIntoView({ behavior: scrollBehavior() }); };
 
   return (
     <>
