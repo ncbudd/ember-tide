@@ -1,5 +1,7 @@
 # Ember & Tide: one image, one port. Web app is built and served by the core.
-FROM node:22-alpine AS web
+# The web app is plain files, the same on every CPU, so it's built once on the build machine's own platform: building it
+# under arm64 emulation made `npm ci` crawl or hang (an hour, then cancelled, on the v0.1.30 release).
+FROM --platform=$BUILDPLATFORM node:22-alpine AS web
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
