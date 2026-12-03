@@ -36,11 +36,22 @@ const hm = (min?: number | null) => (min == null ? "—" : `${Math.floor(min / 6
  * away with a swipe or its × button, on every device (the server keeps it). All cards show together, unlike the one
  * calm note below them.
  */
+// the last cards seen for each person while the app is open: coming back to Tonight shows them at once (and refreshes
+// quietly) instead of the screen drawing without them and reshuffling when they arrive
+const lastFeed = new Map<string, Feed>();
+
 export default function MorningCards({ person, name, state, units, phases }: {
   person: string; name: string; state: string; units: "F" | "C"; phases: { id: string; name: string }[];
 }) {
   const { snap } = useApp();
-  const [feed, setFeed] = useState<Feed | null>(null);
+  const [feed, setFeedState] = useState<Feed | null>(() => lastFeed.get(person) ?? null);
+  const setFeed = (f: Feed | null | ((p: Feed | null) => Feed | null)) => setFeedState(prev => {
+    const next = typeof f === "function" ? f(prev) : f;
+    if (next) lastFeed.set(person, next); else lastFeed.delete(person);
+    return next;
+  });
+  const shownFor = useRef(person);
+  if (shownFor.current !== person) { shownFor.current = person; setFeedState(lastFeed.get(person) ?? null); }
   const working = !!feed?.cards.some(c => c.kind === "review" && c.state === "working");
   const visible = morningVisible(state);
   const loadRef = useRef<() => void>(() => {});

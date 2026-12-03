@@ -66,15 +66,22 @@ function useTheme(s: PersonSettings | undefined): "light" | "dark" {
   return light ? "light" : "dark";
 }
 
-/** True only once `flag` has stayed true for `ms` (so a normal start-up or a blip of a reconnect shows nothing). */
+/** True only once `flag` has stayed true for `ms` while the app is on screen (so a normal start-up, a blip of a
+ *  reconnect, or coming back from the background, when the phone may have paused the app's timers, shows nothing). */
 function useSustained(flag: boolean, ms: number): boolean {
-  const [on, setOn] = useState(false);
+  const [shown, setShown] = useState(0);                     // counts each return to the screen
+  const [onAt, setOnAt] = useState<number | null>(null);     // which return the time ran out in
   useEffect(() => {
-    if (!flag) { setOn(false); return; }
-    const t = window.setTimeout(() => setOn(true), ms);
+    const f = () => { if (document.visibilityState === "visible") setShown(n => n + 1); };
+    document.addEventListener("visibilitychange", f);
+    return () => document.removeEventListener("visibilitychange", f);
+  }, []);
+  useEffect(() => {
+    if (!flag) { setOnAt(null); return; }
+    const t = window.setTimeout(() => { if (document.visibilityState === "visible") setOnAt(shown); }, ms);
     return () => window.clearTimeout(t);
-  }, [flag, ms]);
-  return flag && on;
+  }, [flag, ms, shown]);
+  return flag && onAt === shown;
 }
 
 function PhoneApp() {

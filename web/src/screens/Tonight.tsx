@@ -49,15 +49,24 @@ function TurnOn({ t, units, len, setLen, endsAt, onStart, connected }: {
   </div>;
 }
 
+// Kept while the app is open: coming back to Tonight from another tab starts from how it last looked (same view, same
+// fitted sizes) instead of drawing at default sizes and refitting in front of you.
+const kept: { view: View | null; chartW: number; squeeze: number; daySq: number; size: string } = { view: null, chartW: 340, squeeze: 0, daySq: 0, size: "" };
+const screenSize = () => `${window.innerWidth}x${window.innerHeight}`;
+
 export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => void }) {
   const { snap, me, partner, act, say, connected } = useApp();
   const nav = useNavigate();
   // a keyboard on a large/XL phone (compact mode with room to spare): the daytime chart may grow into the height
   const roomy = useHardwareKeyboard() && window.innerHeight >= 700;
-  const [view, setView] = useState<View | null>(null);
+  const [view, setView] = useState<View | null>(() => kept.view);
+  useEffect(() => { kept.view = view; }, [view]);
+  // the fitted sizes only carry over on the same screen size (a rotated or unfolded phone fits again from scratch)
+  const sameSize = kept.size === screenSize();
   // Simple is "sticky": once it opens (by default or because you got in bed) it stays until you leave it,
   // so turning your side off or a flash ending never changes the screen under you.
-  const [simple, setSimple] = useState<boolean | null>(() => (me?.settings.simple_default ? true : null));
+  // At night it opens straight on the night screen, rather than drawing the full screen first and switching.
+  const [simple, setSimple] = useState<boolean | null>(() => (me?.settings.simple_default || (me && snap && me.settings.simple_at_night && isNight(me, snap)) ? true : null));
   const [acting, setActing] = useState<string | null>(null);
   const [until, setUntil] = useState<"next_phase" | "night">("next_phase");
   const [sheet, setSheet] = useState(false);
@@ -71,7 +80,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
   const planRef = useRef<HTMLDivElement>(null);
   // the chart is drawn at its real width, so its text and line weights stay the same size on any screen
   const chartRef = useRef<HTMLDivElement>(null);
-  const [chartW, setChartW] = useState(340);
+  const [chartW, setChartW] = useState(() => (sameSize ? kept.chartW : 340));
   useLayoutEffect(() => {
     const el = chartRef.current;
     if (!el) return;
@@ -82,7 +91,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
     return () => ro.disconnect();
   });
   const guards = useRef({ squeeze: fitGuard(), day: fitGuard(), fold: fitGuard(), chart: fitGuard() });   // see fitGuard.ts
-  const [squeeze, setSqueeze] = useState(0);                 // px taken back from the chart + number
+  const [squeeze, setSqueeze] = useState(() => (sameSize ? kept.squeeze : 0));   // px taken back from the chart + number
   const [planMin, setPlanMin] = useState(0);                 // two rows' height: the list never gets smaller than this
   // squeeze > 0: give height back (small screens); squeeze < 0: grow into spare room once every plan row already shows
   const chartH = Math.round(squeeze >= 0 ? 130 - Math.min(96, squeeze * 0.64) : 130 + Math.min(110, -squeeze * 0.6));
@@ -126,7 +135,8 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
   });
 
   // daytime (the turn-on card instead of the plan): on short screens give height back from the chart and big number
-  const [daySq, setDaySq] = useState(0);
+  const [daySq, setDaySq] = useState(() => (sameSize ? kept.daySq : 0));
+  useEffect(() => { Object.assign(kept, { chartW, squeeze, daySq, size: screenSize() }); }, [chartW, squeeze, daySq]);
   useLayoutEffect(() => {
     const slot = document.querySelector<HTMLElement>(".tn-lower .turnon-slot");
     if (!slot) { if (daySq) setDaySq(0); return; }
