@@ -56,7 +56,7 @@ The pictures below show the simulator with two made-up sleepers, Alex and Sam.
 |---|---|
 | ![The rhythm editor for weeknights: bedtime, wake, pre-conditioning and phases](docs/images/rhythm.webp) | ![The Sleep screen for one night: the story, sleep stages from a watch, temperature against plan, and the moments of the night](docs/images/sleep.webp) |
 | **Rhythm.** Bedtime, wake and phase temperatures for work nights and days off. | **Sleep.** A night in plain words, with stages from a watch and what the bed did. |
-| ![Settings on the phone: name, how you sleep, flash relief, notifications, Autopilot, sharing and more](docs/images/settings.webp) | ![First-time setup: Hi Alex, a few quick questions](docs/images/welcome.webp) |
+| ![The one Settings page on the phone: a search box, group shortcuts, then You, Your nights, Notifications and Phone, watch and health](docs/images/settings.webp) | ![First-time setup: Hi Alex, a few quick questions](docs/images/welcome.webp) |
 | **Settings.** One page with search, grouped, autosaved, with help on every setting. | **First-run setup.** One decision per screen, a good answer already picked. |
 
 Studio, the power tools on a computer or tablet:

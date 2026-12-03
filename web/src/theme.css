@@ -416,7 +416,10 @@ body:has(.app.tab){background:var(--bg)}
 .set-who{max-width:360px}
 .set-sticky{position:sticky;top:0;z-index:5;background:var(--bg);display:grid;gap:8px;padding:6px 0 8px;margin:-6px 0 0}
 /* on the phone the screen scrolls inside its own top padding: stick over it, so nothing shows through above the search */
-.screen.settings .set-sticky{--pad:max(14px,env(safe-area-inset-top));top:calc(-1 * var(--pad));padding-top:calc(6px + var(--pad));margin-top:calc(-6px - var(--pad))}
+.screen.settings{--pad:max(14px,env(safe-area-inset-top))}
+.screen.settings .set-sticky{top:calc(-1 * var(--pad));padding-top:calc(6px + var(--pad));margin-top:calc(-6px - var(--pad))}
+/* ...and leave room for that overlap above it, so it doesn't cover the end of the line before */
+.screen.settings :has(+ .set-sticky){margin-bottom:calc(6px + var(--pad))}
 .set-groups{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
 .set-groups::-webkit-scrollbar{display:none}
 .set-groups .chip{white-space:nowrap;min-height:36px;flex:none}
