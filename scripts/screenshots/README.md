@@ -35,6 +35,7 @@ The pictures in `docs/images/` are made from the simulator with two made-up slee
    ```bash
    python scripts/screenshots/shoot.py                 # phone shots, Studio shots
    python scripts/screenshots/shoot_sleep_welcome.py   # welcome and sleep
+   python scripts/screenshots/shoot_tour.py            # the animated tour at the top of the README (needs Pillow)
    ```
 
    Images land in `scripts/screenshots/shots/` (git-ignored); copy the ones you want into `docs/images/` and look at every one: no

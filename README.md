@@ -45,6 +45,10 @@ a short report helps everyone. Another bed can be added by writing one Python cl
 The pictures below show the simulator with two made-up sleepers, Alex and Sam.
 
 <p align="center">
+  <img src="docs/images/tour.webp" alt="A short tour on the phone: the Tonight screen at 63 degrees, a tap on Hot flash drops it to 55 degrees for 15 minutes, then typing too hot in Settings search finds Hot flash and jumps straight to that setting" width="300">
+</p>
+
+<p align="center">
   <img src="docs/images/tonight-dark.webp" alt="The Tonight screen in the dark theme: Alex's side is in the Deep phase at 63 degrees, with the night's plan, the pad's temperature, and hot flash and cold flash buttons" width="230">
   <img src="docs/images/tonight-light.webp" alt="The Tonight screen in the light theme, showing the same night" width="230">
   <img src="docs/images/simple.webp" alt="The Simple screen for 3 AM: one big temperature, a hot flash and a cold flash button, plus and minus" width="230">
