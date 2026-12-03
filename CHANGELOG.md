@@ -5,6 +5,19 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.33
+
+A steadier phone app. Update the server and the phone app (Settings → App version).
+
+- **Tonight doesn't redraw when you come back to it.** Switching back from another tab shows Tonight as you left it:
+  the morning cards are already there, the chart keeps its size, Me/Both stays as you picked, and at night it opens
+  straight on the night screen.
+- **No false "Lost the connection".** Coming back to the app no longer flashes the banner while it reconnects; it only
+  shows after the connection has really been gone for a few seconds with the app on screen.
+- **Banners sit below the camera.** On phones with a camera cutout, the banner at the top is no longer hidden behind
+  the status bar.
+- The README has a short animated tour and lists every supported bed.
+
 ## 0.1.32
 
 Two small Settings fixes. Update the server and the phone app (Settings → App version).
