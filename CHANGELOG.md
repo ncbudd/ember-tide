@@ -5,6 +5,17 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.31
+
+The in-app updater now goes straight to the newest release. Update the server and the phone app (Settings → App version).
+
+- **One update, not two.** The server used to remember the newest release from a once-a-day check, so right after a
+  release the app could offer and install the previous one, and you had to update again. Opening App version and
+  tapping Update now ask the server to check again first, the watch does the same, and the server's own check runs every
+  6 hours instead of once a day. Apps from before this release get a fresh answer from the server on their next look.
+- **Faster release images.** The web app in the Docker image is built natively on every platform, so arm64 images
+  publish in minutes.
+
 ## 0.1.30
 
 One Settings page, search that understands you, and a polish pass across the app. Update the server and the phone app
