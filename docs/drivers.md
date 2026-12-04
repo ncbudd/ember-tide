@@ -11,16 +11,16 @@ Built in:
 | `sim` | The built-in simulator (the default). A pretend two-person bed with a scripted night, thermal lag and sensor noise. |
 | `orion-mqtt` | The Orion topper through your own MQTT broker (see [bed-cutover.md](bed-cutover.md)). |
 | `orion-cloud` | The maker's cloud API (`ET_ORION_API_KEY`). |
-| `ha-climate` | A bed controlled through Home Assistant `climate` entities, such as a BedJet or an OOLER (`ET_HA_URL`, `ET_HA_TOKEN`, `ET_BED_ENTITIES`). |
+| `ha-climate` | A bed controlled through Home Assistant `climate` entities, such as a BedJet, an OOLER or an Eight Sleep Pod (`ET_HA_URL`, `ET_HA_TOKEN`, `ET_BED_ENTITIES`). |
 | `sleepme` | A Sleepme Dock Pro (ChiliPad Dock Pro) through Sleepme's official developer API (`ET_SLEEPME_TOKEN`). |
 | `free-sleep` | An Eight Sleep Pod running [free-sleep](https://github.com/throwaway31265/free-sleep), fully local (`ET_FREE_SLEEP_URL`). |
 | `python:package.module:ClassName` | Your own driver, loaded from any installed Python package (below). |
 
-## Home Assistant climate (BedJet and others)
+## Home Assistant climate (BedJet, Eight Sleep and others)
 
 > **New driver:** `ha-climate` has not yet been tried on a real BedJet. If you run it on real hardware, please open an issue and report how it goes.
 
-This driver lets Ember & Tide control any bed exposed in Home Assistant as one or two `climate` entities, starting with the BedJet (connected over Bluetooth through ESPHome or a community Home Assistant integration).
+This driver lets Ember & Tide control any bed exposed in Home Assistant as one or two `climate` entities: a BedJet (connected over Bluetooth through ESPHome or a community Home Assistant integration), an OOLER, an Eight Sleep Pod (see [Eight Sleep Pod](#eight-sleep-pod)) or anything else that shows up as a thermostat.
 
 ### What it needs
 
@@ -40,7 +40,8 @@ ET_HA_NEUTRAL_C: "26.0"
 ### Mapping sides to entities
 
 - Set `ET_BED_ENTITIES` to `left=climate.a,right=climate.b` for a two-sided setup, or a single `climate.a` (which maps to `left` only). Only the configured sides appear as zones.
-- Ember & Tide reads Home Assistant's unit system (`°C` or `°F`) from `/api/config` and converts temperatures automatically (rounding sent temperatures to `0.5` °C or `1` °F and clamping to the entity's `min_temp` / `max_temp`).
+- Ember & Tide reads Home Assistant's unit system (`°C` or `°F`) from `/api/config` and converts temperatures automatically. It rounds to `0.5` °C or `1` °F, or to the entity's own `target_temp_step` when that is coarser (an Eight Sleep Pod takes whole degrees) and clamps to its `min_temp` / `max_temp`.
+- If something else changes the bed's target while Ember & Tide has a side on (the bed's own app, schedule or remote), Ember & Tide notices within about two minutes and sets it back, the same as for any bed (differences under about 1 °C / 2 °F are left alone, since unit conversion and the bed's own rounding cause those). The server log says so once.
 - This driver provides temperature control and measured temperature only (no bed occupancy or bio sensors). Add presence sensors in Studio, Devices if you want occupancy detection.
 
 ### BedJet notes
@@ -81,9 +82,50 @@ ET_SLEEPME_TOKEN: your-sleepme-token
 - It reports the water temperature and low water (Care reminds you). There's no in-bed sensor on the dock, so the night
   starts from your other presence sensors (a Sleepme Sleep Tracker isn't read yet) or the schedule.
 
-## Eight Sleep Pod (free-sleep)
+## Eight Sleep Pod
 
-> **New driver:** `free-sleep` has not yet been tried on a real Pod. If you run it, please open an issue and say how it goes.
+> **New:** none of these ways has been tried on a real Pod yet. If you run one, please open an issue and say how it goes.
+
+There are three ways to connect a Pod. Pick by how much you want to change on the Pod:
+
+| | Through Eight Sleep's cloud | free-sleep | Eight+ Pod gateway |
+|---|---|---|---|
+| Changes to the Pod | None | Replaces its software (open the Pod) | Adds small services (open the Pod, root) |
+| Pods | Any with an Eight Sleep account | Pod 3, 4 and 5 | Pod 3 only |
+| Internet | Needed (Eight Sleep's servers) | Not needed | Not needed |
+| How Ember & Tide connects | `ha-climate`, through Home Assistant | `free-sleep`, directly | `ha-climate`, through Home Assistant |
+| Pod's own presence and heart rate | Home Assistant sensors you can add in Studio | Not read yet | Home Assistant sensors you can add in Studio |
+
+### Any Pod, through Eight Sleep's cloud and Home Assistant
+
+No changes to the Pod. The [Eight Sleep integration](https://github.com/lukas-clarke/eight_sleep) (HACS) signs in to
+your Eight Sleep account inside Home Assistant and shows each side as a thermostat. Ember & Tide controls those
+thermostats and never sees your Eight Sleep password.
+
+1. Install the Eight Sleep integration from HACS and sign in, following its README.
+2. In Home Assistant, open **Settings → Devices & services → Eight Sleep** and note each side's `climate.` entity
+   (names follow the sleeper, such as `climate.alex_s_eight_sleep_side_climate`).
+3. Make a long-lived access token (your profile → Security), then set:
+
+```yaml
+ET_BED: ha-climate
+ET_HA_URL: http://homeassistant.local:8123
+ET_HA_TOKEN: your-long-lived-access-token
+ET_BED_ENTITIES: left=climate.<left side>,right=climate.<right side>
+```
+
+- **Turn off Eight Sleep's Autopilot** in the Eight Sleep app. When the integration turns a side on, it uses the Pod's
+  "smart" mode, where Eight Sleep's own schedule and Autopilot can move the temperature. Ember & Tide sets it back
+  within about two minutes, but the two would keep taking turns.
+- Temperatures go in whole degrees (55 to 110 °F, 13 to 43 °C). The "current temperature" is the Pod's heating level
+  shown as degrees, not a reading from the bed's surface.
+- It still runs through Eight Sleep's servers: changes take a few seconds, the integration refreshes every 30 to 60
+  seconds, and if their cloud is down the bed can't be changed. Every temperature change is a request to their servers;
+  Ember & Tide only sends one when the plan changes or the bed drifted.
+- The integration also has bed presence, heart rate and HRV sensors. Add them in Studio, Devices if you like (its
+  author notes presence isn't always reliable, so pair it with another presence sensor).
+
+### Pod 3, 4 or 5 with free-sleep (fully local)
 
 [free-sleep](https://github.com/throwaway31265/free-sleep) is a community project that replaces the Pod's software so it
 runs without Eight Sleep's cloud. It works on the Pod 3 (without SD card), Pod 4 and Pod 5, and installing it means
@@ -101,7 +143,26 @@ ET_FREE_SLEEP_URL: http://192.168.1.60:3000     # the Pod's address
 - If away mode is on for one side in free-sleep's own settings, free-sleep applies changes to both sides. Leave away mode
   off and use Ember & Tide's away instead.
 - Heart rate and presence from the Pod aren't read yet; add your other presence sensors in Studio, Devices.
-- Eight Sleep's cloud isn't supported: it has no public API, and the unofficial one needs the app's built-in key and your password.
+- Already use free-sleep in Home Assistant (the hass-free-sleep integration)? You can keep it for your dashboards, but
+  point Ember & Tide at the Pod directly as above, so only one thing is controlling it.
+
+### Pod 3 with the Eight+ Pod gateway (local, stock firmware)
+
+The [Eight+](https://github.com/nexon3223/eight-plus) project has a gateway that runs on a rooted Pod 3, keeps Eight
+Sleep's own software and publishes the Pod to Home Assistant over MQTT (rooting follows free-sleep's guide; see the
+gateway's README). It creates `climate.eight_sleep_pod_left` and `climate.eight_sleep_pod_right`, plus presence, heart
+rate, HRV and breathing sensors for each side.
+
+```yaml
+ET_BED: ha-climate
+ET_HA_URL: http://homeassistant.local:8123
+ET_HA_TOKEN: your-long-lived-access-token
+ET_BED_ENTITIES: left=climate.eight_sleep_pod_left,right=climate.eight_sleep_pod_right
+```
+
+- Add the gateway's presence and heart rate sensors in Studio, Devices, so the night starts when you get into bed.
+- If you also use the Eight+ Home Assistant app, turn off its schedule and Autopilot automations for the bed, so only
+  one of them changes the temperature.
 
 ## No bed yet? Run it on the simulator
 

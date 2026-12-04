@@ -1,4 +1,4 @@
-"""Home Assistant climate driver (BedJet via ESPHome/community integrations and other HA climate beds)."""
+"""Home Assistant climate driver (BedJet via ESPHome/community integrations, Eight Sleep Pods and other HA climate beds)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,13 @@ from .base import BedFrame, Cap, CommandError, ZoneFrame
 
 log = logging.getLogger(__name__)
 
-_REMEMBERED_ATTRS = ("hvac_modes", "fan_modes", "min_temp", "max_temp", "preset_modes", "friendly_name")
+_REMEMBERED_ATTRS = ("hvac_modes", "fan_modes", "min_temp", "max_temp", "target_temp_step", "preset_modes", "friendly_name")
+# After we send a temperature, give Home Assistant this long to show it before a different value counts as the bed
+# (or its own app or schedule) having changed it. Cloud integrations such as Eight Sleep refresh every 30-60 s.
+DRIFT_GRACE_S = 90.0
+# Only a difference this big (°C) counts as a change from outside: unit conversion, the bed's own rounding and clamping
+# to an off-step limit can move the shown value by up to about a degree, and that must never loop as a resend.
+DRIFT_MIN_C = 1.2
 
 
 def _now() -> float:
@@ -95,6 +101,8 @@ class HaClimateBed:
         self._attrs: dict[str, dict] = {}
         self._last_state: dict[str, str] = {}
         self._want: dict[str, float] = {}       # the temperature the engine last asked for, per side, while on
+        self._sent: dict[str, tuple[float, float]] = {}  # (value in HA's unit, when) of the last set_temperature, per side
+        self._drift_logged: set[str] = set()
 
     async def start(self) -> None:
         self._task = asyncio.create_task(self._run())
@@ -140,11 +148,19 @@ class HaClimateBed:
             return (v - 32.0) * 5.0 / 9.0
         return v
 
+    def _step(self, attrs: dict) -> float:
+        """1 °F or 0.5 °C, or the entity's own step when it is coarser (Eight Sleep takes whole degrees, also in °C).
+        A finer step is ignored: HA doesn't convert target_temp_step between units, so it can't be trusted for that."""
+        base = 1.0 if self._unit == "°F" else 0.5
+        s = attrs.get("target_temp_step")
+        if isinstance(s, (int, float)) and not isinstance(s, bool) and math.isfinite(s) and base < s <= 5:
+            return float(s)
+        return base
+
     def _from_c(self, temp_c: float, attrs: dict) -> float:
-        if self._unit == "°F":
-            val = float(round(temp_c * 9.0 / 5.0 + 32.0))
-        else:
-            val = round(temp_c * 2.0) / 2.0
+        step = self._step(attrs)
+        raw = temp_c * 9.0 / 5.0 + 32.0 if self._unit == "°F" else temp_c
+        val = round(round(raw / step) * step, 2)
         lo, hi = attrs.get("min_temp"), attrs.get("max_temp")
         if isinstance(lo, (int, float)) and not isinstance(lo, bool) and math.isfinite(lo):
             val = max(float(lo), val)
@@ -188,7 +204,35 @@ class HaClimateBed:
         is_on = raw_state != "off"
         measured_c = self._to_c(attrs.get("current_temperature"))
         setpoint_c = self._want[side] if (is_on and side in self._want) else self._to_c(attrs.get("temperature"))
+        if is_on and side in self._want and self._drifted(side, attrs.get("temperature")):
+            # Something else moved the bed (its own schedule or Autopilot, its app, a remote): report what it is set to,
+            # so the engine sees the difference and sends our temperature again.
+            setpoint_c = self._to_c(attrs.get("temperature"))
+            if side not in self._drift_logged:
+                self._drift_logged.add(side)
+                log.info("ha-climate: %s was changed outside Ember & Tide; setting it back", self._entities[side])
         return ZoneFrame(on=is_on, setpoint_c=setpoint_c, measured_c=measured_c)
+
+    def _drifted(self, side: str, shown) -> bool:
+        """True when Home Assistant shows a target other than the one we last sent, after the grace period."""
+        sent = self._sent.get(side)
+        if sent is None or isinstance(shown, bool) or not isinstance(shown, (int, float)) or not math.isfinite(shown):
+            return False
+        value, at = sent
+        if _now() - at < DRIFT_GRACE_S:
+            return False
+        a, b = self._to_c(shown), self._to_c(value)
+        return a is not None and b is not None and abs(a - b) >= DRIFT_MIN_C
+
+    async def _set_temperature(self, side: str, temp_c: float, attrs: dict) -> None:
+        value = self._from_c(temp_c, attrs)
+        self._sent[side] = (value, _now())               # before the POST, so a poll during it isn't taken as a change
+        try:
+            await self._post_service("set_temperature", {"entity_id": self._entities[side], "temperature": value})
+        except Exception:
+            self._sent.pop(side, None)
+            raise
+        self._drift_logged.discard(side)
 
     async def _post_service(self, service: str, payload: dict) -> None:
         r = await self._http.post(f"/api/services/climate/{service}", json=payload)
@@ -197,7 +241,7 @@ class HaClimateBed:
     async def _send_heat(self, side: str, temp_c: float, attrs: dict) -> None:
         eid = self._entities[side]
         await self._post_service("set_hvac_mode", {"entity_id": eid, "hvac_mode": "heat"})
-        await self._post_service("set_temperature", {"entity_id": eid, "temperature": self._from_c(temp_c, attrs)})
+        await self._set_temperature(side, temp_c, attrs)
 
     async def _run(self) -> None:
         while True:
@@ -244,6 +288,7 @@ class HaClimateBed:
                 mode = "off"
                 await self._post_service("set_hvac_mode", {"entity_id": eid, "hvac_mode": "off"})
                 self._want.pop(zone, None)
+                self._sent.pop(zone, None)
             elif temp_c is None:
                 cur = self._last_state.get(zone, "")
                 if cur not in ("", "off", "unavailable", "unknown"):
@@ -254,6 +299,7 @@ class HaClimateBed:
                     non_off = [m for m in hvac_modes if m != "off"]
                     mode = non_off[0] if non_off else "heat"
                 await self._post_service("set_hvac_mode", {"entity_id": eid, "hvac_mode": mode})
+                self._sent.pop(zone, None)              # on without a temperature: nothing of ours to compare against
             elif kind == "bedjet":
                 if temp_c > self._neutral_c:
                     mode = "heat"
@@ -262,6 +308,7 @@ class HaClimateBed:
                     # A BedJet's "cool" is its fan blowing room air; some setups call that fan_only.
                     mode = "cool" if ("cool" in hvac_modes or "fan_only" not in hvac_modes) else "fan_only"
                     await self._post_service("set_hvac_mode", {"entity_id": eid, "hvac_mode": mode})
+                    self._sent.pop(zone, None)          # the fan speed is the setting here; HA's temperature isn't ours
                     fan_mode = self._fan_mode_for(temp_c, list(attrs.get("fan_modes") or []))
                     if fan_mode is not None:
                         await self._post_service("set_fan_mode", {"entity_id": eid, "fan_mode": fan_mode})
@@ -283,7 +330,7 @@ class HaClimateBed:
                         non_off = [m for m in hvac_modes if m != "off"]
                         mode = non_off[0] if non_off else want_mode
                 await self._post_service("set_hvac_mode", {"entity_id": eid, "hvac_mode": mode})
-                await self._post_service("set_temperature", {"entity_id": eid, "temperature": self._from_c(temp_c, attrs)})
+                await self._set_temperature(zone, temp_c, attrs)
                 self._want[zone] = float(temp_c)
 
             # Bluetooth beds take a moment to report the change: look a few times before calling it unconfirmed.

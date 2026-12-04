@@ -296,3 +296,137 @@ def test_set_zone_http_500_raises_command_error():
             await d.stop()
 
     asyncio.run(run())
+
+
+def _clock(monkeypatch, start=1_000_000.0):
+    import embertide.drivers.ha_climate as hc
+    now = [start]
+    monkeypatch.setattr(hc, "_now", lambda: now[0])
+    return now
+
+
+def test_change_outside_is_reported_after_grace(monkeypatch):
+    """Eight Sleep's own schedule or app moves the side: once the grace period has passed, the frame shows the bed's
+    real target so the engine sends ours again; inside the grace period a lagging cloud value is ignored."""
+    now = _clock(monkeypatch)
+    ha = FakeHA(unit="°F", states={"climate.pod_left": _state("off", hvac_modes=["heat_cool", "off"], min_temp=55, max_temp=110,
+                                                              target_temp_step=1, current_temperature=80)})
+    d = HaClimateBed("http://ha.test:8123", TOKEN, {"left": "climate.pod_left"}, transport=ha.transport)
+
+    async def run():
+        try:
+            await d._poll_once()
+            assert await d.set_zone("left", on=True, temp_c=20.0) is True          # 68 °F
+            ha.states["climate.pod_left"]["attributes"]["temperature"] = 75
+            await d._poll_once()
+            assert d.latest().zones["left"].setpoint_c == 20.0                    # still inside the grace period
+            now[0] += 120
+            await d._poll_once()
+            assert d.latest().zones["left"].setpoint_c == pytest.approx((75 - 32) * 5 / 9)
+            ha.calls.clear()
+            assert await d.set_zone("left", on=True, temp_c=20.0) is True          # the engine sends it again
+            assert ("POST", "/api/services/climate/set_temperature", {"entity_id": "climate.pod_left", "temperature": 68}) in ha.calls
+            now[0] += 120
+            await d._poll_once()
+            assert d.latest().zones["left"].setpoint_c == 20.0
+        finally:
+            await d.stop()
+
+    asyncio.run(run())
+
+
+def test_clamped_target_is_not_a_change(monkeypatch):
+    """A target past the entity's limits is sent clamped; HA showing the clamped value must not loop as a change."""
+    now = _clock(monkeypatch)
+    ha = FakeHA(states={"climate.bed": _state("off", hvac_modes=["heat_cool", "off"], min_temp=16, max_temp=30)})
+    d = HaClimateBed("http://ha.test:8123", TOKEN, {"left": "climate.bed"}, transport=ha.transport)
+
+    async def run():
+        try:
+            await d._poll_once()
+            await d.set_zone("left", on=True, temp_c=35.0)
+            now[0] += 300
+            await d._poll_once()
+            assert d.latest().zones["left"].setpoint_c == 35.0
+        finally:
+            await d.stop()
+
+    asyncio.run(run())
+
+
+def test_whole_degree_step_in_celsius(monkeypatch):
+    """Eight Sleep takes whole degrees in °C too: send what it can show, so it never looks changed."""
+    now = _clock(monkeypatch)
+    ha = FakeHA(states={"climate.pod_left": _state("off", hvac_modes=["heat_cool", "off"], min_temp=13, max_temp=43, target_temp_step=1)})
+    d = HaClimateBed("http://ha.test:8123", TOKEN, {"left": "climate.pod_left"}, transport=ha.transport)
+
+    async def run():
+        try:
+            await d._poll_once()
+            await d.set_zone("left", on=True, temp_c=22.6)
+            temps = [b["temperature"] for m, p, b in ha.calls if m == "POST" and p.endswith("/set_temperature")]
+            assert temps == [23.0]
+            now[0] += 300
+            await d._poll_once()
+            assert d.latest().zones["left"].setpoint_c == 22.6
+        finally:
+            await d.stop()
+
+    asyncio.run(run())
+
+
+def test_bedjet_cool_is_never_a_change(monkeypatch):
+    now = _clock(monkeypatch)
+    ha = FakeHA(states={"climate.bedjet_left": _state("off", temperature=30.0, fan_modes=["5%", "50%", "100%"])})
+    d = HaClimateBed("http://ha.test:8123", TOKEN, {"left": "climate.bedjet_left"}, transport=ha.transport)
+
+    async def run():
+        try:
+            await d._poll_once()
+            await d.set_zone("left", on=True, temp_c=34.0)                         # heat: a temperature is sent
+            await d.set_zone("left", on=True, temp_c=19.0)                         # cool: fan speed, HA's temperature isn't ours
+            now[0] += 300
+            await d._poll_once()
+            assert d.latest().zones["left"].setpoint_c == 19.0
+        finally:
+            await d.stop()
+
+    asyncio.run(run())
+
+
+def test_rounding_and_off_step_limits_never_loop(monkeypatch):
+    """A °F-native bed in a °C Home Assistant: an off-step limit (72 °F = 22.2 °C) snapped by the bed to 23 °C, or the
+    bed's own rounding, is a small difference and must not count as a change from outside."""
+    now = _clock(monkeypatch)
+    ha = FakeHA(states={"climate.bed": _state("off", hvac_modes=["heat_cool", "off"], min_temp=22.2, max_temp=37.8, target_temp_step=1)})
+    d = HaClimateBed("http://ha.test:8123", TOKEN, {"left": "climate.bed"}, transport=ha.transport)
+
+    async def run():
+        try:
+            await d._poll_once()
+            await d.set_zone("left", on=True, temp_c=18.0)
+            assert [b["temperature"] for m, p, b in ha.calls if p.endswith("/set_temperature")] == [22.2]
+            ha.states["climate.bed"]["attributes"]["temperature"] = 23.0
+            now[0] += 300
+            await d._poll_once()
+            assert d.latest().zones["left"].setpoint_c == 18.0
+        finally:
+            await d.stop()
+
+    asyncio.run(run())
+
+
+def test_finer_step_than_default_is_ignored():
+    """HA doesn't convert target_temp_step between units: a 0.1 step on a °F system still sends whole °F."""
+    ha = FakeHA(unit="°F", states={"climate.bed": _state("off", hvac_modes=["heat_cool", "off"], min_temp=55, max_temp=110, target_temp_step=0.1)})
+    d = HaClimateBed("http://ha.test:8123", TOKEN, {"left": "climate.bed"}, transport=ha.transport)
+
+    async def run():
+        try:
+            await d._poll_once()
+            await d.set_zone("left", on=True, temp_c=20.3)
+            assert [b["temperature"] for m, p, b in ha.calls if p.endswith("/set_temperature")] == [69]
+        finally:
+            await d.stop()
+
+    asyncio.run(run())

@@ -30,7 +30,7 @@ New here as a tester? Read [TESTING.md](TESTING.md) first: safety notes, the rec
 |---|---|---|
 | **Orion Sleep** topper | Fully local through your own MQTT broker, or Orion's cloud API with a personal key | Used every night by the maintainer |
 | **Sleepme Dock Pro** (ChiliPad) | Sleepme's official developer API | New: not yet tried on a real dock |
-| **Eight Sleep Pod** 3 (without SD card), 4 and 5 | Fully local through the community [free-sleep](https://github.com/throwaway31265/free-sleep) project | New: not yet tried on a real Pod |
+| **Eight Sleep Pod** | Any Pod through the [Eight Sleep Home Assistant integration](https://github.com/lukas-clarke/eight_sleep) (no changes to the Pod), or fully local with the community [free-sleep](https://github.com/throwaway31265/free-sleep) project (Pod 3, 4 and 5) or the [Eight+](https://github.com/nexon3223/eight-plus) Pod 3 gateway | New: not yet tried on a real Pod |
 | **BedJet** | Home Assistant (Bluetooth through ESPHome or a community integration) | New: not yet tried on a real BedJet |
 | **OOLER** (ChiliPad) | Home Assistant ([OOLER integration](https://github.com/PostLogical/ooler), local Bluetooth) | New: not yet tried on a real OOLER |
 | Other beds in Home Assistant | Any `climate` entity, one per side | New |
@@ -180,7 +180,7 @@ goes through the same checks. Data lives in one SQLite file.
   plenty. And a bed from [Works with](#works-with), or none at all to start on the simulator.
 - **For your bed:** Orion, a router or DNS server where you can add one local DNS record (or a personal key for Orion's
   cloud API, slower and needs the internet). Sleepme, a developer token from your Sleepme account. Eight Sleep Pod,
-  free-sleep installed on it. BedJet or OOLER, Home Assistant with the bed set up. Details in [Bed drivers](docs/drivers.md).
+  Home Assistant with the Eight Sleep integration, or free-sleep installed on it. BedJet or OOLER, Home Assistant with the bed set up. Details in [Bed drivers](docs/drivers.md).
 - **Optional:** a mmWave presence radar and a bed scale (the most reliable presence signals), room temperature and humidity sensors,
   Home Assistant, the bedside dial (Elecrow CrowPanel with ESP32-S3, see `core/embertide/dial/`, with a 3D-printable stand in [hardware/dial-stand](hardware/dial-stand/)), an Android phone (app, Health Connect),
   a watch or ring (Pixel, Galaxy, Oura, Withings, WHOOP, Polar, Garmin through Health Connect), a Wear OS watch for the app and tile, an iPhone for
@@ -204,7 +204,7 @@ TrueNAS, Proxmox, Raspberry Pi and Linux, Windows and Mac, Portainer, CasaOS and
 5. **Connect the bed** when you are ready by setting `ET_BED` and a line or two for your bed in the Compose file:
    - **Orion:** easiest is a personal API key from Orion's web app; fully local is one DNS record
      ([point the bed at your server](docs/install.md#c-point-the-bed-at-your-server), [docs/bed-cutover.md](docs/bed-cutover.md), including how to roll back).
-   - **Sleepme, Eight Sleep Pod (free-sleep), BedJet, OOLER or another bed in Home Assistant:** see [Bed drivers](docs/drivers.md).
+   - **Sleepme, Eight Sleep Pod, BedJet, OOLER or another bed in Home Assistant:** see [Bed drivers](docs/drivers.md).
    Your people, rhythms and settings stay when you switch.
 
 All settings are in [docs/configuration.md](docs/configuration.md).
@@ -214,7 +214,7 @@ All settings are in [docs/configuration.md](docs/configuration.md).
 | Guide | |
 |---|---|
 | [Install](docs/install.md) | Step by step for Unraid, Synology, TrueNAS, Proxmox, Linux and Raspberry Pi, Windows and Mac, Portainer and CasaOS; first run, HTTPS and iPhone, Home Assistant, fixed addresses, updates and backups |
-| [Bed drivers](docs/drivers.md) | Setting up each bed: Orion, Sleepme, Eight Sleep Pod with free-sleep, BedJet and OOLER through Home Assistant; writing a driver for another bed |
+| [Bed drivers](docs/drivers.md) | Setting up each bed: Orion, Sleepme, Eight Sleep Pod (through Home Assistant, free-sleep or the Eight+ gateway), BedJet and OOLER through Home Assistant; writing a driver for another bed |
 | [Bed cutover](docs/bed-cutover.md) | Orion: the local DNS record, checking the connection, blocking the hub's internet, rolling back, firmware updates |
 | [Android](docs/android.md) | Download the APK (Google push or no Google), build it yourself, your own Firebase project, Health Connect, widget and tile, Wear OS |
 | [Talk to your bed](docs/voice.md) | Siri, Google Assistant, Alexa and Assist through Home Assistant; Siri with Apple Shortcuts; voice on Android |
@@ -245,7 +245,7 @@ Early (0.x). Verified against the built-in simulator and the Orion local and clo
 Eight Sleep (free-sleep), BedJet, OOLER and Home Assistant drivers are built from their published APIs and tested against
 recorded messages, but haven't run on real hardware yet. **This is an unofficial community project. It is not affiliated
 with, endorsed by or supported by Orion Longevity Inc., Sleepme, Eight Sleep, BedJet, OOLER or any maker of the hardware it
-talks to.** Redirecting a bed to your own server (Orion's DNS record, free-sleep on a Pod) is outside what the maker supports
+talks to.** Redirecting a bed to your own server (Orion's DNS record, free-sleep or a gateway on a Pod) is outside what the maker supports
 and may affect your warranty or support. Use it at your own risk, and for comfort only: it is not a medical device.
 
 **Orion firmware updates are blocked by default**, for two reasons: the commands that could change a bed's firmware are not verified and could leave it unusable, and
@@ -269,8 +269,8 @@ Changes: [CHANGELOG.md](CHANGELOG.md).
 ## Credits
 
 Built on community protocol work: tdickman's local MQTT integration for Orion, borski's documented Orion cloud API, firmware notes
-shared by the community, the [free-sleep](https://github.com/throwaway31265/free-sleep) project for the Eight Sleep Pod, and the
-Home Assistant integrations for BedJet and [OOLER](https://github.com/PostLogical/ooler).
+shared by the community, the [free-sleep](https://github.com/throwaway31265/free-sleep) project, the [Eight Sleep integration](https://github.com/lukas-clarke/eight_sleep)
+and [Eight+](https://github.com/nexon3223/eight-plus) for the Eight Sleep Pod, and the Home Assistant integrations for BedJet and [OOLER](https://github.com/PostLogical/ooler).
 
 ## License
 

@@ -124,9 +124,10 @@ firmware does not like, and the bed drops off now and then. The example file alr
 | The simulator (the default) | leave `ET_BED: sim` |
 | The real bed, with a personal key from the maker's web app (easiest) | `ET_BED: orion-cloud` and `ET_ORION_API_KEY` (no broker needed) |
 | Advanced: the real bed, fully local | `ET_BED: orion-mqtt` and `ET_MQTT_URL: mqtt://mosquitto:1883`, then `docker compose --profile local-bed up -d` |
-| A BedJet or another bed that Home Assistant controls (new, not yet tried on a real unit) | `ET_BED: ha-climate`, `ET_HA_URL`, `ET_HA_TOKEN` and `ET_BED_ENTITIES` ([drivers.md](drivers.md#home-assistant-climate-bedjet-and-others)) |
+| A BedJet or another bed that Home Assistant controls (new, not yet tried on a real unit) | `ET_BED: ha-climate`, `ET_HA_URL`, `ET_HA_TOKEN` and `ET_BED_ENTITIES` ([drivers.md](drivers.md#home-assistant-climate-bedjet-eight-sleep-and-others)) |
 | A Sleepme Dock Pro (new, not yet tried on a real unit) | `ET_BED: sleepme` and `ET_SLEEPME_TOKEN` ([drivers.md](drivers.md#sleepme-dock-pro)) |
-| An Eight Sleep Pod running free-sleep (new, not yet tried on a real unit) | `ET_BED: free-sleep` and `ET_FREE_SLEEP_URL` ([drivers.md](drivers.md#eight-sleep-pod-free-sleep)) |
+| An Eight Sleep Pod, any model, with no changes to the Pod (new, not yet tried on a real unit) | `ET_BED: ha-climate` with the Eight Sleep Home Assistant integration's `climate` entities ([drivers.md](drivers.md#any-pod-through-eight-sleeps-cloud-and-home-assistant)) |
+| An Eight Sleep Pod running free-sleep (new, not yet tried on a real unit) | `ET_BED: free-sleep` and `ET_FREE_SLEEP_URL` ([drivers.md](drivers.md#pod-3-4-or-5-with-free-sleep-fully-local)) |
 | An OOLER through Home Assistant | `ET_BED: ha-climate` with the OOLER's `climate` entities ([drivers.md](drivers.md#ooler-chilipad-through-home-assistant)) |
 | A bed of your own | `ET_BED: python:package.module:ClassName` ([drivers.md](drivers.md)) |
 | A different web port | change the **left** number in `"8790:8790"`, for example `"8791:8790"` |

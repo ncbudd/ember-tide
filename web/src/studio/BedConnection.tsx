@@ -13,7 +13,7 @@ const BEDS: Bed[] = [
     lines: ["ET_BED=orion-cloud", "ET_ORION_API_KEY=your-key"], docs: "docs/install.md" },
   { id: "orion-mqtt", name: "Orion, fully local", what: "The topper talks to your own MQTT broker; no cloud at all.",
     lines: ["ET_BED=orion-mqtt", "ET_MQTT_URL=mqtt://mosquitto:1883"], note: "Needs the local broker and a network change; follow the guide.", docs: "docs/bed-cutover.md" },
-  { id: "ha-climate", name: "BedJet, OOLER or another bed in Home Assistant", what: "Any bed that Home Assistant shows as a thermostat, one per side.",
+  { id: "ha-climate", name: "BedJet, OOLER, Eight Sleep Pod or another bed in Home Assistant", what: "Any bed that Home Assistant shows as a thermostat, one per side (an Eight Sleep Pod through its Home Assistant integration, with no changes to the Pod).",
     lines: ["ET_BED=ha-climate", "ET_HA_URL=http://homeassistant.local:8123", "ET_HA_TOKEN=your-long-lived-token",
       "ET_BED_ENTITIES=left=climate.bed_left,right=climate.bed_right"], note: "New: not yet tried on a real unit.", docs: "docs/drivers.md, Home Assistant climate" },
   { id: "sleepme", name: "Sleepme Dock Pro", what: "Through Sleepme's own developer API. One dock per side.",
