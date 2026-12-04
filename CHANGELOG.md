@@ -5,6 +5,19 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.34
+
+Eight Sleep Pods through Home Assistant. Update the server; the phone app is unchanged.
+
+- **Any Eight Sleep Pod, with no changes to the Pod.** Run a Pod through the Eight Sleep integration in Home Assistant
+  with `ET_BED: ha-climate`. The bed setup guide now covers three ways to connect a Pod: the Eight Sleep integration,
+  free-sleep, or the Eight+ Pod 3 gateway ([docs/drivers.md](docs/drivers.md#eight-sleep-pod)). Not yet tried on a real Pod.
+- **Beds in Home Assistant are set back when something else moves them.** If a bed's own schedule, Autopilot, app or
+  remote changes its temperature while Ember & Tide has a side on, Ember & Tide notices within about two minutes and
+  sends your temperature again. Small differences from unit conversion and rounding are left alone.
+- **Whole degrees where the bed wants them.** Temperatures round to the bed's own step when it is coarser (a Pod takes
+  whole degrees, also in °C).
+
 ## 0.1.33
 
 A steadier phone app. Update the server and the phone app (Settings → App version).
