@@ -10,4 +10,4 @@ jobs:
   intake:
     permissions:
       issues: write
-    uses: Ncbudd/ncbudd-pipeline/.github/workflows/issue-intake.yml@v1
+    uses: Ncbudd/ncbudd-pipeline/.github/workflows/issue-intake.yml@c8b06c32492a5fe8bbb74ce284f73309779cab52 # v1
