@@ -5,6 +5,24 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.35
+
+Orion's official cloud API. Update the server; the phone app is unchanged.
+
+- **The Orion cloud option uses Orion's official API.** Orion published an official API
+  ([docs.orionsleep.com](https://docs.orionsleep.com/api)) and is retiring the older one. Make a new key at
+  https://docs.orionsleep.com/api-keys (it starts with `os_`) and put it in `ET_ORION_API_KEY`. Keys from the older page
+  keep working until Orion turns that API off; Studio shows "old API key: make a new one" while you use one.
+- **Light brightness and quiet mode work over the cloud.** They were listed for the cloud option but only worked locally.
+- **Orion's own sleep stages in the nights view.** With the cloud option, Orion's staging for your side is read from
+  the new API and shown next to Ember & Tide's estimate and your watch. Checked against Orion's own totals; one
+  person's night is never filed under the other.
+- **Gentler with Orion's limits.** If Orion asks to slow down, every request waits as long as it says. A temperature
+  Orion adjusts to fit the bed isn't sent again and again. A serial number in `ET_ORION_SERIAL` that isn't on the
+  account is now an error instead of quietly using the first bed.
+
+The local MQTT option is unchanged.
+
 ## 0.1.34
 
 Eight Sleep Pods through Home Assistant. Update the server; the phone app is unchanged.
