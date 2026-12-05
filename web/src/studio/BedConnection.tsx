@@ -9,7 +9,7 @@ import type { Snapshot } from "../types";
 type Bed = { id: string; name: string; what: string; lines: string[]; note?: string; docs: string };
 
 const BEDS: Bed[] = [
-  { id: "orion-cloud", name: "Orion, through the maker's cloud", what: "Easiest for an Orion topper: a personal key from the maker's web app.",
+  { id: "orion-cloud", name: "Orion, through the maker's cloud", what: "Easiest for an Orion topper: a personal key from docs.orionsleep.com/api-keys (Orion's official API).",
     lines: ["ET_BED=orion-cloud", "ET_ORION_API_KEY=your-key"], docs: "docs/install.md" },
   { id: "orion-mqtt", name: "Orion, fully local", what: "The topper talks to your own MQTT broker; no cloud at all.",
     lines: ["ET_BED=orion-mqtt", "ET_MQTT_URL=mqtt://mosquitto:1883"], note: "Needs the local broker and a network change; follow the guide.", docs: "docs/bed-cutover.md" },

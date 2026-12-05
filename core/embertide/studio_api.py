@@ -623,14 +623,11 @@ def build_studio_router(state) -> APIRouter:
         if mono - _orion_last.get(key, -1e9) < ORION_RETRY_S:
             return
         _orion_last[key] = mono
-        from .engine.stages import parse_orion_hypnogram
+        fetch = getattr(drv, "fetch_stages", None)
+        if fetch is None:
+            return
         try:
-            r2 = await drv._http.get("/v2/insights", params={"from": d.isoformat(), "to": d.isoformat()})
-            data = r2.json().get("data", {})
-            segs = []
-            for day in data.values():
-                for sess in day.get("sessions", []) or []:
-                    segs += parse_orion_hypnogram((sess.get("sleep_summary") or {}).get("hypnogram") or sess.get("hypnogram"))
+            segs = await fetch(d.isoformat(), p.zone)
             if segs:
                 ctl().store.put_stages(p.id, "orion", "Orion · cloud sleep staging", segs, *win)
                 _orion_done.add(key)

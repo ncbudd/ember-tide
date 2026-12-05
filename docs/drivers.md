@@ -10,7 +10,7 @@ Built in:
 |---|---|
 | `sim` | The built-in simulator (the default). A pretend two-person bed with a scripted night, thermal lag and sensor noise. |
 | `orion-mqtt` | The Orion topper through your own MQTT broker (see [bed-cutover.md](bed-cutover.md)). |
-| `orion-cloud` | The maker's cloud API (`ET_ORION_API_KEY`). |
+| `orion-cloud` | Orion's official cloud API ([docs.orionsleep.com](https://docs.orionsleep.com/api)) with your own API key (`ET_ORION_API_KEY`). |
 | `ha-climate` | A bed controlled through Home Assistant `climate` entities, such as a BedJet, an OOLER or an Eight Sleep Pod (`ET_HA_URL`, `ET_HA_TOKEN`, `ET_BED_ENTITIES`). |
 | `sleepme` | A Sleepme Dock Pro (ChiliPad Dock Pro) through Sleepme's official developer API (`ET_SLEEPME_TOKEN`). |
 | `free-sleep` | An Eight Sleep Pod running [free-sleep](https://github.com/throwaway31265/free-sleep), fully local (`ET_FREE_SLEEP_URL`). |

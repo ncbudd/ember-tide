@@ -1,0 +1,216 @@
+"""The Orion cloud driver against the official API's documented answers (docs.orionsleep.com/api), and the fallback for
+keys from the older API."""
+
+import asyncio
+import json
+
+import httpx
+import pytest
+
+from embertide.drivers import orion_cloud as oc
+from embertide.drivers.base import CommandError
+
+DEVICES = {"devices": [{"id": "3f6c-dev", "serial_number": "SN0012345", "name": "Bedroom",
+                        "zones": [{"id": "zone_a", "user": {"id": "u1"}}, {"id": "zone_b", "user": {"id": "u2"}}],
+                        "temperature_range": {"min": 12, "max": 44}, "permissions": {"role": "owner"}}],
+           "shared_with": []}
+STATE = {"serial_number": "SN0012345", "zones": [{"id": "zone_a", "temp": 19, "on": True}, {"id": "zone_b", "temp": 24, "on": False}],
+         "led_brightness": 40, "quiet_mode": False,
+         "status": {"online": True, "zones": [{"id": "zone_a", "temp": 26.8}, {"id": "zone_b", "temp": 28.1}]}}
+
+
+def make(handler, key="os_test"):
+    d = oc.OrionCloud(key, poll_s=10)
+    asyncio.run(d._http.aclose())
+    d._http = httpx.AsyncClient(transport=httpx.MockTransport(handler), headers=d._http.headers)
+    return d
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def official(seen):
+    def h(req: httpx.Request):
+        seen.append((req.method, str(req.url), json.loads(req.content) if req.content else None))
+        assert req.url.host == "api.orionsleep.com"
+        assert req.headers["Authorization"] == "Bearer os_test"
+        p = req.url.path
+        if p == "/v1/devices":
+            return httpx.Response(200, json=DEVICES)
+        if p == "/v1/devices/3f6c-dev" and req.method == "GET":
+            return httpx.Response(200, json=STATE)
+        if p == "/v1/devices/3f6c-dev/zones/zone_b" and req.method == "PUT":
+            b = json.loads(req.content)
+            return httpx.Response(200, json={"success": True, "zones": [{"id": "zone_a", "temp": 19, "on": True},
+                                                                         {"id": "zone_b", "temp": b.get("temp", 24), "on": b["on"]}]})
+        if p == "/v1/devices/3f6c-dev/settings" and req.method == "PATCH":
+            b = json.loads(req.content)
+            return httpx.Response(200, json={"success": True, "led_brightness": b.get("led_brightness"), "quiet_mode": b.get("quiet_mode")})
+        if p == "/v1/insights":
+            return httpx.Response(200, json={"granularities": {"day": {"data": [{"sessions": [
+                {"session_id": "s1", "zone_id": "zone_a", "hypnogram": [{"start": 1000, "end": 1600, "stage": "deep"}]},
+                {"session_id": "s2", "zone_id": "zone_b", "hypnogram": [{"start": 2000, "end": 2600, "stage": "rem"}]}]}]}}})
+        return httpx.Response(404, json={"error": {"code": "not_found"}})
+    return h
+
+
+async def connect(d):
+    await d._find_device()
+    d._frame = d._parse(await d._req("GET", d._state_path()))
+
+
+def test_reads_the_bed_by_id_from_the_official_api():
+    seen = []
+    d = make(official(seen))
+    run(connect(d))
+    assert not d.legacy and d._device_id == "3f6c-dev" and d.serial == "SN0012345"
+    f = d.latest()
+    assert f.zones["left"].on is True and f.zones["left"].setpoint_c == 19 and f.zones["left"].measured_c == 26.8
+    assert f.zones["right"].on is False and f.zones["right"].measured_c == 28.1
+    assert f.brightness == 40 and f.quiet_mode is False and f.online is True
+    assert seen[1][1] == "https://api.orionsleep.com/v1/devices/3f6c-dev"
+
+
+def test_set_zone_uses_the_zone_route_and_the_beds_own_range():
+    seen = []
+    d = make(official(seen))
+    run(connect(d))
+    run(d.set_zone("right", on=True, temp_c=50))
+    m, url, body = seen[-1]
+    assert (m, url) == ("PUT", "https://api.orionsleep.com/v1/devices/3f6c-dev/zones/zone_b")
+    assert body == {"on": True, "temp": 44.0}                       # clamped to temperature_range.max
+    r = d.latest().zones["right"]
+    # the bed took 44 for the 50 asked: shown as 50 while it holds 44, so the controller doesn't resend every tick
+    assert r.on is True and r.setpoint_c == 50 and r.measured_c == 28.1     # measured kept from the last reading
+    assert d.latest().zones["left"].setpoint_c == 19                        # the other side untouched
+    held = dict(STATE, zones=[STATE["zones"][0], {"id": "zone_b", "temp": 44, "on": True}])
+    assert d._parse(held).zones["right"].setpoint_c == 50
+    moved = dict(STATE, zones=[STATE["zones"][0], {"id": "zone_b", "temp": 30, "on": True}])
+    assert d._parse(moved).zones["right"].setpoint_c == 30                  # changed in Orion's app: shown as it is
+    run(d.set_zone("right", on=False, temp_c=20))
+    assert seen[-1][2] == {"on": False}
+
+
+def test_light_and_quiet_mode_go_to_settings():
+    seen = []
+    d = make(official(seen))
+    run(connect(d))
+    run(d.set_light(brightness=150))
+    assert seen[-1][0] == "PATCH" and seen[-1][2] == {"led_brightness": 100}
+    assert d.latest().brightness == 100 and d.latest().quiet_mode is False   # a null in the answer changes nothing
+    run(d.set_quiet_fan(True))
+    assert seen[-1][2] == {"quiet_mode": True}
+    run(d.set_light(brightness=-5))
+    assert seen[-1][2] == {"led_brightness": 0}
+    with pytest.raises(CommandError):
+        run(d.set_light(rgb=(1, 2, 3)))
+
+
+def test_stages_come_from_insights_for_that_side():
+    seen = []
+    d = make(official(seen))
+    run(connect(d))
+    segs = run(d.fetch_stages("2026-12-03", "left"))
+    assert [s["stage"] for s in segs] == ["deep"]
+    q = httpx.URL(seen[-1][1]).params
+    assert q["granularity"] == "day" and q["anchor"] == "2026-12-03" and q["include_all_sessions"] == "true"
+    assert len(run(d.fetch_stages("2026-12-03"))) == 2
+
+
+def test_rate_limit_holds_every_request_until_the_time_is_up(monkeypatch):
+    sent = []
+    now = [1000.0]
+    monkeypatch.setattr(oc.time, "monotonic", lambda: now[0])
+    d = make(lambda req: sent.append(1) or httpx.Response(429, headers={"Retry-After": "42"}, json={"error": {"code": "rate_limited"}}))
+    with pytest.raises(oc._RateLimited) as e:
+        run(d._req("GET", "/v1/devices"))
+    assert e.value.after == 42 and len(sent) == 1
+    d._device_id = "x"
+    with pytest.raises(CommandError, match="42"):
+        run(d.set_zone("left", on=True, temp_c=20))
+    with pytest.raises(CommandError):
+        run(d.set_quiet_fan(True))
+    assert len(sent) == 1                                   # nothing went out while waiting
+    now[0] += 43
+    with pytest.raises(oc._RateLimited):
+        run(d._req("GET", "/v1/devices"))
+    assert len(sent) == 2
+
+
+def test_retry_after_values():
+    assert oc._retry_after(None) == 60 and oc._retry_after("nan") == 60 and oc._retry_after("junk") == 60
+    assert oc._retry_after("0") == 1 and oc._retry_after("9999") == 300 and oc._retry_after("5") == 5
+    from email.utils import formatdate
+    assert 100 < oc._retry_after(formatdate(oc.time.time() + 120, usegmt=True)) <= 120
+
+
+def test_failed_commands_are_plain_errors():
+    d = make(lambda req: httpx.Response(502))
+    d._device_id = "x"
+    with pytest.raises(CommandError, match="502"):
+        run(d.set_zone("left", on=True, temp_c=20))
+    with pytest.raises(CommandError, match="502"):
+        run(d.set_light(brightness=10))
+
+
+def test_a_serial_that_is_not_on_the_account_is_an_error():
+    d = make(official([]))
+    d.serial = "SN-OTHER"
+    with pytest.raises(CommandError, match="SN-OTHER"):
+        run(d._find_device())
+    assert d._device_id is None
+
+
+def test_stages_need_the_side_named_on_the_official_api():
+    def h(req):
+        if req.url.path == "/v1/devices":
+            return httpx.Response(200, json=DEVICES)
+        return httpx.Response(200, json={"sessions": [{"session_id": "s1", "hypnogram": [{"start": 1000, "end": 1600, "stage": "deep"}]},
+                                                      {"session_id": "s1", "hypnogram": [{"start": 1000, "end": 1600, "stage": "deep"}]}]})
+    d = make(h)
+    run(d._find_device())
+    assert run(d.fetch_stages("2026-12-03", "right")) == []              # no side named: not given to the partner
+    assert len(run(d.fetch_stages("2026-12-03"))) == 1                   # the same session twice counts once
+
+
+def test_an_older_key_falls_back_to_the_older_api_and_says_so():
+    seen = []
+
+    def h(req: httpx.Request):
+        seen.append((req.method, str(req.url)))
+        if req.url.host == "api.orionsleep.com":
+            return httpx.Response(401, json={"error": {"code": "unauthorized"}})
+        if req.url.path == "/v1/devices":
+            return httpx.Response(200, json={"response": {"devices": [{"serial_number": "SN9"}]}})
+        if req.url.path == "/v1/devices/SN9/live":
+            return httpx.Response(200, json={"response": STATE})
+        return httpx.Response(404)
+
+    d = make(h, key=" legacy-key ")
+    run(connect(d))
+    assert d.legacy and d._device_id == "SN9"
+    assert seen[-1] == ("GET", "https://api1.orionbed.com/v1/devices/SN9/live")
+    assert d.latest().zones["left"].setpoint_c == 19
+    with pytest.raises(CommandError, match="new key"):
+        run(d.set_quiet_fan(True))
+
+
+def test_a_new_key_that_is_refused_does_not_try_the_older_api():
+    seen = []
+
+    def h(req):
+        seen.append(req.url.host)
+        return httpx.Response(401, json={"error": {"code": "unauthorized"}})
+
+    d = make(h)
+    with pytest.raises(httpx.HTTPStatusError):
+        run(d._find_device())
+    assert seen == ["api.orionsleep.com"] and not d.legacy
+
+
+def test_a_bad_key_keeps_asking_the_official_api():
+    d = make(lambda req: httpx.Response(401), key="wrong")
+    with pytest.raises(httpx.HTTPStatusError):
+        run(d._find_device())
+    assert not d.legacy

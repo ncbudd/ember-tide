@@ -173,7 +173,8 @@ When the server works with the simulator and you are ready for the real bed, pic
 **Option 1: the maker's cloud with your own API key (easiest).** No network changes, and the maker's own app keeps working.
 It checks the bed about every 10 seconds, so it is a little slower.
 
-1. Sign in to Orion's web app at https://app.orionsleep.com/api-keys (the same account as your Orion phone app), create a personal API key and copy it. (Pages can move; look for "API keys".)
+1. Sign in at https://docs.orionsleep.com/api-keys with the same account as your Orion phone app, create an API key (any name, such as `ember-tide`) and copy it. It starts with `os_` and is shown only once; if you lose it, revoke it and make a new one.
+   A key made earlier on Orion's older API keys page still works for now, but Orion is retiring that API: Ember & Tide's Studio says "old API key" when it sees one, so make a new key when you can.
 2. In `docker-compose.yml`, switch to the cloud lines: `ET_BED: orion-cloud` and `ET_ORION_API_KEY: <your key>`, pasted as it is, no quotes needed (see "Other choices" above for how to switch lines).
    Then apply it: in a terminal, `docker compose up -d`; on **Synology**, edit the file in File Station, then in Container Manager open **Project**, `embertide`, **Action**, **Build**; on a pasted-in stack (Portainer, Unraid), edit the stack and redeploy. Do not share this key or post it anywhere.
 

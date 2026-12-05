@@ -28,7 +28,7 @@ New here as a tester? Read [TESTING.md](TESTING.md) first: safety notes, the rec
 
 | Bed | How Ember & Tide talks to it | Status |
 |---|---|---|
-| **Orion Sleep** topper | Fully local through your own MQTT broker, or Orion's cloud API with a personal key | Used every night by the maintainer |
+| **Orion Sleep** topper | Fully local through your own MQTT broker, or Orion's official cloud API with a personal key | Used every night by the maintainer |
 | **Sleepme Dock Pro** (ChiliPad) | Sleepme's official developer API | New: not yet tried on a real dock |
 | **Eight Sleep Pod** | Any Pod through the [Eight Sleep Home Assistant integration](https://github.com/lukas-clarke/eight_sleep) (no changes to the Pod), or fully local with the community [free-sleep](https://github.com/throwaway31265/free-sleep) project (Pod 3, 4 and 5) or the [Eight+](https://github.com/nexon3223/eight-plus) Pod 3 gateway | New: not yet tried on a real Pod |
 | **BedJet** | Home Assistant (Bluetooth through ESPHome or a community integration) | New: not yet tried on a real BedJet |
@@ -202,7 +202,7 @@ TrueNAS, Proxmox, Raspberry Pi and Linux, Windows and Mac, Portainer, CasaOS and
 4. **Set up the app:** create the owner account and follow the short setup ([first-run setup](docs/install.md#b-first-run-setup-in-the-app)). It starts with the
    built-in simulator, so you can look around in **Studio, Simulator** first.
 5. **Connect the bed** when you are ready by setting `ET_BED` and a line or two for your bed in the Compose file:
-   - **Orion:** easiest is a personal API key from Orion's web app; fully local is one DNS record
+   - **Orion:** easiest is a personal API key from docs.orionsleep.com/api-keys; fully local is one DNS record
      ([point the bed at your server](docs/install.md#c-point-the-bed-at-your-server), [docs/bed-cutover.md](docs/bed-cutover.md), including how to roll back).
    - **Sleepme, Eight Sleep Pod, BedJet, OOLER or another bed in Home Assistant:** see [Bed drivers](docs/drivers.md).
    Your people, rhythms and settings stay when you switch.
@@ -241,7 +241,9 @@ All settings are in [docs/configuration.md](docs/configuration.md).
 
 ## Status and disclaimer
 
-Early (0.x). Verified against the built-in simulator and the Orion local and cloud protocols on firmware 2.6.2. The Sleepme,
+Early (0.x). Verified against the built-in simulator and the Orion local protocol on firmware 2.6.2. The Orion cloud driver follows
+Orion's official API (December 2026) and its documented examples; it moved over from the older cloud API and is waiting on its
+first run with a new key. The Sleepme,
 Eight Sleep (free-sleep), BedJet, OOLER and Home Assistant drivers are built from their published APIs and tested against
 recorded messages, but haven't run on real hardware yet. **This is an unofficial community project. It is not affiliated
 with, endorsed by or supported by Orion Longevity Inc., Sleepme, Eight Sleep, BedJet, OOLER or any maker of the hardware it
@@ -268,7 +270,7 @@ Changes: [CHANGELOG.md](CHANGELOG.md).
 
 ## Credits
 
-Built on community protocol work: tdickman's local MQTT integration for Orion, borski's documented Orion cloud API, firmware notes
+Built on community protocol work: tdickman's local MQTT integration for Orion, Orion's official cloud API (and borski's earlier documentation of it), firmware notes
 shared by the community, the [free-sleep](https://github.com/throwaway31265/free-sleep) project, the [Eight Sleep integration](https://github.com/lukas-clarke/eight_sleep)
 and [Eight+](https://github.com/nexon3223/eight-plus) for the Eight Sleep Pod, and the Home Assistant integrations for BedJet and [OOLER](https://github.com/PostLogical/ooler).
 

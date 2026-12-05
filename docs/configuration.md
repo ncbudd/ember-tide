@@ -11,8 +11,8 @@ day-to-day settings (rhythms, notifications, devices, people) are in the app and
 | `ET_BED` | `sim` | Which bed driver to use: `sim` (built-in simulator), `orion-mqtt` (the Orion topper over local MQTT), `orion-cloud` (the maker's cloud API), `ha-climate` (bed `climate` entities in Home Assistant, e.g. BedJet or OOLER), `sleepme` (Sleepme Dock Pro), `free-sleep` (Eight Sleep Pod running free-sleep), or `python:package.module:ClassName` for your own driver (see [drivers.md](drivers.md)). |
 | `ET_TZ` | `TZ`, else the machine's zone, else `UTC` | Your IANA time zone, for example `Europe/London` or `Asia/Tokyo`. Schedules and nights are local time, so set this. The standard `TZ` variable is used when `ET_TZ` is empty. A name that is not a real zone is ignored. Studio, Settings shows the zone in use and where it came from. |
 | `ET_MQTT_URL` | `mqtt://localhost:1883` | The broker the bed talks to (`orion-mqtt` only). A login can go in the URL: `mqtt://user:password@host:1883`. |
-| `ET_ORION_SERIAL` | auto | Serial number of the bed to control. Auto-detected from the first bed that reports; set it if several beds share the broker. |
-| `ET_ORION_API_KEY` | none | Personal API key from the maker's web app (`orion-cloud` only). Never put it in a file you share. |
+| `ET_ORION_SERIAL` | auto | Serial number of the bed to control. Auto-detected from the first bed that reports; set it if several beds share the broker (or, with `orion-cloud`, if your account has several beds). |
+| `ET_ORION_API_KEY` | none | Personal API key from https://docs.orionsleep.com/api-keys, starting with `os_` (`orion-cloud` only). Never put it in a file you share. |
 | `ET_HA_URL` | none | Home Assistant base URL (`ha-climate` only), for example `http://homeassistant.local:8123`. |
 | `ET_HA_TOKEN` | none | Home Assistant long-lived access token (`ha-climate` only). Never logged or shown in status; keep it in `.env`. |
 | `ET_BED_ENTITIES` | none | Home Assistant `climate.*` entities mapped to bed sides (`ha-climate` only), for example `left=climate.bedjet_left,right=climate.bedjet_right` or a single `climate.bedjet` for `left` only. |

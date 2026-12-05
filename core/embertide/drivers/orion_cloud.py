@@ -1,13 +1,17 @@
-"""Orion topper through Orion's cloud API with a personal API key (app.orionsleep.com/api-keys).
+"""Orion topper through Orion's official cloud API with a personal API key (docs.orionsleep.com/api-keys).
 
-The easy path for most people: no DNS changes. Needs internet. Routes and shapes follow the community-documented
-contract (github.com/borski/orion-sleep-api). The API rejects requests without a User-Agent.
+The easy path for most people: no DNS changes. Needs internet. Follows the published API at
+https://docs.orionsleep.com/api (base https://api.orionsleep.com, keys start with `os_`, 120 requests a minute per
+account). Keys made for the older, unofficial API (api1.orionbed.com) still work through that API until Orion retires
+it; the status then asks for a new key.
 """
 
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
+import math
 import time
 
 import httpx
@@ -16,8 +20,18 @@ from . import profiles
 from .base import BedFrame, Cap, CommandError, SensorFrame, ZoneFrame
 
 log = logging.getLogger(__name__)
-API = "https://api1.orionbed.com"
-UA = "okhttp/4.12.0 embertide"
+API = "https://api.orionsleep.com"
+LEGACY_API = "https://api1.orionbed.com"       # the older, community-documented API (github.com/borski/orion-sleep-api)
+UA = "okhttp/4.12.0 embertide"                 # the older API rejects requests without a User-Agent
+NEW_KEY = "this key only works with Orion's older API, which is being retired: make a new key at docs.orionsleep.com/api-keys"
+
+
+def _num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _int(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
 
 
 class OrionCloud:
@@ -28,10 +42,17 @@ class OrionCloud:
     profile = profiles.ORION      # care tasks and the hub light guide (drivers/profiles.py)
 
     def __init__(self, api_key: str, serial: str | None = None, zone_map: dict[str, str] | None = None, poll_s: float = 10) -> None:
-        self.serial = serial
+        api_key = api_key.strip()
+        self.serial = serial.strip() if serial else None
         self.zone_map = zone_map or {"left": "zone_a", "right": "zone_b"}
         self.poll_s = poll_s
-        self._http = httpx.AsyncClient(base_url=API, timeout=20, headers={"Authorization": f"Bearer {api_key}", "User-Agent": UA})
+        self.legacy = False                 # True once the key turned out to work only with the older API
+        self._key = api_key
+        self._device_id: str | None = None
+        self._range = (10.0, 45.0)
+        self._cool_until = 0.0              # after a 429, nothing is sent until then (polls and commands alike)
+        self._echo: dict[str, tuple[float, float]] = {}   # side -> (temperature asked for, what the bed took)
+        self._http = httpx.AsyncClient(timeout=20, headers={"Authorization": f"Bearer {api_key}", "User-Agent": UA})
         self._frame: BedFrame | None = None
         self._task: asyncio.Task | None = None
         self._state = "starting"
@@ -49,63 +70,260 @@ class OrionCloud:
 
     def status(self) -> dict:
         f = self._frame
-        return {"driver": self.id, "name": self.name, "online": bool(f and time.time() - f.ts < 3 * self.poll_s + 10),
+        fresh = bool(f and time.time() - f.ts < 3 * self.poll_s + 10)
+        return {"driver": self.id, "name": self.name, "online": fresh and bool(f and f.online),
                 "detail": self._state, "serial": self.serial, "age_s": round(time.time() - f.ts, 1) if f else None}
+
+    # -- talking to the API
+
+    async def _req(self, method: str, path: str, *, legacy: bool | None = None, **kw) -> dict:
+        legacy = self.legacy if legacy is None else legacy
+        wait = self._cool_until - time.monotonic()
+        if wait > 0:
+            raise _RateLimited(wait)
+        r = await self._http.request(method, (LEGACY_API if legacy else API) + path, **kw)
+        if r.status_code == 429:
+            after = _retry_after(r.headers.get("Retry-After"))
+            self._cool_until = time.monotonic() + after
+            raise _RateLimited(after)
+        r.raise_for_status()
+        body = r.json() if r.content else {}
+        if legacy and isinstance(body, dict) and isinstance(body.get("response"), dict):
+            return body["response"]                 # the older API wraps every answer
+        return body if isinstance(body, dict) else {}
+
+    async def _find_device(self) -> None:
+        legacy = False
+        try:
+            devices = (await self._req("GET", "/v1/devices", legacy=False)).get("devices") or []
+        except httpx.HTTPStatusError as e:
+            # a key from the older API: use that API while it lasts, and say so
+            if e.response.status_code not in (401, 403) or self._key.startswith("os_"):
+                raise
+            devices = (await self._req("GET", "/v1/devices", legacy=True)).get("devices") or []
+            legacy = True
+        devices = [d for d in devices if isinstance(d, dict) and d.get("serial_number" if legacy else "id")]
+        if not devices:
+            raise CommandError("no devices on this account")
+        if self.serial:
+            dev = next((d for d in devices if d.get("serial_number") == self.serial), None)
+            if dev is None:
+                raise CommandError(f"no bed with serial number {self.serial} on this account")
+        else:
+            dev = devices[0]
+        if legacy and not self.legacy:
+            log.warning("orion cloud: %s", NEW_KEY)
+        self.legacy = legacy
+        self.serial = dev.get("serial_number") or self.serial
+        # the official API addresses a bed by its id; the older one by its serial number
+        self._device_id = dev["serial_number"] if legacy else dev["id"]
+        rng = dev.get("temperature_range") or {}
+        if isinstance(rng, dict) and _num(rng.get("min")) and _num(rng.get("max")) and rng["min"] < rng["max"]:
+            self._range = (float(rng["min"]), float(rng["max"]))
+
+    def _state_path(self) -> str:
+        return f"/v1/devices/{self._device_id}/live" if self.legacy else f"/v1/devices/{self._device_id}"
 
     async def _run(self) -> None:
         while True:
+            wait = self.poll_s
             try:
-                if not self.serial:
-                    r = await self._http.get("/v1/devices")
-                    r.raise_for_status()
-                    devices = r.json().get("response", {}).get("devices", [])
-                    if not devices:
-                        raise CommandError("no devices on this account")
-                    self.serial = devices[0]["serial_number"]
-                r = await self._http.get(f"/v1/devices/{self.serial}/live")
-                r.raise_for_status()
-                self._frame = self._parse(r.json().get("response", {}))
-                self._state = "connected"
+                if not self._device_id:
+                    await self._find_device()
+                self._frame = self._parse(await self._req("GET", self._state_path()))
+                self._state = "connected (old API key: make a new one)" if self.legacy else "connected"
             except asyncio.CancelledError:
                 raise
+            except _RateLimited as e:
+                self._state = "waiting (too many requests)"
+                wait = max(self.poll_s, e.after)
             except Exception as e:  # noqa: BLE001
+                if isinstance(e, httpx.HTTPStatusError) and e.response.status_code == 404:
+                    self._device_id = None              # the bed was removed or re-paired: look it up again
                 self._state = f"error ({type(e).__name__})"
                 log.warning("orion cloud: %s", e)
-            await asyncio.sleep(self.poll_s)
+            await asyncio.sleep(wait)
+
+    def _set_target(self, zf: ZoneFrame, side: str, z: dict) -> None:
+        if "on" in z:
+            zf.on = z["on"]
+        if "temp" in z:
+            t = z["temp"]
+            # Orion moves an out-of-range or too-fine target to what the bed can do; report what was asked for while
+            # the bed still holds that, so the controller doesn't send the same change again and again
+            ask = self._echo.get(side)
+            zf.setpoint_c = ask[0] if ask and _num(t) and abs(t - ask[1]) < 0.05 else t
 
     def _parse(self, live: dict) -> BedFrame:
         inv = {v: k for k, v in self.zone_map.items()}
         zones = {"left": ZoneFrame(), "right": ZoneFrame()}
         for z in live.get("zones", []) or []:
-            side = inv.get(z.get("id"))
+            side = inv.get(z.get("id")) if isinstance(z, dict) else None
             if side:
-                zones[side].on, zones[side].setpoint_c = z.get("on"), z.get("temp")
+                self._set_target(zones[side], side, z)
         st = live.get("status", {}) or {}
         for z in st.get("zones", []) or []:
-            side = inv.get(z.get("id"))
+            side = inv.get(z.get("id")) if isinstance(z, dict) else None
             if side:
                 zones[side].measured_c = z.get("temp")
-        sensors = st.get("sensors", {}) or {}
-        for side, key in (("left", "sensor1"), ("right", "sensor2")):
-            s = sensors.get(key) or {}
-            hr, br = s.get("heart_rate"), s.get("breath_rate")
-            zones[side].sensor = SensorFrame(status=s.get("status") if isinstance(s.get("status"), int) else None,
-                                             hr=hr if isinstance(hr, int) and 0 < hr < 255 else None,
-                                             br=br if isinstance(br, int) and 0 < br < 255 else None,
-                                             clock=(time.time(),))
-        return BedFrame(ts=time.time(), zones=zones, firmware=(live.get("firmware") or {}).get("version") if isinstance(live.get("firmware"), dict) else None,
-                        quiet_mode=live.get("quiet_mode"), brightness=live.get("led_brightness"))
+        # Orion's sensor readings; the official docs don't list these fields yet, so both shapes are read when present
+        sensors = st.get("sensors", {}) or live.get("sensors", {}) or {}
+        if isinstance(sensors, dict):
+            for side, key in (("left", "sensor1"), ("right", "sensor2")):
+                s = sensors.get(key) or sensors.get(self.zone_map[side])
+                if not isinstance(s, dict):
+                    continue
+                hr, br = s.get("heart_rate"), s.get("breath_rate")
+                zones[side].sensor = SensorFrame(status=s.get("status") if _int(s.get("status")) else None,
+                                                 hr=hr if _int(hr) and 0 < hr < 255 else None,
+                                                 br=br if _int(br) and 0 < br < 255 else None,
+                                                 clock=(time.time(),))
+        fw = live.get("firmware")
+        online = st.get("online")
+        return BedFrame(ts=time.time(), zones=zones, firmware=fw.get("version") if isinstance(fw, dict) else None,
+                        quiet_mode=live.get("quiet_mode"), brightness=live.get("led_brightness"),
+                        online=online if isinstance(online, bool) else True)
+
+    # -- commands
 
     async def set_zone(self, zone: str, *, on: bool, temp_c: float | None = None) -> bool:
-        if not self.serial:
+        if not self._device_id:
             raise CommandError("bed not found yet")
-        body: dict = {"id": self.zone_map[zone], "on": on}
+        lo, hi = self._range
+        body: dict = {"on": on}
         if on and temp_c is not None:
-            body["temp"] = round(min(45.0, max(10.0, temp_c)), 2)
-        r = await self._http.put(f"/v1/devices/{self.serial}/live", json={"zones": [body]})
-        r.raise_for_status()
-        self._frame = self._parse(r.json().get("response", {}))
+            body["temp"] = round(min(hi, max(lo, temp_c)), 2)
+        zid = self.zone_map[zone]
+        try:
+            if self.legacy:
+                r = await self._req("PUT", self._state_path(), json={"zones": [{"id": zid, **body}]})
+                zones = r.get("zones") or []
+            else:
+                r = await self._req("PUT", f"/v1/devices/{self._device_id}/zones/{zid}", json=body)
+                if r.get("success") is False:
+                    return False
+                zones = r.get("zones") or []
+        except _RateLimited as e:
+            raise CommandError(f"Orion asked to slow down; try again in {math.ceil(e.after)} s") from None
+        except httpx.HTTPError as e:
+            raise CommandError(f"Orion's cloud didn't take the change ({_why(e)})") from None
+        mine = next((z for z in zones if isinstance(z, dict) and z.get("id") == zid), None)
+        if mine is None:
+            return False
+        if "temp" in body and _num(mine.get("temp")):
+            self._echo[zone] = (float(temp_c), float(mine["temp"]))
+        elif not on:
+            self._echo.pop(zone, None)
+        if self._frame is not None:
+            f = copy.deepcopy(self._frame)        # only this side changes: the other may have its own change in flight
+            self._set_target(f.zones[zone], zone, mine)
+            self._frame = f
         return True
+
+    async def _settings(self, body: dict) -> str:
+        if not self._device_id:
+            raise CommandError("bed not found yet")
+        if self.legacy:
+            raise CommandError(NEW_KEY)
+        try:
+            r = await self._req("PATCH", f"/v1/devices/{self._device_id}/settings", json=body)
+        except _RateLimited as e:
+            raise CommandError(f"Orion asked to slow down; try again in {math.ceil(e.after)} s") from None
+        except httpx.HTTPError as e:
+            raise CommandError(f"Orion's cloud didn't take the change ({_why(e)})") from None
+        if self._frame is not None:
+            f = copy.deepcopy(self._frame)
+            if r.get("led_brightness") is not None:
+                f.brightness = r["led_brightness"]
+            if r.get("quiet_mode") is not None:
+                f.quiet_mode = r["quiet_mode"]
+            self._frame = f
+        return "ok"
+
+    async def set_light(self, *, brightness: int | None = None, rgb: tuple[int, int, int] | None = None) -> str:
+        if rgb is not None:
+            raise CommandError("Orion's cloud API can't change the light's colour")
+        if brightness is None:
+            raise CommandError("give a brightness")
+        return await self._settings({"led_brightness": max(0, min(100, int(brightness)))})
+
+    async def set_quiet_fan(self, on: bool) -> str:
+        return await self._settings({"quiet_mode": bool(on)})
 
     async def command(self, raw: str) -> str:
         raise CommandError("the cloud driver has no raw console; use the local MQTT driver")
+
+    # -- Orion's own sleep staging, for the nights view
+
+    async def fetch_stages(self, day: str, zone: str | None = None) -> list[dict]:
+        """Orion's sleep stages for the night of `day` (YYYY-MM-DD), for the key owner's own sessions. With `zone`,
+        only sessions on that side. Empty while the night is still being scored."""
+        from ..engine.stages import parse_orion_hypnogram
+        if not self._device_id:
+            raise CommandError("bed not found yet")
+        if self.legacy:
+            data = (await self._req("GET", "/v2/insights", params={"from": day, "to": day})).get("data", {})
+            sessions = [s for d in (data.values() if isinstance(data, dict) else []) if isinstance(d, dict)
+                        for s in (d.get("sessions") or []) if isinstance(s, dict)]
+        else:
+            body = await self._req("GET", "/v1/insights", params={"granularity": "day", "anchor": day, "count": 1,
+                                                                  "include_all_sessions": "true"})
+            sessions = _find_sessions(body)
+        want = self.zone_map.get(zone) if zone else None
+        if zone and want is None:
+            return []
+        segs: list[dict] = []
+        seen: set = set()
+        for s in sessions:
+            sid = s.get("session_id")
+            if sid is not None:
+                if sid in seen:
+                    continue
+                seen.add(sid)
+            # the official API names each session's side; only the older one may leave it out
+            if want and s.get("zone_id") != want and not (self.legacy and s.get("zone_id") is None):
+                continue
+            hyp = ((s.get("sleep_summary") or {}).get("hypnogram") or s.get("hypnogram") or s.get("epochs")
+                   or s.get("readings") or s.get("timeline"))
+            segs += parse_orion_hypnogram(hyp)
+        return segs
+
+
+class _RateLimited(Exception):
+    def __init__(self, after: float) -> None:
+        super().__init__(f"rate limited for {after:.0f} s")
+        self.after = after
+
+
+def _retry_after(v: str | None) -> float:
+    """Seconds to wait from a Retry-After header: a number, or an HTTP date; 60 when missing or unreadable."""
+    try:
+        s = float(v) if v is not None else 60.0
+    except ValueError:
+        from email.utils import parsedate_to_datetime
+        try:
+            s = parsedate_to_datetime(v).timestamp() - time.time()
+        except (TypeError, ValueError, IndexError):
+            s = 60.0
+    if not math.isfinite(s):
+        s = 60.0
+    return min(300.0, max(1.0, s))
+
+
+def _why(e: httpx.HTTPError) -> str:
+    if isinstance(e, httpx.HTTPStatusError):
+        return f"HTTP {e.response.status_code}"
+    return type(e).__name__
+
+
+def _find_sessions(node, depth: int = 0) -> list[dict]:
+    """Every session object in an insights answer (the official docs name `session_id` on each one)."""
+    if depth > 8:
+        return []
+    if isinstance(node, list):
+        return [s for x in node for s in _find_sessions(x, depth + 1)]
+    if not isinstance(node, dict):
+        return []
+    found = [node] if "session_id" in node else []
+    return found + [s for k, v in node.items() if isinstance(v, (dict, list)) and k not in ("hypnogram", "epochs", "readings", "timeline")
+                    for s in _find_sessions(v, depth + 1)]

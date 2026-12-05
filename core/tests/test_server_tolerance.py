@@ -81,26 +81,15 @@ def test_empty_orion_fetch_is_retried_later(tmp_path, monkeypatch):
     import embertide.studio_api as SA
     calls = []
 
-    class Resp:
-        def __init__(self, data):
-            self._d = data
-
-        def json(self):
-            return {"data": self._d}
-
-    class Http:
-        async def get(self, path, params=None):
-            calls.append(path)
-            return Resp({} if len(calls) == 1 else {"d": {"sessions": [{"hypnogram": [1]}]}})
-
     class Drv:
         id = "orion-cloud"
-        _http = Http()
+
+        async def fetch_stages(self, day, zone=None):
+            calls.append((day, zone))
+            return [] if len(calls) == 1 else [{"start": 1.0, "end": 2.0, "stage": "deep"}]
 
     clock = [1000.0]
     monkeypatch.setattr(SA.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr("embertide.engine.stages.parse_orion_hypnogram",
-                        lambda h: [{"start": 1.0, "end": 2.0, "stage": "deep"}] if h else [])
     with make(tmp_path) as c:
         ctl(c).driver = Drv()
         assert c.get("/api/people/p1/stages", headers=H).status_code == 200
