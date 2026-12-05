@@ -447,3 +447,112 @@ def test_feedback_without_a_date_is_for_the_night_that_just_ended(tmp_path):
         c.post("/api/sim", json={"jump_to": "2026-11-06T09:00"}, headers=H)
         assert c.post("/api/people/p1/feedback", json={"temp": "cold"}, headers=H).json()["ok"]
         assert c.app.state.oura.c.store.get("feedback:p1:2026-11-05")["temp"] == "cold"
+
+
+# ---------- public ntfy.sh privacy & action hardening (M2) ----------
+NTFY_REFUSAL = "Public ntfy.sh topics can be read by anyone who guesses them. Use the generated topic, or add an access token."
+
+
+def test_generated_ntfy_topic_format_and_save_flag(tmp_path):
+    import re
+    from embertide.notify import new_ntfy_topic
+    direct = new_ntfy_topic()
+    assert re.fullmatch(r"et-[A-Za-z0-9_-]{24}", direct) and len(direct) == 27
+    with make(tmp_path) as c:
+        r1 = c.post("/api/notify/providers/topic", headers=H)
+        r2 = c.post("/api/notify/providers/topic", headers=H)
+        assert r1.status_code == 200 and r2.status_code == 200
+        t1, t2 = r1.json()["topic"], r2.json()["topic"]
+        assert re.fullmatch(r"et-[A-Za-z0-9_-]{24}", t1) and t1 != t2
+        saved = c.post("/api/notify/providers", json={"kind": "ntfy", "name": "Phone", "person": "p1", "settings": {"topic": t1}}, headers=H)
+        assert saved.status_code == 200 and saved.json()["settings"]["topic"] == t1 and "warning" not in saved.json()
+        flagged = c.post("/api/notify/providers", json={"kind": "ntfy", "name": "Phone 2", "person": "p1", "generate_topic": True, "settings": {}}, headers=H)
+        assert flagged.status_code == 200 and re.fullmatch(r"et-[A-Za-z0-9_-]{24}", flagged.json()["settings"]["topic"])
+
+
+def test_ntfy_sh_refuses_short_topics_without_token_and_allows_with_token_or_other_host(tmp_path):
+    from embertide.notify import is_ntfy_sh
+    assert all(is_ntfy_sh(u) for u in (None, "", "https://ntfy.sh", "http://ntfy.sh", "https://www.ntfy.sh", "ws://ntfy.sh", "ntfy://www.ntfy.sh"))
+    assert not any(is_ntfy_sh(u) for u in ("https://ntfy.example", "http://192.168.1.20:8080", "https://sub.ntfy.sh"))
+    with make(tmp_path) as c:
+        for url in ("", "https://ntfy.sh", "http://ntfy.sh", "https://www.ntfy.sh", "HTTP://WWW.NTFY.SH/"):
+            r = c.post("/api/notify/providers", json={"kind": "ntfy", "name": "x", "settings": {"url": url, "topic": "a" * 19}}, headers=H)
+            assert r.status_code == 422 and r.json()["detail"] == NTFY_REFUSAL, (url, r.text)
+        # 20+ chars on ntfy.sh without token is allowed
+        ok_long = c.post("/api/notify/providers", json={"kind": "ntfy", "name": "Long", "person": "p1", "settings": {"url": "https://ntfy.sh", "topic": "a" * 20}}, headers=H)
+        assert ok_long.status_code == 200
+        # downgrading an existing valid target to a short public topic is refused
+        pid = ok_long.json()["id"]
+        bad_put = c.put(f"/api/notify/providers/{pid}", json={"kind": "ntfy", "name": "Long", "person": "p1", "settings": {"url": "https://www.ntfy.sh", "topic": "my-bed"}}, headers=H)
+        assert bad_put.status_code == 422 and bad_put.json()["detail"] == NTFY_REFUSAL
+        # short topics on ntfy.sh WITH an access token are allowed
+        ok_tok = c.post("/api/notify/providers", json={"kind": "ntfy", "name": "Authed", "person": "p1",
+                                                        "settings": {"url": "https://www.ntfy.sh", "topic": "bed", "token": "tk_secret123"}}, headers=H)
+        assert ok_tok.status_code == 200 and "warning" not in ok_tok.json()
+        # stripping the token while keeping a short topic on ntfy.sh is refused
+        tid = ok_tok.json()["id"]
+        assert c.put(f"/api/notify/providers/{tid}", json={"kind": "ntfy", "name": "Authed", "person": "p1",
+                                                           "settings": {"url": "https://www.ntfy.sh", "topic": "bed", "token": ""}}, headers=H).status_code == 422
+        # short topics on another host without a token are allowed
+        for host_url in ("https://ntfy.example", "http://192.168.1.20:8080"):
+            ok_host = c.post("/api/notify/providers", json={"kind": "ntfy", "name": "Local", "person": "p1",
+                                                             "settings": {"url": host_url, "topic": "bed"}}, headers=H)
+            assert ok_host.status_code == 200 and "warning" not in ok_host.json()
+
+
+def test_existing_saved_short_ntfy_sh_topics_keep_working_and_warn(tmp_path):
+    with make(tmp_path) as c:
+        fake = Fake()
+        nt = c.app.state.notifier
+        nt.client = fake.client()
+        c.put("/api/notify/settings", json={"public_url": "https://bed.example"}, headers=H)
+        nt.save_providers([{"id": "n_old", "kind": "ntfy", "name": "Old", "person": "p1", "enabled": True,
+                            "settings": {"url": "https://ntfy.sh", "topic": "short-bed", "token": None}}])
+        listed = c.get("/api/notify/providers").json()
+        assert listed[0]["warning"] == NTFY_REFUSAL
+        assert c.get("/api/notify/settings").json()["warning"] == NTFY_REFUSAL
+        tested = c.post("/api/notify/test/n_old", headers=H).json()
+        assert tested["ok"] is True and tested["warning"] == NTFY_REFUSAL
+        assert len(fake.calls) == 1 and fake.calls[0]["json"]["topic"] == "short-bed" and "actions" not in fake.calls[0]["json"]
+        # pausing an existing legacy target still works, while changing to another short topic is refused
+        paused = c.put("/api/notify/providers/n_old", json={**listed[0], "enabled": False}, headers=H)
+        assert paused.status_code == 200 and paused.json()["enabled"] is False and paused.json()["warning"] == NTFY_REFUSAL
+        assert c.put("/api/notify/providers/n_old", json={**listed[0], "settings": {"url": "https://ntfy.sh", "topic": "other-short"}}, headers=H).status_code == 422
+
+
+async def test_ntfy_sh_without_token_omits_actions_and_keeps_them_otherwise(tmp_path):
+    n = Night(tmp_path, "2026-11-05T21:00")
+    fake = Fake()
+    nt = Notifier(n.c, "https://bed.example", client=fake.client())
+    acts = [Action("Wait an hour", "pause", 60), Action("Off tonight", "skip"), Action("Start anyway", "start_now")]
+    open_acts = [Action("Read review", "open", ref="/sleep#review")]
+
+    # ntfy.sh (default, https, http, www) without token: no actions, no codes minted, fallback line added
+    for i, url in enumerate((None, "https://ntfy.sh", "http://ntfy.sh", "https://www.ntfy.sh", "http://www.ntfy.sh")):
+        p = {"id": f"u{i}", "kind": "ntfy", "name": "Pub", "person": "p1", "enabled": True,
+             "settings": {"url": url, "topic": "et-" + "a" * 24, "token": None}}
+        assert (await nt.deliver(p, Message("away_precool", "Away", "Pre-cooling is due.", "p1", acts if i < 4 else open_acts)))["ok"]
+        payload = fake.calls[-1]["json"]
+        assert "actions" not in payload
+        assert "/api/notify/act/" not in json.dumps(payload)
+        assert payload["message"] == "Pre-cooling is due.\nOpen the app to choose."
+    assert not n.c.store.get("notify_actions")
+
+    # ntfy.sh WITH an access token keeps the action buttons
+    authed = {"id": "a1", "kind": "ntfy", "name": "Authed", "person": "p1", "enabled": True,
+              "settings": {"url": "https://ntfy.sh", "topic": "bed", "token": "tk_good"}}
+    assert (await nt.deliver(authed, Message("away_precool", "Away", "Pre-cooling is due.", "p1", acts)))["ok"]
+    p_auth = fake.calls[-1]["json"]
+    assert fake.calls[-1]["auth"] == "Bearer tk_good"
+    assert [a["label"] for a in p_auth["actions"]] == ["Wait an hour", "Off tonight", "Start anyway"]
+    assert all(a["url"].startswith("https://bed.example/api/notify/act/") for a in p_auth["actions"])
+    assert p_auth["message"] == "Pre-cooling is due."
+
+    # self-hosted ntfy WITHOUT a token keeps the action buttons
+    self_hosted = {"id": "s1", "kind": "ntfy", "name": "Home ntfy", "person": "p1", "enabled": True,
+                   "settings": {"url": "https://ntfy.example", "topic": "bed", "token": None}}
+    assert (await nt.deliver(self_hosted, Message("away_precool", "Away", "Pre-cooling is due.", "p1", acts)))["ok"]
+    p_self = fake.calls[-1]["json"]
+    assert fake.calls[-1]["auth"] is None
+    assert [a["label"] for a in p_self["actions"]] == ["Wait an hour", "Off tonight", "Start anyway"]
+    assert p_self["message"] == "Pre-cooling is due."

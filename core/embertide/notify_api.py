@@ -9,7 +9,14 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .notify import Message
+from .notify import (
+    NTFY_SHORT_TOPIC_MSG,
+    NTFY_TOPIC_MIN,
+    Message,
+    is_unauthed_ntfy_sh,
+    new_ntfy_topic,
+    ntfy_topic_warning,
+)
 
 
 class ProviderBody(BaseModel):
@@ -18,6 +25,7 @@ class ProviderBody(BaseModel):
     person: str | None = None             # None = household (bed problems)
     enabled: bool = True
     settings: dict
+    generate_topic: bool = False
 
 
 class NotifySettingsBody(BaseModel):
@@ -53,15 +61,24 @@ class PushRemoveBody(BaseModel):
     person: str | None = None
 
 
-def _check(kind: str, s: dict) -> dict:
+def _check(kind: str, s: dict, *, existing_topic: str | None = None) -> dict:
     s = {k: (v.strip() if isinstance(v, str) else v) for k, v in s.items()}
     if kind == "ntfy":
-        if not s.get("topic") or len(s["topic"]) > 64:
-            raise HTTPException(422, "Pick a topic name (letters, numbers, dashes).")
+        if s.get("generate_topic"):
+            s["topic"] = new_ntfy_topic()
         url = s.get("url") or "https://ntfy.sh"
-        if not url.startswith(("http://", "https://")):
+        if not isinstance(url, str) or not url.lower().startswith(("http://", "https://")):
             raise HTTPException(422, "The ntfy server address should start with http:// or https://")
-        return {"url": url.rstrip("/"), "topic": s["topic"], "token": s.get("token") or None}
+        topic = s.get("topic")
+        if not isinstance(topic, str) or len(topic) > 64:
+            raise HTTPException(422, "Pick a topic name (letters, numbers, dashes).")
+        tok = s.get("token") if isinstance(s.get("token"), str) and s.get("token") else None
+        out = {"url": url.rstrip("/"), "topic": topic, "token": tok}
+        if is_unauthed_ntfy_sh(out) and len(topic) < NTFY_TOPIC_MIN and topic != existing_topic:
+            raise HTTPException(422, NTFY_SHORT_TOPIC_MSG)
+        if not topic:
+            raise HTTPException(422, "Pick a topic name (letters, numbers, dashes).")
+        return out
     if kind in ("webhook", "apprise"):
         what = "webhook" if kind == "webhook" else "Apprise server"
         if not str(s.get("url", "")).startswith(("http://", "https://")):
@@ -98,7 +115,8 @@ def _check(kind: str, s: dict) -> dict:
 
 def _public(p: dict, notifier=None) -> dict:
     """Never send stored tokens back to the browser."""
-    s = dict(p.get("settings", {}))
+    raw = p.get("settings", {})
+    s = dict(raw)
     if s.get("token"):
         s["token"] = "••••" + s["token"][-4:]
     if isinstance(s.get("headers"), dict):
@@ -106,8 +124,10 @@ def _public(p: dict, notifier=None) -> dict:
     if s.get("urls"):
         s["urls"] = "set"                                        # Apprise addresses hold tokens
     out = {**p, "settings": s}
+    if p.get("kind") == "ntfy" and (w := ntfy_topic_warning(raw)):
+        out["warning"] = w
     if notifier is not None and p.get("kind") == "ha":
-        lis = notifier.ha_listeners.get(p["settings"].get("url", "").rstrip("/"))
+        lis = notifier.ha_listeners.get(raw.get("url", "").rstrip("/"))
         out["one_tap"] = bool(lis and lis.connected)
         out["one_tap_error"] = lis.error if lis else None
     return out
@@ -126,23 +146,32 @@ def build_notify_router(state) -> APIRouter:
     async def list_providers():
         return [_public(p, n()) for p in n().providers]
 
+    @r.post("/providers/topic")
+    async def generate_topic():
+        return {"topic": new_ntfy_topic()}
+
     @r.post("/providers")
     async def add_provider(b: ProviderBody):
         if b.person is not None and b.person not in people_ids():
             raise HTTPException(422, "unknown person")
+        raw = {**b.settings, "generate_topic": True} if b.generate_topic else b.settings
         item = {"id": "n_" + secrets.token_hex(4), "kind": b.kind, "name": b.name.strip(), "person": b.person,
-                "enabled": b.enabled, "settings": _check(b.kind, b.settings)}
+                "enabled": b.enabled, "settings": _check(b.kind, raw)}
         n().save_providers([*n().providers, item])
         n().sync_ha_listeners()
-        return _public(item)
+        return _public(item, n())
 
     @r.put("/providers/{nid}")
     async def update_provider(nid: str, b: ProviderBody):
+        if b.person is not None and b.person not in people_ids():
+            raise HTTPException(422, "unknown person")
         items = n().providers
         cur = next((p for p in items if p["id"] == nid), None)
         if not cur:
             raise HTTPException(404, "unknown notification target")
         s = dict(b.settings)
+        if b.generate_topic:
+            s["generate_topic"] = True
         if str(s.get("token", "")).startswith("••••"):      # unchanged masked token: keep the stored one
             from urllib.parse import urlsplit
             def host(u):
@@ -162,10 +191,11 @@ def build_notify_router(state) -> APIRouter:
             s["headers"] = {k: (old.get("headers", {}).get(k, "") if v == "set" else v) for k, v in (s.get("headers") or {}).items()}
             if s.get("urls") == "set":
                 s["urls"] = old.get("urls")
-        cur.update(kind=b.kind, name=b.name.strip(), person=b.person, enabled=b.enabled, settings=_check(b.kind, s))
+        existing = cur["settings"].get("topic") if cur.get("kind") == "ntfy" and ntfy_topic_warning(cur.get("settings", {})) else None
+        cur.update(kind=b.kind, name=b.name.strip(), person=b.person, enabled=b.enabled, settings=_check(b.kind, s, existing_topic=existing))
         n().save_providers(items)
         n().sync_ha_listeners()
-        return _public(cur)
+        return _public(cur, n())
 
     @r.delete("/providers/{nid}")
     async def delete_provider(nid: str):
@@ -182,13 +212,18 @@ def build_notify_router(state) -> APIRouter:
         from .notify import Action
         m = Message("test", "Ember & Tide test", f"Notifications reach {'this phone' if who else 'the household'}. Nothing changes if you tap the button.",
                     who.id if who else None, [Action("Looks good", "noop")] if who else [], priority=3, tags=["white_check_mark"])
-        return await n().deliver(p, m)
+        res = await n().deliver(p, m)
+        if p.get("kind") == "ntfy" and (w := ntfy_topic_warning(p.get("settings", {}))):
+            res = {**res, "warning": w}
+        return res
 
     def _settings_out():
         ps = n().push_settings()
+        warn = next((w for p in n().providers if p.get("kind") == "ntfy" and (w := ntfy_topic_warning(p.get("settings", {})))), None)
         return {"public_url": n().public_url, "from_env": bool(n().default_public_url),
                 "push_server": ps["server"], "push_token_saved": bool(ps["token"]),
-                "fcm": n().fcm_ready, "fcm_project": n().fcm.project, "push_path": n().push_path()}
+                "fcm": n().fcm_ready, "fcm_project": n().fcm.project, "push_path": n().push_path(),
+                **({"warning": warn} if warn else {})}
 
     @r.get("/settings")
     async def get_settings():
