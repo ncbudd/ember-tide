@@ -241,9 +241,9 @@ All settings are in [docs/configuration.md](docs/configuration.md).
 
 ## Status and disclaimer
 
-Early (0.x). Verified against the built-in simulator and the Orion local protocol on firmware 2.6.2. The Orion cloud driver follows
-Orion's official API (December 2026) and its documented examples; it moved over from the older cloud API and is waiting on its
-first run with a new key. The Sleepme,
+Early (0.x). Verified against the built-in simulator and the Orion local protocol on firmware 2.6.2. The Orion cloud driver uses
+Orion's official API (December 2026); reading the bed and Orion's sleep stages is checked against a real account, and changing
+the temperature through the cloud follows the documented examples. The Sleepme,
 Eight Sleep (free-sleep), BedJet, OOLER and Home Assistant drivers are built from their published APIs and tested against
 recorded messages, but haven't run on real hardware yet. **This is an unofficial community project. It is not affiliated
 with, endorsed by or supported by Orion Longevity Inc., Sleepme, Eight Sleep, BedJet, OOLER or any maker of the hardware it

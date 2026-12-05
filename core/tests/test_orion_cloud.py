@@ -19,6 +19,18 @@ STATE = {"serial_number": "SN0012345", "zones": [{"id": "zone_a", "temp": 19, "o
          "status": {"online": True, "zones": [{"id": "zone_a", "temp": 26.8}, {"id": "zone_b", "temp": 28.1}]}}
 
 
+# the layout a real account returns (2026-12-05): sides in data[day].sessions, stages in metrics.sleep_duration.sessions,
+# one code every 30 s: 0 awake, 1 light, 2 deep, 3 REM, null no reading
+INSIGHTS = {"granularities": {"day": {"data": {"2026-12-03": {
+    "sessions": [{"session_id": "s1", "zone_id": "zone_a"}, {"session_id": "s2", "zone_id": "zone_b"}, {"session_id": "s3"}],
+    "metrics": {"sleep_duration": {"sessions": [
+        {"session_id": "s1", "start_time": "2026-12-03T04:00:00.000Z", "hypnogram": [0, 1, 1, 2, 2, 2, None, 3, 3]},
+        {"session_id": "s1", "start_time": "2026-12-03T04:00:00.000Z", "hypnogram": [0, 1, 1, 2, 2, 2, None, 3, 3]},
+        {"session_id": "s2", "start_time": "2026-12-03T05:00:00.000Z", "hypnogram": [1, 1]},
+        {"session_id": "s3", "start_time": "2026-12-03T06:00:00.000Z", "hypnogram": [1]}]},
+        "heart_rate": {"sessions": [{"session_id": "s1", "values": [60, 61]}]}}}}}}}
+
+
 def make(handler, key="os_test"):
     d = oc.OrionCloud(key, poll_s=10)
     asyncio.run(d._http.aclose())
@@ -38,19 +50,17 @@ def official(seen):
         p = req.url.path
         if p == "/v1/devices":
             return httpx.Response(200, json=DEVICES)
-        if p == "/v1/devices/3f6c-dev" and req.method == "GET":
+        if p == "/v1/devices/SN0012345" and req.method == "GET":
             return httpx.Response(200, json=STATE)
-        if p == "/v1/devices/3f6c-dev/zones/zone_b" and req.method == "PUT":
+        if p == "/v1/devices/SN0012345/zones/zone_b" and req.method == "PUT":
             b = json.loads(req.content)
             return httpx.Response(200, json={"success": True, "zones": [{"id": "zone_a", "temp": 19, "on": True},
                                                                          {"id": "zone_b", "temp": b.get("temp", 24), "on": b["on"]}]})
-        if p == "/v1/devices/3f6c-dev/settings" and req.method == "PATCH":
+        if p == "/v1/devices/SN0012345/settings" and req.method == "PATCH":
             b = json.loads(req.content)
             return httpx.Response(200, json={"success": True, "led_brightness": b.get("led_brightness"), "quiet_mode": b.get("quiet_mode")})
         if p == "/v1/insights":
-            return httpx.Response(200, json={"granularities": {"day": {"data": [{"sessions": [
-                {"session_id": "s1", "zone_id": "zone_a", "hypnogram": [{"start": 1000, "end": 1600, "stage": "deep"}]},
-                {"session_id": "s2", "zone_id": "zone_b", "hypnogram": [{"start": 2000, "end": 2600, "stage": "rem"}]}]}]}}})
+            return httpx.Response(200, json=INSIGHTS)
         return httpx.Response(404, json={"error": {"code": "not_found"}})
     return h
 
@@ -60,16 +70,16 @@ async def connect(d):
     d._frame = d._parse(await d._req("GET", d._state_path()))
 
 
-def test_reads_the_bed_by_id_from_the_official_api():
+def test_reads_the_bed_from_the_official_api():
     seen = []
     d = make(official(seen))
     run(connect(d))
-    assert not d.legacy and d._device_id == "3f6c-dev" and d.serial == "SN0012345"
+    assert not d.legacy and d._device_id == "SN0012345" and d._other_id == "3f6c-dev"
     f = d.latest()
     assert f.zones["left"].on is True and f.zones["left"].setpoint_c == 19 and f.zones["left"].measured_c == 26.8
     assert f.zones["right"].on is False and f.zones["right"].measured_c == 28.1
     assert f.brightness == 40 and f.quiet_mode is False and f.online is True
-    assert seen[1][1] == "https://api.orionsleep.com/v1/devices/3f6c-dev"
+    assert seen[1][1] == "https://api.orionsleep.com/v1/devices/SN0012345"
 
 
 def test_set_zone_uses_the_zone_route_and_the_beds_own_range():
@@ -78,7 +88,7 @@ def test_set_zone_uses_the_zone_route_and_the_beds_own_range():
     run(connect(d))
     run(d.set_zone("right", on=True, temp_c=50))
     m, url, body = seen[-1]
-    assert (m, url) == ("PUT", "https://api.orionsleep.com/v1/devices/3f6c-dev/zones/zone_b")
+    assert (m, url) == ("PUT", "https://api.orionsleep.com/v1/devices/SN0012345/zones/zone_b")
     assert body == {"on": True, "temp": 44.0}                       # clamped to temperature_range.max
     r = d.latest().zones["right"]
     # the bed took 44 for the 50 asked: shown as 50 while it holds 44, so the controller doesn't resend every tick
@@ -112,10 +122,15 @@ def test_stages_come_from_insights_for_that_side():
     d = make(official(seen))
     run(connect(d))
     segs = run(d.fetch_stages("2026-12-03", "left"))
-    assert [s["stage"] for s in segs] == ["deep"]
+    assert [(s["stage"], s["end"] - s["start"]) for s in segs] == [("awake", 30), ("light", 60), ("deep", 90), ("rem", 60)]
+    from datetime import datetime
+    assert segs[0]["start"] == datetime.fromisoformat("2026-12-03T04:00:00+00:00").timestamp()
+    assert segs[3]["start"] - segs[2]["end"] == 30                   # the null epoch is a gap
+    assert [s["stage"] for s in run(d.fetch_stages("2026-12-03", "right"))] == ["light"]
     q = httpx.URL(seen[-1][1]).params
     assert q["granularity"] == "day" and q["anchor"] == "2026-12-03" and q["include_all_sessions"] == "true"
-    assert len(run(d.fetch_stages("2026-12-03"))) == 2
+    assert len(run(d.fetch_stages("2026-12-03"))) == 6                # every side: s1 once (4), s2 and s3
+    assert run(d.fetch_stages("2026-12-04", "left")) == []
 
 
 def test_rate_limit_holds_every_request_until_the_time_is_up(monkeypatch):
@@ -162,16 +177,53 @@ def test_a_serial_that_is_not_on_the_account_is_an_error():
     assert d._device_id is None
 
 
-def test_stages_need_the_side_named_on_the_official_api():
+def test_a_session_with_no_side_is_not_given_to_anyone():
+    d = make(official([]))
+    run(d._find_device())
+    left = run(d.fetch_stages("2026-12-03", "left"))
+    right = run(d.fetch_stages("2026-12-03", "right"))
+    from datetime import datetime
+    six = datetime.fromisoformat("2026-12-03T06:00:00+00:00").timestamp()
+    assert left and right and all(g["start"] < six for g in left + right)   # nothing from s3 (06:00, no side)
+
+
+def test_the_id_is_tried_if_the_serial_is_refused():
+    seen = []
+
     def h(req):
+        seen.append(req.url.path)
         if req.url.path == "/v1/devices":
             return httpx.Response(200, json=DEVICES)
-        return httpx.Response(200, json={"sessions": [{"session_id": "s1", "hypnogram": [{"start": 1000, "end": 1600, "stage": "deep"}]},
-                                                      {"session_id": "s1", "hypnogram": [{"start": 1000, "end": 1600, "stage": "deep"}]}]})
+        if req.url.path == "/v1/devices/3f6c-dev":
+            return httpx.Response(200, json=STATE)
+        return httpx.Response(403, json={"error": {"code": "forbidden"}})
+
     d = make(h)
-    run(d._find_device())
-    assert run(d.fetch_stages("2026-12-03", "right")) == []              # no side named: not given to the partner
-    assert len(run(d.fetch_stages("2026-12-03"))) == 1                   # the same session twice counts once
+    d.poll_s = 0
+    async def two_polls():
+        t = asyncio.create_task(d._run())
+        for _ in range(50):
+            await asyncio.sleep(0.01)
+            if d.latest():
+                break
+        t.cancel()
+    run(two_polls())
+    assert "/v1/devices/SN0012345" in seen and seen[-1] == "/v1/devices/3f6c-dev" and d.latest() is not None
+
+
+def test_sensor_readings_in_the_real_layout():
+    d = make(official([]))
+    live = dict(STATE, status={**STATE["status"], "firmware": {"cb": "2.6.2", "ib": "2.6.1"}, "sensors": {
+        "sensor1": {"heart_rate": 58, "breath_rate": 14, "status": 0, "status_text": "in_bed", "timestamp": 1793998884,
+                    "uptime": 100, "is_working": True},
+        "sensor2": {"heart_rate": None, "breath_rate": None, "status": 5, "timestamp": 1674282898, "uptime": 9,
+                    "is_working": False}}})
+    f = d._parse(live)
+    left, right = f.zones["left"].sensor, f.zones["right"].sensor
+    assert (left.status, left.hr, left.br, left.clock) == (0, 58, 14, (1793998884, 100))   # Orion's own clock
+    assert right.status is None and right.clock is None                                    # not working: no reading
+    assert f.firmware == "2.6.2"
+    assert d._parse(dict(live, status={**live["status"], "online": False})).online is False
 
 
 def test_an_older_key_falls_back_to_the_older_api_and_says_so():
@@ -189,7 +241,7 @@ def test_an_older_key_falls_back_to_the_older_api_and_says_so():
 
     d = make(h, key=" legacy-key ")
     run(connect(d))
-    assert d.legacy and d._device_id == "SN9"
+    assert d.legacy and d._device_id == "SN9" and d._other_id is None
     assert seen[-1] == ("GET", "https://api1.orionbed.com/v1/devices/SN9/live")
     assert d.latest().zones["left"].setpoint_c == 19
     with pytest.raises(CommandError, match="new key"):

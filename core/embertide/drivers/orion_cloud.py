@@ -49,6 +49,7 @@ class OrionCloud:
         self.legacy = False                 # True once the key turned out to work only with the older API
         self._key = api_key
         self._device_id: str | None = None
+        self._other_id: str | None = None   # the bed's other identifier, tried once if the first one is refused
         self._range = (10.0, 45.0)
         self._cool_until = 0.0              # after a 429, nothing is sent until then (polls and commands alike)
         self._echo: dict[str, tuple[float, float]] = {}   # side -> (temperature asked for, what the bed took)
@@ -102,7 +103,7 @@ class OrionCloud:
                 raise
             devices = (await self._req("GET", "/v1/devices", legacy=True)).get("devices") or []
             legacy = True
-        devices = [d for d in devices if isinstance(d, dict) and d.get("serial_number" if legacy else "id")]
+        devices = [d for d in devices if isinstance(d, dict) and (d.get("serial_number") or (not legacy and d.get("id")))]
         if not devices:
             raise CommandError("no devices on this account")
         if self.serial:
@@ -115,8 +116,10 @@ class OrionCloud:
             log.warning("orion cloud: %s", NEW_KEY)
         self.legacy = legacy
         self.serial = dev.get("serial_number") or self.serial
-        # the official API addresses a bed by its id; the older one by its serial number
-        self._device_id = dev["serial_number"] if legacy else dev["id"]
+        # Both APIs take the serial number in the path: the official docs say `id`, but a real account answers 403
+        # "Device not found ... their serials" to the id (checked 2026-12-05). The id is kept as a fallback.
+        self._device_id = dev.get("serial_number") or dev.get("id")
+        self._other_id = None if legacy else (dev.get("id") if dev.get("id") != self._device_id else None)
         rng = dev.get("temperature_range") or {}
         if isinstance(rng, dict) and _num(rng.get("min")) and _num(rng.get("max")) and rng["min"] < rng["max"]:
             self._range = (float(rng["min"]), float(rng["max"]))
@@ -138,8 +141,11 @@ class OrionCloud:
                 self._state = "waiting (too many requests)"
                 wait = max(self.poll_s, e.after)
             except Exception as e:  # noqa: BLE001
-                if isinstance(e, httpx.HTTPStatusError) and e.response.status_code == 404:
-                    self._device_id = None              # the bed was removed or re-paired: look it up again
+                if isinstance(e, httpx.HTTPStatusError) and e.response.status_code in (403, 404):
+                    if self._other_id:                  # refused by serial: try the id the docs name
+                        self._device_id, self._other_id = self._other_id, None
+                    elif e.response.status_code == 404:
+                        self._device_id = None          # the bed was removed or re-paired: look it up again
                 self._state = f"error ({type(e).__name__})"
                 log.warning("orion cloud: %s", e)
             await asyncio.sleep(wait)
@@ -173,14 +179,19 @@ class OrionCloud:
                 s = sensors.get(key) or sensors.get(self.zone_map[side])
                 if not isinstance(s, dict):
                     continue
+                if s.get("is_working") is False:
+                    continue                            # the sensor says it isn't working: no reading
                 hr, br = s.get("heart_rate"), s.get("breath_rate")
+                # the sensor's own timestamp and uptime: a reading that stops changing counts as stale
+                own = tuple(s.get(k) for k in ("timestamp", "uptime") if _num(s.get(k)))
                 zones[side].sensor = SensorFrame(status=s.get("status") if _int(s.get("status")) else None,
                                                  hr=hr if _int(hr) and 0 < hr < 255 else None,
                                                  br=br if _int(br) and 0 < br < 255 else None,
-                                                 clock=(time.time(),))
-        fw = live.get("firmware")
+                                                 clock=own or (time.time(),))
+        fw = live.get("firmware") or st.get("firmware")
+        fw = (fw.get("version") or fw.get("cb")) if isinstance(fw, dict) else None   # official: status.firmware.cb
         online = st.get("online")
-        return BedFrame(ts=time.time(), zones=zones, firmware=fw.get("version") if isinstance(fw, dict) else None,
+        return BedFrame(ts=time.time(), zones=zones, firmware=fw if isinstance(fw, str) else None,
                         quiet_mode=live.get("quiet_mode"), brightness=live.get("led_brightness"),
                         online=online if isinstance(online, bool) else True)
 
@@ -265,28 +276,63 @@ class OrionCloud:
             data = (await self._req("GET", "/v2/insights", params={"from": day, "to": day})).get("data", {})
             sessions = [s for d in (data.values() if isinstance(data, dict) else []) if isinstance(d, dict)
                         for s in (d.get("sessions") or []) if isinstance(s, dict)]
-        else:
-            body = await self._req("GET", "/v1/insights", params={"granularity": "day", "anchor": day, "count": 1,
-                                                                  "include_all_sessions": "true"})
-            sessions = _find_sessions(body)
-        want = self.zone_map.get(zone) if zone else None
-        if zone and want is None:
-            return []
-        segs: list[dict] = []
-        seen: set = set()
-        for s in sessions:
-            sid = s.get("session_id")
-            if sid is not None:
-                if sid in seen:
+            want = self.zone_map.get(zone) if zone else None
+            if zone and want is None:
+                return []
+            segs: list[dict] = []
+            for s in sessions:
+                if want and s.get("zone_id") not in (None, want):
                     continue
-                seen.add(sid)
-            # the official API names each session's side; only the older one may leave it out
-            if want and s.get("zone_id") != want and not (self.legacy and s.get("zone_id") is None):
+                segs += parse_orion_hypnogram((s.get("sleep_summary") or {}).get("hypnogram") or s.get("hypnogram"))
+            return segs
+        body = await self._req("GET", "/v1/insights", params={"granularity": "day", "anchor": day, "count": 1,
+                                                              "include_all_sessions": "true"})
+        return official_stages(body, day, self.zone_map.get(zone) if zone else None, bool(zone))
+
+
+ORION_STAGE = {0: "awake", 1: "light", 2: "deep", 3: "rem"}   # hypnogram codes, matched to Orion's own stage totals
+EPOCH_S = 30
+
+
+def _iso(v) -> float | None:
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat(str(v).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def official_stages(body: dict, day: str, want: str | None, by_zone: bool) -> list[dict]:
+    """Sleep stages from the official insights answer. The side of each session is in `data[day].sessions[]`
+    (`zone_id`); the stages are in `data[day].metrics.sleep_duration.sessions[]`: `start_time` and a `hypnogram`
+    of one code every 30 s (0 awake, 1 light, 2 deep, 3 REM, null no reading), checked against a real account."""
+    d = (((body.get("granularities") or {}).get("day") or {}).get("data") or {}).get(day)
+    if not isinstance(d, dict):
+        return []
+    zone_of = {s.get("session_id"): s.get("zone_id") for s in d.get("sessions") or [] if isinstance(s, dict)}
+    if by_zone and want is None:
+        return []
+    out: list[dict] = []
+    seen: set = set()
+    for s in (((d.get("metrics") or {}).get("sleep_duration") or {}).get("sessions") or []):
+        if not isinstance(s, dict) or s.get("session_id") in seen:
+            continue
+        seen.add(s.get("session_id"))
+        if want and zone_of.get(s.get("session_id")) != want:
+            continue                                    # another side, or a session whose side isn't known
+        t0, hyp = _iso(s.get("start_time")), s.get("hypnogram")
+        if t0 is None or not isinstance(hyp, list):
+            continue
+        for i, code in enumerate(hyp):
+            st = ORION_STAGE.get(code) if _int(code) else None
+            if st is None:
                 continue
-            hyp = ((s.get("sleep_summary") or {}).get("hypnogram") or s.get("hypnogram") or s.get("epochs")
-                   or s.get("readings") or s.get("timeline"))
-            segs += parse_orion_hypnogram(hyp)
-        return segs
+            a, b = t0 + i * EPOCH_S, t0 + (i + 1) * EPOCH_S
+            if out and out[-1]["stage"] == st and abs(out[-1]["end"] - a) < 1:
+                out[-1]["end"] = b
+            else:
+                out.append({"start": a, "end": b, "stage": st})
+    return out
 
 
 class _RateLimited(Exception):
@@ -314,16 +360,3 @@ def _why(e: httpx.HTTPError) -> str:
     if isinstance(e, httpx.HTTPStatusError):
         return f"HTTP {e.response.status_code}"
     return type(e).__name__
-
-
-def _find_sessions(node, depth: int = 0) -> list[dict]:
-    """Every session object in an insights answer (the official docs name `session_id` on each one)."""
-    if depth > 8:
-        return []
-    if isinstance(node, list):
-        return [s for x in node for s in _find_sessions(x, depth + 1)]
-    if not isinstance(node, dict):
-        return []
-    found = [node] if "session_id" in node else []
-    return found + [s for k, v in node.items() if isinstance(v, (dict, list)) and k not in ("hypnogram", "epochs", "readings", "timeline")
-                    for s in _find_sessions(v, depth + 1)]
