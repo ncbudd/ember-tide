@@ -17,6 +17,7 @@ import { clock, contextText, deltaText, isNight, mins, mmss, personaColor, STATE
 import type { PersonView, View } from "../types";
 import Simple from "./Simple";
 import AwayNote from "../components/AwayNote";
+import TwoPhonesNote from "../components/TwoPhonesNote";
 import { CareTonight } from "../components/Care";
 import PetQuestion from "../components/PetQuestion";
 import MorningCards from "../components/MorningCards";
@@ -333,10 +334,12 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
       {/* "This morning": last night, its review and tonight's suggestions, all together (each swipes away). */}
       {v === "me" && <MorningCards person={me.id} name={me.name} state={me.night.state} units={me.settings.units} phases={me.phases} />}
       {/* At most one calm note at a time. Priority, highest first: can't reach the server > the bed isn't reporting >
-          a bed hub fault (those three are App's banners, and hide everything here) > away (the note or the morning
-          question) > a pet question > a care job due > a suggestion (the Today card's bold line). Each piece fetches
-          its own data, so the order is kept in CSS: only the first rendered child of .notes shows (theme.css). */}
+          a bed hub fault (those three are App's banners, and hide everything here) > two phones sending for you >
+          away (the note or the morning question) > a pet question > a care job due > a suggestion (the Today card's
+          bold line). Each piece fetches its own data, so the order is kept in CSS: only the first rendered child of
+          .notes shows (theme.css). */}
       <div className="notes">
+        {v === "me" && <TwoPhonesNote person={me.id} />}
         <AwayNote person={target} me={me} isOwner={isOwner} tz={snap.tz} />
         {v === "me" && !me.presence.present && <PetQuestion person={me.id} />}
         <CareTonight running={snap.people.some(p => p.night.state === "rhythm" || p.night.state === "out_of_bed_hold")} />

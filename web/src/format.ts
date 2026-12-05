@@ -70,6 +70,9 @@ export function mmss(sec: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+/** Relative age in plain words ("just now", "12 min ago", "3 h ago", "2 days ago"), from elapsed seconds. */
+export const agoText = (s: number) => s < 90 ? "just now" : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 172800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`;
+
 export const STATE_TEXT: Record<string, string> = {
   day: "Off until wind-down", waiting: "Pre-conditioning · ready for bed", rhythm: "Following the rhythm",
   out_of_bed_hold: "Out of bed · side kept ready", out_of_bed: "Out of bed · side off", away: "Not home yet · pre-condition waits",

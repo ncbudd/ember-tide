@@ -5,6 +5,7 @@ import type { PersonView, Snapshot } from "../types";
 import type { PhoneSource } from "../native";
 import type { Dial } from "./DialSetup";
 import { BRANDS } from "../wearables";
+import { agoText } from "../format";
 import { sideWord } from "./deviceKinds";
 
 /**
@@ -20,7 +21,7 @@ const LABEL: Record<PhoneSource, string> = {
   watch_hr: "watch heart rate at night", steps: "steps",
 };
 
-export const agoText = (s: number) => s < 90 ? "just now" : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 172800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`;
+export { agoText };
 
 function Acts({ name, confirmText, onRemove, edit }: { name: string; confirmText: string; onRemove: () => Promise<void>; edit?: () => void }) {
   const [ask, setAsk] = useState(false);

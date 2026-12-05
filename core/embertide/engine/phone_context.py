@@ -25,6 +25,9 @@ WIFI_AWAY_S = 30 * 60             # off the home Wi-Fi this long → counts as a
 # charging/bedtime: Android batches the 15-min check; real check-ins came 15-35 min apart overnight (2026-11-08)
 STALE = {"location": 45 * 60, "home": 6 * 3600, "wifi": 30 * 60, "charging": 50 * 60, "bedtime": 50 * 60, "watch": 30 * 60,
          "alarm": 50 * 60}         # the alarm's time is used until it passes; this is only how recent "the phone said" is
+PRIORITY_STALE_S = 6 * 3600       # a priority phone silent this long no longer blocks another phone
+MULTI_WINDOW_S = 24 * 3600        # phones seen in this window count as active for the person
+MAX_PHONES = 6                    # cap per-person phone list, dropping the oldest
 
 # person id → {"data": {...}, "ts": {field: when it was last reported}}, per store (tests run several apps)
 
@@ -47,9 +50,82 @@ def latest(store, pid: str) -> dict | None:
     return b.get(pid)
 
 
-def update(store, pid: str, fields: dict, now: float, device: str | None = None, sharing: list[str] | None = None) -> dict:
+def _record_phone(cur: dict, phone_id: str, device: str | None, now: float) -> None:
+    phones_map = dict(cur.get("phones") or {})
+    prev_dev = (phones_map.get(phone_id) or {}).get("device") if isinstance(phones_map.get(phone_id), dict) else None
+    dev = device[:60] if device else prev_dev
+    phones_map[phone_id] = {"device": dev, "seen": now}
+    if len(phones_map) > MAX_PHONES:
+        keep = sorted(phones_map.items(),
+                      key=lambda kv: (float((kv[1] or {}).get("seen") or 0), kv[0] == phone_id),
+                      reverse=True)[:MAX_PHONES]
+        phones_map = dict(keep)
+    cur["phones"] = phones_map
+
+
+def priority(store, pid: str) -> str | None:
+    v = store.get(f"phone_priority:{pid}")
+    return v if isinstance(v, str) and v else None
+
+
+def set_priority(store, pid: str, phone_id: str | None) -> None:
+    store.put(f"phone_priority:{pid}", phone_id or None)
+
+
+def phones(store, pid: str, now: float, live_ids: set[str] | None = None) -> list[dict]:
+    """Phones seen for this person in the last MULTI_WINDOW_S, newest first.
+    When `live_ids` (current session ids for the person's account) is given, drop signed-out session ids
+    (never 'dev:' ids) and clear priority if it pointed at one."""
+    cur = latest(store, pid)
+    prio = priority(store, pid)
+    if not cur or not isinstance(cur.get("phones"), dict):
+        if live_ids is not None and prio and not prio.startswith("dev:") and prio not in live_ids:
+            set_priority(store, pid, None)
+        return []
+    phones_map = dict(cur["phones"])
+    changed = False
+    if live_ids is not None:
+        for k in list(phones_map):
+            if not k.startswith("dev:") and k not in live_ids:
+                phones_map.pop(k, None)
+                changed = True
+                if prio == k:
+                    set_priority(store, pid, None)
+                    prio = None
+        if prio and not prio.startswith("dev:") and prio not in live_ids:
+            set_priority(store, pid, None)
+            prio = None
+    if changed:
+        cur["phones"] = phones_map
+        _bucket(store)[pid] = cur
+        store.put(f"phone_ctx:{pid}", cur)
+    out = []
+    for k, info in phones_map.items():
+        if not isinstance(info, dict):
+            continue
+        seen = info.get("seen")
+        if seen is None or now - float(seen) > MULTI_WINDOW_S:
+            continue
+        out.append({"id": k, "device": info.get("device"), "seen": float(seen), "priority": k == prio})
+    out.sort(key=lambda x: x["seen"], reverse=True)
+    return out
+
+
+def update(store, pid: str, fields: dict, now: float, device: str | None = None,
+           sharing: list[str] | None = None, phone_id: str | None = None) -> dict:
     """Store what the app sent. Only fields present are updated; each keeps its own time."""
     cur = latest(store, pid) or {"data": {}, "ts": {}}
+    if phone_id:
+        prio = priority(store, pid)
+        if prio and phone_id != prio:
+            pinfo = (cur.get("phones") or {}).get(prio)
+            pseen = pinfo.get("seen") if isinstance(pinfo, dict) else None
+            if pseen is not None and now - float(pseen) <= PRIORITY_STALE_S:
+                _record_phone(cur, phone_id, device, now)
+                _bucket(store)[pid] = cur
+                store.put(f"phone_ctx:{pid}", cur)
+                return cur
+        _record_phone(cur, phone_id, device, now)
     wifi_prev = (cur.get("ts") or {}).get("wifi_home")      # when the phone last said anything about the Wi-Fi
     for k, v in fields.items():
         cur["data"][k] = v
@@ -117,6 +193,7 @@ def update(store, pid: str, fields: dict, now: float, device: str | None = None,
 def forget(store, pid: str) -> None:
     _bucket(store).pop(pid, None)
     store.put(f"phone_ctx:{pid}", None)
+    set_priority(store, pid, None)
 
 
 def fresh(cur: dict, key: str, kind: str, now: float):

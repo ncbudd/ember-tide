@@ -361,7 +361,7 @@ def build_auth_router(state) -> APIRouter:
     @r.post("/logout")
     async def logout(request: Request, response: Response):
         p = request.scope.get("state", {}).get("principal")
-        if p is not None and p.session:
+        if p is not None and p.kind == "user" and p.session:
             auth().end_session(p.session)
         response.delete_cookie(COOKIE, path="/")
         return {"ok": True}

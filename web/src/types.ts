@@ -120,3 +120,6 @@ export interface UpdateInfo {
   error: string | null;
   android: Partial<Record<"full" | "minimal" | "wear", UpdateArtifact>>;
 }
+
+export interface ReportedPhone { id: string; device: string | null; seen: number; priority: boolean }
+export interface PhonesInfo { phones: ReportedPhone[]; multiple: boolean; this: string | null; priority: string | null }

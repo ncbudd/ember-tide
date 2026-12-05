@@ -371,7 +371,7 @@ class Auth:
         if not last or now - last > 300:
             self._x("UPDATE tokens SET last_used=? WHERE id=?", (now, tid))
         if kind == "device":
-            return Principal("device", tid, name, role, person, scope=scope, user_id=uid)
+            return Principal("device", tid, name, role, person, session=session, scope=scope, user_id=uid)
         return Principal("token", tid, name, role, person)
 
     # ---------- device keys (widget, tile, watch) ----------
@@ -555,7 +555,7 @@ OWNER_ONLY = [
 PUBLIC_PATTERNS = [("GET", re.compile(r"^/api/cloud/[a-z]{2,20}/callback$")), ("POST", re.compile(r"^/api/hooks/[A-Za-z0-9_]{2,20}/[A-Za-z0-9_\-]{16,64}$"))]
 # a person's own data that the partner and view-only accounts don't read (the owner can, and each person their own):
 # where they are, their phone and watch, every night's detail, Autopilot's view of them, their imports and questions
-PRIVATE_READS = ("/phone-context", "/watch-hr", "/nights", "/night", "/sleeps", "/stages", "/compare", "/autopilot", "/wearable",
+PRIVATE_READS = ("/phone-context", "/phones", "/watch-hr", "/nights", "/night", "/sleeps", "/stages", "/compare", "/autopilot", "/wearable",
                  "/wearables", "/insights", "/imports", "/pet-question", "/morning", "/review")
 PERSON_PATH = re.compile(r"^/api/people/([^/]+)(/.*)?$")
 FLASH = re.compile(r"^/flash(/extend|/stop)?$")
