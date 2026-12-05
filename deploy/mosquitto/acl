@@ -1,3 +1,4 @@
+# OLDER SETUPS ONLY (see mosquitto.conf). New installs use acl-bed and acl-app.
 # Access list. Rules before any "user" line apply to anonymous clients: the bed, and Ember & Tide inside
 # the same Compose project. "+" matches the bed's serial number, so you don't need to put it here.
 topic readwrite orion/+/in
