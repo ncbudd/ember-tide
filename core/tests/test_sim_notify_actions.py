@@ -142,8 +142,9 @@ async def test_codes_are_unguessable_and_stored_only_as_hashes(tmp_path):
 
 def test_the_web_endpoint_says_it_politely_and_works_without_signing_in(tmp_path):
     from test_notify import make
+    from embertide.auth_api import current_setup_code
     with make(tmp_path, auth=True) as c:
-        c.post("/api/auth/setup", json={"username": "alex", "password": "correct horse battery", "person": "p1"})
+        assert c.post("/api/auth/setup", json={"username": "alex", "password": "correct horse battery", "person": "p1", "setup_code": current_setup_code(c)}).status_code == 200
         nt = c.app.state.notifier
         code = nt.new_action("p1", Action("Wait an hour", "pause", 60))
         stranger = TestClient(c.app)

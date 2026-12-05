@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from embertide import auth_api
 from embertide.app import create_app
 from embertide.config import Config
 
@@ -14,11 +15,12 @@ PW = "correct horse battery"
 def make(tmp_path):
     cfg = Config()
     cfg.data_dir, cfg.tz, cfg.bed, cfg.web_dir, cfg.llm_url, cfg.auth = tmp_path, "America/New_York", "sim", tmp_path / "noweb", None, True
-    return TestClient(create_app(cfg))
+    return TestClient(create_app(cfg), client=("127.0.0.1", 50000))
 
 
 def setup_owner(c, person="p1"):
-    r = c.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": person})
+    code = auth_api.current_setup_code(c)
+    r = c.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": person, "setup_code": code})
     assert r.status_code == 200, r.text
     return r
 
@@ -42,20 +44,22 @@ def test_first_visit_needs_setup_and_everything_is_locked(tmp_path):
 
 def test_setup_once_then_signed_in(tmp_path):
     with make(tmp_path) as c:
+        code = auth_api.current_setup_code(c)
         setup_owner(c)
         assert c.get("/api/auth/state").json()["me"]["role"] == "owner"
         assert c.get("/api/snapshot").status_code == 200
         with c.websocket_connect("/api/live") as ws:
             assert "people" in ws.receive_text()
-        # nobody can "set up" again to grab the owner role
-        c2 = TestClient(c.app)
-        assert c2.post("/api/auth/setup", json={"username": "mallory", "password": PW}).status_code == 409
+        # nobody can "set up" again to grab the owner role, even with the old setup code
+        c2 = TestClient(c.app, client=("127.0.0.1", 50000))
+        assert c2.post("/api/auth/setup", json={"username": "mallory", "password": PW, "setup_code": code}).status_code == 409
 
 
 def test_weak_password_and_bad_username_refused(tmp_path):
     with make(tmp_path) as c:
-        assert c.post("/api/auth/setup", json={"username": "alex", "password": "short"}).status_code == 422
-        assert c.post("/api/auth/setup", json={"username": "a b!", "password": PW}).status_code == 422
+        code = auth_api.current_setup_code(c)
+        assert c.post("/api/auth/setup", json={"username": "alex", "password": "short", "setup_code": code}).status_code == 422
+        assert c.post("/api/auth/setup", json={"username": "a b!", "password": PW, "setup_code": code}).status_code == 422
         assert c.get("/api/auth/state").json()["setup_needed"]
 
 
@@ -216,12 +220,13 @@ def test_sleeper_cannot_make_reset_links(tmp_path):
 def test_setup_only_from_home(tmp_path):
     cfg = Config()
     cfg.data_dir, cfg.tz, cfg.bed, cfg.web_dir, cfg.llm_url, cfg.auth, cfg.trust_proxy = tmp_path, "America/New_York", "sim", tmp_path / "noweb", None, True, True
-    with TestClient(create_app(cfg)) as c:
-        r = c.post("/api/auth/setup", json={"username": "mallory", "password": PW}, headers={"CF-Connecting-IP": "93.184.216.34"})
+    with TestClient(create_app(cfg), client=("127.0.0.1", 50000)) as c:
+        code = auth_api.current_setup_code(c)
+        r = c.post("/api/auth/setup", json={"username": "mallory", "password": PW, "setup_code": code}, headers={"CF-Connecting-IP": "93.184.216.34"})
         assert r.status_code == 403 and c.get("/api/auth/state").json()["setup_needed"]
         # a home address claimed in a forwarding header isn't enough (a visitor can send one); directly at home is
-        assert c.post("/api/auth/setup", json={"username": "alex", "password": PW}, headers={"CF-Connecting-IP": "192.168.1.50"}).status_code == 403
-        assert c.post("/api/auth/setup", json={"username": "alex", "password": PW}).status_code == 200
+        assert c.post("/api/auth/setup", json={"username": "alex", "password": PW, "setup_code": code}, headers={"CF-Connecting-IP": "192.168.1.50"}).status_code == 403
+        assert c.post("/api/auth/setup", json={"username": "alex", "password": PW, "setup_code": code}).status_code == 200
 
 
 def test_app_signs_in_with_a_bearer_session(tmp_path):

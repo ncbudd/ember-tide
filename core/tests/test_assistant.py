@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from embertide import ai
 from embertide import assistant as A
 from embertide.app import create_app
+from embertide.auth_api import current_setup_code
 from embertide.config import Config
 
 H = {"X-Embertide": "1"}
@@ -36,11 +37,11 @@ class FakeModel:
 def make(tmp_path, auth=True):
     cfg = Config()
     cfg.data_dir, cfg.tz, cfg.bed, cfg.web_dir, cfg.llm_url, cfg.auth = tmp_path, "America/New_York", "sim", tmp_path / "noweb", None, auth
-    return TestClient(create_app(cfg))
+    return TestClient(create_app(cfg), client=("127.0.0.1", 50000))
 
 
 def owner(c):
-    assert c.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": "p1"}).status_code == 200
+    assert c.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": "p1", "setup_code": current_setup_code(c)}).status_code == 200
 
 
 def partner(c, role="sleeper"):

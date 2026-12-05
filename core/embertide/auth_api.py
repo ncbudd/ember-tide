@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 from typing import Literal
 
@@ -11,11 +12,14 @@ from pydantic import BaseModel, Field
 
 from .auth import COOKIE, PUBLIC, PUBLIC_PATTERNS, SESSION_DAYS, Auth, Principal, authorize
 
+log = logging.getLogger("embertide.auth")
+
 
 class SetupBody(BaseModel):
     username: str = Field(min_length=2, max_length=32)
     password: str = Field(min_length=1, max_length=200)
     person: str | None = None
+    setup_code: str = Field(min_length=1, max_length=64)
 
 
 class LoginBody(BaseModel):
@@ -64,7 +68,7 @@ class McpTokenBody(BaseModel):
 _HASH_SLOTS = None
 
 
-async def _hashing(fn, *args):
+async def _hashing(fn, *args, **kwargs):
     """Password hashing (scrypt, ~0.1 s each) runs on a worker thread, two at a time: a flood of sign-in attempts
     can't stall the event loop that runs the bed, the live feed and everything else."""
     import asyncio
@@ -72,7 +76,7 @@ async def _hashing(fn, *args):
     if _HASH_SLOTS is None:
         _HASH_SLOTS = asyncio.Semaphore(2)
     async with _HASH_SLOTS:
-        return await asyncio.to_thread(fn, *args)
+        return await asyncio.to_thread(fn, *args, **kwargs)
 
 
 # headers a reverse proxy or tunnel adds: their presence means the peer address is the proxy's, not the visitor's
@@ -154,7 +158,7 @@ def _is_home(addr: str) -> bool:
     try:
         a = ipaddress.ip_address(addr)
     except ValueError:
-        return addr in ("testclient", "?")          # test client / unknown peer in tests
+        return False
     return a.is_private or a.is_loopback or a.is_link_local
 
 
@@ -230,6 +234,25 @@ def from_home(req_headers: dict[str, str], peer: str | None, trust_proxy: bool) 
 SETUP_VIA_PROXY = ("First-time setup has to be done from your home network. On a device at home, open the server's "
                    "local address (like http://192.168.1.20:8790) and create the owner account there, then use this "
                    "address.")
+SETUP_BAD_CODE = ("That setup code isn't right. Find it in the server log (docker compose logs embertide) "
+                  "or run: docker compose exec embertide python -m embertide setup-code")
+
+
+def _log_setup_code(a: Auth) -> None:
+    if code := a.setup_code():
+        log.warning("First-time setup code: %s (enter it on the setup page)", code)
+
+
+def current_setup_code(target) -> str | None:
+    """The current one-time setup code for a FastAPI app, AppState, TestClient or Auth, or None once set up."""
+    if isinstance(target, Auth):
+        return target.setup_code()
+    if hasattr(target, "app"):
+        target = target.app
+    if hasattr(target, "state") and hasattr(target.state, "et_state"):
+        target = target.state.et_state
+    a = getattr(target, "auth", None)
+    return a.setup_code() if isinstance(a, Auth) else None
 
 
 _SLOWED = 0
@@ -311,14 +334,26 @@ def build_auth_router(state) -> APIRouter:
         if via_untrusted_proxy(hdrs(request), state.cfg.trust_proxy):
             # through a tunnel the peer is the tunnel's own (private) address: a stranger on the public URL would
             # otherwise look like they're at home and could claim the owner account
+            _log_setup_code(a)
             raise HTTPException(403, SETUP_VIA_PROXY)
         if not home(request):
             # until there's an owner, a stranger who finds the public address could claim it
+            _log_setup_code(a)
             raise HTTPException(403, "Finish setup from your home network (open the server's local address), then use this address.")
+        now = time.time()
+        key = f"setup:{ip(request)}"
+        if a.throttled(key, now, 10, 600):
+            raise HTTPException(429, "Too many tries. Wait a few minutes and try again.")
+        if not a.check_setup_code(b.setup_code):
+            a.failed(key, now)
+            _log_setup_code(a)
+            raise HTTPException(403, SETUP_BAD_CODE)
         if b.person is not None and b.person not in people_ids():
             raise HTTPException(422, "unknown person")
         try:
-            u = await _hashing(a.create_user, b.username.strip(), b.password, "owner", b.person)
+            u = await _hashing(a.create_user, b.username.strip(), b.password, "owner", b.person, first_only=True)
+        except LookupError as e:
+            raise HTTPException(409, str(e))
         except ValueError as e:
             raise HTTPException(422, str(e))
         tok = a.new_session(u["id"], request.headers.get("user-agent"), ip(request))

@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from embertide import care as carelib
 from embertide.app import create_app
+from embertide.auth_api import current_setup_code
 from embertide.config import Config
 from embertide.drivers.profiles import GENERIC, ORION
 from sim_edges import Rig, ts
@@ -352,11 +353,11 @@ async def test_the_real_observe_loop_sends_it_once(tmp_path):
 def make(tmp_path):
     cfg = Config()
     cfg.data_dir, cfg.tz, cfg.bed, cfg.web_dir, cfg.llm_url, cfg.auth = tmp_path, "America/New_York", "sim", tmp_path / "noweb", None, True
-    return TestClient(create_app(cfg))
+    return TestClient(create_app(cfg), client=("127.0.0.1", 50000))
 
 
 def sign_in(owner):
-    assert owner.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": "p1"}).status_code == 200
+    assert owner.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": "p1", "setup_code": current_setup_code(owner)}).status_code == 200
     code = owner.post("/api/auth/invites", json={"person": "p2", "role": "sleeper"}, headers=H).json()["code"]
     g = TestClient(owner.app)
     assert g.post("/api/auth/accept", json={"code": code, "username": "sam", "password": PW}).status_code == 200
@@ -407,7 +408,7 @@ def test_the_light_guide_reaches_everyone_with_the_orion_profile(tmp_path):
 
 def test_input_is_checked(tmp_path):
     with make(tmp_path) as o:
-        o.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": "p1"})
+        assert o.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": "p1", "setup_code": current_setup_code(o)}).status_code == 200
         put = lambda tid, body: o.put(f"/api/care/{tid}", json=body, headers=H)                       # noqa: E731
         for bad in ({"interval_days": 0}, {"interval_days": 4000}, {"interval_days": "ten"}, {"enabled": "yes"},
                     {"last_done": "yesterday"}, {"last_done": "2999-01-01"}, {"last_done": "1990-01-01"}, {"nope": 1}):

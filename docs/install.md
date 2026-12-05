@@ -154,8 +154,10 @@ The bed still needs a listener on port 1883 without a login; copy the two `topic
 ### B. First-run setup in the app
 
 1. On a device at home, open `http://<server-ip>:8790`. You should see the welcome screen.
-2. Create the **owner** account (a username and a password). This only works from your home network, on the server's own
+2. Create the **owner** account using the one-time **setup code**, a username and a password. This only works from your home network, on the server's own
    address, never through a proxy or tunnel. That is on purpose.
+
+   The server prints the one-time setup code in its log on first start (`docker compose logs embertide`), or you can print it at any time before setup finishes with `docker compose exec embertide python -m embertide setup-code` (without Docker: `python -m embertide setup-code`). Once the owner account exists, the code stops working and is removed.
 3. Follow the short setup: one question per screen, each skippable and changeable later (name, how you sleep, units, work days,
    bedtime and wake time, Autopilot, notifications, watch or ring). On a phone it starts by itself; on a computer, the app opens
    Studio, where a **Start setup** button takes you there. **Settings, Run first-time setup again** brings it back.

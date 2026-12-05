@@ -26,12 +26,15 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
+import os
 import re
 import secrets
 import threading
 import time
 from dataclasses import dataclass
 from http.cookies import SimpleCookie
+from pathlib import Path
 
 from .store import Store
 
@@ -41,6 +44,8 @@ INVITE_DAYS = 7
 ROLES = ("owner", "sleeper", "viewer")
 TICKET_S = 30
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9._-]{2,32}$")
+SETUP_CODE_FILE = "setup-code"
+_SETUP_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -64,6 +69,52 @@ CREATE TABLE IF NOT EXISTS tokens (
 
 def _h(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def normalize_setup_code(code: str) -> str:
+    """Ignore spaces, dashes and letter case so a code read from the server log is easy to type."""
+    return re.sub(r"[\s-]+", "", code).upper()
+
+
+def _generate_setup_code() -> str:
+    raw = "".join(secrets.choice(_SETUP_ALPHABET) for _ in range(12))
+    return f"{raw[:4]}-{raw[4:8]}-{raw[8:12]}"
+
+
+def _write_setup_code_file(path: Path, code: str, code_hash: str) -> None:
+    """Write the setup code and its hash with mode 0600 so only the server user (and CLI) can read it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(6)}.tmp")
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({"code": code, "hash": code_hash}) + "\n")
+        os.replace(tmp, path)
+        if os.name == "posix":
+            os.chmod(path, 0o600)
+    except BaseException:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
+def _read_setup_code_file(path: Path) -> tuple[str, str] | None:
+    """Return (code, hash) from the 0600 file if present and self-consistent, else None."""
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(raw, dict):
+        return None
+    code, code_hash = raw.get("code"), raw.get("hash")
+    if not isinstance(code, str) or not isinstance(code_hash, str):
+        return None
+    norm = normalize_setup_code(code)
+    if not norm or not hmac.compare_digest(_h(norm), code_hash):
+        return None
+    return code, code_hash
 
 
 def hash_password(pw: str) -> str:
@@ -139,6 +190,14 @@ class Auth:
         self._tickets: dict[str, tuple[float, Principal]] = {}
         self._tickets_lock = threading.Lock()
         self._internal: dict[str, tuple[float, Principal]] = {}          # et_i_ keys for in-process calls: memory only
+        self._data_dir: Path | None = None if store.path == ":memory:" else Path(store.path).parent
+        self._setup_lock = threading.Lock()
+        self._setup_code_hash: str | None = None
+        self._mem_setup_code: str | None = None                          # used only when store is :memory: (no data folder)
+        if self.setup_needed():
+            self._ensure_setup_code()
+        else:
+            self.clear_setup_code()
 
     # ---------- helpers ----------
     def _q(self, sql: str, args: tuple = ()) -> list[tuple]:
@@ -152,6 +211,76 @@ class Auth:
     def setup_needed(self) -> bool:
         return self.enabled and not self._q("SELECT 1 FROM users LIMIT 1")
 
+    # ---------- first-run setup code ----------
+    def _setup_code_path(self) -> Path | None:
+        return (self._data_dir / SETUP_CODE_FILE) if self._data_dir is not None else None
+
+    def _ensure_setup_code(self) -> str:
+        """Create (or load) the one-time setup code while setup is needed. Keeps only the hash in memory when backed
+        by a data folder; the 0600 file holds the plain code + hash so `python -m embertide setup-code` can read it."""
+        with self._setup_lock:
+            p = self._setup_code_path()
+            if p is not None:
+                existing = _read_setup_code_file(p)
+                if existing is not None:
+                    code, code_hash = existing
+                    self._setup_code_hash = code_hash
+                    return code
+                code = _generate_setup_code()
+                code_hash = _h(normalize_setup_code(code))
+                _write_setup_code_file(p, code, code_hash)
+                self._setup_code_hash = code_hash
+                return code
+            if self._mem_setup_code and self._setup_code_hash:
+                return self._mem_setup_code
+            code = _generate_setup_code()
+            self._mem_setup_code = code
+            self._setup_code_hash = _h(normalize_setup_code(code))
+            return code
+
+    def setup_code(self) -> str | None:
+        """The current one-time setup code while setup is needed, else None."""
+        if not self.setup_needed():
+            return None
+        with self._setup_lock:
+            p = self._setup_code_path()
+            if p is not None:
+                existing = _read_setup_code_file(p)
+                if existing is not None:
+                    code, code_hash = existing
+                    if self._setup_code_hash is None:
+                        self._setup_code_hash = code_hash
+                    if hmac.compare_digest(code_hash, self._setup_code_hash):
+                        return code
+                if self._setup_code_hash is not None:
+                    return None
+        return self._ensure_setup_code()
+
+    def check_setup_code(self, supplied: str | None) -> bool:
+        """Constant-time check of the one-time setup code."""
+        if not self.setup_needed() or not supplied:
+            return False
+        norm = normalize_setup_code(supplied)
+        if not norm:
+            return False
+        with self._setup_lock:
+            expected = self._setup_code_hash
+        if not expected:
+            return False
+        return hmac.compare_digest(_h(norm), expected)
+
+    def clear_setup_code(self) -> None:
+        """Invalidate the setup code and remove its file once an owner exists (or when sign-in is off)."""
+        with self._setup_lock:
+            self._setup_code_hash = None
+            self._mem_setup_code = None
+            p = self._setup_code_path()
+            if p is not None:
+                try:
+                    p.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
     # ---------- rate limiting ----------
     def throttled(self, key: str, now: float, limit: int, window: float) -> bool:
         xs = [t for t in self._fails.get(key, []) if now - t < window]
@@ -164,7 +293,7 @@ class Auth:
         self._fails.setdefault(key, []).append(now)
 
     # ---------- users ----------
-    def create_user(self, username: str, password: str, role: str, person: str | None) -> dict:
+    def create_user(self, username: str, password: str, role: str, person: str | None, *, first_only: bool = False) -> dict:
         if not USERNAME_RE.match(username):
             raise ValueError("Usernames are 2–32 letters, numbers, dots, dashes or underscores.")
         if role not in ROLES:
@@ -174,8 +303,17 @@ class Auth:
         if self._q("SELECT 1 FROM users WHERE username=?", (username,)):
             raise ValueError("That username is taken.")
         uid = "u_" + secrets.token_hex(6)
-        self._x("INSERT INTO users(id,username,pw,role,person,created) VALUES(?,?,?,?,?,?)",
-                (uid, username, hash_password(password), role, person, time.time()))
+        pw_hash = hash_password(password)
+        with self.store._lock, self.store._db:
+            if first_only and self.store._db.execute("SELECT 1 FROM users LIMIT 1").fetchone():
+                raise LookupError("This home is already set up. Sign in instead.")
+            if self.store._db.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone():
+                raise ValueError("That username is taken.")
+            self.store._db.execute(
+                "INSERT INTO users(id,username,pw,role,person,created) VALUES(?,?,?,?,?,?)",
+                (uid, username, pw_hash, role, person, time.time()),
+            )
+        self.clear_setup_code()
         return self.user(uid)
 
     def user(self, uid: str) -> dict | None:

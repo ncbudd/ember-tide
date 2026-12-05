@@ -6,6 +6,26 @@ from .app import create_app
 from .config import Config
 
 
+def print_setup_code() -> None:
+    """First time starting the server? Run `python -m embertide setup-code` (or `docker compose exec embertide …`)
+    to print the one-time setup code needed to create the owner account."""
+    from .auth import Auth
+    from .store import Store
+    cfg = Config()
+    if not cfg.auth:
+        print("Sign-in is off (ET_AUTH=off); no setup code is needed.")
+        return
+    store = Store(cfg.db_path)
+    try:
+        a = Auth(store, enabled=cfg.auth)
+        if not a.setup_needed():
+            print("This home is already set up. Sign in instead (or run reset-password <username> if locked out).")
+            return
+        print(f"First-time setup code: {a.setup_code()}")
+    finally:
+        store._db.close()
+
+
 def reset_password(username: str) -> None:
     """Locked out? Run `python -m embertide reset-password <username>` on the server (or `docker exec … `)
     to get a one-time link that sets a new password."""
@@ -51,6 +71,8 @@ def main() -> None:
     import sys
     if len(sys.argv) >= 3 and sys.argv[1] == "reset-password":
         return reset_password(sys.argv[2])
+    if len(sys.argv) >= 2 and sys.argv[1] == "setup-code":
+        return print_setup_code()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     # httpx/httpcore log every request URL at INFO; those URLs can carry secrets (calendar feed links, HA addresses
     # with tokens in query strings), so keep them to warnings

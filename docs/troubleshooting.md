@@ -113,9 +113,10 @@ the most reliable way to tell two people apart), and use "Fix this night" on the
 
 ## I can't create the owner account
 
-First-time setup only works from your home network, on the server's local address (`http://192.168.1.20:8790`), never through a proxy
-or tunnel. Use the local address once, then sign in from anywhere. Locked out later:
-`docker exec -it ember-tide python -m embertide reset-password <username>`.
+First-time setup needs the one-time setup code from the server log (`docker compose logs embertide`, or run
+`docker compose exec embertide python -m embertide setup-code`), and only works from your home network on the server's local
+address (`http://192.168.1.20:8790`), never through a proxy or tunnel. Use the local address once, then sign in from anywhere.
+Locked out later: `docker exec -it ember-tide python -m embertide reset-password <username>`.
 
 ## The phone app says "Lost the connection"
 
