@@ -5,6 +5,16 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.36
+
+Two phones signed in for one person. Update the server; the phone app is unchanged.
+
+- **"Two phones are sending for you."** When you switch phones and the old one stays signed in, both send where you
+  are, and an old phone with a stale location could make you look away all night. Tonight now shows a note when two
+  or more phones report for you, with **Sign out** for the other phone and **Use this one** to pick the phone to listen
+  to. The same list is in Settings, under Phone, watch and health. A chosen phone that goes quiet for 6 hours or signs
+  out stops blocking the others.
+
 ## 0.1.35
 
 Orion's official cloud API. Update the server; the phone app is unchanged.
