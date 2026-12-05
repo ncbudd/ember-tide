@@ -180,7 +180,7 @@ function Join(_props: { done: () => void }) {
   const [u, setU] = useState(""), [p, setP] = useState(""), [p2, setP2] = useState("");
   useEffect(() => {
     if (!code) { setBad("This link is missing its code. Ask for a new invite link."); return; }
-    api.get<typeof inv>(`/api/auth/invite?code=${encodeURIComponent(code)}`).then(setInv).catch(e => setBad((e as Error).message));
+    api.post<typeof inv>("/api/auth/invite", { code }).then(setInv).catch(e => setBad((e as Error).message));
   }, [code]);
   const { busy, err, submit } = useSubmit(async () => {
     if (p !== p2) throw new Error("The two passwords don't match.");

@@ -23,9 +23,13 @@ def reset_password(username: str) -> None:
 
 class RedactTokens(logging.Filter):
     """The phone app opens the live connection as /api/live?ticket=… (older builds: ?token=…); uvicorn logs that path on
-    every connect. Never let a working sign-in token or live ticket reach the logs."""
+    every connect. Never let a working sign-in token, live ticket, invite/reset/OAuth code, webhook secret or action
+    code reach the logs."""
     import re as _re
-    RX = _re.compile(r"((?:token|ticket)=)[^&\s\"']+", _re.IGNORECASE)
+    RX = _re.compile(
+        r"((?:token|ticket|code)=)[^&\s\"']+|(/api/hooks/[^/\s\"'?]+/)[^/\s\"'?]+|(/api/notify/act/)[^/\s\"'?]+",
+        _re.IGNORECASE,
+    )
 
     def filter(self, record: logging.LogRecord) -> bool:
         try:
@@ -33,8 +37,8 @@ class RedactTokens(logging.Filter):
         except Exception:  # noqa: BLE001
             return True
         low = msg.lower()
-        if "token=" in low or "ticket=" in low:
-            record.msg, record.args = self.RX.sub(lambda m: m.group(1) + "***", msg), ()
+        if any(k in low for k in ("token=", "ticket=", "code=", "/api/hooks/", "/api/notify/act/")):
+            record.msg, record.args = self.RX.sub(lambda m: (m.group(1) or m.group(2) or m.group(3)) + "***", msg), ()
         return True
 
 

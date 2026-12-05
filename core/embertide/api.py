@@ -125,6 +125,7 @@ def _dumps(s: dict) -> str:
 
 
 PRIVATE_PRESENCE = ("hr", "br", "status", "status_text")
+PARTNER_SETTINGS = ("color", "units", "partner_can_flash", "partner_can_adjust")
 LEAK_HOLD_MSG = "The bed is off because a leak sensor went off. Check for water, then clear it in the app."
 
 
@@ -144,11 +145,22 @@ def for_viewer(snap: dict | None, who) -> dict | None:
             pres["fusion"] = {"present": pres["fusion"].get("present")}
         n = p.get("night") or {}
         away = n.get("away")
+        settle = n.get("settle")
+        if isinstance(settle, dict):
+            settle = {**settle, "why": None}
+        sleep = n.get("sleep")
+        if isinstance(sleep, dict):
+            sleep = {k: v for k, v in sleep.items() if k not in ("why", "sign")}
         # `home` is the phone / home-sensor verdict (location context, private like `context`); `away` stays because
         # the partner is meant to see "away until Friday, their side stays off", but only its dates
-        night = {**n, "context": None, "away_check": None, "home": None,
+        night = {**n, "context": None, "away_check": None, "home": None, "settle": settle, "sleep": sleep,
                  "away": {"since": away.get("since"), "until": away.get("until"), "by": None, "held": 0} if isinstance(away, dict) else away}
-        people.append({**p, "presence": pres, "night": night})
+        raw_settings = p.get("settings") or {}
+        settings = {k: raw_settings[k] for k in PARTNER_SETTINGS if k in raw_settings}
+        for fk in ("hot_flash", "cold_flash"):
+            if isinstance(raw_settings.get(fk), dict) and "extend_min" in raw_settings[fk]:
+                settings[fk] = {"extend_min": raw_settings[fk]["extend_min"]}
+        people.append({**p, "presence": pres, "night": night, "settings": settings})
     return {**snap, "people": people}
 
 
@@ -231,8 +243,11 @@ def build_router(app_state) -> APIRouter:
         return await ctl().tick(force={p.id for p in c.household.people})
 
     @r.post("/people/{pid}/adjust")
-    async def adjust(pid: str, b: AdjustBody):
+    async def adjust(pid: str, b: AdjustBody, request: Request):
         p = find(pid)
+        who = request.scope.get("state", {}).get("principal")
+        if b.until == "every_night" and who is not None and who.kind != "open" and who.role != "owner" and who.person != pid:
+            raise HTTPException(403, "That changes their saved rhythm. You can change tonight only.")
         not_guest(pid)
         not_leaking()
         e = ctl().engine_for(pid)

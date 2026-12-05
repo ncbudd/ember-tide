@@ -29,6 +29,10 @@ class AcceptBody(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
+class InviteCheckBody(BaseModel):
+    code: str = Field(min_length=1, max_length=200)
+
+
 class PasswordBody(BaseModel):
     current: str = Field(max_length=200)
     new: str = Field(min_length=1, max_length=200)
@@ -332,18 +336,16 @@ def build_auth_router(state) -> APIRouter:
     async def login(b: LoginBody, request: Request, response: Response):
         a = auth()
         now = time.time()
-        # throttles: this name from this address (5 / 5 min), this address (20 / 10 min), and this name from anywhere
-        # (40 / hour, so guessing from many addresses stays slow). A stranger can't lock the owner out quickly: their
-        # own tries count against their own address first.
+        # throttles: this name from this address (5 / 5 min) and this address (20 / 10 min) are hard limits.
         clean = b.username.strip()
         user = clean.lower()
         who, where, name = f"u:{user}|{ip(request)}", f"ip:{ip(request)}", f"n:{user}"
-        if a.throttled(who, now, 5, 300) or a.throttled(where, now, 20, 600) or a.throttled(name, now, 40, 3600):
+        if a.throttled(who, now, 5, 300) or a.throttled(where, now, 20, 600):
             raise HTTPException(429, "Too many tries. Wait a few minutes and try again.")
-        # everyone together (60 failures a minute): a botnet can't keep the server busy. It never refuses the home
-        # network, and from outside it slows each try down instead of locking everyone out; only a pile-up of
+        # this name from anywhere (40 / hour) and everyone together (60 failures a minute): never refuse or slow the
+        # home network, and from outside slow each try down instead of locking the owner out; only a pile-up of
         # slowed tries is refused
-        if not home(request) and a.throttled("all", now, 60, 60):
+        if not home(request) and (a.throttled(name, now, 40, 3600) or a.throttled("all", now, 60, 60)):
             await _slow_down()
         u = await _hashing(a.verify, clean, b.password)
         if not u:
@@ -366,13 +368,20 @@ def build_auth_router(state) -> APIRouter:
         response.delete_cookie(COOKIE, path="/")
         return {"ok": True}
 
-    @r.get("/invite")
-    async def check_invite(code: str):
+    def _invite_info(code: str) -> dict:
         inv = auth().invite(code)
         if not inv:
             raise HTTPException(404, "This invite link has expired or was already used. Ask for a new one.")
         name = next((x.name for x in state.controller.household.people if x.id == inv["person"]), None)
         return {**inv, "person_name": name}
+
+    @r.get("/invite")
+    async def check_invite(code: str):
+        return _invite_info(code)
+
+    @r.post("/invite")
+    async def check_invite_post(b: InviteCheckBody):
+        return _invite_info(b.code)
 
     @r.post("/accept")
     async def accept(b: AcceptBody, request: Request, response: Response):
@@ -557,8 +566,9 @@ def build_auth_router(state) -> APIRouter:
 APP_ORIGINS = {"https://localhost", "http://localhost", "capacitor://localhost"}     # the Android / iPhone app's own page
 
 # Older app builds open the live feed as /api/live?token=<session>, which puts the session in a URL (proxy logs).
-# Current builds use ?ticket= (POST /api/live/ticket). Kept only so phones not yet updated keep their live feed; to
-# remove: set this to False (or delete it and its use in AuthMiddleware) and drop test_legacy_token_query_still_works.
+# Current builds use ?ticket= (POST /api/live/ticket). Kept only so phones not yet updated keep their live feed;
+# will be removed in 0.2.0 (set this to False or delete it and its use in AuthMiddleware, and drop
+# test_legacy_token_query_still_works).
 LEGACY_LIVE_TOKEN_QUERY = True
 
 

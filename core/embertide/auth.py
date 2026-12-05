@@ -193,6 +193,11 @@ class Auth:
             if role != "owner" and self._is_last_owner(uid):
                 raise ValueError("There has to be at least one owner.")
             self._x("UPDATE users SET role=? WHERE id=?", (role, uid))
+            rank = {"viewer": 0, "sleeper": 1, "owner": 2}
+            above = tuple(r for r, n in rank.items() if n > rank[role])
+            if above:
+                marks = ",".join("?" for _ in above)
+                self._x(f"DELETE FROM tokens WHERE kind='api' AND created_by=? AND role IN ({marks})", (uid, *above))
         if person is not ...:
             self._x("UPDATE users SET person=? WHERE id=?", (person, uid))
 
@@ -203,6 +208,7 @@ class Auth:
     def delete_user(self, uid: str) -> None:
         if self._is_last_owner(uid):
             raise ValueError("There has to be at least one owner.")
+        self._x("DELETE FROM tokens WHERE created_by=? OR user_id=?", (uid, uid))
         self._x("DELETE FROM sessions WHERE user_id=?", (uid,))
         self._x("DELETE FROM users WHERE id=?", (uid,))
 
@@ -535,7 +541,7 @@ class Auth:
 
 # ---------- what each role may do ----------
 PUBLIC = {("GET", "/api/auth/state"), ("POST", "/api/auth/login"), ("POST", "/api/auth/setup"),
-          ("POST", "/api/auth/logout"), ("GET", "/api/auth/invite"), ("POST", "/api/auth/accept"),
+          ("POST", "/api/auth/logout"), ("GET", "/api/auth/invite"), ("POST", "/api/auth/invite"), ("POST", "/api/auth/accept"),
           ("POST", "/api/client-error"),
           ("GET", "/api/oura/callback")}        # Oura's OAuth redirect: the single-use state names the person        # app crash reports: small, rate-limited, must work before sign-in
 OWNER_ONLY = [

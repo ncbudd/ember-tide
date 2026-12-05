@@ -42,9 +42,12 @@ def build_integrations_router(state) -> APIRouter:
         if host and not _re.fullmatch(r"[A-Za-z0-9._-]{1,200}", host):
             raise HTTPException(422, "That doesn't look like a host name or address (e.g. 192.168.1.20 or homeassistant.local).")
         pw = b.password
-        if b.keep_password and state.ha.url:
-            from urllib.parse import unquote
-            pw = unquote(urlparse(state.ha.url).password or "")
+        if b.keep_password and not pw and host and state.ha.url:
+            saved = urlparse(state.ha.url)
+            saved_port = saved.port or (8883 if saved.scheme == "mqtts" else 1883)
+            if (saved.scheme, (saved.hostname or "").lower(), saved_port) != ("mqtt", host.lower(), b.port):
+                raise HTTPException(422, "Enter the password again for a new broker address.")
+            pw = unquote(saved.password or "")
         from urllib.parse import quote
         cred = f"{quote(b.username, safe='')}:{quote(pw, safe='')}@" if b.username else ""
         url = f"mqtt://{cred}{host}:{b.port}" if host else None
