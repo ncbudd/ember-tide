@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
+import re
 import sqlite3
 import threading
 from pathlib import Path
 from typing import Any
 from collections.abc import Iterable
+
+log = logging.getLogger("embertide.store")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -39,6 +43,21 @@ def cant_write_message(folder) -> str:
             "(the example Compose file's data-init helper does this for a new folder). See docs/install.md, Folder permissions.")
 
 
+# kv rows that hold credentials (API keys, tokens, passwords, webhook secrets) are sealed at rest with AES-GCM
+# (cloud/sealed.py, row name as associated data), so a copied database or export holds no usable secret. get()/put()
+# do it transparently; rows written plain by older versions still read and are resealed at startup.
+SEALED_KEYS = frozenset({"ai_settings", "ha_connection", "ha_bridge", "notify", "notify_settings", "cloud_polls",
+                         "cloud_hooks", "push_relay"})
+SEALED_PATTERN = re.compile(r"^[a-z]+_(?:token|app)(?::[A-Za-z0-9_-]+)?$")      # cloud providers: <id>_app, <id>_token:<person>
+
+
+SELF_SEALED = ("garmin_",)          # already seal their secret part themselves and keep status fields readable on purpose
+
+
+def is_sealed_key(key: str) -> bool:
+    return key in SEALED_KEYS or (bool(SEALED_PATTERN.match(key)) and not key.startswith(SELF_SEALED))
+
+
 class Store:
     def __init__(self, path: str | Path) -> None:
         self.path = str(path)
@@ -61,16 +80,49 @@ class Store:
                 pass
         self._lock = threading.Lock()
         self._sources: set[str] | None = None      # distinct sample source names, loaded once and kept up to date
+        from .cloud.sealed import Sealer
+        self._sealer = Sealer(None if self.path == ":memory:" else Path(self.path).parent)
+        self._seal_plain_rows()
+
+    # ---- sealing credential rows ----
+    def _seal(self, key: str, value: Any) -> str:
+        return json.dumps(self._sealer.seal({"v": value}, f"kv:{key}"))
+
+    def _unseal(self, key: str, raw: Any, default: Any) -> Any:
+        from .cloud.sealed import PREFIX
+        if not (isinstance(raw, str) and raw.startswith(PREFIX)):
+            return raw                                   # written plain by an older version (resealed at startup)
+        opened = self._sealer.open(raw, f"kv:{key}")
+        if opened is None:
+            log.warning("stored settings %r could not be opened (secret key file changed?); treating them as unset", key)
+            return default
+        return opened.get("v")
+
+    def _seal_plain_rows(self) -> None:
+        from .cloud.sealed import PREFIX
+        with self._lock:
+            rows = self._db.execute("SELECT key, value FROM kv").fetchall()
+        todo = [(k, v) for k, v in rows if is_sealed_key(k) and not (isinstance(json.loads(v), str) and json.loads(v).startswith(PREFIX))]
+        if not todo:
+            return
+        with self._lock, self._db:
+            for k, v in todo:
+                self._db.execute("UPDATE kv SET value=? WHERE key=?", (self._seal(k, json.loads(v)), k))
+        log.info("sealed %d stored settings rows that held secrets", len(todo))
 
     # ---- key/value documents ----
     def get(self, key: str, default: Any = None) -> Any:
         with self._lock:
             row = self._db.execute("SELECT value FROM kv WHERE key=?", (key,)).fetchone()
-        return json.loads(row[0]) if row else default
+        if not row:
+            return default
+        value = json.loads(row[0])
+        return self._unseal(key, value, default) if is_sealed_key(key) else value
 
     def put(self, key: str, value: Any) -> None:
+        raw = self._seal(key, value) if is_sealed_key(key) else json.dumps(value)
         with self._lock, self._db:
-            self._db.execute("INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, json.dumps(value)))
+            self._db.execute("INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, raw))
 
     # ---- events ----
     def event(self, ts: float, kind: str, person: str | None = None, source: str | None = None, **data: Any) -> dict:

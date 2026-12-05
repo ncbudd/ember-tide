@@ -304,7 +304,7 @@ the older one cannot read, so **take a backup before every update.**
 |---|---|
 | `embertide.db` (plus `embertide.db-wal` and `-shm` while running) | all settings, rhythms, nights, accounts, devices |
 | `vapid-private.pem` | the Web Push key. If lost, phones have to turn notifications on again |
-| `cloud-secret.key` | made the first time someone connects Garmin. If lost, they paste their Garmin key again |
+| `cloud-secret.key` | made on first start; encrypts the stored passwords, tokens and keys. Back it up with the database: if lost, those have to be entered again |
 | `fcm-service-account.json` | only if you set up Google push (your own file) |
 
 The easy, safe backup stops the app for a moment:

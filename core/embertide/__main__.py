@@ -48,7 +48,10 @@ def redact_uvicorn_logs() -> None:
 
 
 def main() -> None:
+    import os
     import sys
+    # files the server makes in the data folder (database, keys, traces) are readable by its own user only
+    os.umask(0o077)
     if len(sys.argv) >= 3 and sys.argv[1] == "reset-password":
         return reset_password(sys.argv[2])
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
