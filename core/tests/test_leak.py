@@ -152,7 +152,7 @@ async def test_hub_low_water_does_not_trigger_emergency_off(tmp_path):
 def test_api_refuses_turn_on_with_409_and_clear_permissions(tmp_path):
     cfg = Config()
     cfg.data_dir, cfg.tz, cfg.bed, cfg.web_dir, cfg.llm_url, cfg.auth = tmp_path, "America/New_York", "sim", tmp_path / "noweb", None, True
-    with TestClient(create_app(cfg)) as owner:
+    with TestClient(create_app(cfg), client=("127.0.0.1", 50000)) as owner:
         setup_owner(owner, person="p1")
         sleeper_code = invite_partner(owner, person="p2", role="sleeper")
         viewer_code = invite_partner(owner, person="p2", role="viewer")

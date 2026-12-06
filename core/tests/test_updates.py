@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from embertide import __version__, updates
 from embertide.app import create_app
+from embertide.auth_api import current_setup_code
 from embertide.config import Config
 
 H = {"X-Embertide": "1"}
@@ -38,11 +39,11 @@ def make(tmp_path, *, update_check: bool = True, demo: bool = False, auth: bool 
     cfg.demo = demo
     cfg.update_check = update_check
     cfg.update_url = TEST_URL
-    c = TestClient(create_app(cfg))
+    c = TestClient(create_app(cfg), client=("127.0.0.1", 50000))
     c.__enter__()
     _open.append(c)
     if auth and not demo:
-        assert c.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": "p1"}).status_code == 200
+        assert c.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": "p1", "setup_code": current_setup_code(c)}).status_code == 200
     return c
 
 

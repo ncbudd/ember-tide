@@ -54,7 +54,7 @@ services:
       # C) Advanced, fully local over MQTT, through the broker below (needs the DNS step in docs/install.md
       #    and the "local-bed" profile: docker compose --profile local-bed up -d).
       # ET_BED: orion-mqtt
-      # ET_MQTT_URL: mqtt://mosquitto:1883
+      # ET_MQTT_URL: mqtt://mosquitto:1884     # the app's own port on the broker (the bed uses 1883)
       # ET_ORION_SERIAL: OSCTXXXXXXXX          # optional; auto-detected from the first bed that reports
       # D) New, not yet tried on a real unit: a bed that Home Assistant controls, such as a BedJet (docs/drivers.md).
       # ET_BED: ha-climate
@@ -81,12 +81,13 @@ services:
     image: eclipse-mosquitto:2.0.20
     container_name: ember-tide-mosquitto
     restart: unless-stopped
+    command: ["mosquitto", "-c", "/mosquitto/config/broker.conf"]
     ports:
       - "1883:1883"                            # the bed connects here. LAN only: never forward this port on your router
+      # 1884 is Ember & Tide's port and stays inside this project: don't publish it. Devices on 1883 can only act as
+      # the bed, so they can't send it commands or read heart rate and breathing (deploy/mosquitto/broker.conf).
     volumes:
-      - ./deploy/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
-      - ./deploy/mosquitto/acl:/mosquitto/config/acl:ro
-      # - ./deploy/mosquitto/passwd:/mosquitto/config/passwd:ro   # only with the optional password listener
+      - ./deploy/mosquitto:/mosquitto/config:ro
     healthcheck:
       test: ["CMD-SHELL", "nc -z localhost 1883 || exit 1"]
       interval: 30s

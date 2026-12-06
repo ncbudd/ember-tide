@@ -3,6 +3,7 @@
 from fastapi.testclient import TestClient
 
 from embertide.app import create_app
+from embertide.auth_api import current_setup_code
 from embertide.config import Config
 
 H = {"X-Embertide": "1"}
@@ -11,7 +12,7 @@ H = {"X-Embertide": "1"}
 def make(tmp_path, auth=False):
     cfg = Config()
     cfg.data_dir, cfg.tz, cfg.bed, cfg.web_dir, cfg.llm_url, cfg.auth = tmp_path, "America/New_York", "sim", tmp_path / "noweb", None, auth
-    return TestClient(create_app(cfg))
+    return TestClient(create_app(cfg), client=("127.0.0.1", 50000))
 
 
 def test_every_studio_read_answers(tmp_path):
@@ -74,7 +75,7 @@ def test_studio_actions(tmp_path):
 
 def test_access_page_actions_with_sign_in(tmp_path):
     with make(tmp_path, auth=True) as c:
-        assert c.post("/api/auth/setup", json={"username": "owner", "password": "a-long-test-password", "person": "p1"}, headers=H).status_code == 200
+        assert c.post("/api/auth/setup", json={"username": "owner", "password": "a-long-test-password", "person": "p1", "setup_code": current_setup_code(c)}, headers=H).status_code == 200
         inv = c.post("/api/auth/invites", json={"person": "p2", "role": "sleeper"}, headers=H).json()
         assert inv["path"].startswith("/join")
         lst = c.get("/api/auth/invites").json()

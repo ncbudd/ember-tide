@@ -199,7 +199,7 @@ TrueNAS, Proxmox, Raspberry Pi and Linux, Windows and Mac, Portainer, CasaOS and
    cp docker-compose.example.yml docker-compose.yml     # set TZ to your time zone
    ```
 3. **Start it:** `docker compose up -d` (it pulls `ghcr.io/ncbudd/ember-tide`), then open `http://<server-address>:8790` ([details](docs/install.md#a-the-compose-file-and-the-broker); to build the image yourself, see [Advanced](docs/install.md#advanced-plain-docker-and-running-from-source)).
-4. **Set up the app:** create the owner account and follow the short setup ([first-run setup](docs/install.md#b-first-run-setup-in-the-app)). It starts with the
+4. **Set up the app:** create the owner account using the one-time setup code from the server log (`docker compose logs embertide`, or `docker compose exec embertide python -m embertide setup-code`) and follow the short setup ([first-run setup](docs/install.md#b-first-run-setup-in-the-app)). Once the owner account is created, the code is removed. It starts with the
    built-in simulator, so you can look around in **Studio, Simulator** first.
 5. **Connect the bed** when you are ready by setting `ET_BED` and a line or two for your bed in the Compose file:
    - **Orion:** easiest is a personal API key from docs.orionsleep.com/api-keys; fully local is one DNS record
@@ -229,7 +229,7 @@ All settings are in [docs/configuration.md](docs/configuration.md).
 
 - **Local first.** The server runs in your home. The bed talks to your broker, the apps talk to your server, and no account with anyone is
   needed. Sleep data lives in one database file in your data folder.
-- **Accounts and roles.** The first visit from your home network creates the **owner**; setup over a tunnel or proxy is refused on purpose.
+- **Accounts and roles.** The first visit from your home network creates the **owner** using a one-time setup code printed on the server; setup over a tunnel or proxy is refused on purpose.
   **Sleepers** control their own side (the partner's only as far as the partner shares it); **viewers** can look. Scripts, Home Assistant and
   dials use API keys; the widget, tile and watch get their own limited device keys that sign-out revokes.
 - **Bounded writes.** Everyday range 12 to 35 °C, the bed's hard range 10 to 45 °C, per-side rate limits, an end time stored before any flash

@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from embertide import ai
 from embertide.app import create_app
+from embertide.auth_api import current_setup_code
 from embertide.config import Config
 
 H = {"X-Embertide": "1"}
@@ -30,10 +31,10 @@ def make(tmp_path, url=None, model="qwen2.5:7b", key=None, provider="openai"):
     cfg = Config()
     cfg.data_dir, cfg.tz, cfg.bed, cfg.web_dir, cfg.auth = tmp_path, "America/New_York", "sim", tmp_path / "noweb", True
     cfg.llm_url, cfg.llm_model, cfg.llm_key, cfg.llm_provider = url, model, key, provider
-    c = TestClient(create_app(cfg))
+    c = TestClient(create_app(cfg), client=("127.0.0.1", 50000))
     c.__enter__()                                     # starts the app (lifespan); closed by the fixture below
     _open.append(c)
-    assert c.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": "p1"}).status_code == 200
+    assert c.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": "p1", "setup_code": current_setup_code(c)}).status_code == 200
     return c
 
 

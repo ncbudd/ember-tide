@@ -1,0 +1,2 @@
+# Build backend for core/pyproject.toml, so the image can install the app without fetching unpinned build tools.
+hatchling

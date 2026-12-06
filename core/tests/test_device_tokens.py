@@ -42,8 +42,9 @@ def session_for(c, username):
 @pytest.fixture
 def home(tmp_path):
     """Owner alex on p1, sleeper sam on p2, viewer vic (side p2), each with an app session."""
-    with TestClient(create_app(cfg_for(tmp_path))) as c:
-        assert c.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": "p1"}).status_code == 200
+    with TestClient(create_app(cfg_for(tmp_path)), client=("127.0.0.1", 50000)) as c:
+        code = auth_api.current_setup_code(c)
+        assert c.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": "p1", "setup_code": code}).status_code == 200
         for name, person, role in (("sam", "p2", "sleeper"), ("vic", "p2", "viewer")):
             code = c.post("/api/auth/invites", json={"person": person, "role": role}, headers=H).json()["code"]
             assert TestClient(c.app).post("/api/auth/accept", json={"code": code, "username": name, "password": PW}).status_code == 200
@@ -372,11 +373,12 @@ def test_spoofed_header_cant_set_up_the_owner_through_the_tunnel(tmp_path):
     cfg = cfg_for(tmp_path, trust_proxy=True)
     cfg.proxy_cloudflare = True
     with TestClient(create_app(cfg), client=(TUN, 40000)) as c:
+        code = auth_api.current_setup_code(c)
         for h in ({"CF-Connecting-IP": OUT, "X-Forwarded-For": "192.168.1.5"}, {"CF-Connecting-IP": "192.168.1.5"},
                   {"X-Forwarded-For": "192.168.1.5"}, {"Forwarded": "for=192.168.1.5"}, {"X-Real-IP": "192.168.1.5"}):
-            assert c.post("/api/auth/setup", json={"username": "mallory", "password": PW}, headers=h).status_code == 403, h
+            assert c.post("/api/auth/setup", json={"username": "mallory", "password": PW, "setup_code": code}, headers=h).status_code == 403, h
         assert c.get("/api/auth/state").json()["setup_needed"]
-        assert c.post("/api/auth/setup", json={"username": "alex", "password": PW}).status_code == 200   # at home, directly
+        assert c.post("/api/auth/setup", json={"username": "alex", "password": PW, "setup_code": code}).status_code == 200   # at home, directly
 
 
 def test_spoofed_private_header_doesnt_skip_the_global_bucket(tmp_path, monkeypatch):
@@ -384,7 +386,8 @@ def test_spoofed_private_header_doesnt_skip_the_global_bucket(tmp_path, monkeypa
     cfg = cfg_for(tmp_path, trust_proxy=True)
     cfg.proxy_cloudflare = True
     with TestClient(create_app(cfg), client=(TUN, 40000)) as c:
-        assert c.post("/api/auth/setup", json={"username": "alex", "password": PW}).status_code == 200
+        code = auth_api.current_setup_code(c)
+        assert c.post("/api/auth/setup", json={"username": "alex", "password": PW, "setup_code": code}).status_code == 200
         now = time.time()
         for _ in range(60):
             auth_of(c.app).failed("all", now)
@@ -398,7 +401,8 @@ def test_per_address_limit_follows_the_real_visitor_not_a_spoofed_xff(tmp_path):
     cfg = cfg_for(tmp_path, trust_proxy=True)
     cfg.proxy_cloudflare = True
     with TestClient(create_app(cfg), client=(TUN, 40000)) as c:
-        assert c.post("/api/auth/setup", json={"username": "alex", "password": PW}).status_code == 200
+        code = auth_api.current_setup_code(c)
+        assert c.post("/api/auth/setup", json={"username": "alex", "password": PW, "setup_code": code}).status_code == 200
         codes = []
         for i in range(22):                 # a new made-up X-Forwarded-For each try, same real address from Cloudflare
             codes.append(c.post("/api/auth/login", json={"username": f"user{i}", "password": "wrong password 1"},

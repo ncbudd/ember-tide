@@ -4,22 +4,30 @@ import { api } from "../api";
 import { useAuth } from "../auth";
 import { useApp } from "../ctx";
 
-interface Provider { id: string; kind: "ntfy" | "ha" | "webhook" | "apprise"; name: string; person: string | null; enabled: boolean; settings: Record<string, string | null | Record<string, string>>; one_tap?: boolean; one_tap_error?: string | null }
+interface Provider { id: string; kind: "ntfy" | "ha" | "webhook" | "apprise"; name: string; person: string | null; enabled: boolean; settings: Record<string, string | null | Record<string, string>>; one_tap?: boolean; one_tap_error?: string | null; warning?: string | null }
 interface Sent { ts: number; person: string | null; title: string; body: string }
 interface Delivery { ts: number; provider: string; title: string; ok: boolean; error?: string }
+interface NotifySettings { public_url: string | null; from_env: boolean; push_server?: string | null; push_token_saved?: boolean; fcm?: boolean; fcm_project?: string | null; push_path?: "direct" | "relay" | "off"; warning?: string | null }
 
 const BLANK = { ntfy: { url: "https://ntfy.sh", topic: "", token: "" }, ha: { url: "", token: "", service: "notify.mobile_app_" }, webhook: { url: "", headers: "" }, apprise: { url: "", key: "", urls: "", tag: "", headers: "" } };
 type Kind = keyof typeof BLANK;
 // "Name: value" lines in the form <-> the headers object the server stores
 const parseHeaders = (t: string) => Object.fromEntries(t.split("\n").map(l => l.split(/:(.*)/s)).filter(x => x[0]?.trim() && x[1]?.trim()).map(x => [x[0].trim(), x[1].trim()]));
 const LABEL: Record<Kind, string> = { ntfy: "ntfy", ha: "Home Assistant", webhook: "Webhook", apprise: "Apprise" };
+const isPublicNtfy = (u?: string | null) => {
+  const raw = (u ?? "").trim() || "https://ntfy.sh";
+  try {
+    const h = new URL(raw.includes("://") ? raw : `https://${raw}`).hostname.toLowerCase().replace(/\.$/, "");
+    return h === "ntfy.sh" || h === "www.ntfy.sh";
+  } catch { return false; }
+};
 
 /** `embedded`: shown inside Settings (Notifications → Where they're sent), which has its own heading. */
 export default function Notifications({ embedded = false }: { embedded?: boolean }) {
   const { snap, say } = useApp();
   const auth = useAuth();
   const [items, setItems] = useState<Provider[]>([]);
-  const [pub, setPub] = useState<{ public_url: string | null; from_env: boolean; push_server?: string | null; push_token_saved?: boolean; fcm?: boolean; fcm_project?: string | null; push_path?: "direct" | "relay" | "off" } | null>(null);
+  const [pub, setPub] = useState<NotifySettings | null>(null);
   const [pushEdit, setPushEdit] = useState("");
   const [pushTok, setPushTok] = useState("");
   const [pubEdit, setPubEdit] = useState("");
@@ -32,7 +40,7 @@ export default function Notifications({ embedded = false }: { embedded?: boolean
   const [confirm, setConfirm] = useState<string | null>(null);
   const load = () => {
     api.get<Provider[]>("/api/notify/providers").then(setItems).catch(() => {});
-    api.get<{ public_url: string | null; from_env: boolean; push_server?: string | null; push_token_saved?: boolean; fcm?: boolean; fcm_project?: string | null; push_path?: "direct" | "relay" | "off" }>("/api/notify/settings")
+    api.get<NotifySettings>("/api/notify/settings")
       .then(p => { setPub(p); setPubEdit(p.public_url ?? ""); setPushEdit(p.push_server ?? ""); }).catch(() => {});
     api.get<{ sent: Sent[]; deliveries: Delivery[]; reach?: Record<string, number> }>("/api/notify/log").then(setLog).catch(() => {});
   };
@@ -48,17 +56,23 @@ export default function Notifications({ embedded = false }: { embedded?: boolean
     try {
       const settings: Record<string, unknown> = { ...form };
       if (kind === "webhook" || kind === "apprise") settings.headers = parseHeaders(form.headers ?? "");
-      await api.post("/api/notify/providers", { kind, name: name.trim() || (kind === "ntfy" ? `ntfy · ${form.topic}` : LABEL[kind]), person, enabled: true, settings });
+      await api.post("/api/notify/providers", { kind, name: name.trim() || (kind === "ntfy" ? `ntfy · ${(form.topic ?? "").slice(0, 48)}` : LABEL[kind]), person, enabled: true, settings });
       setForm({ ...BLANK[kind] }); setName(""); say("Added. Press Test to check it arrives."); load();
     } catch (e) { say((e as Error).message); }
   };
   const runTest = async (id: string) => {
     setTest(t => ({ ...t, [id]: "Sending…" }));
-    try { const r = await api.post<{ ok: boolean; error?: string }>(`/api/notify/test/${id}`); setTest(t => ({ ...t, [id]: r.ok ? "Sent. Check the phone." : r.error ?? "Failed" })); }
+    try { const r = await api.post<{ ok: boolean; error?: string; warning?: string }>(`/api/notify/test/${id}`); setTest(t => ({ ...t, [id]: r.ok ? "Sent. Check the phone." : r.error ?? "Failed" })); }
     catch (e) { setTest(t => ({ ...t, [id]: (e as Error).message })); }
     load();
   };
-  const randomTopic = () => setForm(f => ({ ...f, topic: `embertide-${Math.random().toString(36).slice(2, 10)}` }));
+  const generateTopic = async () => {
+    try {
+      const r = await api.post<{ topic: string }>("/api/notify/providers/topic");
+      setForm(f => ({ ...f, topic: r.topic }));
+    } catch (e) { say((e as Error).message); }
+  };
+  const publicNtfyOpen = kind === "ntfy" && isPublicNtfy(form.url) && !(form.token ?? "").trim();
   const f = (k: string, label: string, ph = "", type = "text") => (
     <label className="field" key={k}><span>{label}</span><input type={type} value={form[k] ?? ""} placeholder={ph} onChange={e => setForm({ ...form, [k]: e.target.value })} /></label>);
 
@@ -82,10 +96,11 @@ export default function Notifications({ embedded = false }: { embedded?: boolean
                 <tr key={p.id}>
                   <td><b style={{ fontWeight: 500 }}>{p.name}</b><br /><small className="mute">{p.kind === "ntfy" ? `ntfy · ${p.settings.topic}` : p.kind === "ha" ? `Home Assistant · ${p.settings.service}` : `${LABEL[p.kind]} · ${String(p.settings.url ?? "").replace(/^https?:\/\//, "").slice(0, 40)}`} · {pname(p.person)}</small>
                     {p.kind === "ha" && <><br /><small style={{ color: p.one_tap ? "var(--good)" : "var(--mute)" }}>{p.one_tap ? "One-tap buttons: on" : `One-tap buttons: off${p.one_tap_error ? ` (${p.one_tap_error})` : ""}, so buttons open a confirm page`}</small></>}
+                    {p.warning && <><br /><small style={{ color: "var(--warn)" }}>{p.warning}</small></>}
                     {test[p.id] && <><br /><small style={{ color: test[p.id].startsWith("Sent") ? "var(--good)" : test[p.id] === "Sending…" ? "var(--mute)" : "var(--bad)" }}>{test[p.id]}</small></>}</td>
                   <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                     <button className="pill" onClick={() => runTest(p.id)}>Test</button>{" "}
-                    <button className="pill" onClick={async () => { await api.put(`/api/notify/providers/${p.id}`, { ...p, enabled: !p.enabled }); load(); }}>{p.enabled ? "Pause" : "Resume"}</button>{" "}
+                    <button className="pill" onClick={async () => { try { await api.put(`/api/notify/providers/${p.id}`, { ...p, enabled: !p.enabled }); load(); } catch (e) { say((e as Error).message); } }}>{p.enabled ? "Pause" : "Resume"}</button>{" "}
                     {confirm === p.id
                       ? <><button className="pill" style={{ borderColor: "var(--bad)", color: "var(--bad)" }} onClick={async () => { await api.del(`/api/notify/providers/${p.id}`); setConfirm(null); load(); }}>Remove?</button>{" "}<button className="pill" onClick={() => setConfirm(null)}>Keep</button></>
                       : <button className="pill" onClick={() => setConfirm(p.id)}>Remove</button>}
@@ -152,7 +167,7 @@ export default function Notifications({ embedded = false }: { embedded?: boolean
             <button aria-pressed={kind === "webhook"} onClick={() => { setKind("webhook"); setForm({ ...BLANK.webhook }); }}>Webhook</button>
           </div>
           {kind === "ntfy"
-            ? <span className="mute" style={{ fontSize: 13 }}>Install ntfy on the phone (Android or iPhone), subscribe to the topic below, and that's it. Buttons work on Android. Use your own ntfy server if you have one; on the public ntfy.sh, pick a hard-to-guess topic.</span>
+            ? <span className="mute" style={{ fontSize: 13 }}>Install ntfy on the phone (Android or iPhone), subscribe to the topic below, and that's it. Use your own ntfy server if you have one; on the public ntfy.sh without an access token, generate a private topic (action buttons are only sent to your own server or with a token).</span>
             : kind === "apprise"
             ? <span className="mute" style={{ fontSize: 13 }}>Sends through an Apprise API server you run, which reaches Gotify, Pushover, Telegram, Matrix, Discord, email and many more. Buttons aren't included; the message opens the app.</span>
             : kind === "webhook"
@@ -162,7 +177,8 @@ export default function Notifications({ embedded = false }: { embedded?: boolean
             {kind === "ntfy" ? <>
               {f("url", "ntfy server", "https://ntfy.sh")}
               <label className="field"><span>Topic</span>
-                <div className="row" style={{ gap: 8 }}><input type="text" style={{ flex: 1 }} value={form.topic ?? ""} onChange={e => setForm({ ...form, topic: e.target.value })} /><button className="pill" onClick={randomTopic}>Make one up</button></div></label>
+                <div className="row" style={{ gap: 8 }}><input type="text" style={{ flex: 1 }} value={form.topic ?? ""} onChange={e => setForm({ ...form, topic: e.target.value })} /><button type="button" className="pill" onClick={generateTopic}>Generate a private topic</button></div>
+                <small className="mute">{publicNtfyOpen ? "Public ntfy.sh topics can be read by anyone who guesses them. Use the generated topic (at least 20 characters), or add an access token." : "Subscribe to this same topic in the ntfy app on the phone."}</small></label>
               {f("token", "Access token (optional)", "tk_…", "password")}
             </> : kind === "apprise" ? <>
               {f("url", "Apprise API address", "http://apprise:8000")}
@@ -181,7 +197,7 @@ export default function Notifications({ embedded = false }: { embedded?: boolean
             <label className="field"><span>{kind === "webhook" || kind === "apprise" ? "Whose alerts?" : "Whose phone?"}</span>
               <div className="seg" style={{ maxWidth: 360 }}>{snap.people.map(p => <button key={p.id} aria-pressed={person === p.id} onClick={() => setPerson(p.id)}>{p.name}</button>)}
                 <button aria-pressed={person === null} onClick={() => setPerson(null)}>Household</button></div>
-              <small className="mute">{person ? `${pname(person)}'s alerts, with buttons for their side.` : "Bed problems: offline, a frozen sensor."}</small></label>
+              <small className="mute">{person ? (publicNtfyOpen ? `${pname(person)}'s alerts. Action buttons are left out on public ntfy.sh without a token.` : `${pname(person)}'s alerts, with buttons for their side.`) : "Bed problems: offline, a frozen sensor."}</small></label>
             <label className="field"><span>Name (optional)</span><input type="text" value={name} placeholder={kind === "ntfy" ? "Pixel" : "Partner's iPhone"} onChange={e => setName(e.target.value)} /></label>
             <button className="btn pri" onClick={add}>Add</button>
           </div>

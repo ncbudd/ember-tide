@@ -6,6 +6,26 @@ from .app import create_app
 from .config import Config
 
 
+def print_setup_code() -> None:
+    """First time starting the server? Run `python -m embertide setup-code` (or `docker compose exec embertide …`)
+    to print the one-time setup code needed to create the owner account."""
+    from .auth import Auth
+    from .store import Store
+    cfg = Config()
+    if not cfg.auth:
+        print("Sign-in is off (ET_AUTH=off); no setup code is needed.")
+        return
+    store = Store(cfg.db_path)
+    try:
+        a = Auth(store, enabled=cfg.auth)
+        if not a.setup_needed():
+            print("This home is already set up. Sign in instead (or run reset-password <username> if locked out).")
+            return
+        print(f"First-time setup code: {a.setup_code()}")
+    finally:
+        store._db.close()
+
+
 def reset_password(username: str) -> None:
     """Locked out? Run `python -m embertide reset-password <username>` on the server (or `docker exec … `)
     to get a one-time link that sets a new password."""
@@ -23,9 +43,13 @@ def reset_password(username: str) -> None:
 
 class RedactTokens(logging.Filter):
     """The phone app opens the live connection as /api/live?ticket=… (older builds: ?token=…); uvicorn logs that path on
-    every connect. Never let a working sign-in token or live ticket reach the logs."""
+    every connect. Never let a working sign-in token, live ticket, invite/reset/OAuth code, webhook secret or action
+    code reach the logs."""
     import re as _re
-    RX = _re.compile(r"((?:token|ticket)=)[^&\s\"']+", _re.IGNORECASE)
+    RX = _re.compile(
+        r"((?:token|ticket|code)=)[^&\s\"']+|(/api/hooks/[^/\s\"'?]+/)[^/\s\"'?]+|(/api/notify/act/)[^/\s\"'?]+",
+        _re.IGNORECASE,
+    )
 
     def filter(self, record: logging.LogRecord) -> bool:
         try:
@@ -33,8 +57,8 @@ class RedactTokens(logging.Filter):
         except Exception:  # noqa: BLE001
             return True
         low = msg.lower()
-        if "token=" in low or "ticket=" in low:
-            record.msg, record.args = self.RX.sub(lambda m: m.group(1) + "***", msg), ()
+        if any(k in low for k in ("token=", "ticket=", "code=", "/api/hooks/", "/api/notify/act/")):
+            record.msg, record.args = self.RX.sub(lambda m: (m.group(1) or m.group(2) or m.group(3)) + "***", msg), ()
         return True
 
 
@@ -54,6 +78,8 @@ def main() -> None:
     os.umask(0o077)
     if len(sys.argv) >= 3 and sys.argv[1] == "reset-password":
         return reset_password(sys.argv[2])
+    if len(sys.argv) >= 2 and sys.argv[1] == "setup-code":
+        return print_setup_code()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     # httpx/httpcore log every request URL at INFO; those URLs can carry secrets (calendar feed links, HA addresses
     # with tokens in query strings), so keep them to warnings

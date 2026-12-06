@@ -9,6 +9,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from embertide.app import create_app
+from embertide.auth_api import current_setup_code
 from embertide.config import Config
 
 H = {"X-Embertide": "1"}
@@ -20,7 +21,7 @@ def client(tmp_path, auth=False):
     cfg = Config()
     cfg.data_dir, cfg.tz, cfg.bed, cfg.web_dir, cfg.llm_url, cfg.auth = tmp_path, "America/New_York", "sim", tmp_path / "noweb", None, auth
     cfg.public_url = "https://bed.example.org"
-    return TestClient(create_app(cfg))
+    return TestClient(create_app(cfg), client=("127.0.0.1", 50000))
 
 
 def iso(s: str) -> str:
@@ -155,7 +156,7 @@ def test_oauth_flow_stores_tokens_server_side(tmp_path):
 def test_partner_connects_their_own_ring_but_cant_touch_the_app(tmp_path):
     fake = FakeOura()
     with client(tmp_path, auth=True) as c:
-        c.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": "p1"})
+        assert c.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": "p1", "setup_code": current_setup_code(c)}).status_code == 200
         code = c.post("/api/auth/invites", json={"person": "p2", "role": "sleeper"}, headers=H).json()["code"]
         c.app.state.oura.client = fake.client()
         c.put("/api/integrations/oura", json={"client_id": "cid_test", "client_secret": "sec_test"}, headers=H)

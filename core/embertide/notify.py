@@ -211,6 +211,43 @@ def _h(code: str) -> str:
     return hashlib.sha256(code.encode()).hexdigest()
 
 
+NTFY_TOPIC_MIN = 20
+NTFY_SHORT_TOPIC_MSG = (
+    "Public ntfy.sh topics can be read by anyone who guesses them. "
+    "Use the generated topic, or add an access token."
+)
+NTFY_NO_ACTIONS_LINE = "Open the app to choose."
+
+
+def new_ntfy_topic() -> str:
+    return "et-" + secrets.token_urlsafe(18)
+
+
+def is_ntfy_sh(url: str | None) -> bool:
+    u = (url.strip() if isinstance(url, str) else "") or "https://ntfy.sh"
+    if "://" not in u:
+        u = "https://" + u
+    try:
+        host = (urlsplit(u).hostname or "").lower().rstrip(".")
+    except ValueError:
+        return False
+    return host in ("ntfy.sh", "www.ntfy.sh")
+
+
+def is_unauthed_ntfy_sh(s: dict) -> bool:
+    tok = s.get("token")
+    has_tok = bool(tok.strip() if isinstance(tok, str) else tok)
+    return is_ntfy_sh(s.get("url")) and not has_tok
+
+
+def ntfy_topic_warning(s: dict) -> str | None:
+    topic = s.get("topic")
+    t = topic.strip() if isinstance(topic, str) else ""
+    if is_unauthed_ntfy_sh(s) and len(t) < NTFY_TOPIC_MIN:
+        return NTFY_SHORT_TOPIC_MSG
+    return None
+
+
 class Notifier:
     def __init__(self, controller, public_url: str | None = None, client: httpx.AsyncClient | None = None) -> None:
         self.c = controller
@@ -1623,15 +1660,20 @@ class Notifier:
         assert not self.demo, "ntfy send is disabled in demo mode"
         s = p.get("settings", {})
         base = (s.get("url") or "https://ntfy.sh").rstrip("/")
-        body: dict[str, Any] = {"topic": s["topic"], "title": m.title, "message": m.body, "priority": m.priority, "tags": m.tags}
+        unauthed_public = is_unauthed_ntfy_sh(s)
+        msg_text = m.body
+        if m.actions and unauthed_public:
+            msg_text = f"{m.body}\n{NTFY_NO_ACTIONS_LINE}" if m.body else NTFY_NO_ACTIONS_LINE
+        body: dict[str, Any] = {"topic": s["topic"], "title": m.title, "message": msg_text, "priority": m.priority, "tags": m.tags}
         pub = self.public_url
         if pub:
             body["click"] = pub + "/"
-        if m.actions and m.person and pub:
+        if m.actions and m.person and pub and not unauthed_public:
             body["actions"] = [{"action": "view", "label": a.label, "url": pub + a.ref, "clear": True} if self._opens(a) else
                                {"action": "http", "label": a.label, "url": f"{pub}/api/notify/act/{self.new_action(m.person, a)}",
                                 "method": "POST", "clear": True} for a in m.actions[:3]]
-        headers = {"Authorization": f"Bearer {s['token']}"} if s.get("token") else {}
+        tok = s.get("token").strip() if isinstance(s.get("token"), str) else s.get("token")
+        headers = {"Authorization": f"Bearer {tok}"} if tok else {}
         c = self._client()
         try:
             r = await c.post(base, json=body, headers=headers)

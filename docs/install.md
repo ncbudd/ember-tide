@@ -72,8 +72,9 @@ or download the project as a ZIP from the repository page and unpack it. The fol
 ember-tide/
   Dockerfile
   docker-compose.example.yml
-  deploy/mosquitto/mosquitto.conf
-  deploy/mosquitto/acl
+  deploy/mosquitto/broker.conf
+  deploy/mosquitto/acl-bed
+  deploy/mosquitto/acl-app
   core/  web/  docs/ ...
 ```
 
@@ -105,13 +106,19 @@ plain `docker compose up -d` includes it.)
 For a plain yes or no, open `http://<server-ip>:8790/healthz`; you should see a short reply with the version.
 
 **Why the broker matters.** The bed's hub can only talk to a broker on port **1883**, and it cannot log in.
-So the Compose file publishes the broker on the machine's own port 1883, and allows anonymous connections, but only on
-the bed's two topics (`orion/<serial>/in` and `orion/<serial>/out`, set in `deploy/mosquitto/acl`, which matches any serial number, so you never edit it).
-Two rules follow from that:
+So `deploy/mosquitto/broker.conf` separates the bed and Ember & Tide by port instead of by password:
+
+- **Port 1883** is published on your home network for the bed. Clients there can only act as the bed: read commands sent to it
+  (`orion/+/in`) and report status (`orion/+/out`), set in `deploy/mosquitto/acl-bed`. Other devices on your network cannot send
+  commands to the bed or read sleepers' heart rate and breathing.
+- **Port 1884** stays inside the Compose project (it is never published) for Ember & Tide. Clients there send commands (`orion/+/in`)
+  and read status (`orion/+/out`), set in `deploy/mosquitto/acl-app`.
+
+Both access lists use `+` to match any serial number, so you never need to edit them. Two rules follow from that:
 
 - **The machine's port 1883 must be free.** Another broker already using it is the most common problem
   ([fix](troubleshooting.md#port-1883-is-already-in-use)).
-- **Keep 1883 on your home network.** Never forward it on your router.
+- **Keep 1883 on your home network.** Never forward it on your router, and never publish port 1884.
 
 If you use the broker for the bed, keep the Mosquitto version at **2.0.20**. Version 2.0.21 changed keep-alive handling in a way the bed's
 firmware does not like, and the bed drops off now and then. The example file already pins the right one.
@@ -123,7 +130,7 @@ firmware does not like, and the bed drops off now and then. The example file alr
 |---|---|
 | The simulator (the default) | leave `ET_BED: sim` |
 | The real bed, with a personal key from the maker's web app (easiest) | `ET_BED: orion-cloud` and `ET_ORION_API_KEY` (no broker needed) |
-| Advanced: the real bed, fully local | `ET_BED: orion-mqtt` and `ET_MQTT_URL: mqtt://mosquitto:1883`, then `docker compose --profile local-bed up -d` |
+| Advanced: the real bed, fully local | `ET_BED: orion-mqtt` and `ET_MQTT_URL: mqtt://mosquitto:1884`, then `docker compose --profile local-bed up -d` |
 | A BedJet or another bed that Home Assistant controls (new, not yet tried on a real unit) | `ET_BED: ha-climate`, `ET_HA_URL`, `ET_HA_TOKEN` and `ET_BED_ENTITIES` ([drivers.md](drivers.md#home-assistant-climate-bedjet-eight-sleep-and-others)) |
 | A Sleepme Dock Pro (new, not yet tried on a real unit) | `ET_BED: sleepme` and `ET_SLEEPME_TOKEN` ([drivers.md](drivers.md#sleepme-dock-pro)) |
 | An Eight Sleep Pod, any model, with no changes to the Pod (new, not yet tried on a real unit) | `ET_BED: ha-climate` with the Eight Sleep Home Assistant integration's `climate` entities ([drivers.md](drivers.md#any-pod-through-eight-sleeps-cloud-and-home-assistant)) |
@@ -143,19 +150,21 @@ somewhere of their own, so the relative paths `.` and `./data` would point to th
 | In the Compose file | Change it to |
 |---|---|
 | `./data:/data` | `/srv/embertide/data:/data` |
-| `./deploy/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro` | `/srv/embertide/ember-tide/deploy/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro` |
-| `./deploy/mosquitto/acl:/mosquitto/config/acl:ro` | `/srv/embertide/ember-tide/deploy/mosquitto/acl:/mosquitto/config/acl:ro` |
+| `./deploy/mosquitto:/mosquitto/config:ro` | `/srv/embertide/ember-tide/deploy/mosquitto:/mosquitto/config:ro` |
 
 Each platform section says which folder to use in place of `/srv/embertide`.
 
 **Already have a broker?** Just do not use the `local-bed` profile (or delete the `mosquitto` service), and set `ET_MQTT_URL` to your broker.
-The bed still needs a listener on port 1883 without a login; copy the two `topic` lines from `deploy/mosquitto/acl` into that broker's access list.
+The bed needs an anonymous listener on port 1883 limited to reading `orion/+/in` and writing `orion/+/out` (see `deploy/mosquitto/acl-bed`).
+Ember & Tide should use a separate login or an unpublished listener that can write `orion/+/in` and read `orion/+/out` (see `deploy/mosquitto/acl-app` and `deploy/mosquitto/broker.conf`).
 
 ### B. First-run setup in the app
 
 1. On a device at home, open `http://<server-ip>:8790`. You should see the welcome screen.
-2. Create the **owner** account (a username and a password). This only works from your home network, on the server's own
+2. Create the **owner** account using the one-time **setup code**, a username and a password. This only works from your home network, on the server's own
    address, never through a proxy or tunnel. That is on purpose.
+
+   The server prints the one-time setup code in its log on first start (`docker compose logs embertide`), or you can print it at any time before setup finishes with `docker compose exec embertide python -m embertide setup-code` (without Docker: `python -m embertide setup-code`). Once the owner account exists, the code stops working and is removed.
 3. Follow the short setup: one question per screen, each skippable and changeable later (name, how you sleep, units, work days,
    bedtime and wake time, Autopilot, notifications, watch or ring). On a phone it starts by itself; on a computer, the app opens
    Studio, where a **Start setup** button takes you there. **Settings, Run first-time setup again** brings it back.
@@ -180,7 +189,7 @@ It checks the bed about every 10 seconds, so it is a little slower.
 
 **Option 2, advanced: fully local.** Faster and works without the internet, but it needs a local DNS record, and the maker's cloud features stop while it is in place.
 
-1. In `docker-compose.yml`, switch to the bed lines: `ET_BED: orion-mqtt` and `ET_MQTT_URL: mqtt://mosquitto:1883`. Then run `docker compose --profile local-bed up -d` so the bundled broker starts too.
+1. In `docker-compose.yml`, switch to the bed lines: `ET_BED: orion-mqtt` and `ET_MQTT_URL: mqtt://mosquitto:1884`. Then run `docker compose --profile local-bed up -d` so the bundled broker starts too.
    (On a pasted-in stack such as Portainer, Unraid, TrueNAS or CasaOS, there is no profile option: delete the line `profiles: ["local-bed"]` from the `mosquitto` service, then redeploy, or the broker never starts.)
 2. Add one local DNS record so the bed's usual name points at your server, and power-cycle the bed.
 
@@ -320,6 +329,25 @@ A live copy also works, with nothing extra installed: `docker exec ember-tide py
 **Restore:** stop the container, replace the contents of `./data` with the backup (including any `-wal` and `-shm` files that were copied
 with it), start it again. Phones stay signed in. Keep one copy on another machine; the database holds sleep data, so treat the copy like the original.
 
+### Securing the local broker (for setups from before 0.1.37)
+
+Older installs used `mosquitto.conf` and `acl`, where any device on your network could command the bed or read sleepers' heart rate and breathing. Old Compose files still start, and you can move to the split-port broker in a few minutes:
+
+1. Update your project folder (`git pull`, or unpack the new release over it) so `deploy/mosquitto/` has `broker.conf`, `acl-bed` and `acl-app`.
+2. In `docker-compose.yml`, under `mosquitto:`, replace the two file mounts with the folder mount and add the command line (on a pasted-in stack such as Unraid, Portainer or TrueNAS, use your full folder path):
+
+   ```yaml
+       command: ["mosquitto", "-c", "/mosquitto/config/broker.conf"]
+       volumes:
+         - ./deploy/mosquitto:/mosquitto/config:ro
+   ```
+
+3. Under `embertide:`, change `ET_MQTT_URL` from port `1883` to `1884` (`ET_MQTT_URL: mqtt://mosquitto:1884`). Do not publish port `1884`.
+4. Run `docker compose --profile local-bed up -d` (or redeploy your stack).
+5. Open **Studio, Bed hub** (or **Overview**) and check that the bed shows connected.
+
+**Extra network protection.** Devices on port 1883 can no longer command the bed or read its status, but they can still send fake status messages for the bed. Putting the bed on its own network (an IoT VLAN or guest network that can reach only the server on port 1883) is the best protection. Setting `ET_ORION_SERIAL` to your bed's serial number also stops Ember & Tide from following a different serial.
+
 ---
 
 ## Docker Compose on Linux or a Raspberry Pi
@@ -395,7 +423,7 @@ Open the Docker tab and look at the Port Mappings column.
    (this is the "full paths" table from [A](#a-the-compose-file-and-the-broker), with the Unraid folder filled in):
 
    - `./data:/data` becomes `/mnt/user/appdata/embertide/data:/data`
-   - the two Mosquitto lines become `/mnt/user/appdata/embertide/ember-tide/deploy/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro` and `/mnt/user/appdata/embertide/ember-tide/deploy/mosquitto/acl:/mosquitto/config/acl:ro`
+   - `./deploy/mosquitto:/mosquitto/config:ro` becomes `/mnt/user/appdata/embertide/ember-tide/deploy/mosquitto:/mosquitto/config:ro`
    - set `TZ` to your time zone
 
    Click **Save Changes**.
@@ -460,7 +488,7 @@ custom app from YAML, and keep to this short recipe. The result is the same Comp
 
 4. **Install via YAML.** In **Apps**, choose **Discover Apps**, then **Custom App** (on 25.04 and later: **Install via YAML**). Paste the contents of
    `docker-compose.example.yml`, then change it with the table in [A](#a-the-compose-file-and-the-broker): keep the `image:` line and use the
-   full dataset paths for the data folder and the two Mosquitto files (for example `/mnt/tank/apps/embertide/ember-tide/deploy/mosquitto/acl`). Set your time zone and save.
+   full dataset paths for the data folder and the Mosquitto folder (for example `/mnt/tank/apps/embertide/ember-tide/deploy/mosquitto:/mosquitto/config:ro`). Set your time zone and save.
 5. **Open it.** Open `http://<truenas-ip>:8790`. You should see the welcome screen. Continue with [B. First-run setup](#b-first-run-setup-in-the-app).
 
 On TrueNAS, the web interface itself uses ports 80 and 443, so 8790 and 1883 are normally free. If the Apps screens in your version do not
@@ -501,8 +529,8 @@ Portainer can run the Compose file as a **stack**. It needs the project folder o
 
 2. In Portainer, choose your environment, **Stacks, Add stack**. Name it `embertide`.
 3. Choose **Web editor** and paste the contents of `docker-compose.example.yml`.
-4. Change the paths with the table in [A](#a-the-compose-file-and-the-broker) (data folder `/srv/embertide/data`, and the two
-   Mosquitto files under `/srv/embertide/ember-tide/deploy/mosquitto/`). Set `TZ`.
+4. Change the paths with the table in [A](#a-the-compose-file-and-the-broker) (data folder `/srv/embertide/data`, and the Mosquitto
+   folder `/srv/embertide/ember-tide/deploy/mosquitto`). Set `TZ`.
 5. Click **Deploy the stack**. You should now see the stack with `ember-tide` running (`data-init` exits after a moment; that is normal).
 6. **Open it** at `http://<host-ip>:8790`. Logs: Containers, `ember-tide`, **Logs**.
 
@@ -540,7 +568,8 @@ goes through Home Assistant; **Studio, Integrations** (Dials) shows the generate
 **Keep two brokers.** The bed's broker (this project's Mosquitto, anonymous, only the two `orion/...` topics) and Home Assistant's add-on broker (with logins) are separate
 on purpose. The bed cannot log in, and you do not want an anonymous listener on the broker that holds your Home Assistant logins. So do not point the bed at the Home
 Assistant add-on, and do not put Home Assistant's login on the bed's broker. If you already run Mosquitto elsewhere and want it to serve the bed, add an anonymous listener
-on port 1883 limited to `orion/+/in` and `orion/+/out`, as in `deploy/mosquitto/mosquitto.conf` and `deploy/mosquitto/acl`.
+on port 1883 limited to reading `orion/+/in` and writing `orion/+/out`, and give Ember & Tide its own login or unpublished
+listener that can write `orion/+/in` and read `orion/+/out`, as in `deploy/mosquitto/broker.conf`, `acl-bed` and `acl-app`.
 
 If both brokers would sit on one machine and both want port 1883, give the Home Assistant one another host port; the bed can only use 1883.
 

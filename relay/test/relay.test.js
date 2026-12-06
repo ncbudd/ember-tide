@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { buildMessage, classify, handle, signatureOk, timestampOk } from "../src/index.js";
+import { VERSION, buildMessage, classify, handle, ipBucket, signatureOk, timestampOk } from "../src/index.js";
 
 const NOW = 1800000000;
 const TOKEN = "t".repeat(150);
+const TEST_SALT = "test-ip-salt-at-least-16";
 const kvStore = () => { const m = new Map(); return { m, get: async (k) => m.get(k) ?? null, put: async (k, v) => { m.set(k, v); } }; };
 const hmacHex = async (key, body) => {
   const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -17,8 +18,8 @@ async function serviceAccount() {
   const der = Buffer.from(await crypto.subtle.exportKey("pkcs8", kp.privateKey)).toString("base64");
   return JSON.stringify({ type: "service_account", project_id: "demo", client_email: "p@demo.iam", private_key: pem("PRIVATE KEY", der) });
 }
-async function setup() {
-  const env = { RELAY_KV: kvStore(), FCM_SERVICE_ACCOUNT: await serviceAccount() };
+async function setup(extraEnv = {}) {
+  const env = { RELAY_KV: kvStore(), FCM_SERVICE_ACCOUNT: await serviceAccount(), IP_SALT: TEST_SALT, ...extraEnv };
   const reg = await (await handle(new Request("https://r/v1/register", { method: "POST", headers: { "CF-Connecting-IP": "1.2.3.4" }, body: "{}" }), env, NOW)).json();
   return { env, reg };
 }
@@ -59,8 +60,23 @@ test("timestamp window is 5 minutes either side", () => {
   assert.ok(!timestampOk(NOW - 301, NOW) && !timestampOk(NOW + 301, NOW) && !timestampOk("x", NOW));
 });
 
+test("ipBucket: keeps IPv4 whole and normalises IPv6 to /64 prefix", () => {
+  assert.equal(ipBucket("1.2.3.4"), "1.2.3.4");
+  assert.equal(ipBucket(""), "unknown");
+  assert.equal(ipBucket(null), "unknown");
+  const want = "2001:0db8:85a3:0001/64";
+  assert.equal(ipBucket("2001:0db8:85a3:0001:0000:8a2e:0370:7334"), want);
+  assert.equal(ipBucket("2001:DB8:85A3:1::8a2e:370:7334"), want);
+  assert.equal(ipBucket("2001:db8:85a3:1::"), want);
+  assert.notEqual(ipBucket("2001:db8:85a3:2::1"), want);
+  assert.equal(ipBucket("::1"), "0000:0000:0000:0000/64");
+  assert.equal(ipBucket("::"), "0000:0000:0000:0000/64");
+  assert.equal(ipBucket("fe80::1%eth0"), "fe80:0000:0000:0000/64");
+  assert.equal(ipBucket("2001:db8:1:2::192.0.2.1"), "2001:0db8:0001:0002/64");
+});
+
 test("register gives id and key, stores them, and limits to 5 per address per day", async () => {
-  const env = { RELAY_KV: kvStore() };
+  const env = { RELAY_KV: kvStore(), IP_SALT: TEST_SALT };
   const go = () => handle(new Request("https://r/v1/register", { method: "POST", headers: { "CF-Connecting-IP": "9.9.9.9" }, body: "{}" }), env, NOW);
   const first = await (await go()).json();
   assert.ok(first.install_id && first.install_key);
@@ -68,6 +84,26 @@ test("register gives id and key, stores them, and limits to 5 per address per da
   assert.ok(![...env.RELAY_KV.m.values()].some((v) => v.includes("9.9.9.9")));   // the address is only stored hashed
   for (let i = 0; i < 4; i++) assert.equal((await go()).status, 200);
   assert.equal((await go()).status, 429);
+});
+
+test("register: IPv6 addresses in the same /64 share the daily limit", async () => {
+  const env = { RELAY_KV: kvStore(), IP_SALT: TEST_SALT };
+  const go = (ip) => handle(new Request("https://r/v1/register", { method: "POST", headers: { "CF-Connecting-IP": ip }, body: "{}" }), env, NOW);
+  for (let i = 1; i <= 5; i++) assert.equal((await go(`2001:db8:10:20::${i}`)).status, 200);
+  assert.equal((await go("2001:0db8:0010:0020:abcd::99")).status, 429);
+  assert.equal((await go("2001:db8:10:21::1")).status, 200);
+});
+
+test("register: refuses to run without IP_SALT", async () => {
+  for (const salt of [undefined, ""]) {
+    const env = { RELAY_KV: kvStore(), ...(salt !== undefined ? { IP_SALT: salt } : {}) };
+    const r = await handle(new Request("https://r/v1/register", { method: "POST", headers: { "CF-Connecting-IP": "1.2.3.4" }, body: "{}" }), env, NOW);
+    assert.equal(r.status, 500);
+    assert.deepEqual(await r.json(), { error: "relay is not configured (IP_SALT)" });
+    assert.equal(env.RELAY_KV.m.size, 0);
+  }
+  const okEnv = { RELAY_KV: kvStore(), IP_SALT: "a".repeat(16) };
+  assert.equal((await handle(new Request("https://r/v1/register", { method: "POST", headers: { "CF-Connecting-IP": "1.2.3.4" }, body: "{}" }), okEnv, NOW)).status, 200);
 });
 
 test("send: ok path builds the Firebase message and answers with token suffixes only", async () => {
@@ -117,7 +153,86 @@ test("gone and error results", async () => {
   assert.equal((await (await post(env, reg)).json()).results[0].status, "gone");
 });
 
+test("rate limit bindings: REGISTER_LIMIT and SEND_LIMIT enforced when present, skipped when absent", async () => {
+  const regKeys = [];
+  const env = {
+    RELAY_KV: kvStore(),
+    FCM_SERVICE_ACCOUNT: await serviceAccount(),
+    IP_SALT: TEST_SALT,
+    REGISTER_LIMIT: { limit: async ({ key }) => { regKeys.push(key); return { success: regKeys.length <= 3 }; } },
+  };
+  const goReg = () => handle(new Request("https://r/v1/register", { method: "POST", headers: { "CF-Connecting-IP": "2001:db8:1:2::5" }, body: "{}" }), env, NOW);
+  let reg;
+  for (let i = 0; i < 3; i++) {
+    const r = await goReg();
+    assert.equal(r.status, 200);
+    reg = await r.json();
+  }
+  assert.equal((await goReg()).status, 429);
+  assert.deepEqual(regKeys, Array(4).fill("2001:0db8:0001:0002/64"));
+
+  const sendKeys = [];
+  env.SEND_LIMIT = { limit: async ({ key }) => { sendKeys.push(key); return { success: sendKeys.length <= 1 }; } };
+  mockFcm();
+  assert.equal((await post(env, reg)).status, 200);
+  assert.equal((await post(env, reg)).status, 429);
+  assert.deepEqual(sendKeys, [reg.install_id, reg.install_id]);
+});
+
+test("global daily caps: register 500 and send 200000 in KV", async () => {
+  const d = Math.floor(NOW / 86400);
+  const { env, reg } = await setup();
+  mockFcm();
+  env.RELAY_KV.m.set(`g:r:${d}`, "500");
+  const rReg = await handle(new Request("https://r/v1/register", { method: "POST", headers: { "CF-Connecting-IP": "5.6.7.8" }, body: "{}" }), env, NOW);
+  assert.equal(rReg.status, 429);
+  assert.equal(typeof (await rReg.json()).error, "string");
+
+  env.RELAY_KV.m.set(`g:s:${d}`, "200000");
+  const rSend = await post(env, reg);
+  assert.equal(rSend.status, 429);
+  assert.equal(typeof (await rSend.json()).error, "string");
+});
+
+test("body size: rejects oversized content-length before reading and checks byte length if header lies", async () => {
+  const { env, reg } = await setup();
+  mockFcm();
+  const regUnread = {
+    url: "https://r/v1/register",
+    method: "POST",
+    headers: new Headers({ "CF-Connecting-IP": "5.6.7.8", "content-length": "9000" }),
+    arrayBuffer: async () => { throw new Error("should not read body"); },
+  };
+  assert.equal((await handle(regUnread, env, NOW)).status, 413);
+
+  const sendUnread = {
+    url: "https://r/v1/send",
+    method: "POST",
+    headers: new Headers({ "content-length": "9000" }),
+    arrayBuffer: async () => { throw new Error("should not read body"); },
+  };
+  assert.equal((await handle(sendUnread, env, NOW)).status, 413);
+
+  const big = new Uint8Array(9000).fill(32);
+  const regLie = {
+    url: "https://r/v1/register",
+    method: "POST",
+    headers: new Headers({ "CF-Connecting-IP": "5.6.7.8", "content-length": "10" }),
+    arrayBuffer: async () => big.buffer,
+  };
+  assert.equal((await handle(regLie, env, NOW)).status, 413);
+
+  const sendLie = {
+    url: "https://r/v1/send",
+    method: "POST",
+    headers: new Headers({ "content-length": "10", "X-Signature": await hmacHex(reg.install_key, big) }),
+    arrayBuffer: async () => big.buffer,
+  };
+  assert.equal((await handle(sendLie, env, NOW)).status, 413);
+});
+
 test("health", async () => {
   const j = await (await handle(new Request("https://r/v1/health"), {}, NOW)).json();
   assert.equal(j.ok, true);
+  assert.equal(j.version, VERSION);
 });
