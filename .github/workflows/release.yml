@@ -63,7 +63,7 @@ jobs:
 
   core-tests:
     needs: version
-    uses: Ncbudd/ncbudd-pipeline/.github/workflows/ci-python.yml@v1
+    uses: Ncbudd/ncbudd-pipeline/.github/workflows/ci-python.yml@c8b06c32492a5fe8bbb74ce284f73309779cab52 # v1
     permissions:
       contents: read
     with:
@@ -72,7 +72,7 @@ jobs:
 
   web:
     needs: version
-    uses: Ncbudd/ncbudd-pipeline/.github/workflows/ci-node.yml@v1
+    uses: Ncbudd/ncbudd-pipeline/.github/workflows/ci-node.yml@c8b06c32492a5fe8bbb74ce284f73309779cab52 # v1
     permissions:
       contents: read
     with:
@@ -88,7 +88,7 @@ jobs:
   # provenance attestations. See the ncbudd-pipeline README.
   image:
     needs: [version, core-tests, web]
-    uses: Ncbudd/ncbudd-pipeline/.github/workflows/release-image.yml@v1
+    uses: Ncbudd/ncbudd-pipeline/.github/workflows/release-image.yml@c8b06c32492a5fe8bbb74ce284f73309779cab52 # v1
     permissions:
       contents: read
       packages: write
@@ -108,9 +108,12 @@ jobs:
       environment: production
 
   # ---------- (c) Android apps ----------
+  # Signs with the release key, so it waits for the same `production` approval as the image: a pushed tag alone
+  # never produces signed APKs.
   android:
     needs: [version, core-tests, web]
     runs-on: ubuntu-latest
+    environment: production
     permissions:
       contents: read
     env:
@@ -203,6 +206,7 @@ jobs:
           name: android-apks
           path: release-files/*.apk
           if-no-files-found: error
+          retention-days: 1
       - name: Delete the decoded signing key
         if: always()
         run: |
@@ -309,6 +313,6 @@ jobs:
       issues: write
       pull-requests: read
       contents: read
-    uses: Ncbudd/ncbudd-pipeline/.github/workflows/release-notify.yml@v1
+    uses: Ncbudd/ncbudd-pipeline/.github/workflows/release-notify.yml@c8b06c32492a5fe8bbb74ce284f73309779cab52 # v1
     with:
       tag: v${{ needs.version.outputs.version }}
