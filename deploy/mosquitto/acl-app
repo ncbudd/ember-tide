@@ -1,0 +1,3 @@
+# Port 1884 (Ember & Tide's port, inside the Compose project only): send the bed commands and read its status.
+topic write orion/+/in
+topic read orion/+/out

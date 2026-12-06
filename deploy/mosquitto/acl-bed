@@ -1,0 +1,4 @@
+# Port 1883 (the bed's port). Anyone who can reach it can only act as the bed: read commands sent to it and
+# report its status. "+" matches the bed's serial number.
+topic read orion/+/in
+topic write orion/+/out

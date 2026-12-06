@@ -13,11 +13,13 @@ words what the bed and each sensor are doing.
    network (check a firewall between the two). `docker compose logs mosquitto` should show a new client when the bed starts.
 4. **Does the bed reconnect over and over?** Use Mosquitto **2.0.20**. 2.0.21 changed keep-alive handling in a way the bed's firmware
    doesn't like.
-5. **Is a rule refusing the hub's messages?** The access list allows only `orion/+/in` and `orion/+/out`. If you edited it, or the
-   broker log shows denied publishes, restore the two `topic readwrite` lines from `deploy/mosquitto/acl`.
-6. **Server side:** `ET_BED=orion-mqtt` and `ET_MQTT_URL` pointing at the broker as seen from the server (`mqtt://mosquitto:1883`
-   inside the same Compose project, not `localhost`). If you have several beds, set `ET_ORION_SERIAL`.
-7. Watch for messages directly: `docker compose exec mosquitto mosquitto_sub -t 'orion/+/out' -C 3`.
+5. **Is a rule refusing messages?** The bundled broker splits access by port: port 1883 (`deploy/mosquitto/acl-bed`) lets the bed
+   read `orion/+/in` and write `orion/+/out`, and port 1884 (`deploy/mosquitto/acl-app`) lets Ember & Tide write `orion/+/in` and
+   read `orion/+/out`. If you edited them, or the broker log shows denied publishes, restore `broker.conf`, `acl-bed` and `acl-app`
+   from `deploy/mosquitto/`.
+6. **Server side:** `ET_BED=orion-mqtt` and `ET_MQTT_URL` pointing at the app's port on the broker (`mqtt://mosquitto:1884`
+   inside the same Compose project, not `localhost` and not `1883`). If you have several beds, set `ET_ORION_SERIAL`.
+7. Watch for messages directly on the app's port: `docker compose exec mosquitto mosquitto_sub -p 1884 -t 'orion/+/out' -C 3`.
 
 ## Platform pitfalls
 

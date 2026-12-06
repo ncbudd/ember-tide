@@ -15,9 +15,10 @@ This is unofficial and not supported by the maker. Read the [disclaimer](../READ
 - Ember & Tide and a broker are running (the [Compose file](install.md#a-the-compose-file-and-the-broker) does both), and the machine
   has a fixed address, for example `192.168.1.20`. Set a DHCP reservation for it.
 - Give the **bed hub** a DHCP reservation too (it makes it easy to find in your router and to block its internet later).
-- `ET_BED=orion-mqtt` and `ET_MQTT_URL=mqtt://mosquitto:1883` (or your broker's address) are set on the server.
-- The broker accepts anonymous connections on port 1883 for `orion/+/in` and `orion/+/out`. The example in
-  `deploy/mosquitto/` does. Use Mosquitto 2.0.20 (see [install](install.md#a-the-compose-file-and-the-broker)).
+- `ET_BED=orion-mqtt` and `ET_MQTT_URL=mqtt://mosquitto:1884` (or your broker's address) are set on the server.
+- The broker accepts anonymous bed connections on port 1883 (read `orion/+/in`, write `orion/+/out`) and serves Ember & Tide
+  on unpublished port 1884 inside Compose (write `orion/+/in`, read `orion/+/out`). The example in `deploy/mosquitto/` does
+  this. Use Mosquitto 2.0.20 (see [install](install.md#a-the-compose-file-and-the-broker)).
 
 ## 1. Add the DNS record
 
@@ -65,7 +66,7 @@ Within a minute:
 
   ```bash
   docker compose logs mosquitto | tail            # "New client connected ... as <the hub>"
-  docker compose exec mosquitto mosquitto_sub -t 'orion/+/out' -C 3
+  docker compose exec mosquitto mosquitto_sub -p 1884 -t 'orion/+/out' -C 3
   ```
 
   You should see three JSON messages with the bed's serial number in the topic, roughly one per second.
