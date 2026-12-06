@@ -4,6 +4,7 @@ through Studio routes or the live snapshot (auth.PRIVATE_READS)."""
 from fastapi.testclient import TestClient
 
 from embertide.app import create_app
+from embertide.auth_api import current_setup_code
 from embertide.config import Config
 from embertide.sources import SourceConfig
 
@@ -18,8 +19,11 @@ def cfg_for(tmp_path, trust_proxy=False):
     return cfg
 
 
+HOME = ("127.0.0.1", 50000)      # setup has to come from the home network
+
+
 def setup_owner(c, person="p1"):
-    r = c.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": person})
+    r = c.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": person, "setup_code": current_setup_code(c)})
     assert r.status_code == 200, r.text
 
 
@@ -47,7 +51,7 @@ def _devices(c):
 
 
 def test_partner_sees_device_setup_but_not_the_other_persons_readings(tmp_path):
-    with TestClient(create_app(cfg_for(tmp_path))) as c:
+    with TestClient(create_app(cfg_for(tmp_path)), client=HOME) as c:
         setup_owner(c)
         theirs, mine = _devices(c)
         g = add_partner(c)
@@ -65,7 +69,7 @@ def test_partner_sees_device_setup_but_not_the_other_persons_readings(tmp_path):
 
 
 def test_viewer_without_a_person_sees_no_ones_readings(tmp_path):
-    with TestClient(create_app(cfg_for(tmp_path))) as c:
+    with TestClient(create_app(cfg_for(tmp_path)), client=HOME) as c:
         setup_owner(c)
         theirs, mine = _devices(c)
         v = add_partner(c, person=None, role="viewer")
@@ -75,7 +79,7 @@ def test_viewer_without_a_person_sees_no_ones_readings(tmp_path):
 
 
 def test_partner_studio_routes_dont_leak_the_other_person(tmp_path):
-    with TestClient(create_app(cfg_for(tmp_path))) as c:
+    with TestClient(create_app(cfg_for(tmp_path)), client=HOME) as c:
         setup_owner(c)
         _devices(c)
         g = add_partner(c)
@@ -92,7 +96,7 @@ def test_partner_studio_routes_dont_leak_the_other_person(tmp_path):
 
 
 def test_partner_snapshot_hides_home_and_away_details(tmp_path):
-    with TestClient(create_app(cfg_for(tmp_path))) as c:
+    with TestClient(create_app(cfg_for(tmp_path)), client=HOME) as c:
         setup_owner(c)
         g = add_partner(c)
         ctl = c.app.state.notifier.c
@@ -112,7 +116,7 @@ def test_partner_cannot_see_partners_presence_sensors_or_ai_server_url(tmp_path)
     cfg = cfg_for(tmp_path)
     cfg.llm_url = "http://ollama.local:11434/v1"
     cfg.llm_model = "qwen2.5:7b"
-    with TestClient(create_app(cfg)) as c:
+    with TestClient(create_app(cfg), client=HOME) as c:
         setup_owner(c)
         ctl = c.app.state.notifier.c
         src = ctl.sources

@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from embertide.app import create_app
+from embertide.auth_api import current_setup_code
 from embertide.config import Config
 
 H = {"X-Embertide": "1"}
@@ -33,8 +34,8 @@ def session_for(c, username):
 @pytest.fixture
 def home(tmp_path):
     """Owner alex on p1, sleeper sam on p2, viewer vic (side p2)."""
-    with TestClient(create_app(cfg_for(tmp_path))) as c:
-        assert c.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": "p1"}).status_code == 200
+    with TestClient(create_app(cfg_for(tmp_path)), client=("127.0.0.1", 50000)) as c:
+        assert c.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": "p1", "setup_code": current_setup_code(c)}).status_code == 200
         for name, person, role in (("sam", "p2", "sleeper"), ("vic", "p2", "viewer")):
             code = c.post("/api/auth/invites", json={"person": person, "role": role}, headers=H).json()["code"]
             assert TestClient(c.app).post("/api/auth/accept", json={"code": code, "username": name, "password": PW}).status_code == 200
@@ -242,7 +243,7 @@ def test_mcp_throttles_by_client_ip_behind_trusted_proxy(tmp_path):
     cfg = cfg_for(tmp_path)
     cfg.trust_proxy, cfg.trusted_proxies = True, "172.18.0.0/16"
     with TestClient(create_app(cfg), client=("172.18.0.5", 40000)) as c:
-        assert c.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": "p1"}).status_code == 200
+        assert c.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": "p1", "setup_code": current_setup_code(c)}).status_code == 200
         hdr, _ = make_key(c, session_for(c, "alex"), "read")
         for i in range(20):
             r = c.post("/mcp", json={"jsonrpc": "2.0", "id": i, "method": "tools/list"},

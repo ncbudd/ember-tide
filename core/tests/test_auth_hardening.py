@@ -1,6 +1,8 @@
 """Hardening: first-run setup and the home-network test behind a tunnel, the global sign-in bucket, and one-time links
 redeemed once."""
 
+import os
+import stat
 import threading
 import time
 
@@ -8,7 +10,8 @@ from fastapi.testclient import TestClient
 
 from embertide import auth_api
 from embertide.app import create_app
-from embertide.auth_api import from_home, via_untrusted_proxy
+from embertide.auth import SETUP_CODE_FILE
+from embertide.auth_api import _is_home, from_home, via_untrusted_proxy
 from embertide.config import Config
 
 H = {"X-Embertide": "1"}
@@ -30,7 +33,8 @@ def cfg_for(tmp_path, trust_proxy=False):
 
 
 def setup_owner(c, person="p1"):
-    r = c.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": person})
+    code = auth_api.current_setup_code(c)
+    r = c.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": person, "setup_code": code})
     assert r.status_code == 200, r.text
 
 
@@ -60,18 +64,20 @@ def test_home_test_ignores_an_untrusted_proxys_private_address():
 
 def test_setup_through_the_tunnel_is_refused_without_trust_proxy(tmp_path):
     with TestClient(create_app(cfg_for(tmp_path)), client=("172.18.0.7", 40000)) as c:   # peer = the tunnel's container
-        r = c.post("/api/auth/setup", json={"username": "mallory", "password": PW}, headers=TUNNEL)
+        code = auth_api.current_setup_code(c)
+        r = c.post("/api/auth/setup", json={"username": "mallory", "password": PW, "setup_code": code}, headers=TUNNEL)
         assert r.status_code == 403
         assert "home network" in r.json()["detail"] and "local address" in r.json()["detail"]
         assert c.get("/api/auth/state").json()["setup_needed"]
         # a real device on the home network (no proxy headers) still sets it up
-        r = c.post("/api/auth/setup", json={"username": "alex", "password": PW})
+        r = c.post("/api/auth/setup", json={"username": "alex", "password": PW, "setup_code": code})
         assert r.status_code == 200, r.text
 
 
 def test_setup_from_a_public_peer_is_refused(tmp_path):
     with TestClient(create_app(cfg_for(tmp_path)), client=("93.184.216.34", 40000)) as c:
-        assert c.post("/api/auth/setup", json={"username": "mallory", "password": PW}).status_code == 403
+        code = auth_api.current_setup_code(c)
+        assert c.post("/api/auth/setup", json={"username": "mallory", "password": PW, "setup_code": code}).status_code == 403
 
 
 # ───────────── the global sign-in bucket ─────────────
@@ -94,7 +100,7 @@ def test_global_bucket_never_refuses_home(tmp_path):
 
 def test_global_bucket_slows_outsiders_instead_of_locking_them_out(tmp_path, monkeypatch):
     monkeypatch.setattr(auth_api, "SLOW_S", 0.3)
-    with TestClient(create_app(cfg_for(tmp_path, trust_proxy=True))) as c:
+    with TestClient(create_app(cfg_for(tmp_path, trust_proxy=True)), client=("127.0.0.1", 40000)) as c:
         setup_owner(c)
         _fill_global_bucket(c.app)
         t = time.monotonic()
@@ -110,7 +116,8 @@ def test_global_bucket_slows_outsiders_instead_of_locking_them_out(tmp_path, mon
 def test_untrusted_tunnel_counts_as_outside_for_the_global_bucket(tmp_path, monkeypatch):
     monkeypatch.setattr(auth_api, "_SLOWED", auth_api.SLOW_MAX)
     with TestClient(create_app(cfg_for(tmp_path)), client=("172.18.0.7", 40000)) as c:
-        c.post("/api/auth/setup", json={"username": "alex", "password": PW})     # from home: no proxy headers
+        code = auth_api.current_setup_code(c)
+        c.post("/api/auth/setup", json={"username": "alex", "password": PW, "setup_code": code})     # from home: no proxy headers
         _fill_global_bucket(c.app)
         assert c.post("/api/auth/login", json={"username": "alex", "password": PW}, headers=TUNNEL).status_code == 429
         assert TestClient(c.app, client=("172.18.0.7", 40000)).post(
@@ -138,7 +145,7 @@ def _race(fn, n=4):
 
 
 def test_an_invite_is_redeemed_once_even_at_the_same_moment(tmp_path):
-    with TestClient(create_app(cfg_for(tmp_path))) as c:
+    with TestClient(create_app(cfg_for(tmp_path)), client=("127.0.0.1", 40000)) as c:
         setup_owner(c)
         a = auth_of(c.app)
         code = a.new_invite("p2", "sleeper", "x")
@@ -148,7 +155,7 @@ def test_an_invite_is_redeemed_once_even_at_the_same_moment(tmp_path):
 
 
 def test_a_reset_link_is_redeemed_once_even_at_the_same_moment(tmp_path):
-    with TestClient(create_app(cfg_for(tmp_path))) as c:
+    with TestClient(create_app(cfg_for(tmp_path)), client=("127.0.0.1", 40000)) as c:
         setup_owner(c)
         a = auth_of(c.app)
         uid = a.users()[0]["id"]
@@ -158,7 +165,7 @@ def test_a_reset_link_is_redeemed_once_even_at_the_same_moment(tmp_path):
 
 
 def test_a_failed_redeem_lets_the_link_go(tmp_path):
-    with TestClient(create_app(cfg_for(tmp_path))) as c:
+    with TestClient(create_app(cfg_for(tmp_path)), client=("127.0.0.1", 40000)) as c:
         setup_owner(c)
         code = c.post("/api/auth/invites", json={"person": "p2", "role": "sleeper"}, headers=H).json()["code"]
         g = TestClient(c.app)
@@ -166,3 +173,89 @@ def test_a_failed_redeem_lets_the_link_go(tmp_path):
         assert g.post("/api/auth/accept", json={"code": code, "username": "sam", "password": "short"}).status_code == 422
         assert g.post("/api/auth/accept", json={"code": code, "username": "sam", "password": PW}).status_code == 200
         assert TestClient(c.app).post("/api/auth/accept", json={"code": code, "username": "kim", "password": PW}).status_code == 422
+
+
+# ───────────── one-time setup code & unknown peers ─────────────
+
+def test_unknown_peer_is_not_home(tmp_path):
+    assert not _is_home("testclient")
+    assert not _is_home("?")
+    assert not _is_home("")
+    assert not from_home({}, None, False)
+    assert not from_home({}, "?", False)
+    assert not from_home({}, "testclient", False)
+    assert not from_home({}, "testclient", True)
+    # TestClient's default peer ("testclient") is refused on /api/auth/setup even with the real setup code
+    with TestClient(create_app(cfg_for(tmp_path))) as c:
+        code = auth_api.current_setup_code(c)
+        assert code
+        r = c.post("/api/auth/setup", json={"username": "alex", "password": PW, "setup_code": code})
+        assert r.status_code == 403
+        assert c.get("/api/auth/state").json()["setup_needed"]
+
+
+def test_setup_requires_code_rejects_wrong_throttles_and_invalidates_after_use(tmp_path, caplog):
+    with caplog.at_level("WARNING", logger="embertide"):
+        with TestClient(create_app(cfg_for(tmp_path)), client=("127.0.0.1", 40000)) as c:
+            code = auth_api.current_setup_code(c)
+            assert code and len(code.split("-")) == 3
+            assert any(f"First-time setup code: {code}" in rec.getMessage() for rec in caplog.records)
+            code_file = tmp_path / SETUP_CODE_FILE
+            assert code_file.exists()
+            if os.name == "posix":
+                assert stat.S_IMODE(code_file.stat().st_mode) == 0o600
+
+            # missing or empty setup_code -> 422
+            assert c.post("/api/auth/setup", json={"username": "alex", "password": PW}).status_code == 422
+            assert c.post("/api/auth/setup", json={"username": "alex", "password": PW, "setup_code": ""}).status_code == 422
+
+            # wrong code -> 403 with plain guidance and re-logged warning
+            caplog.clear()
+            bad = c.post("/api/auth/setup", json={"username": "alex", "password": PW, "setup_code": "0000-0000-0000"})
+            assert bad.status_code == 403
+            detail = bad.json()["detail"]
+            assert "server log" in detail and "setup-code" in detail
+            assert any(f"First-time setup code: {code}" in rec.getMessage() for rec in caplog.records)
+
+            # 10 wrong tries from this IP throttle the 11th (even with the right code)
+            for _ in range(9):
+                assert c.post("/api/auth/setup", json={"username": "alex", "password": PW, "setup_code": "WRONG-CODE-1234"}).status_code == 403
+            assert c.post("/api/auth/setup", json={"username": "alex", "password": PW, "setup_code": code}).status_code == 429
+
+            # right code from another home IP succeeds (case- and dash-insensitive)
+            home2 = TestClient(c.app, client=("192.168.1.50", 40000))
+            ok = home2.post("/api/auth/setup", json={"username": "alex", "password": PW, "setup_code": code.replace("-", "").lower()})
+            assert ok.status_code == 200, ok.text
+
+            # afterwards the code is gone and no longer works
+            assert auth_api.current_setup_code(c) is None
+            assert not auth_of(c.app).check_setup_code(code)
+            assert not code_file.exists()
+            again = TestClient(c.app, client=("192.168.1.50", 40000))
+            assert again.post("/api/auth/setup", json={"username": "mallory", "password": PW, "setup_code": code}).status_code == 409
+
+
+def test_setup_code_cli_reads_current_code_and_clears_after_setup(tmp_path, monkeypatch, capsys):
+    from embertide.__main__ import print_setup_code
+    monkeypatch.setenv("ET_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ET_AUTH", "on")
+    with TestClient(create_app(cfg_for(tmp_path)), client=("127.0.0.1", 40000)) as c:
+        code = auth_api.current_setup_code(c)
+        assert code
+        print_setup_code()
+        assert code in capsys.readouterr().out
+        setup_owner(c)
+        print_setup_code()
+        out = capsys.readouterr().out
+        assert code not in out and "already set up" in out
+
+
+def test_auth_off_startup_warning_mentions_dns_rebinding(tmp_path, caplog):
+    cfg = cfg_for(tmp_path)
+    cfg.auth = False
+    with caplog.at_level("WARNING", logger="embertide"):
+        with TestClient(create_app(cfg), client=("127.0.0.1", 40000)):
+            pass
+    msgs = [rec.getMessage() for rec in caplog.records]
+    assert any("ET_AUTH=off" in m and "DNS rebinding" in m and "isolated network" in m for m in msgs), msgs
+    assert not (tmp_path / SETUP_CODE_FILE).exists()

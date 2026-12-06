@@ -12,6 +12,16 @@ routes = [{ pattern = "embertide.homepush.dev", custom_domain = true }]
 binding = "RELAY_KV"
 id = "REPLACE_WITH_KV_NAMESPACE_ID"
 
+[[ratelimits]]
+name = "REGISTER_LIMIT"
+namespace_id = "1001"
+simple = { limit = 3, period = 60 }
+
+[[ratelimits]]
+name = "SEND_LIMIT"
+namespace_id = "1002"
+simple = { limit = 30, period = 60 }
+
 # Secrets (never put these in this file):
 #   npx wrangler secret put FCM_SERVICE_ACCOUNT   (paste the Firebase service-account JSON)
-#   npx wrangler secret put IP_SALT               (optional: any random text, used when hashing addresses)
+#   npx wrangler secret put IP_SALT               (required: any long random text, used when hashing addresses)

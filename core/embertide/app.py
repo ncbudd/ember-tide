@@ -291,7 +291,13 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         app.state.ha = state.ha
         await state.ha.start()
         if not cfg.auth:
-            log.warning("ET_AUTH=off: anyone who can reach this server can control the bed")
+            log.warning(
+                "ET_AUTH=off: anyone who can reach this server, and any web page a home device opens "
+                "(DNS rebinding), can control the bed — only use it on a trusted isolated network"
+            )
+        elif state.auth.setup_needed():
+            if code := state.auth.setup_code():
+                log.warning("First-time setup code: %s (enter it on the setup page)", code)
         await state.controller.tick()
         await state.controller.start()
 

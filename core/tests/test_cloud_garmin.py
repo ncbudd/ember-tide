@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from garmin_fake import HOST, HR_PATH, HRV_PATH, KEY, SLEEP_PATH, TOKEN_PATH, FakeGarmin
 
 from embertide.app import create_app
+from embertide.auth_api import current_setup_code
 from embertide.cloud import NOT_AVAILABLE
 from embertide.cloud.base import CloudError
 from embertide.cloud.sealed import KEY_FILE
@@ -31,7 +32,7 @@ def client(tmp_path, auth=False):
     cfg = Config()
     cfg.data_dir, cfg.tz, cfg.bed, cfg.web_dir, cfg.llm_url, cfg.auth = tmp_path, "America/New_York", "sim", tmp_path / "noweb", None, auth
     cfg.public_url = "https://bed.example.org"
-    return TestClient(create_app(cfg))
+    return TestClient(create_app(cfg), client=("127.0.0.1", 50000))
 
 
 def at(c, when: str) -> None:
@@ -156,7 +157,7 @@ def test_only_your_own_side(tmp_path):
     fake = FakeGarmin()
     with client(tmp_path, auth=True) as c:
         garmin(c, fake)
-        c.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": "p1"})
+        assert c.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": "p1", "setup_code": current_setup_code(c)}).status_code == 200
         code = c.post("/api/auth/invites", json={"person": "p2", "role": "sleeper"}, headers=H).json()["code"]
         sam = TestClient(c.app)
         sam.post("/api/auth/accept", json={"code": code, "username": "sam", "password": PW})

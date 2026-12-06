@@ -1,7 +1,7 @@
 name: CI
 
 # Plain pull_request trigger: runs with a read-only token and no secrets, so it is safe for fork PRs.
-# The test and build logic lives in the shared, SHA-pinned workflows of Ncbudd/ncbudd-pipeline.
+# The test and build logic lives in the shared workflows of Ncbudd/ncbudd-pipeline, pinned by commit SHA (Dependabot bumps them).
 
 on:
   push:
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   core:
-    uses: Ncbudd/ncbudd-pipeline/.github/workflows/ci-python.yml@v1
+    uses: Ncbudd/ncbudd-pipeline/.github/workflows/ci-python.yml@c8b06c32492a5fe8bbb74ce284f73309779cab52 # v1
     permissions:
       contents: read
     with:
@@ -26,7 +26,7 @@ jobs:
       # tests that need private real-world data skip themselves when it is absent
 
   web:
-    uses: Ncbudd/ncbudd-pipeline/.github/workflows/ci-node.yml@v1
+    uses: Ncbudd/ncbudd-pipeline/.github/workflows/ci-node.yml@c8b06c32492a5fe8bbb74ce284f73309779cab52 # v1
     permissions:
       contents: read
     with:
@@ -59,7 +59,7 @@ jobs:
   # The Android app: the no-Google ("minimal") flavor, so CI never needs a Firebase file or a signing key.
   # Release builds, signing and the Google push flavor are in release.yml.
   android:
-    uses: Ncbudd/ncbudd-pipeline/.github/workflows/ci-android.yml@v1
+    uses: Ncbudd/ncbudd-pipeline/.github/workflows/ci-android.yml@c8b06c32492a5fe8bbb74ce284f73309779cab52 # v1
     permissions:
       contents: read
     with:

@@ -19,8 +19,8 @@ a release waits for the maintainer's approval.
 
 ## Security model in brief
 
-- **Accounts:** the first visit from the home network creates the **owner** (directly on the local address, never
-  through a tunnel or proxy). Roles are **owner** (everything), **sleeper** (their own
+- **Accounts:** the first visit from the home network creates the **owner** using a one-time setup code printed in the
+  server log (directly on the local address, never through a tunnel or proxy). Roles are **owner** (everything), **sleeper** (their own
   side; the partner's side only as far as the partner shares it) and **viewer** (read only). Scripts and Home
   Assistant use per-purpose API keys (`Authorization: Bearer et_...`) created by the owner.
 - **Phone extras and the watch** use limited device keys (`et_d_...`) each person makes for themselves: the snapshot
@@ -31,10 +31,12 @@ a release waits for the maintainer's approval.
   (headers are believed only from a private or loopback peer, Cloudflare's `CF-Connecting-IP` first, otherwise the
   right-most outside hop of `X-Forwarded-For`).
   Don't port-forward the plain HTTP port to the internet.
-- **`ET_AUTH=off`** disables sign-in. Use it only for testing on a trusted LAN, never on a reachable address.
-- **The MQTT broker is LAN-open by design.** The Orion bed's local protocol speaks plain MQTT to a broker you
-  run, with no per-device credentials on the bed side. Firewall the broker to your LAN (and the bed's VLAN);
-  anyone who can reach it can talk to the bed.
+- **`ET_AUTH=off`** disables sign-in. With sign-in off, any web page a home device opens can control the bed (DNS rebinding), so use it only on a trusted isolated network, never on a reachable address.
+- **The MQTT broker splits the bed and the app by port.** The Orion bed's local protocol speaks plain MQTT on
+  port 1883 with no login. The bundled broker (`deploy/mosquitto/broker.conf`) limits port 1883 so clients can
+  only act as the bed (read `orion/+/in`, write `orion/+/out`), and keeps Ember & Tide on unpublished port 1884
+  (write `orion/+/in`, read `orion/+/out`). Never forward port 1883 or publish port 1884; put the bed on its own
+  IoT VLAN or guest network that can reach only the server, and set `ET_ORION_SERIAL` to pin your bed's serial.
 - **Writes are bounded.** Every command goes through one engine with temperature limits and rate limits; firmware,
   Wi-Fi and low-level pump/valve commands are refused.
 - **Secrets stay out of the repo.** Firebase config (`google-services.json`), the service-account key, VAPID keys

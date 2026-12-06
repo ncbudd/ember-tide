@@ -15,7 +15,7 @@ permissions: {}
 
 jobs:
   security:
-    uses: Ncbudd/ncbudd-pipeline/.github/workflows/security.yml@v1
+    uses: Ncbudd/ncbudd-pipeline/.github/workflows/security.yml@c8b06c32492a5fe8bbb74ce284f73309779cab52 # v1
     permissions:
       contents: read
       pull-requests: read

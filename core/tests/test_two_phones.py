@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from embertide.app import create_app
 from embertide.auth import Principal, authorize
+from embertide.auth_api import current_setup_code
 from embertide.config import Config
 from embertide.engine import phone_context as PC
 from test_autopilot_suite import H, make
@@ -42,7 +43,7 @@ def make_auth(tmp_path):
     cfg.data_dir, cfg.tz, cfg.bed, cfg.web_dir, cfg.llm_url, cfg.auth = (
         tmp_path, "America/New_York", "sim", tmp_path / "noweb", None, True,
     )
-    return TestClient(create_app(cfg))
+    return TestClient(create_app(cfg), client=("127.0.0.1", 50000))
 
 
 def login_app(c, username):
@@ -185,7 +186,7 @@ def test_endpoints_auth_off_and_validation(tmp_path, monkeypatch):
 def test_endpoints_with_sessions_sign_out_and_permissions(tmp_path, monkeypatch):
     nogap(monkeypatch)
     with make_auth(tmp_path) as owner:
-        assert owner.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": "p1"}).status_code == 200
+        assert owner.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": "p1", "setup_code": current_setup_code(owner)}).status_code == 200
         code = owner.post("/api/auth/invites", json={"person": "p2", "role": "sleeper"}, headers=H).json()["code"]
         assert TestClient(owner.app).post("/api/auth/accept", json={"code": code, "username": "sam", "password": PW}).status_code == 200
 

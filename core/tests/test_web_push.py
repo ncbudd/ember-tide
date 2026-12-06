@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from embertide import web_push, webpush
 from embertide.app import create_app
+from embertide.auth_api import current_setup_code
 from embertide.config import Config
 from embertide.notify import Action, Message
 
@@ -39,7 +40,7 @@ def client(tmp_path, auth=False):
     cfg = Config()
     cfg.data_dir, cfg.tz, cfg.bed, cfg.web_dir, cfg.llm_url, cfg.auth = tmp_path, "America/New_York", "sim", tmp_path / "noweb", None, auth
     cfg.public_url = "https://bed.example.org"
-    return TestClient(create_app(cfg))
+    return TestClient(create_app(cfg), client=("127.0.0.1", 50000))
 
 
 class PushService:
@@ -98,7 +99,7 @@ def test_subscribe_endpoint(tmp_path):
 def test_subscribe_is_per_signed_in_person(tmp_path):
     _, pub, auth = browser()
     with client(tmp_path, auth=True) as c:
-        assert c.post("/api/auth/setup", json={"username": "alex", "password": "correct horse battery", "person": "p1"}).status_code == 200
+        assert c.post("/api/auth/setup", json={"username": "alex", "password": "correct horse battery", "person": "p1", "setup_code": current_setup_code(c)}).status_code == 200
         # the body's person is ignored when signed in: it's always your own side
         r = c.post("/api/notify/me/webpush", json={"endpoint": APPLE, "p256dh": pub, "auth": auth, "person": "p2"}, headers=H)
         assert r.status_code == 200

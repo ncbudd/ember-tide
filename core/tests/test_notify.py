@@ -6,6 +6,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from embertide.app import create_app
+from embertide.auth_api import current_setup_code
 from embertide.config import Config
 from embertide.notify import Action, Message, Notifier
 from test_scenarios import Night
@@ -98,12 +99,12 @@ async def test_plain_language_delivery_errors(tmp_path):
 def make(tmp_path, auth=False):
     cfg = Config()
     cfg.data_dir, cfg.tz, cfg.bed, cfg.web_dir, cfg.llm_url, cfg.auth = tmp_path, "America/New_York", "sim", tmp_path / "noweb", None, auth
-    return TestClient(create_app(cfg))
+    return TestClient(create_app(cfg), client=("127.0.0.1", 50000))
 
 
 def test_buttons_work_once_and_without_sign_in(tmp_path):
     with make(tmp_path, auth=True) as c:
-        c.post("/api/auth/setup", json={"username": "alex", "password": "correct horse battery", "person": "p1"})
+        assert c.post("/api/auth/setup", json={"username": "alex", "password": "correct horse battery", "person": "p1", "setup_code": current_setup_code(c)}).status_code == 200
         from embertide.notify import Action as A
         stranger = TestClient(c.app)
         code = c.app.state.notifier.new_action("p1", A("Off tonight", "skip"))

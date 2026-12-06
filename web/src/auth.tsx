@@ -129,7 +129,7 @@ function Login({ done }: { done: () => void }) {
 }
 
 function Setup({ people, done }: { people: { id: string; name: string }[]; done: () => void }) {
-  const [u, setU] = useState(""), [p, setP] = useState(""), [p2, setP2] = useState("");
+  const [code, setCode] = useState(""), [u, setU] = useState(""), [p, setP] = useState(""), [p2, setP2] = useState("");
   // two short screens: hello, then the owner account. The account belongs to the first sleeper; the welcome that
   // follows asks which side is theirs ("This is you") and moves them there, so it isn't asked twice. An owner who
   // doesn't sleep in the bed can unlink their account later in Studio → Settings → People and access.
@@ -140,7 +140,7 @@ function Setup({ people, done }: { people: { id: string; name: string }[]; done:
   useEffect(() => (step > 0 ? pushBack(() => go(step - 1)) : undefined), [step]);   // eslint-disable-line react-hooks/exhaustive-deps     // Android back: one screen at a time
   const { busy, err, submit } = useSubmit(async () => {
     if (p !== p2) throw new Error("The two passwords don't match.");
-    const r = await api.post<{ token?: string }>("/api/auth/setup", { username: u.trim(), password: p, person });
+    const r = await api.post<{ token?: string }>("/api/auth/setup", { username: u.trim(), password: p, person, setup_code: code.trim() });
     if (r.token) setAppSession(null, r.token);
     done();
   });
@@ -162,11 +162,13 @@ function Setup({ people, done }: { people: { id: string; name: string }[]; done:
         <h2 className="au-title">Make your account</h2>
         <p className="mute">You'll be the owner: you can add devices and invite the other sleeper.</p>
         <form className="authform" onSubmit={submit} onKeyDown={nextField}>
+          <Field label="Setup code" value={code} set={setCode} auto="one-time-code"
+            hint="Find it in the server log (docker compose logs embertide) or run: docker compose exec embertide python -m embertide setup-code" enter="next" />
           <Field label="Username" value={u} set={setU} auto="username" hint="Letters, numbers, dots or dashes." enter="next" />
           <Field label="Password" type="password" value={p} set={setP} auto="new-password" hint="At least 8 characters. A short sentence works well." enter="next" />
           <Field label="Password again" type="password" value={p2} set={setP2} auto="new-password" enter="go" />
           {err && <p className="err" role="alert">{err}</p>}
-          <button className="btn pri big" disabled={busy || !u || !p || !p2}>{busy ? "Setting up…" : "Create account"}</button>
+          <button className="btn pri big" disabled={busy || !code.trim() || !u || !p || !p2}>{busy ? "Setting up…" : "Create account"}</button>
         </form>
       </div>
     </Shell>
@@ -180,7 +182,7 @@ function Join(_props: { done: () => void }) {
   const [u, setU] = useState(""), [p, setP] = useState(""), [p2, setP2] = useState("");
   useEffect(() => {
     if (!code) { setBad("This link is missing its code. Ask for a new invite link."); return; }
-    api.get<typeof inv>(`/api/auth/invite?code=${encodeURIComponent(code)}`).then(setInv).catch(e => setBad((e as Error).message));
+    api.post<typeof inv>("/api/auth/invite", { code }).then(setInv).catch(e => setBad((e as Error).message));
   }, [code]);
   const { busy, err, submit } = useSubmit(async () => {
     if (p !== p2) throw new Error("The two passwords don't match.");

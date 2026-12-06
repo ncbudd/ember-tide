@@ -11,6 +11,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from embertide.app import create_app
+from embertide.auth_api import current_setup_code
 from embertide.cloud.generic import Mapping, extract, get_path
 from embertide.config import Config
 
@@ -23,7 +24,7 @@ def client(tmp_path, auth=False):
     cfg = Config()
     cfg.data_dir, cfg.tz, cfg.bed, cfg.web_dir, cfg.llm_url, cfg.auth = tmp_path, "America/New_York", "sim", tmp_path / "noweb", None, auth
     cfg.public_url = "https://bed.example.org"
-    return TestClient(create_app(cfg))
+    return TestClient(create_app(cfg), client=("127.0.0.1", 50000))
 
 
 def ts(s: str) -> float:
@@ -67,7 +68,7 @@ def connect(c, prov: str, fake: Fake, pid="p2"):
 
 def test_providers_list_and_owner_only_credentials(tmp_path):
     with client(tmp_path, auth=True) as c:
-        c.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": "p1"})
+        assert c.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": "p1", "setup_code": current_setup_code(c)}).status_code == 200
         raw = c.get("/api/cloud/providers").json()["providers"]
         lst = {p["id"]: p for p in raw}
         assert {"oura", "withings", "whoop", "polar"} <= {k for k, v in lst.items() if v["available"]}
@@ -221,7 +222,7 @@ def test_json_paths_and_mapping():
 
 def test_inbound_webhook_secret_url(tmp_path):
     with client(tmp_path, auth=True) as c:
-        c.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": "p1"})
+        assert c.post("/api/auth/setup", json={"username": "alex", "password": PW, "person": "p1", "setup_code": current_setup_code(c)}).status_code == 200
         c.post("/api/sim", json={"jump_to": "2026-11-05T12:00"}, headers=H)
         h = c.post("/api/integrations/hooks", json={"name": "Ring bridge", "person": "p2", "metric": "hr", "items_path": "readings",
                                                     "value_path": "bpm", "time_path": "at"}, headers=H).json()
