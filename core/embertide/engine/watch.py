@@ -13,6 +13,8 @@ identity() lines the watch's readings up with the heart rate the bed pad on that
 - "stale":   nothing from the watch lately (not worn, switched off, out of range, the night isn't on). No vote.
 The controller turns this into a modest vote for that person's side only (controller._watch_vote); a scale or
 radar that sees a person always wins during a running night, and a person already settled in bed is never voted out.
+A "not me" from footsteps is looked at again once the watch has been still for a few minutes while the side stays
+occupied (the cat got off and its owner lay down without the strip ever reading empty): controller._watch_vote.
 Outside a running night, with a pet that may lie on that side, "not me" makes it the pet even when a radar sees
 "someone" (it sees the dog too: engine/pets.py), and the watch is asked for heart rate for the first 20 minutes of a
 stretch on that side by day or in the evening (day_ask).
@@ -65,8 +67,14 @@ def recent(store, pid: str, now: float, span: float = WINDOW_S) -> tuple[list[tu
 
 
 def identity(watch: list[tuple[float, float]], pad: list[tuple[float, float]], now: float,
-             steps: list[tuple[float, float]] | None = None) -> dict:
-    """Compare the watch with the pad. watch/pad = [(ts, bpm)], oldest first; pad only while the pad says occupied."""
+             steps: list[tuple[float, float]] | None = None, since: float | None = None) -> dict:
+    """Compare the watch with the pad. watch/pad = [(ts, bpm)], oldest first; pad only while the pad says occupied.
+    since = only readings after this (a recheck: the walking before someone lay down no longer counts).
+    "by" in the answer says what a "not_me" rests on: "steps" (footsteps) or "hr" (the heart rates differ)."""
+    if since is not None:
+        watch = [(t, v) for t, v in watch if t > since]
+        pad = [(t, v) for t, v in pad if t > since]
+        steps = [(t, n) for t, n in (steps or []) if t > since]
     watch = [(t, v) for t, v in watch if now - WINDOW_S <= t <= now + 60]
     out = {"state": "stale", "pairs": 0, "diff": None, "watch": None, "pad": None, "span_s": 0, "why": "nothing from the watch lately"}
     if not watch or now - watch[-1][0] > FRESH_S:
@@ -83,7 +91,7 @@ def identity(watch: list[tuple[float, float]], pad: list[tuple[float, float]], n
             if len(near) >= 2:
                 walked += n
         if walked >= STEPS_AWAY:
-            out.update(state="not_me", why=f"your watch counted {int(walked)} steps while the bed read someone lying still")
+            out.update(state="not_me", by="steps", why=f"your watch counted {int(walked)} steps while the bed read someone lying still")
             return out
     pairs = []
     for t, v in watch:
@@ -108,7 +116,7 @@ def identity(watch: list[tuple[float, float]], pad: list[tuple[float, float]], n
     if med <= ME_BPM and sum(1 for x in d if x <= 6) * 3 >= 2 * len(d):
         out.update(state="me", why=f"over the last {mins} min your watch ({out['watch_med']}) and the bed ({out['pad_med']}) agree")
     elif med > FAR_BPM and sum(1 for x in d if x > 8) >= len(d) - 1 and steady:
-        out.update(state="not_me", why=f"over the last {mins} min your watch read about {out['watch_med']}, the bed {out['pad_med']}: not you")
+        out.update(state="not_me", by="hr", why=f"over the last {mins} min your watch read about {out['watch_med']}, the bed {out['pad_med']}: not you")
     else:
         out.update(state="unsure", why=f"over the last {mins} min your watch ({out['watch_med']}) and the bed ({out['pad_med']}) are about {med:.0f} apart")
     return out

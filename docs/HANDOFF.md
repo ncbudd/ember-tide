@@ -257,7 +257,11 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
   out-of-bed hold. Watch "me" overrides both. With a pet allowed on a side, a radar seeing "someone" no longer ends the
   wait for the watch's verdict (scale still does). By day/evening the watch is asked for heart rate for the first
   20 min of a stretch, at most 3 stretches an hour (watch.day_ask; the phone checks in every 15 min, so 10 min could be
-  missed). Tests: test_sim_night_dog_identity.py. Pet questions (kv pet_questions, one open per person, grouped per
+  missed). The pet first, then its owner (2026-12-06, test_sim_pet_handover.py): a footsteps "not me" is rechecked
+  once the watch has been still 3 min (proven by a later report) while the side stays occupied, judging only readings
+  after the last step (controller `_recheck`); their phone on the bedside charger / bedtime mode with the watch still
+  3 min beats the watch, phone and range guesses (`_phone_down_now`; scale, fast heart and answers still count); the
+  wait for the watch ends when it has sent no heart rate for 6 min (WATCH_SILENT_S). Tests: test_sim_night_dog_identity.py. Pet questions (kv pet_questions, one open per person, grouped per
   night) on Tonight, Sleep and Studio Nights; Yes teaches the signature, "No, it was me" widens kv person_range:<pid>.
 - Corrections: kv night_fix:<pid>:<date> laid over summaries (raw kept in `raw`), win for Autopilot learning; per-person
   in-bed offset kv inbed_offsets:<pid>. Comparison: GET /api/people/{pid}/compare (also in /night). Tuning:

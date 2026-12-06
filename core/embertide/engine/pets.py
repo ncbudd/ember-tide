@@ -22,6 +22,9 @@ Evidence, most reliable first (all conservative: when in doubt it's a person):
   so this is probably Biscuit"), unless a radar on that side sees someone for most of the stretch (it may be a person:
   left for the morning away check) or their own watch says it's them.
 A watch that agrees with the pad ("it's me") switches off every heart-rate based pet guess.
+Their phone put down by that side's dial (on the charger or in bedtime mode) with the watch still for a few minutes
+beats the guesses from the watch, the phone and the learned range (2026-12-06); the scale, a pet-fast heart rate and
+"it's the dog" answers still count.
 Nothing here is stored about the pet except a short, non-personal event per side ("looked like Biscuit").
 """
 
@@ -46,7 +49,7 @@ class PetGuard:
     def assess(self, zone: str, now: float, household, side, weights: list[float], radar: list[float],
                person_kg: list[float], watch: str | None = None, rng: dict | None = None, sigs: dict | None = None,
                empty_side: bool = False, away: bool = False, phone: str | None = None, pre_start: bool = False,
-               early: bool = False, crosstalk: str | None = None) -> dict | None:
+               early: bool = False, crosstalk: str | None = None, phone_down: bool = False) -> dict | None:
         """side = the strip's SideState; weights = fresh kg readings from this side's scales; radar = votes (0/1)
         from presence devices on this side; person_kg = known body weights. None when pets don't apply.
         watch = the sleeper's watch verdict ("me", "not_me" once held long enough, or None); rng = the sleeper's
@@ -56,7 +59,9 @@ class PetGuard:
         phone = their phone's "in" / "out" / None (phone_context.bedside_state); pre_start = their night isn't running;
         early = and it's before their usual bedtime (phone evidence alone only counts then);
         crosstalk = on an away side with someone on the other side: how the pad follows theirs ("tracks" / "apart" /
-        "unknown", presence.py). Not "apart" means it may be their heartbeat bleeding across, not a pet."""
+        "unknown", presence.py). Not "apart" means it may be their heartbeat bleeding across, not a pet.
+        phone_down = before the night: their phone lies by this side's dial for the night and their watch is still
+        (controller._phone_down_now): it's them, so the watch / phone / range guesses are left out."""
         pets = [p for p in getattr(household, "pets", []) if p.sleeps_on_bed != "no" and p.side in ("either", "both", zone)]
         if not pets or not getattr(household, "pets_ignore", True):
             self.state.pop(zone, None)
@@ -154,7 +159,10 @@ class PetGuard:
                 else:
                     out.update(candidate=True, pet=pet.name if pet else None, why="checking whether it's a person or a pet")
                 return out
-        idr = self._identity(st, now, pets, side, watch, phone, pre_start, early, rng, sigs)
+        if phone_down:
+            st["phone_since"], st["range_on"] = None, False
+            watch = None if watch == "not_me" else watch      # the phone by the bed outranks the watch's "not me"
+        idr = None if phone_down else self._identity(st, now, pets, side, watch, phone, pre_start, early, rng, sigs)
         if idr:
             out.update(idr)
             return out
@@ -168,7 +176,7 @@ class PetGuard:
             out.update(suspected=True, pet=pet.name if pet else None, evidence="watch",
                        why=f"your watch doesn't match the bed: probably {label}")
             return out
-        ro = self._range(st, now, pets, rng, sigs, empty_side)
+        ro = None if phone_down else self._range(st, now, pets, rng, sigs, empty_side)
         if ro:
             out.update(ro)
             return out

@@ -179,6 +179,7 @@ class Controller:
             votes.append(("phone:bedside", BEDSIDE_WEIGHT, bv))
         votes, crosstalk = self._crosstalk(zone, votes)
         ep = self._episode(zone)
+        self.__dict__.setdefault("_phone_down", {})[zone] = self._phone_down_now(zone)
         wv = self._watch_vote(zone, votes, ep)
         if wv is not None:
             votes.append(wv)
@@ -312,11 +313,59 @@ class Controller:
     NOT_ME_EARLY_S = 45 * 60     # "not me" can only take hold in the first 45 min of a stretch: a settled sleeper stays
 
     WATCH_WAIT_S = 8 * 60
+    WATCH_SILENT_S = 6 * 60      # no heart rate from the watch for this long: it isn't sending (batches come every ~5 min)
+    HANDOVER_QUIET_S = 3 * 60    # the watch still this long (and proven by a later report) after footsteps: look again
+    PHONE_QUIET_S = 3 * 60       # a phone put down by the dial counts once the watch has been still this long
+
+    def _watch_live(self, pid: str, now: float) -> tuple[float | None, float | None, float | None]:
+        """The watch's newest heart-rate reading, newest footsteps and last report (any of them None when unknown)."""
+        from . import watch as W
+        hr, steps = W.recent(self.store, pid, now)
+        seen = (self.store.get(f"watch_live:{pid}") or {}).get("seen")
+        return (hr[-1][0] if hr else None, max((t for t, n in steps if n), default=None), float(seen) if seen else None)
+
+    def _phone_down_now(self, zone: str) -> bool:
+        """Before the night runs: the sleeper's phone lies by this side's dial on the charger (or in bedtime mode) and
+        their watch hasn't counted a step for PHONE_QUIET_S. Then it's them lying there, not the pet: it beats a pet guess
+        from the watch, the phone or the learned range (engine/pets.py), and the wait for the watch (2026-12-06)."""
+        p = next((x for x in self.household.people if x.zone == zone), None)
+        if p is None or zone in self.household.guest:
+            return False
+        e = self.engines.get(p.id)
+        if e is not None and e.s.started and e.s.state != "done":
+            return False
+        now = self.clock.now_ts()
+        try:
+            from .phone_context import bedside_side, latest
+            if bedside_side(self.store, latest(self.store, p.id), now) != zone:
+                return False
+        except Exception:  # noqa: BLE001
+            return False
+        _, step_at, _ = self._watch_live(p.id, now)
+        return step_at is None or now - step_at >= self.PHONE_QUIET_S
+
+    def _recheck(self, zone: str, ep: dict, now: float, since: float) -> None:
+        """Forget a "not me" and what the pet guard built up for this stretch, and judge again from readings after
+        `since` (the cat got off and its owner lay down, the strip never reading empty in between)."""
+        ep.update(not_me=False, nm_since=None, nm_by=None, outvoted=False, ident=None, ident_at=0.0,
+                  recheck_at=now, recheck_from=since, rechecks=ep.get("rechecks", 0) + 1)
+        guard = self.__dict__.get("_pets")
+        if guard is not None:
+            guard.state.pop(zone, None)
 
     def _watch_pending(self, zone: str, votes: list, ep: dict | None) -> bool:
         if ep is None or not ep.get("empty_side") or ep.get("me_seen") or ep.get("not_me") or self.active_since is not None:
             return False
-        st, age = (ep.get("ident") or {}).get("state"), self.clock.now_ts() - ep["since"]
+        if (self.__dict__.get("_phone_down") or {}).get(zone):
+            return False                                 # their phone is down by the dial and the watch is still
+        now = self.clock.now_ts()
+        p = next((x for x in self.household.people if x.zone == zone), None)
+        hr_at = self._watch_live(p.id, now)[0] if p else None
+        if hr_at is None or now - hr_at > self.WATCH_SILENT_S:
+            # the watch isn't sending (it was told to stop after the side was empty a while, and only hears it's wanted
+            # again at its next check-in): don't hold the side at "not known yet" waiting for it (2026-12-06: 8 min)
+            return False
+        st, age = (ep.get("ident") or {}).get("state"), now - ep.get("recheck_at", ep["since"])
         # still comparing: up to 8 min; already looking like "not me" but not held long enough yet: up to 15 min
         if not ((st == "unsure" and age < self.WATCH_WAIT_S) or (st == "not_me" and age < 2 * self.WATCH_WAIT_S - 60)):
             return False
@@ -344,24 +393,37 @@ class Controller:
             return None
         now = self.clock.now_ts()
         from . import watch as W
+        phone_down = bool((self.__dict__.get("_phone_down") or {}).get(zone))
+        if (ep.get("not_me") or ep.get("nm_since")) and not ep.get("me_seen"):
+            hr_at, step_at, seen = self._watch_live(p.id, now)
+            if phone_down:
+                self._recheck(zone, ep, now, step_at or now)
+            elif (ep.get("nm_by") == "steps" and step_at is not None and step_at != ep.get("recheck_from")
+                  and now - step_at >= self.HANDOVER_QUIET_S and max(seen or 0, hr_at or 0) - step_at >= self.HANDOVER_QUIET_S):
+                # the "not me" rested on footsteps, and the watch has since been still for minutes (a later report says
+                # so, not just a batch that hasn't come) while the side stayed occupied: maybe the pet got off and its
+                # owner lay down. Look again, from after the last step
+                self._recheck(zone, ep, now, step_at)
         if now - ep["ident_at"] >= 15 or ep["ident"] is None:
             hr, steps = W.recent(self.store, p.id, now)
-            ep["ident"] = W.identity(hr, ep["pad"], now, steps) if hr else {"state": "stale", "why": "nothing from the watch lately"}
+            ep["ident"] = (W.identity(hr, ep["pad"], now, steps, since=ep.get("recheck_from")) if hr
+                           else {"state": "stale", "why": "nothing from the watch lately"})
             ep["ident_at"] = now
             st = ep["ident"]["state"]
             if st == "me":
                 ep["me_seen"], ep["not_me"], ep["nm_since"] = True, False, None
-            elif st == "not_me" and not ep["me_seen"]:
+            elif st == "not_me" and not ep["me_seen"] and not phone_down:
                 ep["nm_since"] = ep["nm_since"] or now
+                ep["nm_by"] = ep["ident"].get("by")
                 held = now - ep["nm_since"] >= self.NOT_ME_HOLD_S or (ep["ident"].get("span_s") or 0) >= 360 or ep["ident"].get("pairs", 0) == 0
-                if held and (ep["not_me"] or now - ep["since"] <= self.NOT_ME_EARLY_S):
+                if held and (ep["not_me"] or now - ep.get("recheck_at", ep["since"]) <= self.NOT_ME_EARLY_S):
                     ep["not_me"] = True
             elif st == "unsure":
                 ep["nm_since"] = None
         trust = getattr(p.settings.autopilot, "trust_more", "wearable")
         if ep["ident"]["state"] == "me":
             return ("watch:me", self.WATCH_ME_W.get(trust, 0.25), 1.0)
-        if ep["not_me"]:
+        if ep["not_me"] and not phone_down:
             if any(v >= 0.5 for k, _, v in votes if k.startswith(("presence:", "weight:"))):
                 ep["outvoted"] = True
                 return None
@@ -444,7 +506,8 @@ class Controller:
     def _pet_hints(self, zone: str, votes: list, ep: dict | None) -> dict:
         """What the pet guard may use beyond the strip and scales: the sleeper's watch verdict, their learned range
         (only once the learning week produced one) and the learned pet signatures."""
-        out: dict = {"watch": None, "rng": None, "sigs": None, "empty_side": bool(ep and ep.get("empty_side")), "away": False}
+        out: dict = {"watch": None, "rng": None, "sigs": None, "empty_side": bool(ep and ep.get("empty_side")), "away": False,
+                     "phone_down": bool((self.__dict__.get("_phone_down") or {}).get(zone))}
         p = next((x for x in self.household.people if x.zone == zone), None)
         if p is None:
             return out
