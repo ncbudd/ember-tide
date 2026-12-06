@@ -5,6 +5,31 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.37
+
+A security update. Update the server; the phone app is unchanged. Local MQTT users: see the broker note below.
+
+- **New servers ask for a one-time setup code.** Creating the owner account now needs a code the server prints in its
+  log (or run `docker compose exec embertide python -m embertide setup-code`). Before, a request that only looked like
+  it came from home (a tunnel, Docker Desktop, or a web page opened on a home device) could claim a new server.
+  Servers that are already set up are unaffected.
+- **The local broker keeps other devices away from the bed.** With the bundled broker, devices on your network can now
+  only act as the bed: they can't send it commands or read heart rate and breathing. Ember & Tide uses its own port
+  (1884) inside the Compose project. Older setups keep working; to switch, follow "Securing the local broker" in
+  docs/install.md.
+- **Stored passwords, tokens and keys are encrypted** in the database (Home Assistant, notifications, AI, cloud
+  accounts, push relay), and new files in the data folder are private to the app. Back up `cloud-secret.key` together
+  with the database. Going back to an older version needs the database backup from before this update.
+- **Public ntfy.sh gets a private topic.** Ember & Tide generates a hard-to-guess topic and leaves out one-tap buttons
+  unless you add an access token. Topics you already use keep working, with a note in Studio.
+- **Sharing and sign-in.** A partner with shared control can change tonight only, not the other person's saved
+  rhythm. A partner's view no longer shows the other person's watch or charger hints. Repeated wrong passwords slow
+  down guessing instead of locking the owner out. Removing or demoting someone also removes their API keys. The saved
+  Home Assistant MQTT password is only reused for the same broker.
+- **Logs** no longer contain invite codes, webhook secrets or one-tap action codes.
+- **Release and build.** Android release builds are signed only after the release is approved; the server image is
+  built from exact, hash-checked dependencies and pinned base images; the push relay has tighter abuse limits.
+
 ## 0.1.36
 
 Two phones signed in for one person. Update the server; the phone app is unchanged.
