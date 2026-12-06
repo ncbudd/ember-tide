@@ -29,7 +29,7 @@ def make(tmp_path, *, auth: bool = True, trust_proxy: bool = False):
 
 
 def setup_owner(c, username="alex", person="p1"):
-    r = c.post("/api/auth/setup", json={"username": username, "password": PW, "person": person})
+    r = c.post("/api/auth/setup", json={"username": username, "password": PW, "person": person, "setup_code": auth_api.current_setup_code(c)})
     assert r.status_code == 200, r.text
     return r
 
@@ -44,7 +44,7 @@ def invite_user(c, username, *, person="p2", role="sleeper"):
 
 # ---------- M1: partner cannot rewrite the other person's saved rhythm ----------
 def test_partner_cannot_adjust_every_night_for_other_person(tmp_path):
-    with TestClient(make(tmp_path)) as owner:
+    with TestClient(make(tmp_path), client=("127.0.0.1", 50000)) as owner:
         setup_owner(owner)
         # Turn partner control sharing on for p1.
         s1 = owner.get("/api/household").json()["people"][0]["settings"]
@@ -150,7 +150,7 @@ def test_redact_tokens_filter():
 
 
 def test_invite_check_accepts_post_and_get(tmp_path):
-    with TestClient(make(tmp_path)) as owner:
+    with TestClient(make(tmp_path), client=("127.0.0.1", 50000)) as owner:
         setup_owner(owner)
         code = owner.post("/api/auth/invites", json={"person": "p2", "role": "sleeper"}, headers=H).json()["code"]
         anon = TestClient(owner.app)
@@ -168,7 +168,7 @@ def test_invite_check_accepts_post_and_get(tmp_path):
 
 # ---------- L2: deleting or demoting a user revokes/caps their API tokens ----------
 def test_delete_user_revokes_created_api_tokens(tmp_path):
-    with TestClient(make(tmp_path)) as owner1:
+    with TestClient(make(tmp_path), client=("127.0.0.1", 50000)) as owner1:
         setup_owner(owner1, username="alex", person="p1")
         owner1_tok = owner1.post("/api/auth/tokens", json={"name": "k1", "role": "owner"}, headers=H).json()["token"]
 
@@ -184,7 +184,7 @@ def test_delete_user_revokes_created_api_tokens(tmp_path):
 
 
 def test_demote_user_revokes_higher_role_api_tokens(tmp_path):
-    with TestClient(make(tmp_path)) as owner1:
+    with TestClient(make(tmp_path), client=("127.0.0.1", 50000)) as owner1:
         setup_owner(owner1, username="alex", person="p1")
         owner2 = invite_user(owner1, "sam", person="p2", role="owner")
         u2_id = owner2.get("/api/auth/state").json()["me"]["id"]
@@ -251,7 +251,7 @@ def test_put_ha_keep_password_refuses_new_broker_address(tmp_path):
 
 # ---------- L5: partner snapshot drops private settle/sleep/settings fields ----------
 def test_partner_snapshot_drops_settle_why_sleep_why_sign_and_private_settings(tmp_path):
-    with TestClient(make(tmp_path)) as owner:
+    with TestClient(make(tmp_path), client=("127.0.0.1", 50000)) as owner:
         setup_owner(owner)
         partner = invite_user(owner, "sam", person="p2", role="sleeper")
         ctl = owner.app.state.et_state.controller
