@@ -9,7 +9,7 @@ Last updated: 2026-11-11.
 **2026-11-11, public-repo refresh.** README rewritten as a project front page with screenshots (`docs/images/`, made with
 `scripts/screenshots/`); new guides `docs/install.md`, `docs/bed-cutover.md` (replaces LOCAL.md), `docs/android.md`,
 `docs/configuration.md` (all `ET_*` variables), `docs/troubleshooting.md`; `docker-compose.example.yml` now includes a pinned Mosquitto 2.0.20
-with `deploy/mosquitto/{mosquitto.conf,acl}`; CONTRIBUTING, CODE_OF_CONDUCT, CHANGELOG, issue and PR templates; CI also builds the image.
+with `deploy/mosquitto/{broker.conf,acl-bed,acl-app}`; CONTRIBUTING, CODE_OF_CONDUCT, CHANGELOG, issue and PR templates; CI also builds the image.
 Two test files were reworded so `publish_check.py` is clean (`hub_first`, banned-word list). The repository is still private.
 
 ## What it is

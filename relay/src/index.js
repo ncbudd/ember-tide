@@ -4,12 +4,14 @@
 // FCM message. The payload is end-to-end encrypted by the server for each phone, so this code only ever handles
 // ciphertext. Nothing here logs request bodies, tokens or payloads: only counts and error codes.
 
-export const VERSION = "1.0.0";
+export const VERSION = "1.1.0";
 const MAX_BODY = 8 * 1024;
 const MAX_TOKENS = 10;
 const MAX_SKEW = 5 * 60;            // seconds either side of now
-const REGISTER_PER_DAY = 5;         // per client address
+const REGISTER_PER_DAY = 5;         // per client address (/64 for IPv6)
+const REGISTER_GLOBAL_PER_DAY = 500;
 const SEND_PER_DAY = 500;           // per install
+const SEND_GLOBAL_PER_DAY = 200000;
 const TOKEN_RE = /^[A-Za-z0-9_:-]{100,400}$/;
 const B64U_RE = /^[A-Za-z0-9_-]{1,6000}$/;
 const SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
@@ -54,13 +56,70 @@ async function bump(kv, key, limit) {
   return true;
 }
 
+function parseIp4(s) {
+  const parts = s.split(".");
+  if (parts.length !== 4) return null;
+  const nums = parts.map((p) => (/^\d{1,3}$/.test(p) ? Number(p) : -1));
+  if (nums.some((n) => n < 0 || n > 255)) return null;
+  return [((nums[0] << 8) | nums[1]).toString(16), ((nums[2] << 8) | nums[3]).toString(16)];
+}
+
+// Bucket IPv6 by its /64 prefix (first four hextets, normalised) so address rotation inside one /64 shares a limit.
+export function ipBucket(ip) {
+  const s = String(ip || "unknown").trim().split("%")[0];
+  if (!s) return "unknown";
+  if (!s.includes(":")) return s;
+  const halves = s.split("::");
+  if (halves.length > 2) return s.toLowerCase();
+  const expandSide = (side) => {
+    if (!side) return [];
+    const parts = side.split(":");
+    const last = parts[parts.length - 1];
+    if (last.includes(".")) {
+      const v4 = parseIp4(last);
+      if (!v4) return null;
+      parts.splice(parts.length - 1, 1, ...v4);
+    }
+    return parts;
+  };
+  const head = expandSide(halves[0]);
+  const tail = halves.length === 2 ? expandSide(halves[1]) : [];
+  if (!head || !tail) return s.toLowerCase();
+  const missing = halves.length === 2 ? 8 - (head.length + tail.length) : 0;
+  if (missing < (halves.length === 2 ? 1 : 0) || head.length + tail.length + missing !== 8) return s.toLowerCase();
+  const full = [...head, ...Array(missing).fill("0"), ...tail];
+  if (full.some((h) => !/^[0-9a-f]{1,4}$/i.test(h))) return s.toLowerCase();
+  return full.slice(0, 4).map((h) => h.toLowerCase().padStart(4, "0")).join(":") + "/64";
+}
+
+async function readBody(request) {
+  const cl = request.headers.get("content-length");
+  if (cl !== null && cl !== "" && Number(cl) > MAX_BODY) return null;
+  const raw = await request.arrayBuffer();
+  if (raw.byteLength > MAX_BODY) return null;
+  return raw;
+}
+
+async function hitLimit(binding, key) {
+  if (!binding) return false;
+  const { success } = await binding.limit({ key });
+  return !success;
+}
+
 async function hashIp(ip, env) {
-  return hex(await crypto.subtle.digest("SHA-256", enc.encode(`${env.IP_SALT || "ember-tide"}|${ip}`))).slice(0, 32);
+  return hex(await crypto.subtle.digest("SHA-256", enc.encode(`${env.IP_SALT}|${ip}`))).slice(0, 32);
 }
 
 async function register(request, env, now) {
-  const ipHash = await hashIp(request.headers.get("CF-Connecting-IP") || "unknown", env);
-  if (!(await bump(env.RELAY_KV, `r:${ipHash}:${day(now)}`, REGISTER_PER_DAY))) return json({ error: "too many registrations today" }, 429);
+  if (typeof env.IP_SALT !== "string" || !env.IP_SALT) return json({ error: "relay is not configured (IP_SALT)" }, 500);
+  if (!(await readBody(request))) return json({ error: "body too large" }, 413);
+  const bucket = ipBucket(request.headers.get("CF-Connecting-IP") || "unknown");
+  if (await hitLimit(env.REGISTER_LIMIT, bucket)) return json({ error: "too many registrations, slow down" }, 429);
+  const ipHash = await hashIp(bucket, env);
+  const d = day(now);
+  if (!(await bump(env.RELAY_KV, `r:${ipHash}:${d}`, REGISTER_PER_DAY))) return json({ error: "too many registrations today" }, 429);
+  // Global daily cap in KV is fair-use, not exact (KV counters are not atomic).
+  if (!(await bump(env.RELAY_KV, `g:r:${d}`, REGISTER_GLOBAL_PER_DAY))) return json({ error: "daily registration limit reached" }, 429);
   const install_id = randomB64u(16);
   const install_key = randomB64u(32);
   await env.RELAY_KV.put(`i:${install_id}`, JSON.stringify({ key: install_key, created: now, ip_hash: ipHash }));
@@ -117,8 +176,8 @@ async function sendOne(sa, token, e, urgent, ios, now) {
 }
 
 async function send(request, env, now) {
-  const raw = await request.arrayBuffer();
-  if (raw.byteLength > MAX_BODY) return json({ error: "body too large" }, 413);
+  const raw = await readBody(request);
+  if (!raw) return json({ error: "body too large" }, 413);
   let body;
   try { body = JSON.parse(new TextDecoder().decode(raw)); } catch { return json({ error: "bad request" }, 400); }
   if (!body || typeof body.install_id !== "string" || !/^[A-Za-z0-9_-]{10,40}$/.test(body.install_id)) return json({ error: "bad request" }, 400);
@@ -130,7 +189,11 @@ async function send(request, env, now) {
   if (!Array.isArray(tokens) || tokens.length < 1 || tokens.length > MAX_TOKENS || !tokens.every((t) => typeof t === "string" && TOKEN_RE.test(t))) return json({ error: "1 to 10 push tokens needed" }, 400);
   const e = body.data && body.data.e;
   if (typeof e !== "string" || !B64U_RE.test(e)) return json({ error: "bad payload" }, 400);
-  if (!(await bump(env.RELAY_KV, `s:${body.install_id}:${day(now)}`, SEND_PER_DAY))) return json({ error: "daily limit reached" }, 429);
+  if (await hitLimit(env.SEND_LIMIT, body.install_id)) return json({ error: "too many requests, slow down" }, 429);
+  const d = day(now);
+  if (!(await bump(env.RELAY_KV, `s:${body.install_id}:${d}`, SEND_PER_DAY))) return json({ error: "daily limit reached" }, 429);
+  // Global daily cap in KV is fair-use, not exact (KV counters are not atomic).
+  if (!(await bump(env.RELAY_KV, `g:s:${d}`, SEND_GLOBAL_PER_DAY))) return json({ error: "daily limit reached" }, 429);
 
   let sa;
   try { sa = JSON.parse(env.FCM_SERVICE_ACCOUNT); } catch { return json({ error: "relay isn't set up" }, 503); }

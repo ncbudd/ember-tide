@@ -13,12 +13,13 @@ stores a hash of the registering address, not the address.
 | | |
 |---|---|
 | `GET /v1/health` | `{ok, version}` |
-| `POST /v1/register` | `{}` returns `{install_id, install_key}`. Limited to 5 per address per day. |
+| `POST /v1/register` | `{}` returns `{install_id, install_key}`. Limited to 5 per address (`/64` for IPv6) per day, 3 per minute, and 500 per day globally. |
 | `POST /v1/send` | Body `{install_id, ts, tokens[1..10], data: {e}, urgent, ios}`, header `X-Signature` = hex HMAC-SHA256 of the raw body with the install key. Returns `{results: [{token_suffix, status: ok\|gone\|error}]}`. |
 
 `/v1/send` refuses a wrong signature or unknown install (401), a timestamp more than 5 minutes off (400), a body over 8 KB
-(413), more than 10 tokens (400) and more than 500 messages a day per install (429). `gone` means Firebase says the
-phone's registration no longer exists, so the server drops that device.
+(413), more than 10 tokens (400), and rate limits over 30 requests a minute per install, 500 messages a day per install,
+or 200,000 a day across all installs (429). `gone` means Firebase says the phone's registration no longer exists, so the
+server drops that device.
 
 The Firebase message is built by `buildMessage` in `src/index.js`, which must match `build_message` in
 `core/embertide/fcm.py`; both test suites check the shared `test/fixtures/message.json`.
@@ -29,7 +30,7 @@ The Firebase message is built by `buildMessage` in `src/index.js`, which must ma
 2. `npx wrangler kv namespace create RELAY_KV`, and paste the id it prints into `wrangler.toml`.
 3. `npx wrangler secret put FCM_SERVICE_ACCOUNT` and paste the whole Firebase service-account JSON (the project the
    app's `google-services.json` belongs to).
-4. Optional: `npx wrangler secret put IP_SALT` with any random text, used when hashing addresses.
+4. Required: `npx wrangler secret put IP_SALT` with any long random text, used when hashing addresses.
 5. `npx wrangler deploy` (it also sets up the custom domain from `routes` in `wrangler.toml`).
 
 Check it: `curl https://embertide.homepush.dev/v1/health`.
@@ -46,6 +47,7 @@ Hosting your own relay: change `routes` to your own domain (or remove it to use 
 
 ## Limits and notes
 
-- Daily counters live in KV with a 2-day expiry. KV is not atomic, so limits are fair-use, not exact.
+- Daily counters (per-address, per-install, and global caps of 500 registrations and 200,000 sends per day) live in KV with a 2-day expiry. KV is not atomic, so limits are fair-use, not exact.
+- Short-window rate limits (`REGISTER_LIMIT` 3/min per address, `SEND_LIMIT` 30/min per install) use Workers Rate Limiting bindings and are skipped if the bindings are missing (for example in local tests or older wrangler setups).
 - The Workers free plan allows 100,000 requests a day and limited KV writes; each push is one request and one KV write.
 - Tests: `node --test "relay/test/*.test.js"` (no dependencies; Node 20 or newer).
