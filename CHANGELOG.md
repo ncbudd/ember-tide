@@ -5,6 +5,15 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.38
+
+A fix for getting into bed after a pet. Update the server; the phone app is unchanged.
+
+- **"In bed" no longer waits when a pet got there first.** If a cat or dog was on your side and you then got in, the
+  pet guess could hold for several minutes and show "not known yet". Now the guess is checked again as soon as your
+  watch shows you have stopped walking. A phone charging (or in bedtime mode) by your side's dial counts as you being
+  there, unless your watch shows you are still walking around.
+
 ## 0.1.37
 
 A security update. Update the server; the phone app is unchanged. Local MQTT users: see the broker note below.
