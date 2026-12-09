@@ -51,7 +51,7 @@ async def s_left_on(r, snap):
 
 
 async def s_not_started(r, snap):
-    r.put(snap, "p1", state="waiting", settle={"offer_start": True}, away=None)
+    r.put(snap, "p1", state="waiting", settle={"offer_start": True}, away=None, home=True)
     await r.observe(snap, at=r.sch(snap, "p1")["bedtime"] + 2 * H)
 
 

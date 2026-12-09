@@ -9,7 +9,7 @@ import type { PersonView, Snapshot, Suggestions } from "../types";
  *  observation if there is one, Autopilot's learning progress, and when tonight starts. Hides when there's nothing
  *  to say. Tapping it opens Sleep. */
 
-interface NightLite { date: string; has_data: boolean; in_progress: boolean; in_bed_min?: number; time_to_settle_min?: number | null; feedback: { temp?: string } | null }
+interface NightLite { date: string; has_data: boolean; in_progress: boolean; slept_away?: boolean; in_bed_min?: number; time_to_settle_min?: number | null; feedback: { temp?: string } | null }
 
 function dur(min: number): string {
   const h = Math.floor(min / 60), m = Math.round(min % 60);
@@ -61,7 +61,7 @@ export default function TodayCard({ me, snap }: { me: PersonView; snap: Snapshot
 
   const lines: { text: string; strong?: boolean }[] = [];
   if (night) {
-    const bits = [`Last night · ${dur(night.in_bed_min ?? 0)} in bed`];
+    const bits = [night.slept_away ? `Last night · Slept away · ${dur(night.in_bed_min ?? 0)}` : `Last night · ${dur(night.in_bed_min ?? 0)} in bed`];
     if (night.time_to_settle_min != null) bits.push(`settled in ${dur(night.time_to_settle_min)}`);
     const f = night.feedback?.temp && FELT[night.feedback.temp];
     if (f) bits.push(f);

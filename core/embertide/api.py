@@ -595,7 +595,7 @@ def build_router(app_state) -> APIRouter:
             s["ring"] = ring_night(c, p, *win, bed=s) if win else None
         except Exception:  # noqa: BLE001
             s["ring"] = None
-        if st and trust == "bed":
+        if st and trust == "bed" and not s.get("slept_away"):
             est = next((x for x in st if x["kind"] == "estimate"), None)
             if est:
                 s["stages"] = est                        # "trust the bed more": the bed's own estimate first

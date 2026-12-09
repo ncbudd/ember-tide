@@ -145,7 +145,7 @@ async def test_left_on_again_the_same_afternoon_is_not_asked_twice_in_the_same_w
 async def test_night_not_started_offers_start_now_once_and_ignores_quiet_hours(tmp_path):
     r, snap = await rig(tmp_path)
     sch = tonight(snap, r)
-    r.put(snap, "p1", state="waiting", settle={"offer_start": True}, away=None)
+    r.put(snap, "p1", state="waiting", settle={"offer_start": True}, away=None, home=True)
     t = sch["bedtime"] + 2 * H
     out = await r.observe(snap, at=t)
     assert [m.kind for m in out] == ["not_started"]
@@ -157,7 +157,7 @@ async def test_night_not_started_offers_start_now_once_and_ignores_quiet_hours(t
 async def test_night_not_started_not_in_the_last_hour_before_wake_or_when_away_or_started(tmp_path):
     r, snap = await rig(tmp_path)
     sch = tonight(snap, r)
-    r.put(snap, "p1", state="waiting", settle={"offer_start": True}, away=None)
+    r.put(snap, "p1", state="waiting", settle={"offer_start": True}, away=None, home=True)
     assert await r.observe(snap, at=sch["wake"] - 1800) == []                    # too close to waking
     r.put(snap, "p1", state="waiting", settle={"offer_start": True}, away={"since": 1})
     assert await r.observe(snap, at=sch["bedtime"] + H) == []                    # marked away
@@ -482,7 +482,7 @@ async def test_nothing_is_sent_about_a_guest_or_their_side(tmp_path, good_night)
     r, snap = await rig(tmp_path)
     sch = tonight(snap, r)
     g = {"name": "Visitor"}
-    r.put(snap, "p1", state="missed", guest=g, settle={"offer_start": True})
+    r.put(snap, "p1", state="missed", guest=g, settle={"offer_start": True}, home=True)
     r.pv(snap, "p1")["presence"]["stale"] = True
     r.c.unconfirmed_since = {}
     for t in (sch["precool"] + 60, sch["bedtime"] - 300, sch["bedtime"] + 2 * H, sch["end"] + 600):

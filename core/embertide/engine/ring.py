@@ -121,12 +121,12 @@ def ring_night(c, p, start: float, end: float, bed: dict | None = None) -> dict 
         lines.append({"key": "hrv_avg", "label": "Heart rate variability", "value": f"{vals['hrv_avg']:.0f} ms",
                       "note": typ("hrv_avg", vals["hrv_avg"], " ms") or "Higher usually means more rested.", "tone": None})
     if "resting_hr" in vals:
-        bed_low = bed.get("hr_low")
+        bed_low = None if bed.get("slept_away") else bed.get("hr_low")
         lines.append({"key": "resting_hr", "label": "Lowest heart rate", "value": f"{vals['resting_hr']:.0f} bpm",
                       "note": f"Bed: {bed_low} bpm" if bed_low else typ("resting_hr", vals["resting_hr"], " bpm"),
                       "tone": None, "bed": bed_low})
     if "night_breath" in vals:
-        bed_br = bed.get("br_avg")
+        bed_br = None if bed.get("slept_away") else bed.get("br_avg")
         lines.append({"key": "night_breath", "label": "Breathing", "value": f"{vals['night_breath']:.1f} /min",
                       "note": f"Bed: {bed_br} /min" if bed_br else "", "tone": None, "bed": bed_br})
     return {"device": device or "Ring", "values": vals, "typical": typical, "lines": lines,

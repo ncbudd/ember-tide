@@ -3,7 +3,7 @@ import { api } from "../api";
 import SleepStageBar, { STAGE_COLORS, STAGE_ORDER, stageLabel, stageTotal, type SleepStage, type StageTotals } from "./SleepStageBar";
 
 interface HNight {
-  date: string; label: string; in_progress: boolean; has_data: boolean; away?: boolean; in_bed_min?: number; time_to_settle_min?: number | null;
+  date: string; label: string; in_progress: boolean; has_data: boolean; away?: boolean; slept_away?: boolean; in_bed_min?: number; time_to_settle_min?: number | null;
   times_up?: number; feedback: { temp?: string } | null; reviewed?: boolean; applied?: number;
   stage_totals?: StageTotals | null; stage_totals_from?: string | null;
 }
@@ -21,7 +21,7 @@ export default function SleepHistory({ pid, onOpen }: { pid: string; onOpen: (da
   useEffect(() => { api.get<HNight[]>(`/api/people/${pid}/nights?count=30`).then(setNights).catch(() => setNights([])); }, [pid]);
   if (!nights) return <p className="mute">Loading…</p>;
   const done = nights.filter(n => !n.in_progress);
-  const week = done.slice(0, 7).filter(n => n.has_data && n.in_bed_min && !n.away);
+  const week = done.slice(0, 7).filter(n => n.has_data && n.in_bed_min && !n.away && !n.slept_away);
   const avg = week.length ? week.reduce((a, n) => a + (n.in_bed_min ?? 0), 0) / week.length : null;
   const stageNights = done.filter(n => !n.away).slice(0, 14).reverse();
   const maxStage = Math.max(1, ...stageNights.map(n => stageTotal(n.stage_totals)));
@@ -68,7 +68,7 @@ export default function SleepHistory({ pid, onOpen }: { pid: string; onOpen: (da
           <button key={n.date} className="shist-row" onClick={() => onOpen(n.date)} disabled={!has}>
             <span className="shist-d"><b>{d.getDate()}</b><span>{d.toLocaleDateString([], { weekday: "short" })}</span></span>
             <span className="shist-mid">
-              <span>{n.away ? "Away" : !has ? "Nothing recorded" : `${hm(n.in_bed_min)} in bed${n.time_to_settle_min != null ? ` · settled ${n.time_to_settle_min} min` : ""}${n.times_up ? ` · up ${n.times_up}×` : ""}`}</span>
+              <span>{n.away ? "Away" : !has ? "Nothing recorded" : n.slept_away ? `Slept away · ${hm(n.in_bed_min)}` : `${hm(n.in_bed_min)} in bed${n.time_to_settle_min != null ? ` · settled ${n.time_to_settle_min} min` : ""}${n.times_up ? ` · up ${n.times_up}×` : ""}`}</span>
               <span className="shist-tags">
                 {fl && <span className={`shist-tag ${fl[1]}`}>{fl[0]}</span>}
                 {n.reviewed && <span className="shist-tag">Reviewed</span>}

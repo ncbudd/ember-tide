@@ -17,6 +17,8 @@ from ..units import clock_style, fmt_clock
 
 ROW_S = 15.0
 LATE_S = 2 * 3600          # in bed this long after the usual bedtime: a late night
+PET_SPAN_SLACK_S = 60.0    # slack around confirmed pet / held away-pet spans when clearing history rows
+START_KINDS = ("rhythm_started", "rhythm_restarted", "tonight_start_now")
 
 
 def night_window(person: Person, d: date, tz: ZoneInfo, now: float) -> tuple[float, float] | None:
@@ -176,6 +178,60 @@ def household_pets(store: Store) -> list[dict]:
     return list((store.get("household") or {}).get("pets") or [])
 
 
+def _pet_spans(store: Store, person: Person, start: float, end: float) -> list[tuple[float, float]]:
+    """Spans confirmed as a pet (answered 'yes' to a pet question, or held on an away side) overlapping [start, end],
+    each widened by PET_SPAN_SLACK_S so edge rows around the episode boundaries are cleared too (2026-12-08)."""
+    from . import away, petq
+    out: list[tuple[float, float]] = []
+    for q in petq.questions(store):
+        if q.get("person") != person.id or q.get("zone") != person.zone or q.get("answer") != "yes":
+            continue
+        for s in q.get("spans") or []:
+            a, b = s.get("start"), s.get("end")
+            if a is not None and b is not None and b + PET_SPAN_SLACK_S >= start and a - PET_SPAN_SLACK_S <= end:
+                out.append((float(a) - PET_SPAN_SLACK_S, float(b) + PET_SPAN_SLACK_S))
+    for s in store.get(away._spans_key(person.id)) or []:
+        if not isinstance(s, dict) or (s.get("zone") and s.get("zone") != person.zone):
+            continue
+        a, b = s.get("start"), s.get("end")
+        if a is not None and b is not None and b + PET_SPAN_SLACK_S >= start and a - PET_SPAN_SLACK_S <= end:
+            out.append((float(a) - PET_SPAN_SLACK_S, float(b) + PET_SPAN_SLACK_S))
+    return out
+
+
+def mask_pet_rows(store: Store, person: Person, rows: list[dict], start: float, end: float) -> list[dict]:
+    """Treat history rows inside confirmed pet / held away-pet spans as empty with no HR/BR."""
+    spans = _pet_spans(store, person, start, end)
+    if not spans:
+        return rows
+    return [{**r, "occupied": 0, "hr": None, "br": None}
+            if any(a <= r["ts"] <= b for a, b in spans) else r
+            for r in rows]
+
+
+def _wearable_sleep(store: Store, person: Person, start: float, end: float) -> tuple[dict | None, dict | None]:
+    """The wearable's stage timeline and/or sleep period for this night window."""
+    from . import compare, sleeps
+    wear = compare.wearable_night(store, person, start - 2 * 3600, end + 2 * 3600)
+    nights = [x for x in sleeps.all_for(store, person.id)
+              if x.get("kind") == "night" and x.get("start") is not None and x.get("end") is not None
+              and x["start"] < end and x["end"] > start]
+    rec = max(nights, key=lambda x: x["end"] - x["start"]) if nights else None
+    return wear, rec
+
+
+def _wear_version(store: Store, person: Person, start: float, end: float) -> tuple:
+    """Cheap fingerprint of wearable sleep/stages/HR for a night so late imports invalidate cached summaries."""
+    wear, rec = _wearable_sleep(store, person, start, end)
+    if wear is None and rec is None:
+        return ()
+    return (
+        (wear["source"], wear["start"], wear["end"], len(wear["segments"])) if wear else None,
+        (rec.get("id"), rec.get("start"), rec.get("end"), rec.get("asleep_min"),
+         rec.get("hr_avg"), rec.get("hr_low"), rec.get("breath")) if rec else None,
+    )
+
+
 _CACHE: dict[tuple, dict] = {}
 
 
@@ -215,7 +271,8 @@ def _summarize_cached(store: Store, person: Person, d: date, tz: ZoneInfo, now: 
                json.dumps(store.get(f"feedback:{person.id}:{d.isoformat()}"), sort_keys=True),
                store.window_version(person.zone, person.id, start, end),
                json.dumps(household_pets(store), sort_keys=True), getattr(person.settings, "up_after_min", None),
-               clock_style(person.settings), tuple(person.settings.work_days), in_bed_min)
+               clock_style(person.settings), tuple(person.settings.work_days), in_bed_min,
+               tuple(_pet_spans(store, person, start, end)), _wear_version(store, person, start, end))
         hit = _CACHE.get(key)
         if hit is not None:
             return copy.deepcopy(hit)
@@ -244,8 +301,63 @@ def _ended_early(events: list[dict]) -> bool:
     return started is None or done > started
 
 
+def _slept_away_summary(store: Store, person: Person, base: dict, events: list[dict], tz: ZoneInfo, end: float,
+                        rh, pets: list[dict], wear: dict | None, rec: dict | None, series: bool) -> dict:
+    """Side never started and no occupied bed rows remain, but a wearable recorded sleep (2026-12-08): return a
+    wearable-only night marked slept_away=True, with bed_times=None and no bed claims."""
+    from . import compare, stages
+    w_start = float(wear["start"] if wear else rec["start"])
+    w_end = float(wear["end"] if wear else rec["end"])
+    if wear:
+        w_asleep = float(wear["asleep_at"])
+        w_woke = float(wear["woke_at"])
+        tot = stages.totals(wear["segments"])
+        settled_min = sum(tot.get(k) or 0 for k in ("light", "deep", "rem"))
+        times_up = int(wear["wake_ups"])
+        up_s = sum(g["end"] - g["start"] for g in wear["segments"]
+                   if g["stage"] == "awake" and w_asleep < g["start"] and g["end"] < w_woke
+                   and g["end"] - g["start"] >= compare.WAKE_UP_S)
+        up_minutes = round(up_s / 60)
+    else:
+        lat = rec.get("latency_min") if rec else None
+        w_asleep = w_start + float(lat) * 60 if lat is not None else w_start
+        w_woke = w_end
+        if rec and rec.get("asleep_min") is not None:
+            settled_min = round(rec["asleep_min"])
+        elif rec:
+            settled_min = round(sum(rec.get(f"{k}_min") or 0 for k in ("light", "deep", "rem")))
+        else:
+            settled_min = 0
+        times_up, up_minutes = 0, 0
+    whr = [v for src in store.sample_sources(f"wear:{person.id}:hr:") for _, v in store.samples(src, w_start, w_end)]
+    wbr = [v for src in store.sample_sources(f"wear:{person.id}:resp_rate:") for _, v in store.samples(src, w_start, w_end)]
+    hr_avg = round(sum(whr) / len(whr)) if whr else (round(rec["hr_avg"]) if rec and rec.get("hr_avg") is not None else None)
+    hr_low = round(min(whr)) if whr else (round(rec["hr_low"]) if rec and rec.get("hr_low") is not None else None)
+    br_avg = round(sum(wbr) / len(wbr), 1) if wbr else (round(rec["breath"], 1) if rec and rec.get("breath") is not None else None)
+    moments = _moments(events, tz, {ph.id: ph.name for ph in rh.phases} if rh else None, zone=person.zone, pets=pets,
+                       until=end, clock=clock_style(person.settings))
+    out = {
+        **base, "has_data": True, "slept_away": True, "bed_times": None, "times_from": "watch",
+        "in_bed_at": w_start, "out_at": w_end, "woke_at": w_woke,
+        "in_bed_min": max(0, round((w_end - w_start) / 60)),
+        "earlier_in_bed": None, "late_by_min": None,
+        "settled_min": settled_min, "fell_asleep_est": w_asleep,
+        "time_to_settle_min": max(0, round((w_asleep - w_start) / 60)),
+        "active_min": None, "outage_min": None,
+        "awake_moving_min": None, "awake_moving_share": None,
+        "times_up": times_up, "up_minutes": up_minutes,
+        "hr_avg": hr_avg, "hr_low": hr_low, "br_avg": br_avg,
+        "tracking_c": None, "coolest_c": None, "warmest_c": None,
+        "hot_flashes": 0, "cold_flashes": 0, "adjustments": 0,
+        "moments": moments,
+    }
+    if series:
+        out["series"] = []
+    return out
+
+
 def _summarize(store: Store, person: Person, d: date, tz: ZoneInfo, now: float, series: bool, start: float, end: float) -> dict | None:
-    rows = store.history(person.zone, start, end, person=person.id)
+    rows = mask_pet_rows(store, person, store.history(person.zone, start, end, person=person.id), start, end)
     # the person's own events, plus pets seen on their side (stored without a person)
     allev = store.events_between(start - 3 * 3600, end, person=person.id)
     events = [e for e in allev if e["ts"] >= start and (e.get("person") == person.id
@@ -264,11 +376,19 @@ def _summarize(store: Store, person: Person, d: date, tz: ZoneInfo, now: float, 
             "in_progress": (now < full_end and not _ended_early(events)) or _lying_in(events), "feedback": fb,
             # the night before a work day or a day off, by this person's own work days (someone may work weekends)
             "before": "work" if (d.weekday() + 1) % 7 in person.settings.work_days else "off"}
-    if not rows:
-        return {**base, "has_data": False, "moments": _moments(events, tz, zone=person.zone, pets=pets, until=end,
-                                                                   clock=clock_style(person.settings))}
-
     occ = [r for r in rows if r["occupied"] == 1]
+    side_started = any(e["kind"] in START_KINDS and e.get("person") == person.id for e in events)
+    # the bed was reporting this side as empty (not an outage: rows with a known occupancy for most of the window)
+    known = [r for r in rows if r.get("occupied") is not None]
+    bed_saw_empty = bool(rows) and len(known) >= 0.5 * len(rows)
+    if not occ and not side_started and bed_saw_empty:
+        wear, rec = _wearable_sleep(store, person, start, end)
+        if wear or rec:
+            return _slept_away_summary(store, person, base, events, tz, end, rh, pets, wear, rec, series)
+    if not rows:
+        return {**base, "has_data": False, "slept_away": False,
+                "moments": _moments(events, tz, zone=person.zone, pets=pets, until=end,
+                                    clock=clock_style(person.settings))}
     # each row stands for the time until the next row (capped), so sparse or dense sampling both add up right
     dur = {}
     for i, r in enumerate(rows):
@@ -412,7 +532,7 @@ def _summarize(store: Store, person: Person, d: date, tz: ZoneInfo, now: float, 
         moments.append({"kind": "active", "ts": a, "end": b, "minutes": max(1, round((b - a) / 60)), "text": ACTIVE_TEXT})
     moments.sort(key=lambda m: (m["ts"], 1 if m["kind"] == "sleep" else 0))
     out = {
-        **base, "has_data": True,
+        **base, "has_data": True, "slept_away": False,
         "in_bed_at": first_in, "out_at": last_out, "in_bed_min": round(in_bed_s / 60),
         "earlier_in_bed": earlier,                # {"at", "minutes"}: in bed earlier, before the night started again
         # got in 2 h or more after the usual bedtime: an unusual night (Autopilot doesn't learn your normal from it)

@@ -77,12 +77,17 @@ class PresenceFilter:
     pet_sides: set = field(default_factory=set)
     away_sides: set = field(default_factory=set)
     radar: dict = field(default_factory=dict)
-    # crosstalk on an away side: its heart rate tracks the other pad's (within XT_BPM for most of XT_WINDOW_S)
+    # crosstalk on an away side: its heart rate tracks the other pad's (within XT_BPM for most of XT_WINDOW_S).
+    # Also used for a non-away side whose own radar has been empty continuously for RADAR_EMPTY_S (2026-12-08).
     XT_BPM = 5
     XT_WINDOW_S = 600.0
     XT_MIN_PAIRS = 12
     XT_SHARE = 0.7
+    RADAR_EMPTY_S = 300.0
     _xt: deque = field(default_factory=deque)
+    _radar_empty_since: dict[str, float] = field(default_factory=dict)
+    _pair_xt: str = "unknown"
+    _radar_xt_side: str | None = None
 
     def _vetoed(self, name: str) -> bool:
         other = "right" if name == "left" else "left"
@@ -95,20 +100,28 @@ class PresenceFilter:
     xt: str = "unknown"
     XT_LEAVE = 0.4
 
-    def _tracks(self) -> None:
+    def _tracks_state(self, cur: str, *, lean_half: bool) -> str:
         xs = list(self._xt)
         if len(xs) < self.XT_MIN_PAIRS:
-            self.xt = "unknown"
-            return
+            return "unknown"
         share = sum(1 for _, a, b in xs if abs(a - b) <= self.XT_BPM) / len(xs)
         if share >= self.XT_SHARE:
-            self.xt = "tracks"
-        elif share < self.XT_LEAVE:
-            self.xt = "apart"
-        elif self.xt == "unknown":
-            self.xt = "apart" if share < 0.5 else "tracks"      # in between: keeps what it was; a first verdict leans on the half
+            return "tracks"
+        if share < self.XT_LEAVE:
+            return "apart"
+        if lean_half and cur == "unknown":
+            return "apart" if share < 0.5 else "tracks"      # in between: keeps what it was; a first verdict leans on the half
+        return cur
+
+    def _tracks(self) -> None:
+        self.xt = self._tracks_state(self.xt, lean_half=True)
 
     def _crosstalk(self, ts: float) -> None:
+        for name in ("left", "right"):
+            if self.radar.get(name) is False:
+                self._radar_empty_since.setdefault(name, ts)
+            else:
+                self._radar_empty_since.pop(name, None)
         l, r = self.sides.get("left"), self.sides.get("right")
         if not l or not r:
             return
@@ -116,14 +129,42 @@ class PresenceFilter:
             self._xt.append((ts, l.hr, r.hr))
         while self._xt and ts - self._xt[0][0] > self.XT_WINDOW_S:
             self._xt.popleft()
-        if len(self.away_sides) != 1:
+        self._pair_xt = self._tracks_state(self._pair_xt, lean_half=False)
+        if len(self.away_sides) == 1:
+            away = next(iter(self.away_sides))
+            other = "right" if away == "left" else "left"
+            self._tracks()
+            if (self.sides[away].raw_occupied and self.sides[other].raw_occupied
+                    and self.radar.get(away) is False and self.radar.get(other) is not False and self.xt == "tracks"):
+                self.sides[away].echo = True        # the present person's own heartbeat on the empty side, not a pet
+        else:
             self.xt = "unknown"
-            return
-        away = next(iter(self.away_sides))
-        other = "right" if away == "left" else "left"
-        self._tracks()
-        if self.sides[away].raw_occupied and self.sides[other].raw_occupied and self.radar.get(away) is False and self.radar.get(other) is not False and self.xt == "tracks":
-            self.sides[away].echo = True        # the present person's own heartbeat on the empty side, not a pet
+        # 2026-12-08: partner was away but not marked away; both pads lit the same minute with tracking HR while her
+        # radar zone stayed empty all night. With sustained empty radar on one side and tracking HR, mark it echo
+        # independently of away_sides (never when the side is a suspected pet).
+        hit: str | None = None
+        if l.raw_occupied and r.raw_occupied and self._pair_xt == "tracks":
+            for side, other in (("left", "right"), ("right", "left")):
+                # never against a side whose night is already running (prefer): a radar dropout under a real sleeper
+                # whose heart rate happens to match the partner's must not turn their side off. This only keeps a
+                # night from being credited or started by someone else's heartbeat
+                if side in self.away_sides or side in self.pet_sides or side in self.prefer or self._vetoed(side):
+                    continue
+                empty_since = self._radar_empty_since.get(side)
+                if (empty_since is not None and ts - empty_since >= self.RADAR_EMPTY_S
+                        and self.radar.get(other) is not False):
+                    self.sides[side].echo = True
+                    hit = side
+                    break
+        # when it stops holding (the radar sees someone again, or the rates drift apart), drop the echo it set at once,
+        # even on a few seconds of identical readings, unless the near-copy or identical-copy rules hold it themselves
+        prev = self._radar_xt_side
+        if prev is not None and prev != hit:
+            sd = self.sides.get(prev)
+            if (sd is not None and sd.echo and self._follower != prev
+                    and not (self._same_since is not None and ts - self._same_since >= self.echo_s)):
+                sd.echo = False
+        self._radar_xt_side = hit
 
     def partner_near(self, away: str) -> bool:
         """Someone is on the other side (its pad, or its radar, says so) and this side's own radar sees nobody. Without
@@ -303,6 +344,7 @@ class PresenceFilter:
                     self._follower = cand
 
     ECHO_ONSET_S = 120
+    ECHO_TIE_S = 5.0
     ONSET_HOLD_S = 600
 
     def _onset_hold(self, ts: float, l: SideState, r: SideState, ps: list) -> None:
@@ -313,7 +355,7 @@ class PresenceFilter:
         on = self.__dict__.get("_on_since", {})
         for cand, other, sd in (("left", "right", l), ("right", "left", r)):
             a, b = on.get(cand), on.get(other)
-            if a is None or b is None or not (0 < a - b <= self.ECHO_ONSET_S) or ts - a >= self.ONSET_HOLD_S:
+            if a is None or b is None or not self.echo_onset_ok(cand) or ts - a >= self.ONSET_HOLD_S:
                 continue
             recent = [x for x in ps if ts - x[0] <= 180]
             if len(recent) >= 12:
@@ -327,7 +369,16 @@ class PresenceFilter:
         on = self.__dict__.get("_on_since", {})
         other = "right" if cand == "left" else "left"
         a, b = on.get(cand), on.get(other)
-        return a is not None and b is not None and 0 < a - b <= self.ECHO_ONSET_S
+        if a is None or b is None:
+            return False
+        if abs(a - b) <= self.ECHO_TIE_S and cand not in self.prefer:
+            # (never for a side whose night is already running: after a restart or bed reboot both pads come on together)
+            # 2026-12-08: both pads lit at the same moment; an empty radar zone on one side breaks the tie
+            if self.radar.get(cand) is False and self.radar.get(other) is not False:
+                return True
+            if self.radar.get(other) is False and self.radar.get(cand) is not False:
+                return False
+        return 0 < a - b <= self.ECHO_ONSET_S
 
     def _apply_follower(self) -> None:
         if self._follower is None:

@@ -44,10 +44,40 @@ def is_away(store, pid: str, now: float | None = None) -> bool:
     return get(store, pid, now) is not None
 
 
+def _backdate_since(controller, pid: str, now: float) -> float:
+    """A morning away tap (00:00–12:00 local) when their side never started last night means they were already away
+    for that night (2026-12-08: partner away all night, tapped away at 06:04). Backdate `since` to the start of
+    yesterday's night span (18:00) so hide_away_night() hides it, without crossing their previous away_log end."""
+    tz = getattr(getattr(controller, "clock", None), "tz", None)
+    if tz is None:
+        return now
+    from datetime import datetime, timedelta
+    dt = datetime.fromtimestamp(now, tz)
+    if not (0 <= dt.hour < 12):
+        return now
+    span_start, _ = _night_span((dt - timedelta(days=1)).date(), tz)
+    eng = (getattr(controller, "engines", None) or {}).get(pid)
+    if eng is not None and eng.s.started:
+        return now
+    evs = controller.store.events_between(span_start, now, person=pid)
+    if any(e.get("person") == pid and e.get("kind") == "rhythm_started" for e in evs):
+        return now
+    since = span_start
+    log = controller.store.get(f"away_log:{pid}") or []
+    prev_end = max((float(x[1]) for x in log if isinstance(x, (list, tuple)) and len(x) == 2), default=None)
+    if prev_end is not None:
+        since = max(since, prev_end)
+    return min(since, now)
+
+
 def start(controller, pid: str, now: float, by: str | None = None, until: float | None = None) -> dict:
-    rec = {"since": now, "by": by or pid, "until": until}
+    since = _backdate_since(controller, pid, now)
+    rec = {"since": since, "by": by or pid, "until": until}
     controller.store.put(_key(pid), rec)
-    controller.store.event(now, "away_started", pid, by or "app", until=until)
+    controller.store.event(now, "away_started", pid, by or "app", until=until,
+                           **({"since": since} if since != now else {}))
+    if since != now:
+        _forget_learning(controller, pid)
     return rec
 
 

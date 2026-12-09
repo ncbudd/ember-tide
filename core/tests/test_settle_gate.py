@@ -94,6 +94,7 @@ async def test_lying_there_long_with_the_radar_refusing_offers_to_start_once(tmp
     nt = n.c.notifier = Notifier(n.c, None)
     seen = radar(n, monkeypatch)
     seen["left"], seen["right"] = 0, 0
+    n.c.home["p1"] = True                              # the offer needs their phone (or the switch) saying home (2026-12-08)
     n.present("left", True)
     await n.step(70)                                   # 35 min: not yet
     assert not _offers(n) and not n.e(n.p1).s.started
@@ -128,6 +129,7 @@ async def test_a_bedtime_after_midnight_still_gets_the_offer(tmp_path, monkeypat
     n.c.notifier = Notifier(n.c, None)
     seen = radar(n, monkeypatch)
     seen["left"], seen["right"] = 0, 0
+    n.c.home["p1"] = True                              # the offer needs their phone (or the switch) saying home (2026-12-08)
     n.present("left", True)
     await n.step(100)
     assert len(_offers(n)) == 1 and not n.e(n.p1).s.started
@@ -203,3 +205,16 @@ async def test_a_partner_up_for_a_moment_isnt_in_bed(tmp_path, monkeypatch):
     n.present("right", True)
     await n.step(20)
     assert n.e(n.p2).s.started
+
+
+async def test_no_offer_without_anything_saying_they_are_home(tmp_path, monkeypatch):
+    """2026-12-08: the partner was away (not marked away), her phone reports no location, her radar zone saw nobody:
+    the bed still notices the long lie-down, but no "Your side hasn't started" push goes out."""
+    from embertide.notify import Notifier
+    n = Night(tmp_path, "2026-11-05T23:00", echo=False)
+    n.c.notifier = Notifier(n.c, None)
+    seen = radar(n, monkeypatch)
+    seen["left"], seen["right"] = 0, 0
+    n.present("left", True)
+    await n.step(100)
+    assert not _offers(n) and (n.c.snapshot()["people"][0]["night"]["settle"] or {}).get("offer_start")

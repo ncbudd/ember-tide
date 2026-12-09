@@ -129,7 +129,8 @@ def parse_orion_hypnogram(hyp) -> list[dict]:
 
 def collect(store, person, start: float, end: float) -> list[dict]:
     """All imported timelines and provider summaries for a night, then the bed estimate."""
-    rows = store.history(person.zone, start, end, person=person.id)
+    from .summary import mask_pet_rows
+    rows = mask_pet_rows(store, person, store.history(person.zone, start, end, person=person.id), start, end)
     out = []
     for src, d in store.get_stages(person.id, start, end).items():
         kind = "orion" if src == "orion" else "wearable"
