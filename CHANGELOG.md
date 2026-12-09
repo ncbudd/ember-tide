@@ -5,6 +5,20 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.39
+
+A fix for nights when one of you is away. Update the server and the phone app (Settings → App version).
+
+- **An empty side stays empty.** When one person got into bed, the other side's pad could pick up their movement and
+  show the absent person "in bed" too. If the bed radar shows that side empty for 5 minutes while the other side is
+  occupied, the side is now treated as an echo, whether or not the absent person was marked away. A side whose night
+  is running is never changed this way.
+- **Marking yourself away in the morning covers the night.** Tapping "away" before noon, when your side never started,
+  now counts from the start of last night instead of from the tap.
+- **Away nights read as away.** A night with no one on your side shows "Slept away", with your watch's sleep times when
+  it has them, instead of a bed summary. Time a pet spent on your side (answered as the pet) no longer counts as you.
+  The "bed not started" reminder needs something to say you are home, and never fires for an echo.
+
 ## 0.1.38
 
 A fix for getting into bed after a pet. Update the server; the phone app is unchanged.
