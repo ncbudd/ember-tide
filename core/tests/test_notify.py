@@ -557,3 +557,66 @@ async def test_ntfy_sh_without_token_omits_actions_and_keeps_them_otherwise(tmp_
     assert fake.calls[-1]["auth"] is None
     assert [a["label"] for a in p_self["actions"]] == ["Wait an hour", "Off tonight", "Start anyway"]
     assert p_self["message"] == "Pre-cooling is due."
+
+
+async def test_not_started_requires_home_evidence_and_non_echo(tmp_path):
+    """2026-12-08: partner away with no phone location and empty radar got a 00:21 'Your side hasn't started' push.
+    Never send not_started when home is False, home is None, or the side is marked echo; send when home is True."""
+    from notify_rig import Rig
+
+    # 1. home False -> suppressed
+    rig = Rig(tmp_path / "false", "2026-12-09T00:21")
+    rig.phone("p1")
+    snap = await rig.prime()
+    rig.put(snap, "p1", state="waiting", home=None, context={"home": False}, settle={"gate": False, "offer_start": True})
+    assert not [m for m in await rig.observe(snap) if m.kind == "not_started"]
+    assert not rig.sent("not_started", "p1")
+
+    # 2. home None (no location) -> suppressed
+    rig2 = Rig(tmp_path / "none", "2026-12-09T00:21")
+    rig2.phone("p1")
+    snap2 = await rig2.prime()
+    rig2.put(snap2, "p1", state="waiting", home=None, context={"home": None}, settle={"gate": False, "offer_start": True})
+    assert not [m for m in await rig2.observe(snap2) if m.kind == "not_started"]
+    assert not rig2.sent("not_started", "p1")
+
+    # 3. side marked echo (even with home True) -> suppressed
+    rig3 = Rig(tmp_path / "echo", "2026-12-09T00:21")
+    rig3.phone("p1")
+    snap3 = await rig3.prime()
+    pv3 = rig3.put(snap3, "p1", state="waiting", home=True, context={"home": True}, settle={"gate": False, "offer_start": True})
+    pv3["presence"]["echo"] = True
+    assert not [m for m in await rig3.observe(snap3) if m.kind == "not_started"]
+    assert not rig3.sent("not_started", "p1")
+
+    # 4. phone says home True and not echo -> goes out as today
+    rig4 = Rig(tmp_path / "home", "2026-12-09T00:21")
+    rig4.phone("p1")
+    snap4 = await rig4.prime()
+    rig4.put(snap4, "p1", state="waiting", home=None, context={"home": True}, settle={"gate": False, "offer_start": True})
+    out = [m for m in await rig4.observe(snap4) if m.kind == "not_started"]
+    assert len(out) == 1 and len(rig4.sent("not_started", "p1")) == 1
+
+
+async def test_start_gate_offer_start_not_on_an_echo_side(tmp_path):
+    """Controller._start_gate notices the long lie-down whatever the phone says (notify.py decides whether to send),
+    but never on a side marked as the partner's echo (2026-12-08)."""
+    n = Night(tmp_path, "2026-12-09T00:21")
+    now = n.clock.now_ts()
+    p, e = n.p1, n.e(n.p1)
+    since = now - n.c.OFFER_START_S - 60
+    e.s.presence_since = since
+    n.c.__dict__["_eps"] = {p.zone: {"since": since, "pet_ticks": 0}}
+    n.c.__dict__["_settle_hist"] = {p.zone: [(now - 600 + i * 30, 0.0, 1.0) for i in range(21)]}
+
+    # side marked echo -> no offer_start
+    n.c.presence.sides[p.zone].echo = True
+    assert n.c._start_gate(p, e, now) is False
+    assert not n.c._settle_info[p.id].get("offer_start")
+
+    # not echo -> offer_start set, even with no location (the push itself is gated in notify.py)
+    n.c.presence.sides[p.zone].echo = False
+    n.c.context[p.id] = {"home": None}
+    assert n.c._start_gate(p, e, now) is False
+    assert n.c._settle_info[p.id].get("offer_start") is True
+

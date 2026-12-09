@@ -263,6 +263,14 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
   3 min beats the watch, phone and range guesses (`_phone_down_now`; scale, fast heart and answers still count); the
   wait for the watch ends when it has sent no heart rate for 6 min (WATCH_SILENT_S). Tests: test_sim_night_dog_identity.py. Pet questions (kv pet_questions, one open per person, grouped per
   night) on Tonight, Sleep and Studio Nights; Yes teaches the signature, "No, it was me" widens kv person_range:<pid>.
+  Someone away but not marked away (2026-12-08, test_radar_crosstalk.py): a side whose radar zone has seen nobody for
+  5 min (RADAR_EMPTY_S) while its pad's heart rate tracks the other side's is the partner's echo, for people at home too,
+  never on a side whose night is running (`prefer`) or a pet side; pads that light within 5 s of each other let the
+  radar pick the copy (ECHO_TIE_S). "Yes, the pet" answers and held away spans are masked out of the night summary
+  (summary.mask_pet_rows); a night whose side never started and has no bed rows left, but a ring/watch sleep, is
+  `slept_away` (wearable times only, no bed claims, no morning card, not learned). An away tap before noon with the side
+  never started backdates `since` to 18:00 the evening before (away._backdate_since). The "Your side hasn't started"
+  push needs their phone (or the home switch) saying home.
 - Corrections: kv night_fix:<pid>:<date> laid over summaries (raw kept in `raw`), win for Autopilot learning; per-person
   in-bed offset kv inbed_offsets:<pid>. Comparison: GET /api/people/{pid}/compare (also in /night). Tuning:
   PersonSettings.in_bed_after_min / up_after_min (None = recommended 3 / 3).

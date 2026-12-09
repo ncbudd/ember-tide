@@ -226,8 +226,14 @@ def _clock(ts: float | None, tz, style: str = "24") -> str | None:
 
 def chosen_times(bed: dict, wear: dict | None, fix: dict | None, trust: str, off: dict) -> dict:
     """Which time to use for each of got-into-bed / fell asleep / woke / got up, and where it came from."""
-    bed_vals = {"in_bed_at": bed.get("in_bed_at"), "asleep_at": bed.get("fell_asleep_est"), "woke_at": None, "out_at": bed.get("out_at")}
-    wear_vals = {"in_bed_at": wear["start"], "asleep_at": wear["asleep_at"], "woke_at": wear["woke_at"], "out_at": wear["end"]} if wear else {}
+    slept_away = bool(bed.get("slept_away"))
+    bed_vals = {} if slept_away else {"in_bed_at": bed.get("in_bed_at"), "asleep_at": bed.get("fell_asleep_est"), "woke_at": None, "out_at": bed.get("out_at")}
+    if wear:
+        wear_vals = {"in_bed_at": wear["start"], "asleep_at": wear["asleep_at"], "woke_at": wear["woke_at"], "out_at": wear["end"]}
+    elif slept_away:
+        wear_vals = {"in_bed_at": bed.get("in_bed_at"), "asleep_at": bed.get("fell_asleep_est"), "woke_at": bed.get("woke_at"), "out_at": bed.get("out_at")}
+    else:
+        wear_vals = {}
     out = {}
     for k in TIME_KEYS:
         if fix and fix.get(k) is not None:
@@ -265,6 +271,15 @@ def lean_on(summary: dict, cmp: dict | None, stages: dict | None, now: float) ->
     """The night's story follows the person's "Which to trust more" setting: when chosen_times() took a time from the
     watch (or both), the summary shows that time, works out the time in bed and to drift off from it, and counts
     "asleep" from the watch's stages. The bed's own values stay in summary["bed_times"]. Trusting the bed: unchanged."""
+    if summary.get("slept_away"):
+        summary["bed_times"] = None
+        if stages and stages.get("kind") == "wearable":
+            tot = stages.get("totals") or {}
+            asleep = sum(tot.get(k) or 0 for k in ("light", "deep", "rem"))
+            if asleep:
+                summary["settled_min"] = asleep
+        summary["times_from"] = "watch"
+        return summary
     if not cmp or not cmp.get("available") or not cmp.get("has_wearable") or cmp.get("trust") == "bed":
         return summary
     t = cmp.get("times") or {}
@@ -317,8 +332,8 @@ def _times_context(store, p, dd: date, tz, now: float) -> dict | None:
     trust = getattr(p.settings.autopilot, "trust_more", "wearable")
     off = offset(store, p.id)
     times = chosen_times(bed, wear, fix, trust, off)
-    rows = store.history(p.zone, start, end, person=p.id)
-    away_first = asleep_away_first(rows, wear, bed)
+    rows = _summary.mask_pet_rows(store, p, store.history(p.zone, start, end, person=p.id), start, end)
+    away_first = None if bed.get("slept_away") else asleep_away_first(rows, wear, bed)
     if away_first and not (fix or {}).get("in_bed_at"):
         times["in_bed_at"] = {"ts": bed["in_bed_at"], "source": "bed"}     # in bed is when the BED saw them
     return {"win": win, "bed": bed, "wear": wear, "fix": fix, "trust": trust, "off": off,
@@ -336,7 +351,7 @@ def lean_summary(store, p, s: dict, tz, now: float) -> dict:
     cmp = {"available": True, "has_wearable": bool(ctx["wear"]), "trust": ctx["trust"], "times": ctx["times"]}
     st = collect(store, p, *ctx["win"])
     stages = next((x for x in st if x.get("kind") != "summary"), None)
-    if ctx["trust"] == "bed":
+    if ctx["trust"] == "bed" and not s.get("slept_away"):
         stages = next((x for x in st if x.get("kind") == "estimate"), stages)
     return lean_on(s, cmp, stages, now)
 
@@ -360,9 +375,10 @@ def compare_night(controller, p, d: str) -> dict:
     start, end = ctx["win"]
     bed, wear, fix, trust, off = ctx["bed"], ctx["wear"], ctx["fix"], ctx["trust"], ctx["off"]
     rows, away_first = ctx["rows"], ctx["away_first"]
-    out = {"date": d, "available": True, "trust": trust, "has_wearable": bool(wear), "corrected": bool(fix),
-           "fix": fix, "offset": off}
-    est = estimate(rows)
+    slept_away = bool(bed.get("slept_away"))
+    out = {"date": d, "available": True, "trust": trust, "has_wearable": bool(wear) or slept_away, "corrected": bool(fix),
+           "fix": fix, "offset": off, "slept_away": slept_away}
+    est = [] if slept_away else estimate(rows)
     lines, disagree = [], []
 
     def pair(label_w, label_b, tw, tb, what):
@@ -378,10 +394,29 @@ def compare_night(controller, p, d: str) -> dict:
 
     from .wearables import device_kind, night_devices
     out["devices"] = night_devices(controller, p, start, end)          # which watch or ring this night's readings came from
-    kind = device_kind(f"{wear['source']} {wear['label']}") if wear else "watch"
-    wear_name = {"ring": "Ring", "band": "Band"}.get(kind, "Watch")
-    out["wearable_name"] = wear_name if wear else None
     if wear:
+        kind = device_kind(f"{wear['source']} {wear['label']}")
+    elif out["devices"]:
+        kind = out["devices"][0]["kind"]
+    else:
+        kind = "watch"
+    wear_name = {"ring": "Ring", "band": "Band"}.get(kind, "Watch")
+    out["wearable_name"] = wear_name if (wear or slept_away) else None
+    if wear and slept_away:
+        # side never ran and no occupied bed rows remain (2026-12-08): wearable-only lines, never a "Bed:" part
+        if wear["start"] and wear["asleep_at"] and wear["asleep_at"] - wear["start"] > 60:
+            lines.append(f"{wear_name}: bedtime {_clock(wear['start'], tz, ck)}")
+        if wear["asleep_at"]:
+            lines.append(f"{wear_name}: asleep {_clock(wear['asleep_at'], tz, ck)}")
+        if wear["woke_at"] and wear["end"] and wear["end"] - wear["woke_at"] > 60:
+            lines.append(f"{wear_name}: awake {_clock(wear['woke_at'], tz, ck)}")
+            lines.append(f"{wear_name}: up {_clock(wear['end'], tz, ck)}")
+        elif wear["woke_at"]:
+            lines.append(f"{wear_name}: awake {_clock(wear['woke_at'], tz, ck)}")
+        if wear["wake_ups"]:
+            times_w = "once" if wear["wake_ups"] == 1 else f"{wear['wake_ups']} times"
+            lines.append(f"In the night · {wear_name}: woke {times_w}")
+    elif wear:
         if away_first:
             lines.append(f"{wear_name}: asleep away from the bed {_clock(away_first[0], tz, ck)}–{_clock(away_first[1], tz, ck)}, "
                          f"then in bed")
@@ -415,7 +450,10 @@ def compare_night(controller, p, d: str) -> dict:
             if abs(out["hr"]["bed_minus_watch"]) >= 5:
                 disagree.append(f"Heart rate: the bed reads {abs(out['hr']['bed_minus_watch']):.0f} bpm "
                                 f"{'higher' if out['hr']['bed_minus_watch'] > 0 else 'lower'} than the {wear_name.lower()}")
-    if not wear:
+    elif slept_away:
+        if bed.get("in_bed_at") and bed.get("out_at"):
+            lines.append(f"{wear_name}: slept away {_clock(bed['in_bed_at'], tz, ck)}–{_clock(bed['out_at'], tz, ck)}")
+    if not wear and not slept_away:
         # no sleep tracking from a watch or ring, but live heart rate from the watch (Wear OS relay): still compare it
         whr = controller.autopilot.wear_hr(p, start, end, level=False)
         bhr = [(r["ts"], r["hr"]) for r in rows if r.get("hr") and r.get("occupied") == 1]
@@ -443,25 +481,30 @@ def compare_night(controller, p, d: str) -> dict:
     src_label = {"watch": f"your {(wear_name or 'watch').lower()}", "bed": "the bed", "both": "both", "you": "your correction",
                  "bed, adjusted": "the bed (allowing for its usual lag)"}
     using = []
-    if wear and trust != "bed":
-        using.append(f"Using your {wear_name.lower()} for stages")
-    elif est:
-        using.append("Using the bed for stages")
-    t_in, t_out = out["times"].get("in_bed_at"), out["times"].get("out_at")
-    if t_in and t_out:
-        s_in, s_out = src_label.get(t_in["source"], t_in["source"]), src_label.get(t_out["source"], t_out["source"])
-        using.append(f"In-bed and got-up times from {s_in}" if s_in == s_out
-                     else f"In-bed time from {s_in} · got-up time from {s_out}")
-    elif t_in:
-        using.append(f"In-bed time from {src_label.get(t_in['source'], t_in['source'])}")
-    elif t_out:
-        using.append(f"Got-up time from {src_label.get(t_out['source'], t_out['source'])}")
+    if slept_away:
+        if wear:
+            using.append(f"Using your {wear_name.lower()} for stages")
+        using.append(f"Slept away · times from your {(wear_name or 'watch').lower()}")
+    else:
+        if wear and trust != "bed":
+            using.append(f"Using your {wear_name.lower()} for stages")
+        elif est:
+            using.append("Using the bed for stages")
+        t_in, t_out = out["times"].get("in_bed_at"), out["times"].get("out_at")
+        if t_in and t_out:
+            s_in, s_out = src_label.get(t_in["source"], t_in["source"]), src_label.get(t_out["source"], t_out["source"])
+            using.append(f"In-bed and got-up times from {s_in}" if s_in == s_out
+                         else f"In-bed time from {s_in} · got-up time from {s_out}")
+        elif t_in:
+            using.append(f"In-bed time from {src_label.get(t_in['source'], t_in['source'])}")
+        elif t_out:
+            using.append(f"Got-up time from {src_label.get(t_out['source'], t_out['source'])}")
     if out["devices"]:
         using.append("Readings from " + " and ".join(d["name"] for d in out["devices"]))
     if fix:
         using.append("Your corrections win over both")
     out["using"] = using
-    out["summary"] = (lines[0] if lines else ("No watch or ring data for this night" if not wear else ""))
-    if wear and not fix:
+    out["summary"] = (lines[0] if lines else ("No watch or ring data for this night" if not (wear or slept_away) else ""))
+    if wear and not fix and not slept_away:
         note_offset(store, p.id, d, bed.get("in_bed_at"), wear["start"], bed.get("out_at"), wear["end"])
     return out

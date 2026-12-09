@@ -335,3 +335,54 @@ def test_left_out_lists_every_away_night_even_without_readings(tmp_path):
         left = k.autopilot.learning(p, k.clock.now_ts())["left_out"]
         assert [x["date"] for x in left] == ["2026-11-14", "2026-11-13", "2026-11-12", "2026-11-11", "2026-11-10", "2026-11-09"]
         assert all(x["why"] == "you were away" for x in left)
+
+
+async def test_morning_away_tap_backdates_when_night_never_started(tmp_path):
+    """2026-12-08: partner away all night without marking away, then taps away at 06:04. Because her side never
+    started, `since` is backdated to yesterday 18:00 so hide_away_night() hides last night."""
+    n = WatchNight(tmp_path, "2026-12-09T06:04", pets=[DOG])
+    now = n.clock.now_ts()
+    span_start, _ = away._night_span(date(2026, 12, 8), n.clock.tz)
+    rec = away.start(n.c, "p2", now, by="p2")
+    assert rec["since"] == span_start
+    fake_night = {
+        "date": "2026-12-08", "label": "Tue, Dec 8", "in_progress": False, "before": "work", "feedback": None,
+        "has_data": True, "in_bed_at": span_start + 5 * 3600, "out_at": now - 600, "in_bed_min": 400, "moments": [],
+    }
+    hidden = away.hide_away_night(n.store, "p2", fake_night, now, n.clock.tz)
+    assert hidden["away"] is True and hidden["has_data"] is False
+
+
+async def test_morning_away_tap_does_not_backdate_if_night_started_or_afternoon(tmp_path):
+    """Do not backdate when their night started (rhythm_started event or engine started), nor after noon."""
+    # Case 1: rhythm_started event recorded last night
+    (tmp_path / "ev").mkdir()
+    n1 = WatchNight(tmp_path / "ev", "2026-12-09T06:04", pets=[DOG])
+    now1 = n1.clock.now_ts()
+    n1.store.event(datetime(2026, 12, 8, 23, 0, tzinfo=n1.clock.tz).timestamp(), "rhythm_started", "p2", "presence")
+    assert away.start(n1.c, "p2", now1)["since"] == now1
+
+    # Case 2: engine itself is started
+    (tmp_path / "eng").mkdir()
+    n2 = WatchNight(tmp_path / "eng", "2026-12-09T06:04", pets=[DOG])
+    now2 = n2.clock.now_ts()
+    n2.e(n2.p2).s.started = True
+    assert away.start(n2.c, "p2", now2)["since"] == now2
+
+    # Case 3: afternoon tap (12:00 or later) does not backdate
+    (tmp_path / "pm").mkdir()
+    n3 = WatchNight(tmp_path / "pm", "2026-12-09T12:00", pets=[DOG])
+    now3 = n3.clock.now_ts()
+    assert away.start(n3.c, "p2", now3)["since"] == now3
+
+
+async def test_morning_away_tap_does_not_backdate_past_previous_away_log_end(tmp_path):
+    """If an earlier away period ended at 21:00 last night, backdating stops at 21:00 instead of 18:00."""
+    n = WatchNight(tmp_path, "2026-12-09T06:04", pets=[DOG])
+    now = n.clock.now_ts()
+    prev_start = datetime(2026, 12, 6, 10, 0, tzinfo=n.clock.tz).timestamp()
+    prev_end = datetime(2026, 12, 8, 21, 0, tzinfo=n.clock.tz).timestamp()
+    n.store.put("away_log:p2", [[prev_start, prev_end]])
+    rec = away.start(n.c, "p2", now, by="p2")
+    assert rec["since"] == prev_end
+

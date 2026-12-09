@@ -16,7 +16,7 @@ import SettingLink from "../settings/SettingLink";
 
 interface Moment { kind: string; ts: number; end?: number; who?: string; pet?: string | null; corrected?: boolean; count?: number; delta_c?: number; temp_c?: number | null; minutes?: number; extended?: number; stopped_at?: number; source?: string | null; phase?: string | null; phase_name?: string | null; home?: boolean | null; why?: string; text?: string; with_person?: boolean; fitted?: boolean }
 interface Night {
-  date: string; label: string; in_progress: boolean; has_data: boolean; away?: boolean; feedback: { temp?: string; note?: string; rested?: number } | null;
+  date: string; label: string; in_progress: boolean; has_data: boolean; away?: boolean; slept_away?: boolean; feedback: { temp?: string; note?: string; rested?: number } | null;
   voice?: { tone: string; checkin: string; story: string | null };     // the check-in question in this person's tone (voice.py)
   in_bed_at?: number | null; out_at?: number | null; in_bed_min?: number; settled_min?: number; fell_asleep_est?: number | null; time_to_settle_min?: number | null;
   times_up?: number; up_minutes?: number; hr_avg?: number | null; hr_low?: number | null; br_avg?: number | null; tracking_c?: number | null;
@@ -65,12 +65,20 @@ const hShort = (m: number | undefined | null) => {
 function story(n: Night, tz: string): string {
   const parts: string[] = [];
   const range = `${clock(n.in_bed_at, tz)}${!n.in_progress && n.out_at ? ` to ${clock(n.out_at, tz)}` : ""}`;
-  parts.push(n.in_progress ? (n.in_bed_at ? `In bed since ${range} (${hm(n.in_bed_min)} so far).` : "Not in bed yet tonight.") : `In bed ${range}, ${hm(n.in_bed_min)} in all.`);
+  if (n.slept_away) {
+    parts.push(n.in_bed_at ? `Slept away · ${range}, ${hm(n.in_bed_min)} in all.` : "Slept away.");
+  } else {
+    parts.push(n.in_progress ? (n.in_bed_at ? `In bed since ${range} (${hm(n.in_bed_min)} so far).` : "Not in bed yet tonight.") : `In bed ${range}, ${hm(n.in_bed_min)} in all.`);
+  }
   const s: string[] = [];
   if (n.settled_min != null && n.settled_min > 0) s.push(`asleep about ${hm(n.settled_min)}`);
   if (n.time_to_settle_min != null) s.push(n.time_to_settle_min <= 10 ? "drifted off quickly" : `took about ${hm(n.time_to_settle_min)} to drift off`);
   const up = n.times_up ?? 0;
-  if (!n.in_progress || up) s.push(up === 0 ? "didn't get up" : up === 1 ? "got up once" : `got up ${up} times`);
+  if (n.slept_away) {
+    if (up) s.push(up === 1 ? "woke once" : `woke ${up} times`);
+  } else if (!n.in_progress || up) {
+    s.push(up === 0 ? "didn't get up" : up === 1 ? "got up once" : `got up ${up} times`);
+  }
   if (s.length) parts.push(s.join(", ").replace(/^./, c => c.toUpperCase()) + ".");
   const fl = (n.hot_flashes ?? 0) + (n.cold_flashes ?? 0);
   if (fl) parts.push(`${fl === 1 ? "One flash" : `${fl} flashes`} along the way.`);
@@ -275,7 +283,7 @@ export default function SleepScreen() {
           {week.length > 1 && <div className="week" role="tablist" aria-label="Last 7 nights">
             {week.map(x => { const d = new Date(x.date + "T12:00:00"); const sel = x.date === date; const m = barMin(x);
               const summary = x.has_data && stageTotal(x.stage_totals) > 0;
-              const title = `${x.label}${m != null ? ` · ${hShort(m)} in bed` : ""}${summary ? ` · ${stageLabel(x.stage_totals!, x.stage_totals_from)}` : ""}`;
+              const title = `${x.label}${m != null ? ` · ${hShort(m)} ${x.slept_away ? "slept away" : "in bed"}` : ""}${summary ? ` · ${stageLabel(x.stage_totals!, x.stage_totals_from)}` : ""}`;
               return <button key={x.date} role="tab" aria-selected={sel} className={sel ? "on" : ""} onClick={() => setDate(x.date)} title={title}>
                 <span className="bar"><i className="week-bed" style={{ height: `${x.has_data ? Math.max(6, ((m ?? 0) / maxMin) * 100) : 0}%` }} />
                   {x.has_data && <SleepStageBar totals={x.stage_totals} from={x.stage_totals_from} vertical scale={maxMin} />}
@@ -319,7 +327,7 @@ export default function SleepScreen() {
         <div className="stats">
           <div className="stat"><span className="v">{hm(n.settled_min)}</span><span className="l">asleep, about<Tip label="How this is worked out" text={n.times_from === "watch" && n.stages?.kind === "wearable" && (n.stages.totals.light ?? 0) + (n.stages.totals.deep ?? 0) + (n.stages.totals.rem ?? 0) > 0 ? "From your watch or ring's sleep stages, not a medical measurement." : "An estimate from the bed's sensors (how still you were and your heart rate), not a medical measurement."} /></span></div>
           <div className="stat"><span className="v">{hm(n.time_to_settle_min)}</span><span className="l">to drift off</span></div>
-          <div className="stat"><span className="v">{n.times_up ?? 0}</span><span className="l">times up{n.up_minutes ? ` · ${n.up_minutes} min in all` : ""}</span></div>
+          <div className="stat"><span className="v">{n.times_up ?? 0}</span><span className="l">{n.slept_away ? "times awake" : "times up"}{n.up_minutes ? ` · ${n.up_minutes} min in all` : ""}</span></div>
           <div className="stat"><span className="v">{n.hr_avg ?? "—"}</span><span className="l">heart rate, average{n.hr_low != null ? ` · lowest ${n.hr_low}` : ""}</span></div>
           <div className="stat"><span className="v">{n.br_avg ?? "—"}</span><span className="l">breaths a minute</span></div>
           <div className="stat"><span className="v">{n.tracking_c != null ? `±${(u === "F" ? n.tracking_c * 1.8 : n.tracking_c).toFixed(1)}°` : "—"}</span><span className="l">bed vs plan, average gap</span></div>

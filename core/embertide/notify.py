@@ -108,14 +108,18 @@ def summary_line(s: dict) -> str:
     bits = []
     if s.get("in_bed_min"):
         h, m = divmod(int(s["in_bed_min"]), 60)
-        bits.append(f"{h} h {m} min in bed")
+        bits.append(f"slept away · {h} h {m} min" if s.get("slept_away") else f"{h} h {m} min in bed")
     if s.get("time_to_settle_min") is not None:
         bits.append(f"settled in {s['time_to_settle_min']} min")
     fl = (s.get("hot_flashes") or 0) + (s.get("cold_flashes") or 0)
     if fl:
         bits.append(f"{fl} flash{'es' if fl != 1 else ''}")
     ups = s.get("times_up") or 0
-    bits.append("didn't get up" if not ups else f"up {ups}×")
+    if s.get("slept_away"):
+        if ups:
+            bits.append(f"woke {ups}×")
+    else:
+        bits.append("didn't get up" if not ups else f"up {ups}×")
     return " · ".join(bits)
 
 
@@ -498,9 +502,14 @@ class Notifier:
             t, b = self._say("empty_side", {}, person, now)
             out.append(Message("empty_side", t, b, person.id, [Action("Off tonight", "skip")], priority=2, tags=["zzz"]))
         # lying in their side a long while, but the bed radar never backed it, so the night hasn't started (controller:
-        # settle.offer_start). Offered once a night, any time of the night
-        # except the last hour before wake and after it (a late bedtime still gets it)
-        if (prefs.not_started and (n.get("settle") or {}).get("offer_start") and n["state"] in ("waiting", "missed") and not n.get("away")
+        # settle.offer_start). Offered once a night, any time of the night except the last hour before wake and after
+        # it (a late bedtime still gets it), only with evidence they are home (home True) and never on an echo side
+        # (2026-12-08: partner away with no phone location and empty radar got a 00:21 push).
+        ctx_home = (n.get("context") or {}).get("home")
+        home = n.get("home") if n.get("home") is not None else ctx_home
+        is_echo = bool((pv.get("presence") or {}).get("echo"))
+        if (prefs.not_started and (n.get("settle") or {}).get("offer_start") and n["state"] in ("waiting", "missed")
+                and not n.get("away") and not is_echo and home is True
                 and now < sch["wake"] - NOT_STARTED_QUIET_BEFORE_WAKE_S and self._once(f"not_started:{person.id}:{night}")):
             t, b = self._say("not_started", {}, person, now)
             out.append(Message("not_started", t, b, person.id, [Action("Start now", "start_now")], priority=3, tags=["zzz"]))
@@ -1215,7 +1224,7 @@ class Notifier:
         if night_verdict(self.c, person, date.fromisoformat(night))[0] == "away":
             return None                                   # clearly not in bed: the away check asks instead
         s = summarize(self.store, person, date.fromisoformat(night), self.c.clock.tz, now)
-        if not s or not s.get("has_data") or not s.get("in_bed_min"):
+        if not s or not s.get("has_data") or not s.get("in_bed_min") or s.get("slept_away"):
             return None                                   # no night in bed: nothing to sum up
         t, body = self._say("morning", {"name": person.name, "summary": summary_line(s)}, person, now)
         extra = []

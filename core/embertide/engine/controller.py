@@ -997,11 +997,14 @@ class Controller:
             return False
         ok = share >= self.SETTLE_SHARE
         info[p.id] = {"gate": ok, "why": why, "share": round(share, 2)}
-        # lying there a long while (the strip steady, no pet suspected, not away) and the radar still doesn't back it:
-        # notify.py offers once to start it now. Never started automatically
+        # lying there a long while (the strip steady, no pet suspected, not away, not the partner's echo) and the radar
+        # still doesn't back it: notify.py offers once to start it now, if their phone says they're home (2026-12-08).
+        # Never started automatically
         pet = (self.fused.get(p.zone) or {}).get("pet") or {}
+        side = self.presence.sides.get(p.zone) if getattr(self, "presence", None) is not None else None
         if (not ok and ep is not None and now - ep["since"] >= self.OFFER_START_S and not ep.get("pet_ticks")
-                and not pet.get("candidate") and not pet.get("suspected") and not getattr(e, "away", False)):
+                and not pet.get("candidate") and not pet.get("suspected") and not getattr(e, "away", False)
+                and not (side and side.echo)):
             info[p.id]["offer_start"] = True
         return ok
 

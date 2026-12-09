@@ -82,7 +82,7 @@ def feed(c, p, now: float) -> dict:
         return out
     gone = dismissed(c, p.id)
     s = summarize(c.store, p, night, c.clock.tz, now)
-    if s and s.get("has_data") and s.get("in_bed_min") and not s.get("in_progress") and f"night-{d}" not in gone:
+    if s and s.get("has_data") and s.get("in_bed_min") and not s.get("in_progress") and not s.get("slept_away") and f"night-{d}" not in gone:
         fb = c.store.get(f"feedback:{p.id}:{d}") or {}
         out["cards"].append({"id": f"night-{d}", "kind": "night", "line": summary_line(s), "in_bed_min": s.get("in_bed_min"),
                              "settle_min": s.get("time_to_settle_min"), "times_up": s.get("times_up") or 0, "feel": fb.get("temp")})

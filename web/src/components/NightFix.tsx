@@ -5,7 +5,7 @@ import Sheet from "./Sheet";
 
 /** What GET /api/people/{pid}/compare returns (engine/compare.py). */
 export interface Compare {
-  date: string; available: boolean; trust?: string; has_wearable?: boolean; corrected?: boolean; wearable_name?: string | null;
+  date: string; available: boolean; trust?: string; has_wearable?: boolean; slept_away?: boolean; corrected?: boolean; wearable_name?: string | null;
   lines?: string[]; disagree?: string[]; using?: string[]; stage_agreement?: number | null;
   times?: Record<string, { ts: number; source: string }>;
   fix?: Fix | null; offset?: { nights: number; in?: number; out?: number };
@@ -57,7 +57,7 @@ export default function NightFix({ person, date, tz, ups, pets, onChanged }: {
     <div className="card nightfix">
       <div className="row" style={{ alignItems: "flex-start", borderBottom: 0, padding: 0 }}>
         <div style={{ display: "grid", gap: 3 }}>
-          <span className="k">{cmp.has_wearable ? `Bed and ${cmp.wearable_name?.toLowerCase() ?? "watch"}` : "Your night's times"}</span>
+          <span className="k">{cmp.slept_away ? `Slept away · ${cmp.wearable_name ?? "Watch"}` : cmp.has_wearable ? `Bed and ${cmp.wearable_name?.toLowerCase() ?? "watch"}` : "Your night's times"}</span>
           {(cmp.lines ?? []).map(l => <span key={l} style={{ fontSize: 14 }}>{l}</span>)}
           {cmp.stage_agreement != null && <span style={{ fontSize: 14 }}>Asleep vs awake agree {cmp.stage_agreement}% of the time</span>}
           {!cmp.has_wearable && <span className="mute" style={{ fontSize: 13 }}>No watch or ring data for this night.</span>}
