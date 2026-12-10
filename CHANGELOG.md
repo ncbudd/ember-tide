@@ -5,6 +5,15 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.40
+
+A fix for nights started by hand before getting in. Update the server; the phone app is unchanged.
+
+- **"Start anyway" counts from when you get in.** Starting your night by hand while your side is empty (for example
+  "Start anyway" on the "you're not home" notification) now gets the side ready and holds it at the getting-in
+  temperature. The night, and the app's "In bed" time, count from when you actually get in, confirmed the same way as a
+  start by getting in. Getting in within 15 minutes of the button still counts from the button.
+
 ## 0.1.39
 
 A fix for nights when one of you is away. Update the server and the phone app (Settings → App version).
