@@ -60,6 +60,10 @@ class NightState:
     base_c: float | None = None
     target_c: float | None = None
     started_by: str | None = None        # "presence" | "schedule" | "hand": how tonight's night started
+    # started by hand while this side was empty (e.g. "Start anyway" on the away notification): the side gets ready and
+    # the night's timeline waits at its start; it counts from getting in, confirmed like a start by getting in.
+    # The button's time while waiting, else None. Getting in within HAND_GRACE_S of the button counts from the button
+    hand_wait: float | None = None
     out_since: float | None = None       # when the current time out of bed began (absent_since, never moved by a restart)
     # a night given up early that waits to start again from the beginning: {"in_bed": the old anchor, "up_since": ...}
     reanchor: dict | None = None
@@ -206,6 +210,7 @@ class NightEngine:
                 self.s.absent_since = now
         elif action == "start_now":
             self.s.skip, self.s.started, self.s.in_bed = False, True, now
+            self.s.hand_wait = now if self.last_present is False else None
             self.s.pause_until, self.s.ended, self.s.lie_in_over = None, False, False
             self.s.absent_since = self.s.out_since = None
             self.s.empty_off, self.s.empty_on_since = False, None
@@ -225,6 +230,8 @@ class NightEngine:
     # ---------- the phone's alarm ----------
     ALARM_EARLIER_S = 4 * 3600         # an alarm up to 4 h before the planned wake moves it earlier
     ALARM_LATER_S = 3 * 3600           # and up to 3 h after (a later alarm set to sleep in) moves it later, until one rings
+
+    HAND_GRACE_S = 15 * 60             # started by hand on an empty side: getting in this soon after counts from the button
 
     SNOOZE_S = 30 * 60                                   # a later alarm this soon after the first one rang = snooze
 
@@ -478,6 +485,24 @@ class NightEngine:
                 if self.s.absent_since is None:
                     self.s.out_since = now
                 self.s.absent_since = self.s.absent_since or now
+        if self.s.hand_wait is not None and (not self.s.started or self.s.ended):
+            self.s.hand_wait = None
+        if self.s.hand_wait is not None:
+            pressed = self.s.hand_wait
+            if present and self.s.presence_since is not None and now - self.s.presence_since >= confirm_min(self.person, sched) * 60:
+                self.s.hand_wait = None
+                if self.s.presence_since - pressed > self.HAND_GRACE_S:
+                    # got in well after a start by hand: the night counts from getting in, not from the button
+                    self.s.in_bed = self.s.presence_since
+                    self.s.absent_since = self.s.out_since = None
+                    self.s.sleep_at = self.s.sleep_why = None
+                    self._ev(now, "rhythm_started", in_bed=self.s.in_bed, after_hand=True)
+                    n = self._resolve(rhythm, d)
+                    self.night = n
+            elif not present and active is None and now - pressed > self.HAND_GRACE_S:
+                self.s.in_bed = now                      # still nobody there: the timeline stays at its start
+                n = self._resolve(rhythm, d)
+                self.night = n
         away = bool(getattr(self, "away", False))      # away for a while (engine/away.py): nothing starts it
         if (not self.s.started and not away and self.start_gate is not False and sched.start_on_presence and present
                 and self.s.presence_since
