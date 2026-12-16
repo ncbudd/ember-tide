@@ -5,6 +5,22 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.41
+
+Bed layouts, for a bed one person sleeps in alone. Update the server and the phone app (Settings → App version).
+Homes with two people on two sides see no change.
+
+- **Just me, the whole bed.** Settings → Bed layouts (and a new question in first-time setup, for the owner) can set
+  the bed to follow one person on both sides. Getting in on either side counts, the whole bed runs your night, and
+  Tonight shows one set of controls. Both bedside dials, and both sides' Home Assistant controls, adjust you.
+- **Split when someone stays over.** Whole-bed homes get a Whole bed / Split switch on Tonight. Split does what Bed
+  layouts says: the other side off but still recording sleep, or the other side at its own temperature. It can go
+  back to Whole bed by itself once that side has been empty a while in the morning.
+- **Turn the other side on for the night.** On a split night with the other side off, that side shows as off, with
+  one Turn this side on button (or its dial's power button) that runs it at its own temperature until the bed goes
+  back to Whole bed.
+- **Side of the bed:** the "As you lie" and "From the foot of the bed" choices now sit side by side under their label.
+
 ## 0.1.40
 
 A fix for nights started by hand before getting in. Update the server; the phone app is unchanged.
