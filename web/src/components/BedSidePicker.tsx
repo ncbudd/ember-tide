@@ -209,16 +209,19 @@ export function SideCheck({ personId, onDone, doneLabel = "Done" }: { personId: 
 export function BedOrientation({ onSaid }: { onSaid?: (m: string) => void }) {
   const fromFoot = useBedFromFoot();
   return (
-    <div className="row" style={{ justifyContent: "flex-start", gap: 8, flexWrap: "wrap", fontSize: 13, border: 0 }}>
-      <span className="mute">Your bed calls its sides:</span>
-      {([[false, "As you lie (most beds)"], [true, "From the foot of the bed"]] as const).map(([v, label]) =>
-        <button key={String(v)} type="button" className="pill" aria-pressed={fromFoot === v} style={fromFoot === v ? { borderColor: "var(--acc)", color: "var(--acc)" } : undefined}
-          onClick={async () => {
-            if (fromFoot === v) return;
-            try { await api.put("/api/bed-orientation", { from_foot: v }); setBedFromFoot(v); onSaid?.(v ? "Labels now follow a bed that names its sides from the foot" : "Labels now follow a bed that names its sides as you lie"); }
-            catch (x) { onSaid?.(`Couldn't change it: ${(x as Error).message}`); }
-          }}>{label}</button>)}
-      <Tip label="What this changes" text="Only the left/right labels. Nobody's side, plans or history move. If the bed's 'left' is your right as you lie, pick 'From the foot of the bed'." />
+    <div className="bed-orient">
+      <span className="mute bed-orient-k" id="bed-orient-k">Your bed calls its sides:
+        <Tip label="What this changes" text="Only the left/right labels. Nobody's side, plans or history move. If the bed's 'left' is your right as you lie, pick 'From the foot of the bed'." /></span>
+      {/* the two choices sit side by side under the label, equal width, so neither wraps onto a line of its own */}
+      <div className="bed-orient-opts" role="group" aria-labelledby="bed-orient-k">
+        {([[false, "As you lie (most beds)"], [true, "From the foot of the bed"]] as const).map(([v, label]) =>
+          <button key={String(v)} type="button" className="pill" aria-pressed={fromFoot === v}
+            onClick={async () => {
+              if (fromFoot === v) return;
+              try { await api.put("/api/bed-orientation", { from_foot: v }); setBedFromFoot(v); onSaid?.(v ? "Labels now follow a bed that names its sides from the foot" : "Labels now follow a bed that names its sides as you lie"); }
+              catch (x) { onSaid?.(`Couldn't change it: ${(x as Error).message}`); }
+            }}>{label}</button>)}
+      </div>
     </div>
   );
 }
