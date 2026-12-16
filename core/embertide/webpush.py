@@ -45,6 +45,7 @@ def encrypt(plaintext: bytes, p256dh: str, auth: str, *, salt: bytes | None = No
     ua_public = b64u_decode(p256dh)
     auth_secret = b64u_decode(auth)
     ua_key = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), ua_public)
+    # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size -- Web Push encryption (RFC 8291) is defined on P-256 only: the browser's key is P-256, so another curve can't be used
     as_key = private_key or ec.generate_private_key(ec.SECP256R1())
     as_public = as_key.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
     shared = as_key.exchange(ec.ECDH(), ua_key)
