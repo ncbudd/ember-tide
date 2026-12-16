@@ -202,6 +202,11 @@ class HaBridge:
         dt = datetime.fromtimestamp(ts, self.c.clock.tz)
         return f"{dt.hour % 12 or 12}:{dt.minute:02d}" if clock_style(p.settings) == "12" else f"{dt.hour:02d}:{dt.minute:02d}"
 
+    def _steer(self, p):
+        """The person a side's controls work on: on a whole bed both sides (their dials and HA entities) follow the sleeper."""
+        w = self.c._whole_pair()
+        return w[0] if w is not None and w[1].id == p.id else p
+
     def _rhythm(self, p):
         now = datetime.fromtimestamp(self.c.clock.now_ts(), self.c.clock.tz)
         return pick_rhythm(p.rhythms, night_date(now))
@@ -216,11 +221,15 @@ class HaBridge:
         for t in carelib.of(self.c).tasks():
             # days until due (negative = overdue); a water job has no schedule: 0 while the hub says it needs water
             out[f"{BASE}/care/{t['id']}/days"] = str(t["days_until"]) if t["days_until"] is not None else ("0" if t["due"] else "None")
-        for pv in snap.get("people", []):
+        views = {x["id"]: x for x in snap.get("people", [])}
+        for own in snap.get("people", []):
             try:
-                p = self.c.person(pv["id"])
+                p = self.c.person(own["id"])
             except KeyError:
                 continue
+            src = self._steer(p)                     # whole bed: the other side shows the sleeper's night, in its own units
+            pv = views.get(src.id, own)
+            mirror = src is not p
             f = p.settings.units == "F"
             if f:
                 conv = lambda c: round(c_to_f(c))
@@ -229,9 +238,9 @@ class HaBridge:
             n = pv["night"]
             on = n["target_c"] is not None
             out[self.t(p, "mode")] = "heat_cool" if on else "off"
-            shown = n["target_c"] if on else (pv["bed"].get("setpoint_c") or None)
+            shown = n["target_c"] if on else (own["bed"].get("setpoint_c") or None)
             out[self.t(p, "target")] = str(conv(shown)) if shown is not None else "None"
-            m = pv["bed"].get("measured_c")
+            m = own["bed"].get("measured_c")             # what this side of the bed actually measures
             out[self.t(p, "measured")] = str(round(c_to_f(m), 1) if f else round(m, 1)) if m is not None else "None"
             if not on:
                 act = "off"
@@ -251,8 +260,8 @@ class HaBridge:
             out[self.t(p, "phase")] = phase
             nx = pv.get("next")
             out[self.t(p, "next")] = datetime.fromtimestamp(nx["at"], self.c.clock.tz).isoformat() if nx else "None"
-            out[self.t(p, "name")] = p.name
-            out[self.t(p, "checkin")] = "due" if self._checkin_due(p, pv, snap["now"]) else "none"
+            out[self.t(p, "name")] = src.name
+            out[self.t(p, "checkin")] = "due" if self._checkin_due(src, pv, snap["now"]) else "none"
             fl = n.get("flash")
             out[self.t(p, "flash_end")] = (datetime.fromtimestamp(fl["end"], self.c.clock.tz).isoformat()
                                            if fl and snap["now"] < fl["end"] else "None")
@@ -271,11 +280,13 @@ class HaBridge:
             st = p.settings
             g = self.c.household.guest.get(p.zone)        # the dial shows its guest screen unless asked not to
             out[self.t(p, "guest")] = "on" if g is not None and g.dial else "off"
-            out[self.t(p, "sharing")] = ",".join(k for k, v in (("flash", st.partner_can_flash), ("adjust", st.partner_can_adjust)) if v) or "none"
-            out[self.t(p, "color")] = PALETTE[person_color(p)][0]   # dark-theme hex, for dials and dashboards
+            # mirrored, this is the sleeper's own bed: the sleeper's dial must not show it as locked
+            out[self.t(p, "sharing")] = "flash,adjust" if mirror else (
+                ",".join(k for k, v in (("flash", st.partner_can_flash), ("adjust", st.partner_can_adjust)) if v) or "none")
+            out[self.t(p, "color")] = PALETTE[person_color(src)][0]   # dark-theme hex, for dials and dashboards
             pres = pv["presence"].get("present")
             out[self.t(p, "in_bed")] = "ON" if pres else "OFF"
-            rh = self._rhythm(p)
+            rh = self._rhythm(p)                          # their saved rhythm stays their own (these are settings)
             for ph in (rh.phases if rh else []):
                 out[self.t(p, "phase_temp", ph.id)] = str(conv(ph.temp_c))
         return out
@@ -311,12 +322,14 @@ class HaBridge:
             p = self.c.person(parts[1])
         except KeyError:
             return None
-        e = self.c.engine_for(p.id)
-        now = self.c.clock.now_ts()
-        f = p.settings.units == "F"
+        f = p.settings.units == "F"                  # the entity's own units, before any steering
         to_c = (lambda v: f_to_c(float(v))) if f else (lambda v: float(v))
         what = parts[3]
         payload = payload.strip()
+        if what != "phase_temp":
+            p = self._steer(p)                       # whole bed: the other side's dial and HA controls work the sleeper
+        e = self.c.engine_for(p.id)
+        now = self.c.clock.now_ts()
         if self.c.leak_hold and (
             (what == "mode" and payload in ("heat_cool", "auto", "cool", "heat"))
             or what == "target"

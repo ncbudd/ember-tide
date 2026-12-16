@@ -203,3 +203,48 @@ def test_api_layout_permissions(tmp_path):
         assert c.post("/api/layout/live", headers=H, json={"live": "split"}).status_code == 200
         login("viewer3", "a long password 3")
         assert c.post("/api/layout/live", headers=H, json={"live": "whole"}).status_code == 403
+
+
+async def test_whole_other_sides_dial_steers_the_sleeper(tmp_path):
+    from embertide.ha_bridge import HaBridge
+    from embertide.units import f_to_c
+    n = Night(tmp_path, "2026-11-05T22:20")
+    whole(n)
+    n.present("left", True)
+    await n.until("2026-11-06T00:30")
+    b = HaBridge(n.c, "mqtt://x")
+    st = b.states(n.c.snapshot())
+    # the right side's entities (what its dial reads) show the sleeper's night, not "off"
+    for k in ("mode", "target", "phase", "name", "color", "in_bed", "tonight"):
+        assert st[f"embertide/p2/{k}"] == st[f"embertide/p1/{k}"], k
+    assert st["embertide/p2/mode"] == "heat_cool" and st["embertide/p2/sharing"] == "flash,adjust"
+    assert st["embertide/p2/phase_temp/deep"]                    # their own saved rhythm stays theirs
+    e1, e2 = n.e(n.p1), n.e(n.p2)
+    assert await b.handle("embertide/p2/set/target", "66") == "target 66"
+    assert e1.s.target_c == pytest.approx(f_to_c(66), abs=0.05) and e2.s.override is None
+    assert await b.handle("embertide/p2/set/flash", "cold")
+    assert e1.s.flash and e1.s.flash.kind == "cold" and not e2.s.flash
+    await b.handle("embertide/p2/set/flash", "stop")
+    assert await b.handle("embertide/p2/set/mode", "off") == "side off tonight"
+    assert e1.s.skip and not e2.s.skip
+    await b.handle("embertide/p2/set/mode", "heat_cool")
+    assert not e1.s.skip
+    deep = next(p for p in n.p2.rhythms[0].phases if p.id == "deep")
+    assert await b.handle("embertide/p2/set/phase_temp/deep", "60") == "Deep = 60"
+    assert deep.temp_c == pytest.approx(f_to_c(60), abs=0.01)    # a rhythm setting edits that person's own rhythm
+
+
+async def test_split_dials_go_back_to_their_own_side(tmp_path):
+    from embertide.ha_bridge import HaBridge
+    n = Night(tmp_path, "2026-11-05T22:20")
+    whole(n, other="own_temp")
+    n.present("left", True)
+    await n.until("2026-11-06T00:30")
+    n.c.layout_live("split", "app")
+    await n.step(1)
+    b = HaBridge(n.c, "mqtt://x")
+    st = b.states(n.c.snapshot())
+    assert st["embertide/p2/name"] == n.p2.name
+    assert await b.handle("embertide/p2/set/target", "70") == "guest target 70"   # the right side now runs its own temperature
+    from embertide.units import f_to_c
+    assert n.c.household.guest["right"].temp_c == pytest.approx(f_to_c(70), abs=0.05) and n.e(n.p1).s.override is None
