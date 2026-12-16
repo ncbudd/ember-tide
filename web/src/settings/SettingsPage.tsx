@@ -14,6 +14,7 @@ import WorkDays, { workDaysText } from "../components/WorkDays";
 import LeftOutNights from "../components/LeftOutNights";
 import PetsEditor from "../components/PetsEditor";
 import { GuestStart } from "../components/GuestCard";
+import { BedLayoutEditor, layoutSummary } from "../components/BedLayout";
 import { HubCard } from "../components/HubControls";
 import { CareFold } from "../components/Care";
 import { SleepDataRows, sleepDataSummary } from "../screens/SettingsSleep";
@@ -228,6 +229,7 @@ export default function SettingsPage({ surface }: { surface: Surface }) {
           <div className="card list"><SharingRows s={s} partnerName={partner?.name} whose={mine || !studio ? "your" : `${person.name}'s`} onChange={save} /></div>
         </Sect>
         {owner && <Sect id="pets"><PetsRow units={weightUnit(s)} /></Sect>}
+        {owner && snap.layout && <Sect id="layout" summary={layoutSummary(snap.layout)}><BedLayoutEditor /></Sect>}
         {owner && <Sect id="guest" summary={guestSummary(snap.guest)}>
           <div className="card">
             {Object.entries(snap.guest ?? {}).map(([z, g]) => g && (

@@ -393,6 +393,8 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     app.include_router(build_phone_router(state))
     from .bed_api import build_bed_router                     # which way the bed names its sides (display only)
     app.include_router(build_bed_router(state))
+    from .layout_api import build_layout_router               # one person with the whole bed, or a side each
+    app.include_router(build_layout_router(state))
     from .hub_api import build_hub_router                 # the control unit: health and maintenance (owner)
     app.include_router(build_hub_router(state))
     from .care_api import build_care_router               # maintenance reminders: purification tablets, water, checks

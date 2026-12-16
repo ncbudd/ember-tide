@@ -286,6 +286,20 @@ class GuestSide(BaseModel):
     dial: bool = True                                  # the bedside dial shows its guest screen (False: keeps its usual look)
 
 
+class BedLayout(BaseModel):
+    """How the bed is normally used. 'sides': two people, a side each (the default). 'whole': one person (the
+    sleeper) has the whole bed and both zones follow their night; `live` says whether it is whole right now or split
+    because someone is staying over (then `other` is what the other side does)."""
+    usual: Literal["sides", "whole"] = "sides"
+    sleeper: str | None = None                         # person id who has the whole bed (needed when usual is 'whole')
+    live: Literal["whole", "split"] = "whole"
+    other: Literal["off", "own_temp"] = "off"          # split: the other side stays off, or runs at split_temp_c like guest mode
+    split_temp_c: float = Field(21.0, ge=10.0, le=45.0)
+    back_to_whole: bool = True                         # in the morning, once the other side has been empty a while
+    back_after_min: int = Field(40, ge=30, le=90)
+    split_since: float | None = None
+
+
 class Household(BaseModel):
     people: list[Person]
     room_c_default: float = 21.5
@@ -294,6 +308,7 @@ class Household(BaseModel):
     user_min_c: float = 12.0     # everyday clamp; extremes need explicit override
     user_max_c: float = 35.0
     guest: dict[Literal["left", "right"], GuestSide] = Field(default_factory=dict)
+    layout: BedLayout = Field(default_factory=BedLayout)
     pets: list[Pet] = Field(default_factory=list, max_length=12)
     hemisphere: Literal["auto", "north", "south", "none"] = "auto"   # season words in AI reviews; auto = from the time zone
     pets_ignore: bool = True              # ignore bed readings that look like a pet (only matters when pets are set)

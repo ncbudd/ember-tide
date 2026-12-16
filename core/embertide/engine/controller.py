@@ -49,7 +49,7 @@ class Controller:
         self._inflight: dict[str, asyncio.Task] = {}
         self._inflight_key: dict[str, tuple[bool, float | None]] = {}
         self._pending_force: set[str] = set()
-        self._pending_desired: dict[str, tuple[Person, float | None]] = {}
+        self._pending_desired: dict[str, tuple[Person, float | None, Person | None]] = {}
         self._last_tel = 0.0
         self._task: asyncio.Task | None = None
         self.listeners: list[Callable[[dict], None]] = []
@@ -740,15 +740,26 @@ class Controller:
         if self._check_leak(now):
             # Force both sides off immediately on the tick a leak starts, bypassing command backoff.
             force = {p.id for p in self.household.people}
+        whole = self._whole_pair(guest_zones)                # (sleeper, other) while one person has the whole bed right now
         for p in self.household.people:
             # one person's failure (a bad setting, a broken source) must not stop the other side's update
             try:
-                await self._tick_person(p, now, frame, guest_zones, force)
+                if whole is not None and p.id == whole[1].id:
+                    self._whole_idle(p)                      # the sleeper's tick runs both zones
+                elif whole is not None and p.id == whole[0].id:
+                    present = self._combined_present(whole)
+                    await self._tick_person(p, now, frame, guest_zones, force, present=present, mirror=whole[1])
+                else:
+                    await self._tick_person(p, now, frame, guest_zones, force)
             except Exception:  # noqa: BLE001
                 log.exception("tick failed for %s", p.id)
                 self._person_errors[p.id] = self._person_errors.get(p.id, 0) + 1
             else:
                 self._person_errors.pop(p.id, None)
+        try:
+            self._layout_tick(now)                           # after the sides were read this tick (fuse() is not read twice)
+        except Exception:  # noqa: BLE001
+            log.exception("bed layout check failed")
         try:
             self._hold_watch(now)
         except Exception:  # noqa: BLE001
@@ -760,12 +771,18 @@ class Controller:
             for p in self.household.people:
                 if p.zone in self.household.guest:
                     continue                                  # a guest's night is not recorded
-                z = frame.zones.get(p.zone)
-                s = self.presence.sides.get(p.zone)
+                zone = p.zone
+                if whole is not None:
+                    if p.id == whole[1].id:
+                        continue                              # the whole bed is one night: the sleeper's
+                    if self.fused.get(whole[1].zone, {}).get("present") is True and self.fused.get(p.zone, {}).get("present") is not True:
+                        zone = whole[1].zone                  # they are lying on the other side tonight
+                z = frame.zones.get(zone)
+                s = self.presence.sides.get(zone)
                 e = self.engines[p.id]
                 if z:
-                    fz = self.fused.get(p.zone, {}).get("present")
-                    rows.append((now, p.zone, int(bool(z.on)), z.setpoint_c, z.measured_c,
+                    fz = self.fused.get(zone, {}).get("present")
+                    rows.append((now, zone, int(bool(z.on)), z.setpoint_c, z.measured_c,
                                  None if fz is None else int(fz),
                                  s.hr if s else None, s.br if s else None, s.status if s else None, e.s.target_c, e.s.phase_id,
                                  None if s is None or s.occupied is None else int(bool(s.occupied and not s.echo)), p.id))
@@ -787,9 +804,13 @@ class Controller:
                 pass
         return snap
 
-    async def _tick_person(self, p: Person, now: float, frame, guest_zones: set[str], force: set[str] | None) -> None:
+    async def _tick_person(self, p: Person, now: float, frame, guest_zones: set[str], force: set[str] | None,
+                           present: bool | None | str = "own", mirror: Person | None = None) -> None:
+        """`present` (whole bed) replaces this person's own side's reading; `mirror` is the other person whose zone
+        gets the same target while one person has the whole bed."""
         e = self.engines[p.id]
-        present = self.fuse(p.zone)
+        if present == "own":
+            present = self.fuse(p.zone)
         if p.zone in guest_zones:
             target = None if self.leak_hold else self._guest_tick(p, e, present, now)
             if self.leak_hold:
@@ -868,10 +889,18 @@ class Controller:
                 self.store.event(d.pop("ts"), d.pop("kind"), d.pop("person", p.id), d.pop("source", None), **d)
             except Exception:  # noqa: BLE001
                 log.exception("could not record %s for %s", ev.get("kind"), p.id)
+        lay = self.household.layout
+        if (mirror is None and lay.live == "split" and lay.other == "off" and (pair := self._layout_people()) is not None
+                and p.id == pair[1].id):
+            target = None                                    # split, other side off: it is still watched and recorded, just not heated or cooled
         if frame:
             z = frame.zones.get(p.zone)
             forced = bool((force and p.id in force) or (self.leak_hold and z and z.on))
             await self._apply(p, target, frame, forced=forced)
+            if mirror is not None:
+                zm = frame.zones.get(mirror.zone)
+                forced_m = bool((force and (p.id in force or mirror.id in force)) or (self.leak_hold and zm and zm.on))
+                await self._apply(mirror, target, frame, forced=forced_m, flash_of=p)
 
     def _check_leak(self, now: float) -> bool:
         """Trip an emergency hold on both sides if any enabled leak sensor reads wet; returns True when newly triggered."""
@@ -1114,6 +1143,155 @@ class Controller:
         elif ch and zones:
             self.store.event(now, f"active_{ch}", None, "presence", zones=zones)
 
+    # ---------- bed layout (one person with the whole bed) ----------
+    def _layout_people(self) -> tuple[Person, Person] | None:
+        """(sleeper, other) when this home usually has one person on the whole bed. A missing sleeper, a sleeper who
+        is no longer a person or anything but two people on two sides counts as plain sides, so a tick never trips."""
+        lay = self.household.layout
+        if lay.usual != "whole" or lay.sleeper is None or len(self.household.people) != 2:
+            return None
+        sleeper = next((p for p in self.household.people if p.id == lay.sleeper), None)
+        other = next((p for p in self.household.people if p.id != lay.sleeper), None)
+        if sleeper is None or other is None or sleeper.zone == other.zone:
+            return None
+        return sleeper, other
+
+    def _whole_pair(self, guest_zones: set[str] | None = None) -> tuple[Person, Person] | None:
+        """The pair while the bed is whole right now. A side lent to a guest wins: then both sides run as usual."""
+        pair = self._layout_people()
+        if pair is None or self.household.layout.live != "whole":
+            return None
+        gz = self.household.guest if guest_zones is None else guest_zones
+        return None if (pair[0].zone in gz or pair[1].zone in gz) else pair
+
+    def _combined_present(self, pair: tuple[Person, Person]) -> bool | None:
+        a, b = self.fuse(pair[0].zone), self.fuse(pair[1].zone)
+        if a is True or b is True:
+            return True
+        return None if a is None and b is None else False
+
+    def _whole_idle(self, p: Person) -> None:
+        e = self.engines[p.id]
+        e.s.state, e.s.phase_id, e.s.base_c = "whole_bed", None, None
+        e.s.target_c = None
+        e.s.events.clear()
+
+    def layout_zones(self) -> dict[str, str]:
+        """Which person each side of the bed follows right now."""
+        pair = self._whole_pair()
+        if pair is not None:
+            return {pair[0].zone: pair[0].id, pair[1].zone: pair[0].id}
+        return {p.zone: p.id for p in self.household.people}
+
+    def _layout_fresh(self, *people: Person) -> None:
+        from .night import NightState
+        for p in people:
+            self.engines[p.id].s = NightState()
+
+    def layout_set(self, source: str = "app", **fields) -> None:
+        """Save the bed layout settings (PUT /api/layout). Raises ValueError with a plain message when they don't fit."""
+        from pydantic import ValidationError
+        from ..models import BedLayout
+        hh = self.household
+        old = hh.layout
+        try:
+            new = BedLayout.model_validate({**old.model_dump(), **fields})
+        except ValidationError as ex:
+            raise ValueError("those bed layout settings are out of range") from ex
+        if new.usual == "whole":
+            if len(hh.people) != 2 or not any(p.id == new.sleeper for p in hh.people):
+                raise ValueError("pick who has the whole bed")
+        else:
+            new.live, new.split_since = "whole", None
+        was_split = old.usual == "whole" and old.live == "split"
+        if new.usual == "whole" and (new.live == "whole" or (was_split and new.sleeper != old.sleeper)):
+            new.live, new.split_since = "whole", None       # a different sleeper starts whole again
+        hh.layout = new
+        now = self.clock.now_ts()
+        pair = self._layout_people()
+        if pair is not None and (old.usual != "whole" or old.sleeper != new.sleeper):
+            self._layout_fresh(*pair)
+        elif pair is None and old.usual == "whole":
+            self._layout_fresh(*hh.people)                   # back to a side each: both nights start fresh
+        # the other side's guest mode (split, own temperature) follows the saved settings
+        if was_split:
+            oz = self._layout_other_zone(old)
+            if oz is not None:
+                if new.usual != "whole" or new.live != "split" or new.other != "own_temp":
+                    if oz in hh.guest:
+                        self.guest_stop([oz], source)
+                elif old.other == "own_temp" and oz in hh.guest and new.split_temp_c != old.split_temp_c:
+                    self.guest_set(oz, None, new.split_temp_c)
+        if new.usual == "whole" and new.live == "split" and was_split and old.other != "own_temp" and new.other == "own_temp":
+            self._layout_split_guest(source)
+        self.store.event(now, "layout_set", None, source, **{k: v for k, v in new.model_dump().items() if k != "split_since"})
+        self.reload_household(hh)
+
+    def _layout_other_zone(self, lay=None) -> str | None:
+        lay = lay or self.household.layout
+        p = next((p for p in self.household.people if p.id != lay.sleeper), None) if lay.sleeper else None
+        return p.zone if p is not None and len(self.household.people) == 2 else None
+
+    def _layout_split_guest(self, source: str) -> None:
+        lay = self.household.layout
+        oz = self._layout_other_zone()
+        if oz is not None and oz not in self.household.guest:
+            self.guest_start([oz], lay.split_temp_c, max(30, min(45, lay.back_after_min)), None, source)
+
+    def layout_live(self, live: str, source: str = "app") -> None:
+        """Whole bed <-> split for a whole-bed home (POST /api/layout/live)."""
+        hh = self.household
+        lay = hh.layout
+        pair = self._layout_people()
+        if lay.usual != "whole" or pair is None:
+            raise ValueError("this bed isn't set up for one person on the whole bed")
+        if live not in ("whole", "split"):
+            raise ValueError("live is whole or split")
+        if live == lay.live:
+            return
+        now = self.clock.now_ts()
+        oz = pair[1].zone
+        lay.live = live
+        self._layout_seen.pop("seen", None)
+        self._layout_seen.pop("empty", None)
+        self._layout_fresh(pair[1])                          # the other person's own night starts fresh either way
+        if live == "split":
+            lay.split_since = now
+            if lay.other == "own_temp":
+                self._layout_split_guest(source)
+        else:
+            lay.split_since = None
+            if oz in hh.guest:
+                self.guest_stop([oz], source)
+        self.store.event(now, "layout_live", None, source, live=live)
+        self.reload_household(hh)
+
+    @property
+    def _layout_seen(self) -> dict:
+        return self.__dict__.setdefault("_layout_seen_state", {})
+
+    def _layout_tick(self, now: float) -> None:
+        """Split for a while: once the other side has been used and then stays empty into the morning, the bed goes back to whole."""
+        from datetime import datetime
+        lay = self.household.layout
+        pair = self._layout_people()
+        if pair is None or lay.live != "split" or not lay.back_to_whole:
+            return
+        present = (self.fused.get(pair[1].zone) or {}).get("present")   # this tick's reading of that side
+        st = self._layout_seen
+        if present is True:
+            st["seen"] = True
+            st.pop("empty", None)
+            return
+        if present is False:
+            st.setdefault("empty", now)
+        else:
+            st.pop("empty", None)                            # unknown presence never counts as empty
+        since = st.get("empty")
+        hour = datetime.fromtimestamp(now, self.clock.tz).hour
+        if st.get("seen") and since is not None and 5 <= hour < 14 and now - since >= lay.back_after_min * 60:
+            self.layout_live("whole", "system")
+
     # ---------- guest mode ----------
     def guest_start(self, zones: list[str], temp_c: float | None, morning_off_min: int | None, ends: float | None,
                     source: str = "app") -> None:
@@ -1187,7 +1365,7 @@ class Controller:
         e.s.events.clear()
         return e.s.target_c
 
-    async def _apply(self, p: Person, target: float | None, frame, forced: bool) -> None:
+    async def _apply(self, p: Person, target: float | None, frame, forced: bool, flash_of: Person | None = None) -> None:
         z = frame.zones.get(p.zone)
         if z is None:
             return
@@ -1197,7 +1375,7 @@ class Controller:
             if z.on:
                 forced = True
         hh = self.household
-        e = self.engines[p.id]
+        e = self.engines[(flash_of or p).id]                  # whole bed: the sleeper's flash widens both zones
         if target is not None:
             lo, hi = (hh.bed_min_c, hh.bed_max_c) if (e.s.flash or p.zone in hh.guest) else (hh.user_min_c, hh.user_max_c)
             target = round(clamp(target, lo, hi) * 10) / 10
@@ -1226,9 +1404,9 @@ class Controller:
             if forced:
                 # Preserve forced commands (such as turning the bed off) if an earlier command is still in flight.
                 pending_force.add(p.zone)
-                pending_desired[p.zone] = (p, target)
+                pending_desired[p.zone] = (p, target, flash_of)
             elif p.zone in pending_force:
-                pending_desired[p.zone] = (p, target)
+                pending_desired[p.zone] = (p, target, flash_of)
             return
         was_pending = p.zone in pending_force
         if not (forced or was_pending) and t - self._last_cmd.get(p.zone, 0) < min(gap, 300):
@@ -1262,9 +1440,9 @@ class Controller:
                         des = pending_desired.get(p.zone)
                         latest = self.driver.latest() or frame
                         if des is not None and latest is not None:
-                            dp, dtarget = des
+                            dp, dtarget, dflash = des
                             # Dispatch the pending forced command immediately, bypassing backoff for this send.
-                            await self._apply(dp, dtarget, latest, forced=True)
+                            await self._apply(dp, dtarget, latest, forced=True, flash_of=dflash)
         inflight_keys[p.zone] = key
         self._inflight[p.zone] = asyncio.create_task(send())
 
@@ -1305,9 +1483,10 @@ class Controller:
         now = self.clock.now_ts()
         frame = self.driver.latest()
         people = []
+        whole = self._whole_pair()
         for p in self.household.people:
             e = self.engines[p.id]
-            n = e.projected(now)
+            n = None if (whole is not None and p.id == whole[1].id) else e.projected(now)   # the whole bed has one night: no plan, reminders or morning summary for the other
             z = frame.zones.get(p.zone) if frame else None
             s = self.presence.sides.get(p.zone)
             o_end = e.override_end(n) if n else None
@@ -1402,6 +1581,8 @@ class Controller:
                        "tick_errors": dict(self._person_errors)},
             "household": {"user_min_c": self.household.user_min_c, "user_max_c": self.household.user_max_c},
             "guest": {z: g.model_dump() for z, g in self.household.guest.items()},
+            "layout": self.household.layout.model_dump(),
+            "layout_zones": self.layout_zones(),
             "leak_hold": dict(self.leak_hold) if self.leak_hold else None,
             # each side of the bed as the bed names it, whoever sleeps there (setup's "check your side" uses it)
             "zones": {z: {"present": self.fused.get(z, {}).get("present", self.presence.present(z)),

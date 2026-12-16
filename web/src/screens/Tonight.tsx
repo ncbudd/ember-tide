@@ -3,6 +3,7 @@ import Icon from "../components/Icon";
 import { settingHref } from "../settings/registry";
 import TodayCard from "../components/TodayCard";
 import { GuestCard, GuestStart } from "../components/GuestCard";
+import { LayoutSwitch, wholeBed } from "../components/BedLayout";
 import LeakBanner from "../components/LeakBanner";
 import { useAuth } from "../auth";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -176,7 +177,10 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
   });
 
   const night = !!(me && snap && me.settings.simple_at_night && isNight(me, snap));
-  const v: View = view ?? me?.settings.default_view ?? "me";
+  // one person with the whole bed: there is only one night to show until Split is on
+  const wb = wholeBed(snap);
+  const solo = !!wb && wb.layout.live === "whole";
+  const v: View = solo ? "me" : view ?? me?.settings.default_view ?? "me";
   useEffect(() => { if (night && simple === null) setSimple(true); }, [night, simple]);
   // "Night screen by default" is followed when it changes (or arrives after this screen opened), not only on first
   // load. Turning it off only closes a night screen the setting opened, never one you opened yourself or one that's
@@ -255,14 +259,15 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
     ? setOnTemp(Math.min(45, Math.max(10, Math.round((pendingT + sign * step) * 100) / 100)))   // the server's 10–45 °C
     : act(`${base}/adjust`, { delta_c: sign * step, until: manualOn ? "next_phase" : until });
 
-  const whoseSeg = (
-    <div className="seg" role="group" aria-label="Whose night" data-cycle="v">
+  const whoseSeg = (<>
+    {wb && <LayoutSwitch units={u} />}
+    {!solo && <div className="seg" role="group" aria-label="Whose night" data-cycle="v">
       {(["me", "both", "partner"] as View[]).map(k => (
         <button key={k} aria-pressed={v === k} onClick={() => setView(k)} disabled={k !== "me" && !partner}>
           {k === "me" ? "Me" : k === "both" ? "Both" : partner?.name ?? "Partner"}</button>
       ))}
-    </div>
-  );
+    </div>}
+  </>);
   if (v !== "both" && n.guest) return (
     // a side lent to a guest: just the guest's on/off and temperature, no chart, plan or story
     <div className="screen fill tn">
@@ -286,12 +291,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
         <button className="icon-btn" aria-label="Night screen: just the temperature and flashes" onClick={() => { byDefault.current = false; setSimple(true); }}>Night screen</button>
       </div>
       <LeakBanner />
-      <div className="seg" role="group" aria-label="Whose night" data-cycle="v">
-        {(["me", "both", "partner"] as View[]).map(k => (
-          <button key={k} aria-pressed={v === k} onClick={() => setView(k)} disabled={k !== "me" && !partner}>
-            {k === "me" ? "Me" : k === "both" ? "Both" : partner?.name ?? "Partner"}</button>
-        ))}
-      </div>
+      {whoseSeg}
 
       {v !== "both" ? (
         <div className="hero">

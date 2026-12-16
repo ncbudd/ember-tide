@@ -1469,3 +1469,34 @@ button.bedpick-half:focus-visible,.bedpick-whole:focus-visible{outline:2px solid
 .tp-dev{font-size:13.5px;min-width:0}
 .tp-dev small{font-size:12.5px}
 .phone-prio{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:6px;font-size:11px;font-weight:500;vertical-align:1px;white-space:nowrap;color:var(--good);background:color-mix(in srgb,var(--good) 14%,transparent)}
+/* Bed layouts (components/BedLayout.tsx): Tonight's Whole bed / Split switch and the Settings editor */
+.bl-switch{display:grid;gap:6px}
+.bl-note{font-size:12.5px;line-height:1.4;margin:0 4px}
+.bl-note .link{padding:2px 4px;font-size:12.5px}
+.bl-usual{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;padding:12px}
+.bl-card{display:flex;align-items:center;gap:14px;padding:14px;min-height:76px;border-radius:var(--r-md);border:1px solid var(--line2);background:var(--bg);color:var(--text);text-align:left;cursor:pointer}
+.bl-card[aria-checked="true"]{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 8%,var(--bg))}
+.bl-card:disabled{cursor:default}
+.bl-txt{display:grid;gap:2px;min-width:0}
+.bl-txt b{font-weight:500;font-size:15px}
+.bl-txt small{font-size:12.5px;line-height:1.35}
+.bl-art{display:grid;gap:3px;width:56px;height:40px;flex:none}
+.bl-art i{border-radius:8px;background:color-mix(in srgb,var(--cool) 30%,transparent)}
+.bl-art-sides{grid-template-columns:1fr 1fr}
+.bl-art-sides i:first-child{border-radius:8px 3px 3px 8px}
+.bl-art-sides i:last-child{border-radius:3px 8px 8px 3px;background:color-mix(in srgb,var(--warm) 30%,transparent)}
+.bl-head{display:flex;align-items:center;gap:6px;padding:10px 14px 0;font-size:14px;font-weight:500}
+.bl-help{font-size:12.5px;padding:0 14px 8px}
+.bl-back>span{display:grid}
+.bl-back small{font-size:12.5px}
+/* first-time setup: how the bed is used (a side each / the whole bed) */
+.wl-prev-bed{grid-template-columns:1fr 1fr;gap:3px}
+.wl-prev-bed i,.wl-prev-whole i{height:100%;border-radius:6px;background:color-mix(in srgb,var(--cool) 30%,transparent)}
+.wl-prev-bed i:last-child{background:color-mix(in srgb,var(--warm) 30%,transparent)}
+.wl-prev-whole{grid-template-columns:1fr}
+.wl-prev-off i:last-child{background:none;border:1px dashed var(--line2)}
+.wl-stays{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.wl-stays .row{border:0;padding:6px 0}
+.bl-other{display:grid;gap:8px;padding:10px 14px 4px}
+.bl-other-opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-width:440px}
+.bl-other-opts .chip{min-height:44px;font-size:13px;white-space:normal;line-height:1.25}

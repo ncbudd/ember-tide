@@ -76,6 +76,7 @@ export const SECTIONS: Section[] = [
 
   { id: "sharing", group: "home", title: "Sharing with your partner", intro: "What your partner may do to your side." },
   { id: "pets", group: "home", title: "Pets on the bed", intro: "So a cat or dog isn't mistaken for someone in bed.", owner: true },
+  { id: "layout", group: "home", title: "Bed layouts", intro: "How the bed is usually used, and what happens when someone stays over.", owner: true },
   { id: "guest", group: "home", title: "Guest mode", intro: "Run a side for a guest on a simple plan of its own.", owner: true, help: "guest" },
   { id: "hub", group: "home", title: "Bed hub" },
   { id: "care", group: "home", title: "Care" },
@@ -188,6 +189,8 @@ export const SETTINGS: Setting[] = [
   { id: "partner-flash", section: "sharing", title: "can start a hot or cold flash", label: "Partner can start a flash on my side", keywords: "partner wife husband spouse flash my side permission" },
   { id: "partner-adjust", section: "sharing", title: "can change", label: "Partner can change my temperature", keywords: "partner wife husband spouse control my side temperature permission" },
   { id: "pets", section: "pets", title: "Pets on the bed", keywords: "dog cat pet weight ignore animal", owner: true },
+  { id: "layout", section: "layout", title: "Bed layouts", keywords: "whole bed one sleeper just me single sleep alone both sides split partner staying over sleepover", owner: true },
+  { id: "layout-split", section: "layout", title: "When someone stays over", keywords: "split other side off keep tracking own temperature back to whole bed morning", owner: true },
   { id: "guest", section: "guest", title: "Guest mode", keywords: "visitor guest friend family staying over spare", owner: true },
   { id: "guest-page", section: "guest", title: "Guest mode page", keywords: "guest schedule dial screen ends", route: { studio: "/studio/guest" }, owner: true },
   { id: "hub", section: "hub", title: "Bed hub", keywords: "hub light fan water leak restart add water" },

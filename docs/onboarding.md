@@ -33,6 +33,8 @@ Settings → "Run first-time setup again" brings them all back.
 | Calendar link (ICS) | Later (owner, Studio → Devices); shown as done | Needs the owner's device setup; setup lists it under "Already set up in this home" when present. |
 | Bedside dial pairing | Later; shown as done | Each dial is set to its side in its firmware; nothing per person to ask. |
 | Context devices, radar, scale, room sensors | Later (owner, Studio); shown as done | Household hardware; counted under "Already set up in this home". |
+| Bed layout (a side each / just me, the whole bed) | Onboarding, owner only (The bed) | Decides whether both sides follow one person; a two-person home answers once and sees no change. |
+| When someone stays over (Split: their side off or its own temperature, back to whole bed in the morning) | Onboarding, only after "Just me, the whole bed" | One tap on Tonight then does the right thing; Settings → Bed layouts has the rest (their temperature). |
 | Guest mode | Later | Only matters when someone visits. |
 | Watch app / tile (Wear OS) | Later | Installed separately; signs in by itself from the phone. |
 | Sign-in / security, invites | Before setup (sign-in page) / later | Handled by the invite and sign-in screens; Account in Settings. |

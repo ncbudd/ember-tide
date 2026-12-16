@@ -183,6 +183,8 @@ def build_router(app_state) -> APIRouter:
     def not_guest(pid: str) -> None:
         if find(pid).zone in ctl().household.guest:
             raise HTTPException(409, "that side is lent to a guest: use the guest controls")
+        if (w := ctl()._whole_pair()) is not None and w[1].id == pid:
+            raise HTTPException(409, "the whole bed follows " + w[0].name + ": use their controls, or switch the bed to split")
 
     def not_leaking() -> None:
         if ctl().leak_hold:

@@ -687,6 +687,7 @@ OWNER_ONLY = [
     re.compile(r"^/api/calibration"), re.compile(r"^/api/auth/(users|invites|tokens)"), re.compile(r"^/api/notify/(providers|test|settings)"),
     re.compile(r"^/api/integrations"), re.compile(r"^/api/pets"), re.compile(r"^/api/ha(/|$)"), re.compile(r"^/api/client-errors$"),
     re.compile(r"^/api/guest/(left|right|both)/(start|stop)$"), re.compile(r"^/api/bed-orientation$"),
+    re.compile(r"^/api/layout$"),                                        # how the bed is normally used (the live whole/split switch below is any account's)
     re.compile(r"^/api/dials(/|$)"), re.compile(r"^/api/notify/log$"),   # dial setup asks HA with the owner's token; the log is everyone's messages
     re.compile(r"^/api/ai/settings"),                                    # the model address and key
     re.compile(r"^/api/hub(/|$)"),                                      # the control unit's detail (network name, address) and maintenance
@@ -749,7 +750,7 @@ def authorize(p: Principal, method: str, path: str, partner_shares) -> str | Non
         return None
     read = method in ("GET", "HEAD", "OPTIONS")
     if any(rx.match(path) for rx in OWNER_ONLY):
-        if read and path.startswith(("/api/sim", "/api/sources", "/api/pets", "/api/bed-orientation")):
+        if read and path.startswith(("/api/sim", "/api/sources", "/api/pets", "/api/bed-orientation", "/api/layout")):
             return None                                     # seeing device setup is fine (the other person's live readings
                                                             # are taken out); changing it is the owner's. Calibration holds
                                                             # everyone's body weight: the owner's alone (Studio reads it
@@ -773,6 +774,8 @@ def authorize(p: Principal, method: str, path: str, partner_shares) -> str | Non
         return None
     if re.match(r"^/api/care/[A-Za-z0-9_-]{1,40}/(done|snooze)$", path):
         return None                                       # care list: a sleeper can mark a job done or put it off (the rest is the owner's)
+    if path == "/api/layout/live":
+        return None                                       # whole bed or split for tonight: anyone who can control the bed
     if re.match(r"^/api/guest/(left|right|both)/set$", path):
         return None                                       # anyone who can control the bed can work a guest's side
     if path.startswith(("/api/auth/me", "/api/notify/me", "/api/oura/me", "/api/cloud/me/")) or path == "/api/ai/ask":

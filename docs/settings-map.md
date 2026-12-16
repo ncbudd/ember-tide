@@ -66,6 +66,7 @@ Notifications → Where they're sent); their old addresses open those sections.
 | `pets` (name, kind, weight, size, sleeps on bed, side) | Phone (Pets on the bed), Settings → People and access (Pets), Setup | Owner |
 | `pets_ignore` | Same pets editor ("Ignore readings that look like a pet") | Owner |
 | `guest` (GuestSide: on, temperature, turn off after they get up, ends, dial screen) | Studio → Guest mode (all); Phone (Guest mode: side, temperature, turn-off; end); Tonight guest card (on/off, temperature) | Owner (guest card: whoever can see it) |
+| `layout` (BedLayout: usual sides/whole, sleeper, other side off/own temperature, split temperature, back to whole, back-after minutes; `live` whole/split is tonight's switch) | Settings → Bed layout (API: `GET/PUT /api/layout`); the Tonight page's Whole bed / Split switch is `POST /api/layout/live` and appears only when usual is whole | Owner (the whole/split switch: whoever can control the bed) |
 | bed orientation (`bed_from_foot`, kv) | Settings → People and access (Sides of the bed), Phone (My side of the bed) | Owner |
 | `room_c_default`, `bed_min_c`, `bed_max_c`, `user_min_c`, `user_max_c` | Not settings: fixed safety limits of the bed (room default is unused) | — |
 

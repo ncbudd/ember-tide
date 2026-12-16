@@ -35,7 +35,7 @@ type ApMode = "off" | "suggest" | "act";
 interface Src { id: string; name: string; role: string; person: string | null; zone: string | null; enabled: boolean }
 interface Step { key: string; title: string; body: ReactNode; save?: () => Promise<unknown>; summary?: string; nextLabel?: string; optional?: boolean }
 
-const CORE = ["persona", "you", "style", "times", "autopilot", "notify"];
+const CORE = ["persona", "you", "bedlayout", "staysover", "style", "times", "autopilot", "notify"];
 const CORE_COUNT = CORE.length;
 
 const PERSONAS: { k: Persona; name: string; line: string; temp: string; tempC: string }[] = [
@@ -94,6 +94,9 @@ export default function Welcome({ me, onDone }: { me: PersonView; onDone: () => 
   const [pets, setPets] = useState<Pet[] | null>(null);
   const [sources, setSources] = useState<Src[]>([]);
   const [pushOn, setPushOn] = useState(false);
+  const [bedUse, setBedUse] = useState<"sides" | "whole">(snap?.layout?.usual ?? "sides");
+  const [stayOther, setStayOther] = useState<"off" | "own_temp">(snap?.layout?.other ?? "off");
+  const [stayBack, setStayBack] = useState(snap?.layout?.back_to_whole ?? true);
   const done = useRef(new Set<string>(done0.current));
   const shownName = name.trim() || (named ? me.name : "");
 
@@ -213,6 +216,46 @@ export default function Welcome({ me, onDone }: { me: PersonView; onDone: () => 
         <div className="wl-units"><span id="wl-units">Temperatures in</span>
           <div className="seg" role="group" aria-labelledby="wl-units">{(["F", "C"] as const).map(k => <button key={k} type="button" aria-pressed={units === k} onClick={() => setUnits(k)}>°{k}</button>)}</div></div>
       </> },
+    // the bed owner: is this bed shared (a side each), or does one person have all of it?
+    ...(owner && snap?.layout ? [{ key: "bedlayout", title: "The bed", summary: bedUse === "whole" ? "Just me, the whole bed" : "A side each",
+      save: () => api.put("/api/layout", bedUse === "whole" ? { usual: "whole", sleeper: me.id } : { usual: "sides" }).then(() => {}),
+      body: <>
+        <h1>How is this bed used?</h1>
+        <p className="mute">You can change this any time in Settings, under Bed layouts.</p>
+        <div className="wl-cards" role="radiogroup" aria-label="How this bed is used" onKeyDown={radioKeys(["sides", "whole"] as const, bedUse, setBedUse)}>
+          <button type="button" role="radio" aria-checked={bedUse === "sides"} tabIndex={bedUse === "sides" ? 0 : -1} className="wl-card" data-v="sides" data-key="1" onClick={() => setBedUse("sides")}>
+            <span className="wl-prev wl-prev-bed" aria-hidden><i /><i /></span>
+            <span className="wl-name">A side each</span>
+            <span className="mute">Two people, each with their own side and temperature.</span>
+          </button>
+          <button type="button" role="radio" aria-checked={bedUse === "whole"} tabIndex={bedUse === "whole" ? 0 : -1} className="wl-card" data-v="whole" data-key="2" onClick={() => setBedUse("whole")}>
+            <span className="wl-prev wl-prev-whole" aria-hidden><i /></span>
+            <span className="wl-name">Just me, the whole bed</span>
+            <span className="mute">Both sides follow you, so you can roll over or switch sides. When someone stays over, one tap splits it.</span>
+          </button>
+        </div>
+      </> } as Step] : []),
+    ...(owner && snap?.layout && bedUse === "whole" ? [{ key: "staysover", title: "Someone staying over",
+      summary: stayOther === "off" ? "Their side off, still tracking" : "Their own temperature",
+      save: () => api.put("/api/layout", { other: stayOther, back_to_whole: stayBack }).then(() => {}),
+      body: <>
+        <h1>When someone stays over</h1>
+        <p className="mute">Tapping Split on Tonight does this. You keep the {sideLower(side)}. Change it later in Bed layouts.</p>
+        <div className="wl-cards" role="radiogroup" aria-label="Their side" onKeyDown={radioKeys(["off", "own_temp"] as const, stayOther, setStayOther)}>
+          <button type="button" role="radio" aria-checked={stayOther === "off"} tabIndex={stayOther === "off" ? 0 : -1} className="wl-card" data-v="off" data-key="1" onClick={() => setStayOther("off")}>
+            <span className="wl-prev wl-prev-bed wl-prev-off" aria-hidden><i /><i /></span>
+            <span className="wl-name">Off, keep tracking</span>
+            <span className="mute">No heating or cooling on their side. Presence and sleep are still recorded.</span>
+          </button>
+          <button type="button" role="radio" aria-checked={stayOther === "own_temp"} tabIndex={stayOther === "own_temp" ? 0 : -1} className="wl-card" data-v="own_temp" data-key="2" onClick={() => setStayOther("own_temp")}>
+            <span className="wl-prev wl-prev-bed" aria-hidden><i /><i /></span>
+            <span className="wl-name">Their own temperature</span>
+            <span className="mute">A plain on / off and temperature, like guest mode.</span>
+          </button>
+        </div>
+        <label className="row wl-stays"><span>Back to whole bed in the morning<br /><small className="mute">once their side has been empty a while</small></span>
+          <input type="checkbox" className="toggle" checked={stayBack} onChange={e => setStayBack(e.target.checked)} /></label>
+      </> } as Step] : []),
     { key: "style", title: "App style", summary: mode === "simple" ? "Simple app" : "Full app", save: () => patch({ app_mode: mode }), body: <>
       <h1>How much do you want to see?</h1>
       <p className="mute">You can switch any time in Settings.</p>

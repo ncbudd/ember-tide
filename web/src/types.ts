@@ -80,12 +80,18 @@ export interface CareTask {
 export interface HubGuide { title: string; source: string; items: [string, string][]; note: string }
 export interface CareData { tasks: CareTask[]; today: string; since: string; hub_guide: HubGuide | null; can_add: boolean }
 export interface LeakHold { since: number; sensor: string; sensor_id: string; wet?: boolean }
+/** How the bed is normally used (household). "whole": one sleeper has both sides; split is for nights someone's over. */
+export interface BedLayout {
+  usual: "sides" | "whole"; sleeper: string | null; live: "whole" | "split"; other: "off" | "own_temp";
+  split_temp_c: number; back_to_whole: boolean; back_after_min: number; split_since: number | null;
+}
 export interface Snapshot {
   now: number; tz: string; speed: number;
   system: { driver: string; name: string; online: boolean; detail: string; capabilities: string[]; firmware: string | null; quiet: boolean | null; brightness: number | null; rgb: number[] | null; system_state: string | null; serial?: string | null; age_s?: number | null; hub?: HubSummary | null };
   household: { user_min_c: number; user_max_c: number };
   guest?: Partial<Record<"left" | "right", GuestSide>>;
   leak_hold?: LeakHold | null;
+  layout?: BedLayout;
   zones?: Record<"left" | "right", { present: boolean | null; bed_present: boolean | null }>;
   people: PersonView[];
 }
