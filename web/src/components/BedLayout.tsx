@@ -8,6 +8,8 @@ import { settingHref } from "../settings/registry";
 import type { BedLayout, Snapshot } from "../types";
 import { sideLower } from "./BedSidePicker";
 import Tip from "./Tip";
+import Icon from "./Icon";
+import type { PersonView } from "../types";
 
 /** The bed's layout when one person has the whole bed, else null (a side each: the usual two-person bed). */
 export function wholeBed(snap: Snapshot | null | undefined): { layout: BedLayout; sleeperZone: "left" | "right"; otherZone: "left" | "right" } | null {
@@ -19,11 +21,34 @@ export function wholeBed(snap: Snapshot | null | undefined): { layout: BedLayout
 }
 
 /** What Split does, in one line: "Right side: no heating or cooling, sleep still recorded. Back to …" */
-export function splitText(l: BedLayout, otherZone: string, units: "F" | "C"): string {
+export function splitText(l: BedLayout, otherZone: string, units: "F" | "C", turnedOn = false): string {
   const side = sideLower(otherZone);
-  const what = l.other === "off" ? "no heating or cooling, sleep still recorded" : `its own temperature, ${tempNum(l.split_temp_c, units)}°`;
+  const what = turnedOn ? "turned on for tonight, at its own temperature"
+    : l.other === "off" ? "no heating or cooling, sleep still recorded" : `its own temperature, ${tempNum(l.split_temp_c, units)}°`;
   const back = l.back_to_whole ? ` Back to Whole bed ${l.back_after_min} min after it's empty in the morning.` : "";
   return `${side[0].toUpperCase()}${side.slice(1)}: ${what}.${back}`;
+}
+
+/** Split with the other side off: that side's tab on Tonight. It isn't heated or cooled, its sleep is still recorded,
+ * and one button turns it on for tonight at its own temperature (Settings → Bed layouts). */
+export function SplitOffCard({ person, compact = false }: { person: PersonView; compact?: boolean }) {
+  const { act, snap, me } = useApp();
+  const u = me?.settings.units ?? "F";
+  const l = snap?.layout;
+  const side = sideLower(person.zone);
+  return (
+    <div className="guest-card" aria-label={`${side} controls`}>
+      <span className="k">{side[0].toUpperCase()}{side.slice(1)} · split</span>
+      <div className="guest-temp">
+        {!compact && <span className="big off" style={{ color: "var(--mute)" }}>Off</span>}
+        <span className="mute guest-line">No heating or cooling tonight. Sleep on this side is still recorded.</span>
+      </div>
+      <button className="guest-power" onClick={() => void act("/api/layout/side-on")}>
+        <Icon name="power" size={22} /> Turn this side on{l ? ` · ${tempNum(l.split_temp_c, u)}°` : ""}
+      </button>
+      <p className="faint guest-note">It runs at its own temperature until the bed goes back to Whole bed.</p>
+    </div>
+  );
 }
 
 /** Tonight, in a whole-bed home: Whole bed / Split. Split uses what's saved in Settings → Bed layouts. */
@@ -43,7 +68,7 @@ export function LayoutSwitch({ units }: { units: "F" | "C" }) {
       <button aria-pressed={l.live === "whole"} onClick={() => void pick("whole")}>Whole bed</button>
       <button aria-pressed={l.live === "split"} onClick={() => void pick("split")}>Split</button>
     </div>
-    {l.live === "split" && <p className="bl-note mute">{splitText(l, wb.otherZone, units)}{owner && <>{" "}
+    {l.live === "split" && <p className="bl-note mute">{splitText(l, wb.otherZone, units, l.other === "off" && !!snap?.guest?.[wb.otherZone])}{owner && <>{" "}
       <button type="button" className="link" onClick={() => nav(settingHref("layout", "phone"), { state: { jump: Date.now() } })}>Change</button></>}</p>}
   </div>;
 }

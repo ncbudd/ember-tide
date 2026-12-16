@@ -774,8 +774,9 @@ def authorize(p: Principal, method: str, path: str, partner_shares) -> str | Non
         return None
     if re.match(r"^/api/care/[A-Za-z0-9_-]{1,40}/(done|snooze)$", path):
         return None                                       # care list: a sleeper can mark a job done or put it off (the rest is the owner's)
-    if path == "/api/layout/live":
-        return None                                       # whole bed or split for tonight: anyone who can control the bed
+    if path in ("/api/layout/live", "/api/layout/side-on"):
+        return None                                       # whole bed or split for tonight, and turning the split-off
+                                                          # side on: anyone who can control the bed
     if re.match(r"^/api/guest/(left|right|both)/set$", path):
         return None                                       # anyone who can control the bed can work a guest's side
     if path.startswith(("/api/auth/me", "/api/notify/me", "/api/oura/me", "/api/cloud/me/")) or path == "/api/ai/ask":

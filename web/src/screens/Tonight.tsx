@@ -3,7 +3,7 @@ import Icon from "../components/Icon";
 import { settingHref } from "../settings/registry";
 import TodayCard from "../components/TodayCard";
 import { GuestCard, GuestStart } from "../components/GuestCard";
-import { LayoutSwitch, wholeBed } from "../components/BedLayout";
+import { LayoutSwitch, SplitOffCard, wholeBed } from "../components/BedLayout";
 import LeakBanner from "../components/LeakBanner";
 import { useAuth } from "../auth";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -215,6 +215,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
   const doing = n.target_c == null || m == null ? "On" : n.target_c < m - 0.4 ? "On · Cooling" : n.target_c > m + 0.4 ? "On · Warming" : "On · Holding";
   const idle = n.target_c == null && !n.flash && ["day", "done", "missed", "out_of_bed", "away"].includes(n.state);
   const flashOn = !!(n.flash && snap.now < n.flash.end);
+  const sideOff = n.state === "split_off";              // split, this side off: only "Turn this side on" works
   const others = target.id !== me.id;
   // the hero: one line for what the side is doing now, one quieter line for what happens next and when
   const verb = n.target_c == null || m == null ? "" : n.target_c < m - 0.4 ? " · cooling" : n.target_c > m + 0.4 ? " · warming" : "";
@@ -268,6 +269,19 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
       ))}
     </div>}
   </>);
+  if (v !== "both" && n.state === "split_off") return (
+    // split with this side off: watched and recorded, not heated or cooled; one button turns it on
+    <div className="screen fill tn">
+      <div className="tn-main">
+        <div className="top">
+          <span className="num"><span className="dot" style={{ background: !connected ? "var(--faint)" : snap.system.online ? "var(--good)" : "var(--bad)" }} />{clock(snap.now, snap.tz)}</span>
+        </div>
+        <LeakBanner />
+        {whoseSeg}
+        <SplitOffCard person={target} />
+      </div>
+    </div>
+  );
   if (v !== "both" && n.guest) return (
     // a side lent to a guest: just the guest's on/off and temperature, no chart, plan or story
     <div className="screen fill tn">
@@ -346,6 +360,8 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
       </div>
       {v === "both" && n.guest ? (
         <GuestCard person={target} />
+      ) : v === "both" && sideOff ? (
+        <SplitOffCard person={target} compact />
       ) : (
         <>
           {flashOn && n.flash ? (
@@ -415,12 +431,12 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
         {/* right-handed: the temperature (used most) sits under the thumb on the right, flashes on the left */}
         <div className="dockctl">
           <div className="flashes">
-            <button className="hot" disabled={!canFlash || !connected} onClick={() => act(`${base}/flash`, { kind: "hot" })}><Icon name="snow" className="fl-ico" /><span className="fl-txt">Hot flash<small>Cool down fast</small></span></button>
-            <button className="cold" disabled={!canFlash || !connected} onClick={() => act(`${base}/flash`, { kind: "cold" })}><Icon name="sun" className="fl-ico" /><span className="fl-txt">Cold flash<small>Warm up fast</small></span></button>
+            <button className="hot" disabled={!canFlash || !connected || sideOff} onClick={() => act(`${base}/flash`, { kind: "hot" })}><Icon name="snow" className="fl-ico" /><span className="fl-txt">Hot flash<small>Cool down fast</small></span></button>
+            <button className="cold" disabled={!canFlash || !connected || sideOff} onClick={() => act(`${base}/flash`, { kind: "cold" })}><Icon name="sun" className="fl-ico" /><span className="fl-txt">Cold flash<small>Warm up fast</small></span></button>
           </div>
           <div className="steps">
-            <button aria-label="Warmer" disabled={!connected || !canAdjust || (!showTurnOn && n.target_c == null && n.state !== "paused" && n.state !== "skipped")} onClick={() => nudge(1)}>+<small>Warmer</small></button>
-            <button aria-label="Cooler" disabled={!connected || !canAdjust || (!showTurnOn && n.target_c == null && n.state !== "paused" && n.state !== "skipped")} onClick={() => nudge(-1)}>−<small>Cooler</small></button>
+            <button aria-label="Warmer" disabled={!connected || !canAdjust || sideOff || (!showTurnOn && n.target_c == null && n.state !== "paused" && n.state !== "skipped")} onClick={() => nudge(1)}>+<small>Warmer</small></button>
+            <button aria-label="Cooler" disabled={!connected || !canAdjust || sideOff || (!showTurnOn && n.target_c == null && n.state !== "paused" && n.state !== "skipped")} onClick={() => nudge(-1)}>−<small>Cooler</small></button>
           </div>
         </div>
         {others && <p className="for-whom">{canAdjust ? `These change ${target.name}'s side` : canFlash ? `Flashes only: ${target.name} hasn't shared the temperature` : `${target.name} hasn't shared their side`}</p>}

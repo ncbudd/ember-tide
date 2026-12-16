@@ -889,9 +889,7 @@ class Controller:
                 self.store.event(d.pop("ts"), d.pop("kind"), d.pop("person", p.id), d.pop("source", None), **d)
             except Exception:  # noqa: BLE001
                 log.exception("could not record %s for %s", ev.get("kind"), p.id)
-        lay = self.household.layout
-        if (mirror is None and lay.live == "split" and lay.other == "off" and (pair := self._layout_people()) is not None
-                and p.id == pair[1].id):
+        if mirror is None and (off := self.layout_split_off()) is not None and p.id == off.id:
             target = None                                    # split, other side off: it is still watched and recorded, just not heated or cooled
         if frame:
             z = frame.zones.get(p.zone)
@@ -1232,6 +1230,22 @@ class Controller:
         p = next((p for p in self.household.people if p.id != lay.sleeper), None) if lay.sleeper else None
         return p.zone if p is not None and len(self.household.people) == 2 else None
 
+    def layout_split_off(self) -> Person | None:
+        """The other person while the bed is split with their side off: still watched and recorded, never heated or cooled."""
+        lay = self.household.layout
+        pair = self._layout_people()
+        if pair is None or lay.live != "split" or lay.other != "off" or pair[1].zone in self.household.guest:
+            return None
+        return pair[1]
+
+    def layout_side_on(self, source: str = "app") -> None:
+        """Split with the other side off: turn that side on for tonight, at its own temperature (like Split's "own
+        temperature"). The saved setting doesn't change; Whole bed (or the morning) ends it."""
+        if self.layout_split_off() is None:
+            raise ValueError("that side isn't off for tonight")
+        self._layout_split_guest(source)
+        self.store.event(self.clock.now_ts(), "layout_side_on", None, source)
+
     def _layout_split_guest(self, source: str) -> None:
         lay = self.household.layout
         oz = self._layout_other_zone()
@@ -1484,6 +1498,7 @@ class Controller:
         frame = self.driver.latest()
         people = []
         whole = self._whole_pair()
+        split_off = self.layout_split_off()
         for p in self.household.people:
             e = self.engines[p.id]
             n = None if (whole is not None and p.id == whole[1].id) else e.projected(now)   # the whole bed has one night: no plan, reminders or morning summary for the other
@@ -1569,6 +1584,11 @@ class Controller:
                 "rhythm_curve": [[t, v] for t, v in curve(n, 600)] if n and (o or f) else None,
                 "actual": actual,
             })
+            if split_off is not None and p.id == split_off.id:
+                # split, their side off: the night is still watched and recorded, but nothing heats or cools it
+                v = people[-1]
+                v["night"].update(state="split_off", phase_name=None, base_c=None, target_c=None, flash=None, override=None)
+                v["next"], v["curve"], v["rhythm_curve"] = None, [], None
         snap = {
             "now": now, "tz": str(self.clock.tz), "speed": self.clock.speed,
             "system": {**self.driver.status(), "capabilities": sorted(c.value for c in self.driver.capabilities),

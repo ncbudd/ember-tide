@@ -185,6 +185,8 @@ def build_router(app_state) -> APIRouter:
             raise HTTPException(409, "that side is lent to a guest: use the guest controls")
         if (w := ctl()._whole_pair()) is not None and w[1].id == pid:
             raise HTTPException(409, "the whole bed follows " + w[0].name + ": use their controls, or switch the bed to split")
+        if (o := ctl().layout_split_off()) is not None and o.id == pid:
+            raise HTTPException(409, "that side is off for tonight: turn it on first")
 
     def not_leaking() -> None:
         if ctl().leak_hold:

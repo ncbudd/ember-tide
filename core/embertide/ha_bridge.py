@@ -256,7 +256,8 @@ class HaBridge:
             else:
                 phase = n.get("phase_name") or {"waiting": "Pre-conditioning", "away": "Away", "paused": "Paused", "skipped": "Off tonight",
                                                 "out_of_bed": "Out of bed", "out_of_bed_hold": "Out of bed", "done": "Off",
-                                                "day": "Off", "missed": "Off", "no_rhythm": "No rhythm"}.get(n["state"], n["state"])
+                                                "day": "Off", "missed": "Off", "no_rhythm": "No rhythm",
+                                                "split_off": "Off (split)"}.get(n["state"], n["state"])
             out[self.t(p, "phase")] = phase
             nx = pv.get("next")
             out[self.t(p, "next")] = datetime.fromtimestamp(nx["at"], self.c.clock.tz).isoformat() if nx else "None"
@@ -357,6 +358,26 @@ class HaBridge:
             except (ValueError, TypeError, KeyError):
                 return None
             return None                                   # flashes, tonight, check-ins: not for a guest
+        if what != "phase_temp" and (off := self.c.layout_split_off()) is not None and off.id == p.id:
+            # split with this side off: its power button or a temperature turns it on for tonight (own temperature)
+            try:
+                if what == "mode" and payload in ("heat_cool", "auto", "cool", "heat"):
+                    self.c.layout_side_on("ha")
+                    done = "side on (split)"
+                elif what == "target":
+                    c = to_c(payload)
+                    if not 10 <= c <= 45:
+                        return None
+                    self.c.layout_side_on("ha")
+                    self.c.guest_set(p.zone, None, round(c, 2))
+                    done = f"side on (split) at {payload}"
+                else:
+                    return None                           # off already; flashes and the rest wait until it's on
+            except (ValueError, TypeError, KeyError):
+                return None
+            self.handled += 1
+            await self.c.tick(force={p.id})
+            return done
         try:
             if what == "mode":
                 if payload == "off":

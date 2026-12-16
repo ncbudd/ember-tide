@@ -248,3 +248,89 @@ async def test_split_dials_go_back_to_their_own_side(tmp_path):
     assert await b.handle("embertide/p2/set/target", "70") == "guest target 70"   # the right side now runs its own temperature
     from embertide.units import f_to_c
     assert n.c.household.guest["right"].temp_c == pytest.approx(f_to_c(70), abs=0.05) and n.e(n.p1).s.override is None
+
+
+async def test_split_off_shows_the_side_as_off_and_turns_it_on(tmp_path):
+    n = Night(tmp_path, "2026-11-05T22:20")
+    whole(n, other="off", split_temp_c=23.0)
+    n.c.layout_live("split", "app")
+    n.present("left", True)
+    n.present("right", True)
+    await n.until("2026-11-06T00:30")
+    assert n.c.layout_split_off() is n.p2
+    v = next(p for p in n.c.snapshot()["people"] if p["id"] == "p2")
+    # the night is still recorded underneath, but nothing says it's running at a temperature
+    assert n.e(n.p2).s.started and v["night"]["state"] == "split_off" and v["night"]["target_c"] is None
+    assert v["next"] is None and v["curve"] == [] and not n.side("right").on
+    n.c.layout_side_on("app")
+    await n.step(4)
+    assert "right" in n.c.household.guest and n.c.layout_split_off() is None
+    assert n.side("right").on and n.side("right").setpoint == pytest.approx(23.0, abs=0.1)
+    assert n.events("layout_side_on")
+    assert n.c.household.layout.other == "off"                   # tonight only: the saved choice stays
+    with pytest.raises(ValueError):
+        n.c.layout_side_on("app")
+    n.c.layout_live("whole", "app")
+    assert n.c.household.guest == {} and n.c.layout_split_off() is None
+
+
+async def test_split_off_dial_and_ha_controls(tmp_path):
+    from embertide.ha_bridge import HaBridge
+    from embertide.units import f_to_c
+    n = Night(tmp_path, "2026-11-05T22:20")
+    whole(n, other="off")
+    n.c.layout_live("split", "app")
+    n.present("left", True)
+    await n.until("2026-11-06T00:30")
+    b = HaBridge(n.c, "mqtt://x")
+    st = b.states(n.c.snapshot())
+    assert st["embertide/p2/mode"] == "off" and st["embertide/p2/phase"] == "Off (split)"
+    assert await b.handle("embertide/p2/set/flash", "hot") is None   # nothing to flash while it's off
+    assert not n.e(n.p2).s.flash
+    assert await b.handle("embertide/p2/set/target", "70") == "side on (split) at 70"
+    assert n.c.household.guest["right"].temp_c == pytest.approx(f_to_c(70), abs=0.05)
+
+
+async def test_split_off_side_on_by_the_dial_power_button(tmp_path):
+    from embertide.ha_bridge import HaBridge
+    n = Night(tmp_path, "2026-11-05T22:20")
+    whole(n, other="off")
+    n.c.layout_live("split", "app")
+    await n.step(1)
+    b = HaBridge(n.c, "mqtt://x")
+    assert await b.handle("embertide/p2/set/mode", "heat_cool") == "side on (split)"
+    assert "right" in n.c.household.guest
+
+
+def test_api_split_off_side_on(tmp_path):
+    with make(tmp_path) as c:
+        assert c.post("/api/layout/side-on", headers=H).status_code == 409          # a side each: nothing to turn on
+        c.put("/api/layout", headers=H, json={"usual": "whole", "sleeper": "p1", "other": "off"})
+        c.post("/api/layout/live", headers=H, json={"live": "split"})
+        r = c.post("/api/people/p2/adjust", headers=H, json={"delta_c": 1})
+        assert r.status_code == 409 and "turn it on" in r.json()["detail"]
+        r = c.post("/api/layout/side-on", headers=H)
+        assert r.status_code == 200 and "right" in r.json()["guest"]
+        assert c.post("/api/layout/side-on", headers=H).status_code == 409          # already on
+
+
+def test_api_split_off_side_on_permissions(tmp_path):
+    cfg = Config()
+    cfg.data_dir, cfg.tz, cfg.bed, cfg.web_dir, cfg.auth = tmp_path, "America/New_York", "sim", tmp_path / "noweb", True
+    with TestClient(create_app(cfg)) as c:
+        a = c.app.state.notifier.c
+        from embertide.auth import Auth
+        au = Auth(a.store, enabled=True)
+        au.create_user("owner1", "a long password 1", "owner", "p1")
+        au.create_user("viewer3", "a long password 3", "viewer", None)
+
+        def login(u, pw):
+            c.cookies.clear()
+            assert c.post("/api/auth/login", headers=H, json={"username": u, "password": pw}).status_code == 200
+        login("owner1", "a long password 1")
+        c.put("/api/layout", headers=H, json={"usual": "whole", "sleeper": "p1", "other": "off"})
+        c.post("/api/layout/live", headers=H, json={"live": "split"})
+        login("viewer3", "a long password 3")
+        assert c.post("/api/layout/side-on", headers=H).status_code == 403
+        login("owner1", "a long password 1")
+        assert c.post("/api/layout/side-on", headers=H).status_code == 200

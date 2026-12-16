@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from .api import LEAK_HOLD_MSG
@@ -56,6 +56,18 @@ def build_layout_router(state) -> APIRouter:
             raise HTTPException(409, LEAK_HOLD_MSG)
         try:
             c.layout_live(b.live, b.source)
+        except ValueError as ex:
+            raise HTTPException(409, str(ex))
+        return await c.tick()
+
+    @r.post("/layout/side-on")
+    async def post_side_on(source: str = Query("app", max_length=20, pattern=r"^[a-z_]{1,20}$")):
+        """Split with the other side off: turn that side on for tonight, at its own temperature."""
+        c = state.controller
+        if c.leak_hold:
+            raise HTTPException(409, LEAK_HOLD_MSG)
+        try:
+            c.layout_side_on(source)
         except ValueError as ex:
             raise HTTPException(409, str(ex))
         return await c.tick()
