@@ -5,6 +5,18 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.43
+
+A presence fix for two-person beds with a radar zone per side. Update the server; the phone app is unchanged.
+
+- **An empty side no longer shows someone in bed when the person on the other side is felt through the mattress.**
+  With one person in bed, the other side's pad could read "in bed" with no heartbeat of its own, or with theirs a few
+  beats off, and count as occupied, so that side's night could start with nobody there. Now, when that side's radar
+  zone hasn't seen anyone since its pad came on (on for 2 minutes straight, or 3 minutes in all), the pad is taken for
+  an echo of the other side. It never applies once a side's night is running, so a radar losing a real sleeper in
+  the night can't turn their side off. A one-reading radar flicker no longer clears this, and when the older checks
+  had the two pads the wrong way round, the side its radar sees is made the real one.
+
 ## 0.1.42
 
 A fix for turning a side on in the morning. Update the server; the phone app is unchanged.
