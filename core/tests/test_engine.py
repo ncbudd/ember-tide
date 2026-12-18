@@ -510,3 +510,110 @@ def test_got_into_bed_reads_before_in_bed_early_when_the_start_is_confirmed_afte
     moms = _moments(evs, TZ, clock="12")
     assert [m["kind"] for m in moms] == ["rhythm_started", "sleep", "cold_flash", "hot_flash"]
     assert moms[0]["ts"] == ts("2026-11-05T23:54")
+
+
+def _done_engine(by_hand: bool = False) -> NightEngine:
+    e = NightEngine(person(), TZ)
+    e.tick(ts("2026-11-05T22:20"), True)
+    e.tick(ts("2026-11-05T22:25"), True)
+    assert e.s.started
+    if by_hand:
+        e.end_night(ts("2026-11-06T06:10"))
+        assert e.tick(ts("2026-11-06T06:11"), False) is None
+    else:
+        assert e.tick(ts("2026-11-06T07:00"), False) is None
+    assert e.s.state == "done"
+    return e
+
+
+def test_morning_manual_session_after_night_done():
+    # (a) both natural end and ended by hand: Turn on at ~09:48 runs at 27.0 and is not cancelled by last night's precool
+    for by_hand in (False, True):
+        e = _done_engine(by_hand=by_hand)
+        e.adjust(ts("2026-11-06T09:48"), temp_c=27.0)
+        v = e.tick(ts("2026-11-06T09:48:10"), True)
+        assert v == pytest.approx(27.0)
+        assert e.s.state == "done" and e.s.override is not None and e.s.override.manual
+        assert not [ev for ev in e.s.events if ev["kind"] == "adjust_ended"]
+
+    # (b) carries across the noon day change and ends at the new night's precool
+    e = _done_engine(by_hand=False)
+    e.adjust(ts("2026-11-06T09:48"), temp_c=27.0)
+    assert e.tick(ts("2026-11-06T09:49"), True) == pytest.approx(27.0)
+    assert e.tick(ts("2026-11-06T12:30"), True) == pytest.approx(27.0)
+    assert e.s.key == "2026-11-06" and e.s.state == "day" and e.s.override is not None
+    # new night's precool (2026-11-06 21:30 for Friday -> check n.precool) takes over and ends the manual session
+    precool = e.night.precool
+    v = e.tick(precool, True)
+    assert e.s.override is None and v != pytest.approx(27.0)
+    ended = [ev for ev in e.s.events if ev["kind"] == "adjust_ended"]
+    assert len(ended) == 1 and ended[0]["reason"] == "rhythm started"
+
+    # also ends with 'rhythm start passed' at the new night's precool when the rhythm doesn't take over (away)
+    e_away = _done_engine(by_hand=True)
+    e_away.adjust(ts("2026-11-06T09:48"), temp_c=27.0)
+    assert e_away.tick(ts("2026-11-06T12:30"), True) == pytest.approx(27.0)
+    e_away.away = True
+    assert e_away.tick(e_away.night.precool, False) is None
+    assert e_away.s.override is None
+    ended_away = [ev for ev in e_away.s.events if ev["kind"] == "adjust_ended"]
+    assert len(ended_away) == 1 and ended_away[0]["reason"] == "rhythm start passed"
+
+    # (c) with minutes=60 it ends after 60 min with reason 'timer'
+    e_timer = _done_engine(by_hand=False)
+    e_timer.adjust(ts("2026-11-06T09:48"), temp_c=27.0, minutes=60)
+    assert e_timer.tick(ts("2026-11-06T10:30"), True) == pytest.approx(27.0)
+    assert e_timer.tick(ts("2026-11-06T10:48"), True) is None
+    assert e_timer.s.override is None
+    ended_timer = [ev for ev in e_timer.s.events if ev["kind"] == "adjust_ended"]
+    assert len(ended_timer) == 1 and ended_timer[0]["reason"] == "timer"
+
+    # (d) a manual adjust while out_of_bed mid-night is still cancelled at once
+    e_oob = NightEngine(person(), TZ)
+    t = ts("2026-11-05T22:30")
+    e_oob.tick(t, True)
+    e_oob.tick(t + 200, True)
+    e_oob.tick(t + 3600, False)
+    assert e_oob.tick(t + 3600 + 31 * 60, False) is None and e_oob.s.state == "out_of_bed"
+    e_oob.adjust(t + 3600 + 35 * 60, temp_c=27.0)
+    assert e_oob.tick(t + 3600 + 36 * 60, False) is None
+    assert e_oob.s.override is None
+    ended_oob = [ev for ev in e_oob.s.events if ev["kind"] == "adjust_ended"]
+    assert len(ended_oob) == 1 and ended_oob[0]["reason"] == "rhythm start passed"
+
+
+def test_morning_manual_session_empty_cutoff_and_restart(tmp_path):
+    # empty-bed safety cutoff still fires after 2 h (including across the noon day change)
+    e = _done_engine(by_hand=False)
+    e.adjust(ts("2026-11-06T11:00"), temp_c=27.0)
+    assert e.tick(ts("2026-11-06T11:00:10"), False) == pytest.approx(27.0)
+    assert e.tick(ts("2026-11-06T12:30"), False) == pytest.approx(27.0)
+    assert e.tick(ts("2026-11-06T13:01"), False) is None
+    assert e.s.override is None and any(ev["kind"] == "empty_side_off" for ev in e.s.events)
+
+    # survives a Controller save/restore both before noon and across the noon day change
+    store = Store(tmp_path / "restart.db")
+    hh = default_household()
+    c1 = Controller(hh, SimBed(FixedClock(ts("2026-11-06T09:48"), "America/New_York")), store,
+                    FixedClock(ts("2026-11-06T09:48"), "America/New_York"))
+    e1 = c1.engine_for("p1")
+    e1.tick(ts("2026-11-05T22:20"), True)
+    e1.tick(ts("2026-11-05T22:25"), True)
+    e1.tick(ts("2026-11-06T07:00"), False)
+    e1.adjust(ts("2026-11-06T09:48"), temp_c=27.0)
+    assert e1.tick(ts("2026-11-06T09:48:10"), True) == pytest.approx(27.0)
+    c1._persist()
+
+    # restart before noon (09:55)
+    clk2 = FixedClock(ts("2026-11-06T09:55"), "America/New_York")
+    c2 = Controller(hh, SimBed(clk2), store, clk2)
+    e2 = c2.engine_for("p1")
+    assert e2.tick(ts("2026-11-06T09:55"), True) == pytest.approx(27.0)
+    assert e2.s.state == "done" and e2.s.override is not None and e2.s.override.manual
+
+    # restart across noon (12:15): prev night wasn't resolved yet on the fresh engine, override still carries over
+    clk3 = FixedClock(ts("2026-11-06T12:15"), "America/New_York")
+    c3 = Controller(hh, SimBed(clk3), store, clk3)
+    e3 = c3.engine_for("p1")
+    assert e3.tick(ts("2026-11-06T12:15"), True) == pytest.approx(27.0)
+    assert e3.s.key == "2026-11-06" and e3.s.state == "day" and e3.s.override is not None and e3.s.override.manual

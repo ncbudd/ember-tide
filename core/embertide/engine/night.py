@@ -448,7 +448,18 @@ class NightEngine:
                     d, key = prev_d, self.s.key
             if not keep_prev:
                 keep_flash, skip_next = self.s.flash, self.s.skip_next
-                self.s = NightState(key=key, flash=keep_flash, skip=skip_next or (self.s.key is None and self.s.skip))
+                keep_override, keep_empty = None, None
+                if self.s.key is not None and self.s.override and self.s.override.manual and self.s.state == "done":
+                    prev_d = date.fromisoformat(self.s.key)
+                    if (d - prev_d).days == 1:
+                        prev_n = self.night if (self.night is not None and self.night.date == prev_d) else None
+                        if prev_n is None:
+                            prev_rh = pick_rhythm(self.person.rhythms, prev_d)
+                            prev_n = self._resolve(prev_rh, prev_d) if prev_rh else None
+                        if self._morning_manual(self.s.override, prev_n):
+                            keep_override, keep_empty = self.s.override, self.s.empty_on_since
+                self.s = NightState(key=key, flash=keep_flash, override=keep_override, empty_on_since=keep_empty,
+                                    skip=skip_next or (self.s.key is None and self.s.skip))
         self.s.home = home                               # None = unknown (no devices, no manual switch)
         rhythm = pick_rhythm(self.person.rhythms, d)
         if rhythm is None:
@@ -612,9 +623,13 @@ class NightEngine:
                 self.s.override = o = None
             elif base is not None:
                 target = o.temp_c if o.temp_c is not None else base + (o.delta_c or 0)
-            elif o.manual and o.temp_c is not None and state not in ("skipped", "paused", "out_of_bed", "done", "away", "missed"):
+            elif o.manual and o.temp_c is not None and (
+                state not in ("skipped", "paused", "out_of_bed", "done", "away", "missed")
+                or self._morning_manual(o, n)
+            ):
                 # only a by-hand "turn my side on" fills the time the rhythm has the side off (off/paused/inactive
-                # states always win); a temperature set DURING the night or while out of bed never keeps an empty side running
+                # states always win, except a session started after the night is done); a temperature set DURING the
+                # night or while out of bed never keeps an empty side running
                 target = o.temp_c
 
         f = self.s.flash
@@ -638,7 +653,10 @@ class NightEngine:
               and not (self.s.override and self.s.override.manual and self.s.override.end_ts)):
             # (a by-hand session with a timer the person chose runs its timer: "left on?" reminds them about it)
             if self.s.empty_on_since is None:
-                self.s.empty_on_since = self.s.absent_since if (self.s.started and self.s.absent_since is not None) else now
+                # once the night is over, a side turned on by hand counts as empty from now (as in the afternoon), not
+                # from getting up: otherwise a morning Turn on more than two hours after getting up went off at once
+                self.s.empty_on_since = (self.s.absent_since if (self.s.started and self.s.absent_since is not None
+                                                                 and state != "done") else now)
             flash_grace = bool(self.s.flash and now - self.s.flash.start < self.EMPTY_FLASH_GRACE_S)
             if not flash_grace and now - self.s.empty_on_since >= self.EMPTY_SIDE_CUTOFF_S:
                 target = None
@@ -802,12 +820,18 @@ class NightEngine:
         # from the room (an idle pad sits at room temperature): steady, so the earlier start doesn't flip back and forth
         return precool_lead_s(self.pad_model, self.room_c, self.room_c, n.phases[0].temp_c)
 
+    def _morning_manual(self, o: Override | None, n: ResolvedNight | None) -> bool:
+        """A by-hand session started after this night finished (state 'done', before the noon day change)."""
+        return bool(o and o.manual and n is not None and self.s.state == "done" and o.set_ts >= n.precool)
+
     def override_end(self, n: ResolvedNight) -> float | None:
         """When tonight's change stops applying: the end of the phase it was made in, or the end of the night."""
         o = self.s.override
         if not o:
             return None
         if o.manual:                              # a by-hand session: its timer, and never past the rhythm's start
+            if self._morning_manual(o, n):
+                return o.end_ts                   # made after this night finished: its precool is hours in the past
             return min(o.end_ts, n.precool) if o.end_ts else n.precool
         if o.end_ts:
             return o.end_ts

@@ -78,6 +78,22 @@ async def test_turning_on_in_the_daytime_means_on_by_hand(tmp_path):
     assert n.side("left").on
 
 
+async def test_turning_on_in_the_morning_after_night_done_means_on_by_hand(tmp_path):
+    n = Night(tmp_path, "2026-11-05T22:20")
+    n.present("left", True)
+    await n.until("2026-11-06T06:00")
+    n.present("left", False)
+    await n.until("2026-11-06T09:48")
+    e = n.e(n.p1)
+    assert e.s.state == "done" and not n.side("left").on
+    n.present("left", True)
+    b = HaBridge(n.c, "mqtt://x")
+    assert await b.handle("embertide/p1/set/mode", "heat") == "side on by hand"
+    await n.step(2)
+    assert n.side("left").on and e.s.override is not None and e.s.override.manual
+    assert not n.events("adjust_ended")
+
+
 async def test_live_broker_round_trip(tmp_path):
     """Against a real MQTT broker: discovery is retained, states arrive, a command comes back in."""
     amqtt = pytest.importorskip("amqtt.broker")

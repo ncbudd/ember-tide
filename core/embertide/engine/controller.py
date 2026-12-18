@@ -1508,7 +1508,7 @@ class Controller:
             ov = e.s.override
 
             def adj(ph):                                   # the temperature this phase will actually run at tonight
-                if not ov or o_end is None or ph.start >= o_end or (ov.until == "next_phase" and ph.id != ov.phase_id):
+                if not ov or ov.manual or o_end is None or ph.start >= o_end or (ov.until == "next_phase" and ph.id != ov.phase_id):
                     return None
                 return round(ov.temp_c if ov.temp_c is not None else ph.temp_c + (ov.delta_c or 0), 2)
             settle_ids = e.settle_phase_ids() if n else set()
