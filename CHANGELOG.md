@@ -5,6 +5,13 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.42
+
+A fix for turning a side on in the morning. Update the server; the phone app is unchanged.
+
+- **Turn on in the morning works again.** After the night was over, Turn on (in the app or with a bedside dial's power
+  button) was switched back off at once. It now runs until its timer or tonight's start.
+
 ## 0.1.41
 
 Bed layouts, for a bed one person sleeps in alone. Update the server and the phone app (Settings → App version).
