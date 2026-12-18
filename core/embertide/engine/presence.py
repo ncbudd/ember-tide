@@ -84,7 +84,22 @@ class PresenceFilter:
     XT_MIN_PAIRS = 12
     XT_SHARE = 0.7
     RADAR_EMPTY_S = 300.0
+    # 2026-12-18 "unseen" crosstalk: a pad that came on while its radar zone hasn't seen anyone since (see _unseen_rule)
+    UNSEEN_S = 90.0             # decided this soon: before a night can start (3 min lying down, the default)
+    UNSEEN_RESET_S = 180.0      # the pad empty this long = whoever was there left; a shorter blip keeps the start
+    UNSEEN_APART_BPM = 10       # a heartbeat this far from the other pad's, for most of the readings, is someone else's
+    # her radar zone "has seen someone" only after this long on without a break (its vote, with the radar's own 45 s
+    # hold): him moving next to her zone lit it for at most ~75 s, her getting into bed for at least ~150 s
+    SEEN_S = 120.0
+    SEEN_TOTAL_S = 180.0        # or on this long in all since the pad came on (a radar flickering on its sleeper)
+    _radar_on_since: dict[str, float] = field(default_factory=dict)
+    _radar_on_total: dict[str, float] = field(default_factory=dict)
+    _unseen_ts: float | None = None
     _xt: deque = field(default_factory=deque)
+    _pad_on: dict[str, float] = field(default_factory=dict)
+    _pad_off: dict[str, float] = field(default_factory=dict)
+    _seen: dict[str, bool] = field(default_factory=dict)
+    _unseen: set = field(default_factory=set)
     _radar_empty_since: dict[str, float] = field(default_factory=dict)
     _pair_xt: str = "unknown"
     _radar_xt_side: str | None = None
@@ -165,6 +180,66 @@ class PresenceFilter:
                     and not (self._same_since is not None and ts - self._same_since >= self.echo_s)):
                 sd.echo = False
         self._radar_xt_side = hit
+        self._unseen_rule(ts)
+
+    def _unseen_rule(self, ts: float) -> None:
+        """2026-12-18: one person lies down and the other pad feels them through the mattress. It reads "in bed", with
+        no heartbeat of its own or with theirs a few beats off (too far apart for the rules above: their heart rates
+        can't tell two sleepers from one anyway, a month of nights showed), while that side's radar zone sees nobody.
+        What tells them apart is the radar at the START: on every night the partner really went to bed, her radar zone
+        saw her within a minute of her pad coming on, though later in the night it loses her for long stretches.
+        So a pad that has been on for UNSEEN_S while its radar has seen nobody since it came on, next to an occupied
+        side whose radar doesn't say empty, is the echo. "Seen" means its radar on for SEEN_S without a break, or for
+        SEEN_TOTAL_S in all since the pad came on: a short blip (him moving beside her zone) doesn't count. It holds until that radar sees someone, the pad empties for
+        UNSEEN_RESET_S, or the two heartbeats are clearly apart. Never on a side whose night is running (her radar
+        losing her mid-night must not turn her side off), an away side, or a suspected pet."""
+        dt = min(ts - self._unseen_ts, 30.0) if self._unseen_ts is not None else 0.0
+        self._unseen_ts = ts
+        for side, other in (("left", "right"), ("right", "left")):
+            sd, od = self.sides[side], self.sides[other]
+            if sd.raw_occupied:
+                self._pad_off.pop(side, None)
+                if side not in self._pad_on:
+                    self._pad_on[side], self._seen[side], self._radar_on_total[side] = ts, False, 0.0
+            elif side in self._pad_on:
+                if ts - self._pad_off.setdefault(side, ts) >= self.UNSEEN_RESET_S:
+                    self._pad_on.pop(side, None)
+                    self._seen.pop(side, None)
+            if self.radar.get(side) is True:
+                since = self._radar_on_since.setdefault(side, ts)
+                if side in self._pad_on:
+                    self._radar_on_total[side] = self._radar_on_total.get(side, 0.0) + dt
+                    if ts - since >= self.SEEN_S or self._radar_on_total[side] >= self.SEEN_TOTAL_S:
+                        self._seen[side] = True
+            else:
+                self._radar_on_since.pop(side, None)
+            on = self._pad_on.get(side)
+            empty = self._radar_empty_since.get(side)
+            # a radar blip shorter than SEEN_S keeps it (but never starts it); no radar reading at all ends it
+            hold = (on is not None and not self._seen.get(side) and self.radar.get(side) is not None
+                    and not (side in self.away_sides or side in self.pet_sides or side in self.prefer
+                             or self._vetoed(side) or self._apart()))
+            # starts only after its radar has said empty for UNSEEN_S without a break, and never on both sides
+            start = (hold and ts - on >= self.UNSEEN_S and empty is not None and ts - empty >= self.UNSEEN_S
+                     and other not in self._unseen and od.occupied and self.radar.get(other) is not False
+                     and (not od.echo or self.radar.get(other) is True))
+            if start or (hold and side in self._unseen):
+                self._unseen.add(side)
+                sd.echo = True
+                if od.echo and self.radar.get(other) is True:
+                    # the older rules had it the wrong way round (seen Nov: his pad, without a heartbeat, taken for the
+                    # copy of hers carrying his): the radars say he's there and nobody is here, so his is the real one
+                    od.echo = False
+            elif side in self._unseen:
+                self._unseen.discard(side)
+                if (self._radar_xt_side != side and self._follower != side
+                        and not (self._same_since is not None and ts - self._same_since >= self.echo_s)):
+                    sd.echo = False
+
+    def _apart(self) -> bool:
+        """Both pads have had a heartbeat for a while and they're clearly two different people's."""
+        xs = list(self._xt)
+        return len(xs) >= self.XT_MIN_PAIRS and sum(1 for _, a, b in xs if abs(a - b) > self.UNSEEN_APART_BPM) / len(xs) >= 0.6
 
     def partner_near(self, away: str) -> bool:
         """Someone is on the other side (its pad, or its radar, says so) and this side's own radar sees nobody. Without

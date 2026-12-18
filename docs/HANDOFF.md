@@ -266,7 +266,13 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
   Someone away but not marked away (2026-12-08, test_radar_crosstalk.py): a side whose radar zone has seen nobody for
   5 min (RADAR_EMPTY_S) while its pad's heart rate tracks the other side's is the partner's echo, for people at home too,
   never on a side whose night is running (`prefer`) or a pet side; pads that light within 5 s of each other let the
-  radar pick the copy (ECHO_TIE_S). "Yes, the pet" answers and held away spans are masked out of the night summary
+  radar pick the copy (ECHO_TIE_S). Unseen crosstalk (2026-12-18, presence._unseen_rule, test_unseen_crosstalk.py): one
+  person in bed, the other pad reads "in bed" with no heartbeat or theirs a few beats off, its radar zone empty. A pad
+  on for 90 s (UNSEEN_S) whose radar has said empty 90 s straight and hasn't SEEN anyone since the pad came on (on 2 min
+  straight, SEEN_S, or 3 min in all) is the echo, next to an occupied side whose radar doesn't say empty. Heart rates
+  can't tell two sleepers from one (a month replayed: real nights and crosstalk nights both median 3 bpm apart); the
+  radar at the start can (her zone held on >=106 s within a minute of every real bedtime; crosstalk blips <=30 s).
+  Holds through shorter blips; never on a running night, away or pet side, or heartbeats >10 bpm apart. "Yes, the pet" answers and held away spans are masked out of the night summary
   (summary.mask_pet_rows); a night whose side never started and has no bed rows left, but a ring/watch sleep, is
   `slept_away` (wearable times only, no bed claims, no morning card, not learned). An away tap before noon with the side
   never started backdates `since` to 18:00 the evening before (away._backdate_since). The "Your side hasn't started"

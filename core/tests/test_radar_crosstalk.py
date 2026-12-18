@@ -61,17 +61,19 @@ def test_radar_empty_but_hr_apart_is_not_echo():
     assert pf.present("right") is True and pf.sides["right"].echo is False
 
 
-def test_radar_flips_true_clears_echo_on_next_update():
-    """As soon as the left radar sees someone (True), the radar-backed echo clears on the very next update."""
+def test_radar_seeing_someone_for_two_minutes_clears_echo():
+    """Once the left radar has seen someone for SEEN_S (2026-12-18: a shorter blip can be the partner moving beside
+    the zone, so the unseen rule keeps the echo through it), the echo clears."""
     pf = PresenceFilter()
     pf.radar = {"left": False, "right": True}
     l_fn = lambda i: (0, 60 + (i % 2), 15)      # noqa: E731
     r_fn = lambda i: (0, 62 + (i % 2), 16)      # noqa: E731
     t, c = _feed(pf, 1000.0, 700, l_fn, r_fn)
     assert pf.present("left") is False and pf.sides["left"].echo is True
-    # radar flips True -> echo clears immediately on the next frame (even if HR/BR briefly coincide)
     pf.radar["left"] = True
-    pf.update(t + 5, _frames((0, 62, 16), (0, 62, 16), c + 1))
+    t, c = _feed(pf, t + 5, 60, l_fn, r_fn, c0=c + 1)
+    assert pf.sides["left"].echo is True
+    _feed(pf, t + 5, int(pf.SEEN_S), l_fn, r_fn, c0=c + 1)
     assert pf.sides["left"].echo is False and pf.present("left") is True
 
 
