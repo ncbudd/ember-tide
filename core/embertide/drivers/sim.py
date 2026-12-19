@@ -84,6 +84,9 @@ class SimBed:
             f.online = False
         return f
 
+    def temp_range_c(self) -> tuple[float, float] | None:
+        return (10.0, 45.0)
+
     def status(self) -> dict:
         return {"driver": self.id, "name": self.name, "online": True, "detail": "simulator",
                 "echo": self.echo, "blips": self.blips, "scripted": self.scripted}

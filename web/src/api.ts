@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Snapshot } from "./types";
+import { noteBedRange } from "./bedRange";
 
 /** Running inside the Android app (Capacitor) rather than a browser tab. */
 export const isApp = (): boolean => !!(window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.();
@@ -196,7 +197,8 @@ export function useVisibleInterval(fn: () => void, ms: number | null, deps: unkn
 
 /** Live snapshot over WebSocket, falling back to polling. `apply` lets actions show their result instantly. */
 export function useLive() {
-  const [snap, setSnap] = useState<Snapshot | null>(null);
+  const [snap, setSnapRaw] = useState<Snapshot | null>(null);
+  const setSnap = (s: Snapshot | null) => { noteBedRange(s); setSnapRaw(s); };
   const [connected, setConnected] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
   useEffect(() => {

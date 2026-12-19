@@ -47,5 +47,8 @@ class ExampleBed:
     async def command(self, raw: str) -> str:
         raise CommandError("this bed has no console")
 
+    def temp_range_c(self) -> tuple[float, float] | None:
+        return (10.0, 45.0)                     # replace with what your bed accepts, in °C (None if it isn't known yet)
+
     def status(self) -> dict:
         return {"driver": self.id, "name": self.name, "online": True, "detail": "example driver"}

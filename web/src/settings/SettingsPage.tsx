@@ -426,9 +426,9 @@ function AutopilotRows({ s, save, learning, setLearning, person, partner, studio
             <div className="row"><span>Biggest change from your rhythm</span>{u === "F"
               ? <Steps label="change" value={Math.round(ap.max_delta_c * 9 / 5)} min={1} max={6} step={1} fmt={v => `±${v}°`} onChange={v => set({ max_delta_c: v * 5 / 9 })} />
               : <Steps label="change" value={Math.round(ap.max_delta_c * 2) / 2} min={0.5} max={3.5} step={0.5} fmt={v => `±${v.toFixed(1)}°`} onChange={v => set({ max_delta_c: v })} />}</div>
-            <div className="row"><span>Never below</span><TempSteps label="floor" c={ap.floor_c} units={u} minF={50} maxF={Math.round(cToF(ap.ceiling_c)) - 2} onChange={c => set({ floor_c: c })} /></div>
+            <div className="row"><span>Never below</span><TempSteps label="floor" c={ap.floor_c} units={u} maxF={Math.round(cToF(ap.ceiling_c)) - 2} onChange={c => set({ floor_c: c })} /></div>
             {(() => { const n = limitPhaseNote(person.phases, ap.floor_c, "below", u); return n ? <p className="faint" style={{ fontSize: 12, margin: "-2px 0 6px" }}>{n}</p> : null; })()}
-            <div className="row"><span>Never above</span><TempSteps label="ceiling" c={ap.ceiling_c} units={u} minF={Math.round(cToF(ap.floor_c)) + 2} maxF={104} onChange={c => set({ ceiling_c: c })} /></div>
+            <div className="row"><span>Never above</span><TempSteps label="ceiling" c={ap.ceiling_c} units={u} minF={Math.round(cToF(ap.floor_c)) + 2} onChange={c => set({ ceiling_c: c })} /></div>
             {(() => { const n = limitPhaseNote(person.phases, ap.ceiling_c, "above", u); return n ? <p className="faint" style={{ fontSize: 12, margin: "-2px 0 6px" }}>{n}</p> : null; })()}
             <div className="row"><span>Changes per night, at most</span><Steps label="changes" value={ap.max_actions} min={1} max={10} step={1} fmt={v => `${v}`} onChange={v => set({ max_actions: v })} /></div>
             <div className="row"><span>Gap between changes<br /><span className="mute" style={{ fontSize: 12 }}>It waits this long to see if a change helped. Recommended: 20 min.</span></span><Steps label="gap" value={ap.min_gap_min} min={10} max={120} step={5} fmt={minFmt} onChange={v => set({ min_gap_min: v })} /></div>

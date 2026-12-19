@@ -115,6 +115,24 @@ class HaClimateBed:
     def latest(self) -> BedFrame | None:
         return self._frame
 
+    def temp_range_c(self) -> tuple[float, float] | None:
+        """From the climate entities' own min_temp/max_temp (converted from °F when HA uses °F); both sides: the overlap."""
+        if self._unit is None:
+            return None
+        lo = hi = None
+        for side in self.zones:
+            a = self._attrs.get(side) or {}
+            mn, mx = a.get("min_temp"), a.get("max_temp")
+            if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in (mn, mx)):
+                return None
+            if self._unit == "°F":
+                mn, mx = (mn - 32) * 5 / 9, (mx - 32) * 5 / 9
+            lo = mn if lo is None else max(lo, mn)
+            hi = mx if hi is None else min(hi, mx)
+        if lo is None or hi is None or hi <= lo:
+            return None
+        return (math.ceil(lo * 100) / 100, math.floor(hi * 100) / 100)
+
     def status(self) -> dict:
         f = self._frame
         now = _now()

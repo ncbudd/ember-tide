@@ -68,7 +68,7 @@ Notifications → Where they're sent); their old addresses open those sections.
 | `guest` (GuestSide: on, temperature, turn off after they get up, ends, dial screen) | Studio → Guest mode (all); Phone (Guest mode: side, temperature, turn-off; end); Tonight guest card (on/off, temperature) | Owner (guest card: whoever can see it) |
 | `layout` (BedLayout: usual sides/whole, sleeper, other side off/own temperature, split temperature, back to whole, back-after minutes; `live` whole/split is tonight's switch) | Settings → Bed layout (API: `GET/PUT /api/layout`); the Tonight page's Whole bed / Split switch is `POST /api/layout/live` and appears only when usual is whole; split with the other side off, `POST /api/layout/side-on` turns that side on for tonight at its own temperature (also its dial's power button or temperature); while the bed is whole both sides' dials and Home Assistant entities follow the sleeper (rhythm temperatures stay each person's own) | Owner (the whole/split switch: whoever can control the bed) |
 | bed orientation (`bed_from_foot`, kv) | Settings → People and access (Sides of the bed), Phone (My side of the bed) | Owner |
-| `room_c_default`, `bed_min_c`, `bed_max_c`, `user_min_c`, `user_max_c` | Not settings: fixed safety limits of the bed (room default is unused) | — |
+| `room_c_default`, `bed_min_c`, `bed_max_c`, `user_min_c`, `user_max_c` | Unused (kept so saved households load). The temperature range comes from the connected bed: each driver's `temp_range_c()`, held to 10-48 °C (`models.bed_range()`) | — |
 
 ## Devices and calibration (sources.py)
 

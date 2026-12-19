@@ -6,6 +6,7 @@ import { cToF, fToC, hm12, nightsText, personaColor, stepC, temp } from "../form
 import type { Phase, Rhythm } from "../types";
 import Tip from "../components/Tip";
 import SettingLink from "../settings/SettingLink";
+import { clampBed } from "../bedRange";
 
 // minutes on a nominal night: 12:00 → 0 … 11:59 next morning → 1439; evening times keep their clock minutes
 const hmToM = (hm: string) => { const [h, m] = hm.split(":").map(Number); return (h < 12 ? h + 24 : h) * 60 + m; };
@@ -142,11 +143,11 @@ export default function RhythmEditor() {
     const dy = (e.clientY - drag.y0) * s, dx = (e.clientX - drag.x0) * s;
     let c = drag.c0 - (dy / (H - T - B)) * (hi - lo);
     c = u === "F" ? fToC(Math.round(cToF(c))) : Math.round(c * 2) / 2;
-    c = Math.min(fToC(95), Math.max(fToC(55), c));
+    c = clampBed(c);                                                   // the bed's own range
     const dm = Math.round(((dx / (w - L - R)) * (x1 - x0)) / 5) * 5;
     const p = draft.phases[drag.i];
     const start = p.start.kind === "clock" ? { ...p.start, time: mToHm(hmToM(drag.time0 ?? "03:00") + dm) } : { ...p.start, offset_min: Math.max(-720, Math.min(720, drag.off0 + dm)) };
-    setPhase(drag.i, { temp_c: Math.round(c * 100) / 100, start });
+    setPhase(drag.i, { temp_c: clampBed(c), start });
   };
   const saved = rhythms.find(x => x.id === draft.id)!;
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
@@ -243,9 +244,9 @@ export default function RhythmEditor() {
             <tbody>{draft.phases.map((p, i) => (
               <tr key={p.id}>
                 <td><b style={{ fontWeight: 500 }}>{p.name}</b><br /><span className="faint" style={{ fontSize: 11.5 }}>{anchorWord(p)}</span></td>
-                <td><span className="stepper"><button aria-label="cooler" onClick={() => setPhase(i, { temp_c: Math.round((p.temp_c - step) * 100) / 100 })}>−</button>
+                <td><span className="stepper"><button aria-label="cooler" onClick={() => setPhase(i, { temp_c: clampBed(p.temp_c - step) })}>−</button>
                   <span className="num" style={{ minWidth: 36, textAlign: "center" }}>{deg(p.temp_c)}</span>
-                  <button aria-label="warmer" onClick={() => setPhase(i, { temp_c: Math.round((p.temp_c + step) * 100) / 100 })}>+</button></span></td>
+                  <button aria-label="warmer" onClick={() => setPhase(i, { temp_c: clampBed(p.temp_c + step) })}>+</button></span></td>
                 <td><select value={p.start.kind} onChange={e => setPhase(i, { start: { ...p.start, kind: e.target.value as Phase["start"]["kind"], time: e.target.value === "clock" ? p.start.time ?? "03:00" : null } })}>
                   <option value="bedtime">bedtime</option><option value="in_bed">getting in bed</option><option value="clock">clock time</option><option value="wake">wake</option></select></td>
                 <td>{p.start.kind === "clock" ? <input type="time" value={p.start.time ?? "03:00"} onChange={e => setPhase(i, { start: { ...p.start, time: e.target.value } })} />

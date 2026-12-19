@@ -1,5 +1,6 @@
 import { cToF, fToC } from "../format";
 import type { FlashSettings, PersonSettings } from "../types";
+import { bedMaxF, bedMinF } from "../bedRange";
 
 /** −/+ stepper with limits (the Settings page). No typing, so nothing out of range can be saved. */
 export function Steps({ value, min, max, step, fmt, onChange, label }: { value: number; min: number; max: number; step: number; fmt: (v: number) => string; onChange: (v: number) => void; label: string }) {
@@ -13,7 +14,9 @@ export function Steps({ value, min, max, step, fmt, onChange, label }: { value: 
   );
 }
 
-export function TempSteps({ c, units, onChange, minF = 50, maxF = 104, label }: { c: number; units: "F" | "C"; onChange: (c: number) => void; minF?: number; maxF?: number; label: string }) {
+export function TempSteps({ c, units, onChange, minF: minIn, maxF: maxIn, label }: { c: number; units: "F" | "C"; onChange: (c: number) => void; minF?: number; maxF?: number; label: string }) {
+  // never past what the connected bed can do (a narrower range asked for by the caller still applies)
+  const minF = Math.max(minIn ?? bedMinF(), bedMinF()), maxF = Math.min(maxIn ?? bedMaxF(), bedMaxF());
   if (units === "F") return <Steps label={label} value={Math.round(cToF(c))} min={minF} max={maxF} step={1} fmt={v => `${v}°`} onChange={v => onChange(fToC(v))} />;
   const v = Math.round(c * 2) / 2;
   return <Steps label={label} value={v} min={Math.ceil(fToC(minF) * 2) / 2} max={Math.floor(fToC(maxF) * 2) / 2} step={0.5} fmt={x => `${x.toFixed(1)}°`} onChange={onChange} />;
@@ -39,7 +42,7 @@ export function FlashBlock({ label, color, f, units, set, hot }: { label: string
         </div></div>
       {f.relative
         ? <div className="row"><span>{hot ? "Cooler than right now by" : "Warmer than right now by"}</span><DeltaSteps label="difference" c={f.delta_c} units={units} onChange={c => set({ ...f, delta_c: c })} /></div>
-        : <div className="row"><span>Goes to</span><TempSteps label="target" c={f.target_c} units={units} minF={hot ? 50 : 70} maxF={hot ? 70 : 104} onChange={c => set({ ...f, target_c: c })} /></div>}
+        : <div className="row"><span>Goes to</span><TempSteps label="target" c={f.target_c} units={units} minF={hot ? undefined : 70} maxF={hot ? 70 : undefined} onChange={c => set({ ...f, target_c: c })} /></div>}
       <div className="row"><span>Lasts</span><Steps label="minutes" value={f.duration_min} min={5} max={60} step={5} fmt={minFmt} onChange={v => set({ ...f, duration_min: v, max_total_min: Math.max(f.max_total_min, v) })} /></div>
       <div className="row"><span>Ease back over</span><Steps label="ease" value={f.ease_min} min={0} max={15} step={1} fmt={v => v === 0 ? "at once" : minFmt(v)} onChange={v => set({ ...f, ease_min: v })} /></div>
       <div className="row"><span>Each extra press adds</span><Steps label="extra minutes" value={f.extend_min} min={1} max={15} step={1} fmt={minFmt} onChange={v => set({ ...f, extend_min: v })} /></div>
