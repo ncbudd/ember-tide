@@ -22,3 +22,13 @@ def _restore_cmd_gap():
     keep = ctlmod.MIN_CMD_GAP_S
     yield
     ctlmod.MIN_CMD_GAP_S = keep
+
+
+@pytest.fixture(autouse=True)
+def _reset_bed_range():
+    """The connected bed's range is module state (models.bed_range): a test with another bed (a Sleepme, 13-48 °C)
+    must not leave it set for the next test."""
+    from embertide.models import set_bed_range
+    set_bed_range(None)
+    yield
+    set_bed_range(None)

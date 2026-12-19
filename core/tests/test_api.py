@@ -87,36 +87,37 @@ def test_explorer_side_follows_bed_orientation(tmp_path):
         assert "right side" in src()
 
 
-def test_every_night_insights_and_put_rhythm_clamp_to_household_limits(tmp_path):
+def test_every_night_insights_and_put_rhythm_clamp_to_the_beds_range(tmp_path):
+    # the sim bed takes 10-45 °C: nothing narrower applies any more (0.1.43 dropped the 12-35 °C everyday range)
     with client(tmp_path) as c:
         c.post("/api/sim", json={"jump_to": "2026-11-05T22:40"})
-        r = c.post("/api/people/p1/adjust", json={"temp_c": 44.0, "until": "every_night"})
+        r = c.post("/api/people/p1/adjust", json={"temp_c": 47.0, "until": "every_night"})
         assert r.status_code == 200
         rhs = c.get("/api/people/p1/rhythms").json()
         wn = next(x for x in rhs if x["id"] == "weeknights")
         active_ph = r.json()["people"][0]["night"]["phase_id"]
-        assert next(ph["temp_c"] for ph in wn["phases"] if ph["id"] == active_ph) == 35.0
+        assert next(ph["temp_c"] for ph in wn["phases"] if ph["id"] == active_ph) == 45.0
 
         r2 = c.post("/api/people/p1/adjust", json={"temp_c": 10.0, "until": "every_night"})
         assert r2.status_code == 200
         rhs2 = c.get("/api/people/p1/rhythms").json()
         wn2 = next(x for x in rhs2 if x["id"] == "weeknights")
-        assert next(ph["temp_c"] for ph in wn2["phases"] if ph["id"] == active_ph) == 12.0
+        assert next(ph["temp_c"] for ph in wn2["phases"] if ph["id"] == active_ph) == 10.0
 
         r3 = c.post("/api/people/p1/insights/apply", json={
-            "proposal": {"rhythm_id": "weeknights", "phase_id": "deep", "field": "temp_c", "to": 42.0}
+            "proposal": {"rhythm_id": "weeknights", "phase_id": "deep", "field": "temp_c", "to": 47.0}
         })
         assert r3.status_code == 200
         rhs3 = c.get("/api/people/p1/rhythms").json()
         wn3 = next(x for x in rhs3 if x["id"] == "weeknights")
-        assert next(ph["temp_c"] for ph in wn3["phases"] if ph["id"] == "deep") == 35.0
+        assert next(ph["temp_c"] for ph in wn3["phases"] if ph["id"] == "deep") == 45.0
 
-        wn3["phases"][0]["temp_c"] = 41.0
+        wn3["phases"][0]["temp_c"] = 46.0
         r4 = c.put("/api/people/p1/rhythms/weeknights", json=wn3)
         assert r4.status_code == 200
         rhs4 = c.get("/api/people/p1/rhythms").json()
         wn4 = next(x for x in rhs4 if x["id"] == "weeknights")
-        assert wn4["phases"][0]["temp_c"] == 35.0
+        assert wn4["phases"][0]["temp_c"] == 45.0
 
 
 def test_startup_clamps_out_of_range_saved_household(tmp_path, caplog):
@@ -126,7 +127,7 @@ def test_startup_clamps_out_of_range_saved_household(tmp_path, caplog):
     cfg = Config()
     cfg.data_dir, cfg.tz, cfg.bed, cfg.web_dir, cfg.llm_url, cfg.auth = tmp_path, "America/New_York", "sim", tmp_path / "noweb", None, False
     saved = default_household().model_dump()
-    saved["people"][0]["rhythms"][0]["phases"][0]["temp_c"] = 50.0
+    saved["people"][0]["rhythms"][0]["phases"][0]["temp_c"] = 55.0
     saved["people"][0]["rhythms"][0]["phases"][1]["temp_c"] = 5.0
     st = Store(cfg.db_path)
     st.put("household", saved)
@@ -135,7 +136,7 @@ def test_startup_clamps_out_of_range_saved_household(tmp_path, caplog):
     with caplog.at_level("WARNING", logger="embertide"):
         with TestClient(create_app(cfg)) as c:
             ph = c.get("/api/people/p1/rhythms").json()[0]["phases"]
-            assert ph[0]["temp_c"] == 45.0
+            assert ph[0]["temp_c"] == 48.0                  # the hard outer bound (the bed's range applies when used)
             assert ph[1]["temp_c"] == 10.0
     assert any("clamped saved phase" in rec.message for rec in caplog.records)
 

@@ -18,8 +18,10 @@ substitutions:
   p1: embertide_right
   c_p0: "0x5FB8B0"
   c_p1: "0xEE8A55"
-  t_min: "55"
-  t_max: "110"
+  # fallback only (the bed's range before HA has sent it: Orion 10-45 °C); the dial follows the thermostat's own
+  # min_temp/max_temp, which Ember & Tide sets from the connected bed
+  t_min: "50"
+  t_max: "113"
   # Which side this dial shows after it starts up: 0 = p0 (left), 1 = p1 (right)
   home_side: "0"
   # Bluetooth beacon the Ember & Tide phone app listens for at night: 1 = the left dial, 2 = the right dial
@@ -341,6 +343,11 @@ sensor:
   - {platform: homeassistant, id: p1_target, entity_id: "climate.${p1}", attribute: temperature, internal: true, on_value: [{script.execute: from_ha}]}
   - {platform: homeassistant, id: p0_bed, entity_id: "climate.${p0}", attribute: current_temperature, internal: true, on_value: [{script.execute: refresh_home}]}
   - {platform: homeassistant, id: p1_bed, entity_id: "climate.${p1}", attribute: current_temperature, internal: true, on_value: [{script.execute: refresh_home}]}
+  # the bed's own range, in the same units as the target (Ember & Tide publishes it from the connected bed)
+  - {platform: homeassistant, id: p0_tmin, entity_id: "climate.${p0}", attribute: min_temp, internal: true, on_value: [{script.execute: refresh_home}]}
+  - {platform: homeassistant, id: p0_tmax, entity_id: "climate.${p0}", attribute: max_temp, internal: true, on_value: [{script.execute: refresh_home}]}
+  - {platform: homeassistant, id: p1_tmin, entity_id: "climate.${p1}", attribute: min_temp, internal: true, on_value: [{script.execute: refresh_home}]}
+  - {platform: homeassistant, id: p1_tmax, entity_id: "climate.${p1}", attribute: max_temp, internal: true, on_value: [{script.execute: refresh_home}]}
   - {platform: homeassistant, id: p0_rh0, entity_id: "number.${p0}_wind_down_temp", internal: true, on_value: [{script.execute: refresh_rhythm}]}
   - {platform: homeassistant, id: p0_rh1, entity_id: "number.${p0}_fall_asleep_temp", internal: true, on_value: [{script.execute: refresh_rhythm}]}
   - {platform: homeassistant, id: p0_rh2, entity_id: "number.${p0}_deep_temp", internal: true, on_value: [{script.execute: refresh_rhythm}]}
@@ -550,14 +557,16 @@ script:
           bool on = power == "heat_cool" || flash;
           uint32_t fcol = night ? 0xB9584C : (hot ? 0x5FB8B0 : 0xEE8A55);
           char b[64];
-          // Targets <= 45 are Celsius (HA sends the person's unit); double to preserve 0.5 C steps on LVGL's integer arc.
-          bool celsius = tv <= 45.0f;
+          // The bed's range from HA (the person's unit); without it, targets <= 48 are Celsius. Celsius is doubled to keep
+          // 0.5 C steps on LVGL's integer arc.
+          float rlo, rhi; bool celsius = et::bed_limits(p == 0 ? id(p0_tmin).state : id(p1_tmin).state,
+                                                        p == 0 ? id(p0_tmax).state : id(p1_tmax).state, tv, ${t_min}, ${t_max}, &rlo, &rhi);
           if (flash) {
             lv_arc_set_range(id(ring), 0, 900);
             lv_arc_set_value(id(ring), left > 900 ? 900 : left);
             lv_obj_set_style_arc_color(id(ring), lv_color_hex(fcol), LV_PART_INDICATOR);
           } else {
-            lv_arc_set_range(id(ring), celsius ? 26 : ${t_min}, celsius ? 86 : ${t_max});
+            lv_arc_set_range(id(ring), celsius ? (int) roundf(rlo * 2.0f) : (int) rlo, celsius ? (int) roundf(rhi * 2.0f) : (int) rhi);
             lv_arc_set_value(id(ring), celsius ? (int) roundf(tv * 2.0f) : (int) tv);
             lv_obj_set_style_arc_color(id(ring), lv_color_hex(on ? col : grey), LV_PART_INDICATOR);
           }
@@ -623,10 +632,11 @@ script:
             if (power == "off") { id(note) = "Off · tap power first"; id(note_until) = millis() + 2500; return; }
             // Only the other person's side can be locked: this dial's own side (home_side) always adjusts.
             if (p != ${home_side}) { std::string sh = p == 0 ? id(p0_sharing).state : id(p1_sharing).state; if (et::usable(sh) && sh.find("adjust") == std::string::npos) { std::string nm = p == 0 ? id(p0_name).state : id(p1_name).state; if (!et::usable(nm)) nm = p == 0 ? "${p0_name}" : "${p1_name}"; id(note) = nm + "'s choice · not shared"; id(note_until) = millis() + 2500; return; } }
-            // Targets <= 45 are Celsius (13..43 in 0.5 steps); otherwise Fahrenheit (${t_min}..${t_max} in 1 F steps).
-            float cur = id(target)[p];
-            bool celsius = cur <= 45.0f;
-            float lo = celsius ? 13.0f : ${t_min}, hi = celsius ? 43.0f : ${t_max}, step = celsius ? 0.5f : 1.0f;
+            // The bed's own range (0.5 C or 1 F steps); without it from HA, the fallback range.
+            float cur = id(target)[p], lo, hi;
+            bool celsius = et::bed_limits(p == 0 ? id(p0_tmin).state : id(p1_tmin).state, p == 0 ? id(p0_tmax).state : id(p1_tmax).state,
+                                          cur, ${t_min}, ${t_max}, &lo, &hi);
+            float step = celsius ? 0.5f : 1.0f;
             float v = cur + dir * step;
             if (v > hi) v = hi;
             if (v < lo) v = lo;
@@ -636,8 +646,10 @@ script:
             id(last_local_edit) = millis();
             id(local_edit_valid) = true;
           } else if (pg == 3) {
-            bool celsius = id(rh_val) <= 45.0f;
-            float lo = celsius ? 13.0f : 55.0f, hi = celsius ? 43.0f : 95.0f, step = celsius ? 0.5f : 1.0f;
+            float lo, hi;
+            bool celsius = et::bed_limits(p == 0 ? id(p0_tmin).state : id(p1_tmin).state, p == 0 ? id(p0_tmax).state : id(p1_tmax).state,
+                                          id(rh_val), ${t_min}, ${t_max}, &lo, &hi);
+            float step = celsius ? 0.5f : 1.0f;
             id(rh_val) += dir * step;
             if (id(rh_val) < lo) id(rh_val) = lo;
             if (id(rh_val) > hi) id(rh_val) = hi;
@@ -671,7 +683,7 @@ script:
                   entity_id: !lambda 'return id(pending_profile) == 0 ? std::string("climate.${p0}") : std::string("climate.${p1}");'
                   temperature: !lambda |-
                     float v = id(target)[id(pending_profile)];
-                    if (v > 45.0f) return std::to_string((int) v);
+                    if (v > 48.0f) return std::to_string((int) v);
                     char b[16];
                     snprintf(b, sizeof(b), "%.1f", v);
                     return std::string(b);
@@ -812,7 +824,7 @@ script:
           if (!id(rh_dirty)) id(rh_val) = isnan(v) ? 70 : v;
           et::text(id(lbl_rh_phase), names[i]);
           char b[16];
-          if (id(rh_val) <= 45.0f) snprintf(b, sizeof(b), "%.1f", roundf(id(rh_val) * 2.0f) / 2.0f);
+          if (id(rh_val) <= 48.0f) snprintf(b, sizeof(b), "%.1f", roundf(id(rh_val) * 2.0f) / 2.0f);
           else snprintf(b, sizeof(b), "%d", (int) id(rh_val));
           et::text(id(lbl_rh_temp), b);
           et::text(id(lbl_rh_hint), id(rh_dirty) ? "Press knob to save" : "Every night");
@@ -834,7 +846,7 @@ script:
               return std::string("number.") + (id(active_profile) == 0 ? "${p0}" : "${p1}") + "_" + ids[id(rh_sel)] + "_temp";
             value: !lambda |-
               float v = id(rh_val);
-              if (v > 45.0f) return std::to_string((int) v);
+              if (v > 48.0f) return std::to_string((int) v);
               char b[16];
               snprintf(b, sizeof(b), "%.1f", v);
               return std::string(b);

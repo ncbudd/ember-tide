@@ -18,6 +18,7 @@ import { clock, contextText, deltaText, isNight, mins, mmss, personaColor, STATE
 import type { PersonView, View } from "../types";
 import Simple from "./Simple";
 import AwayNote from "../components/AwayNote";
+import { atBedMax, atBedMin, clampBed } from "../bedRange";
 import TwoPhonesNote from "../components/TwoPhonesNote";
 import { CareTonight } from "../components/Care";
 import PetQuestion from "../components/PetQuestion";
@@ -255,9 +256,10 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
   };
   const showTurnOn = idle && canAdjust;
   const turnOn = () => { setOnTemp(null); return act(`${base}/adjust`, onLen ? { temp_c: pendingT, minutes: onLen, until: "next_phase" } : { temp_c: pendingT, until: "next_phase" }); };
+  const shownT = showTurnOn ? pendingT : n.target_c;                 // Warmer / Cooler stop at what the bed can do
   const endsAt = onLen ? `until ${clock(snap.now + onLen * 60, snap.tz)}` : "until bedtime";
   const nudge = (sign: number) => showTurnOn
-    ? setOnTemp(Math.min(45, Math.max(10, Math.round((pendingT + sign * step) * 100) / 100)))   // the server's 10–45 °C
+    ? setOnTemp(clampBed(pendingT + sign * step))                     // the bed's own range
     : act(`${base}/adjust`, { delta_c: sign * step, until: manualOn ? "next_phase" : until });
 
   const whoseSeg = (<>
@@ -435,8 +437,8 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
             <button className="cold" disabled={!canFlash || !connected || sideOff} onClick={() => act(`${base}/flash`, { kind: "cold" })}><Icon name="sun" className="fl-ico" /><span className="fl-txt">Cold flash<small>Warm up fast</small></span></button>
           </div>
           <div className="steps">
-            <button aria-label="Warmer" disabled={!connected || !canAdjust || sideOff || (!showTurnOn && n.target_c == null && n.state !== "paused" && n.state !== "skipped")} onClick={() => nudge(1)}>+<small>Warmer</small></button>
-            <button aria-label="Cooler" disabled={!connected || !canAdjust || sideOff || (!showTurnOn && n.target_c == null && n.state !== "paused" && n.state !== "skipped")} onClick={() => nudge(-1)}>−<small>Cooler</small></button>
+            <button aria-label="Warmer" disabled={!connected || !canAdjust || sideOff || (!showTurnOn && n.target_c == null && n.state !== "paused" && n.state !== "skipped") || atBedMax(shownT)} onClick={() => nudge(1)}>+<small>Warmer</small></button>
+            <button aria-label="Cooler" disabled={!connected || !canAdjust || sideOff || (!showTurnOn && n.target_c == null && n.state !== "paused" && n.state !== "skipped") || atBedMin(shownT)} onClick={() => nudge(-1)}>−<small>Cooler</small></button>
           </div>
         </div>
         {others && <p className="for-whom">{canAdjust ? `These change ${target.name}'s side` : canFlash ? `Flashes only: ${target.name} hasn't shared the temperature` : `${target.name} hasn't shared their side`}</p>}

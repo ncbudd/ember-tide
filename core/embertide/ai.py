@@ -28,6 +28,8 @@ from collections.abc import Awaitable, Callable
 
 import httpx
 
+from .models import bed_range
+
 CLAUDE_DEFAULT = "claude-opus-5-5"
 OPENAI_DEFAULT = "qwen2.5:7b"
 
@@ -200,7 +202,8 @@ def check_rhythm_proposal(person, prop: dict | None, max_step_c: float = 1.5) ->
         for ph in rh.phases:
             if ph.id != prop.get("phase_id"):
                 continue
-            if field_ == "temp_c" and abs(to - ph.temp_c) <= max_step_c + 1e-6 and 10 <= to <= 45:
+            lo, hi = bed_range()                  # inside what the connected bed can do
+            if field_ == "temp_c" and abs(to - ph.temp_c) <= max_step_c + 1e-6 and lo <= to <= hi:
                 return {"rhythm_id": rh.id, "phase_id": ph.id, "field": "temp_c", "from": ph.temp_c, "to": round(to, 2)}
             if field_ == "ramp_min" and abs(to - ph.ramp_min) <= 30 and 0 <= to <= 120:
                 return {"rhythm_id": rh.id, "phase_id": ph.id, "field": "ramp_min", "from": ph.ramp_min, "to": int(to)}

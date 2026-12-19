@@ -9,7 +9,7 @@ import math
 from statistics import mean, median
 from zoneinfo import ZoneInfo
 
-from ..models import Household, Person, clamp_phase_temp
+from ..models import HARD_MAX_C, HARD_MIN_C, Household, Person, clamp_phase_temp
 from .rhythm import night_date, pick_rhythm
 
 
@@ -158,7 +158,7 @@ def insights(person: Person, nights: list[dict], tz: ZoneInfo, now: float) -> li
     return out
 
 
-_FIELDS = {"temp_c": (10.0, 45.0), "ramp_min": (0, 120)}       # what a proposal may change, and its limits
+_FIELDS = {"temp_c": (HARD_MIN_C, HARD_MAX_C), "ramp_min": (0, 120)}   # what a proposal may change, and its outer limits
 
 
 def apply_proposal(person: Person, prop: dict, household: Household | None = None) -> str:

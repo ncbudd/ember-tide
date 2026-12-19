@@ -13,6 +13,43 @@ Persona = Literal["tide", "ember", "neutral"]
 AnchorKind = Literal["bedtime", "in_bed", "clock", "wake"]
 View = Literal["me", "both", "partner"]
 
+# The widest any supported bed goes (Sleepme Dock Pro: 13-48 °C, Orion: 10-45 °C). Only an outer bound for input
+# checks: every temperature that is used is held to the range the connected bed itself reports (bed_range()).
+HARD_MIN_C, HARD_MAX_C = 10.0, 48.0
+DEFAULT_BED_RANGE = (10.0, 45.0)        # until the bed says otherwise (and for beds that don't say)
+_bed_range: tuple[float, float] = DEFAULT_BED_RANGE
+
+
+def bed_range() -> tuple[float, float]:
+    """(min, max) °C the connected bed accepts. One bed per server; the controller keeps it up to date from the driver."""
+    return _bed_range
+
+
+def set_bed_range(rng: tuple[float, float] | None) -> tuple[float, float]:
+    """Set the bed's range from what its driver reports, inside the hard bounds; None or nonsense = the default."""
+    global _bed_range
+    lo, hi = DEFAULT_BED_RANGE
+    if rng is not None:
+        try:
+            a, b = float(rng[0]), float(rng[1])
+            if math.isfinite(a) and math.isfinite(b):
+                a, b = max(HARD_MIN_C, a), min(HARD_MAX_C, b)
+                if b - a >= 2.0:
+                    lo, hi = round(a, 2), round(b, 2)
+        except (TypeError, ValueError, IndexError):
+            pass
+    _bed_range = (lo, hi)
+    return _bed_range
+
+
+def clamp_to_bed(temp_c: float) -> float:
+    """Hold a temperature to the connected bed's own range (a non-number becomes 21 °C)."""
+    lo, hi = _bed_range
+    val = float(temp_c)
+    if not math.isfinite(val):
+        val = 21.0
+    return round(max(lo, min(hi, val)), 2)
+
 
 class Anchor(BaseModel):
     kind: AnchorKind
@@ -23,7 +60,7 @@ class Anchor(BaseModel):
 class Phase(BaseModel):
     id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,32}$")
     name: str = Field(max_length=80)
-    temp_c: float = Field(ge=10, le=45)
+    temp_c: float = Field(ge=HARD_MIN_C, le=HARD_MAX_C)
     start: Anchor
     ramp_min: int = Field(10, ge=0, le=180)           # linear transition from the previous phase's temperature
     autopilot: bool = True       # Autopilot may adjust inside this phase (if the policy allows)
@@ -100,7 +137,7 @@ def sync_rhythm_days(person: Person) -> bool:
 
 
 class FlashSettings(BaseModel):
-    target_c: float = Field(ge=10, le=45)
+    target_c: float = Field(ge=HARD_MIN_C, le=HARD_MAX_C)
     relative: bool = False       # if true, target is delta_c from the current target
     delta_c: float = Field(5.5, ge=0, le=15)
     duration_min: int = Field(15, ge=1, le=120)
@@ -280,7 +317,7 @@ class GuestSide(BaseModel):
     """A side of the bed lent to a guest: plain on/off and a temperature. No rhythm, no Autopilot, nothing recorded."""
     since: float
     on: bool = True
-    temp_c: float = Field(21.0, ge=10.0, le=45.0)
+    temp_c: float = Field(21.0, ge=HARD_MIN_C, le=HARD_MAX_C)
     morning_off_min: int = Field(40, ge=30, le=45)     # morning: off once the side has been empty this long
     ends: float | None = None                          # leave guest mode automatically at this time (None = until stopped)
     dial: bool = True                                  # the bedside dial shows its guest screen (False: keeps its usual look)
@@ -294,7 +331,7 @@ class BedLayout(BaseModel):
     sleeper: str | None = None                         # person id who has the whole bed (needed when usual is 'whole')
     live: Literal["whole", "split"] = "whole"
     other: Literal["off", "own_temp"] = "off"          # split: the other side stays off, or runs at split_temp_c like guest mode
-    split_temp_c: float = Field(21.0, ge=10.0, le=45.0)
+    split_temp_c: float = Field(21.0, ge=HARD_MIN_C, le=HARD_MAX_C)
     back_to_whole: bool = True                         # in the morning, once the other side has been empty a while
     back_after_min: int = Field(40, ge=30, le=90)
     split_since: float | None = None
@@ -303,9 +340,10 @@ class BedLayout(BaseModel):
 class Household(BaseModel):
     people: list[Person]
     room_c_default: float = 21.5
+    # Unused since 0.1.43: the range comes from the connected bed (models.bed_range()). Kept so saved households load.
     bed_min_c: float = 10.0
     bed_max_c: float = 45.0
-    user_min_c: float = 12.0     # everyday clamp; extremes need explicit override
+    user_min_c: float = 12.0
     user_max_c: float = 35.0
     guest: dict[Literal["left", "right"], GuestSide] = Field(default_factory=dict)
     layout: BedLayout = Field(default_factory=BedLayout)
@@ -315,23 +353,16 @@ class Household(BaseModel):
 
 
 def clamp_phase_temp(temp_c: float, household: Household | None = None) -> float:
-    """Clamp a rhythm phase temperature to [user_min_c, user_max_c] and never outside 10..45 °C."""
-    lo = max(10.0, float(household.user_min_c)) if household is not None else 10.0
-    hi = min(45.0, float(household.user_max_c)) if household is not None else 45.0
-    if not math.isfinite(lo) or not math.isfinite(hi) or lo > hi:
-        lo, hi = 10.0, 45.0
-    val = float(temp_c)
-    if not math.isfinite(val):
-        val = 21.0
-    return round(max(lo, min(hi, val)), 2)
+    """Clamp a rhythm phase temperature to the connected bed's own range (`household` is no longer used)."""
+    return clamp_to_bed(temp_c)
 
 
 def load_household(saved: dict, logger=None) -> Household:
     """Validate a saved household dict, clamping any out-of-range phase temp_c with a warning instead of crashing."""
     data = copy.deepcopy(saved)
-    # Only the hard 10..45 °C range the model requires: the household's comfort limits are applied every time a
-    # temperature is used, so a saved rhythm is never rewritten here just for being outside them.
-    lo, hi = 10.0, 45.0
+    # Only the hard range the model requires: the bed's own range is applied every time a temperature is used, so a
+    # saved rhythm is never rewritten here just for being outside it (a different bed may be connected later).
+    lo, hi = HARD_MIN_C, HARD_MAX_C
     for p in data.get("people") or []:
         if not isinstance(p, dict):
             continue
@@ -346,7 +377,7 @@ def load_household(saved: dict, logger=None) -> Household:
                 except (TypeError, ValueError):
                     continue
                 clamped = round(max(lo, min(hi, raw if math.isfinite(raw) else 21.0)), 2)
-                if not math.isfinite(raw) or abs(clamped - raw) > 1e-9 or not (10.0 <= raw <= 45.0):
+                if not math.isfinite(raw) or abs(clamped - raw) > 1e-9 or not (HARD_MIN_C <= raw <= HARD_MAX_C):
                     if logger is not None:
                         logger.warning("clamped saved phase %s.%s.%s temp_c %r -> %.2f",
                                        p.get("id"), rh.get("id"), ph.get("id"), ph["temp_c"], clamped)

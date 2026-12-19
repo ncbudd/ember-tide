@@ -218,13 +218,16 @@ async def test_morning_checkin_from_the_dial(tmp_path):
     assert b.states(n.c.snapshot())["embertide/p1/checkin"] == "none"      # answered: not asked again
 
 
-async def test_ha_phase_temp_clamps_to_household_limits(tmp_path):
+async def test_ha_phase_temp_clamps_to_the_beds_range(tmp_path):
+    from embertide.models import bed_range
     n = Night(tmp_path, "2026-11-05T22:40")
     n.p1.settings.units = "C"
     b = HaBridge(n.c, "mqtt://x")
-    await b.handle("embertide/p1/set/phase_temp/deep", "42")
+    await b.handle("embertide/p1/set/phase_temp/deep", "42")                     # inside the bed's range: as asked
     deep = next(ph for rh in n.p1.rhythms if rh.id == "weeknights" for ph in rh.phases if ph.id == "deep")
-    assert deep.temp_c == n.hh.user_max_c
+    assert deep.temp_c == 42.0
+    await b.handle("embertide/p1/set/phase_temp/deep", "47")                     # past it: the bed's edge
+    assert deep.temp_c == bed_range()[1]
 
 
 async def test_fahrenheit_uses_whole_degree_steps_on_climate_and_numbers(tmp_path):

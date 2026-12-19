@@ -102,6 +102,9 @@ class SleepmeBed:
     def latest(self) -> BedFrame | None:
         return self._frame
 
+    def temp_range_c(self) -> tuple[float, float] | None:
+        return (MIN_C, MAX_C)
+
     def status(self) -> dict:
         f = self._frame
         now = _now()

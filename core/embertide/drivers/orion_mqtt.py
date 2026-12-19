@@ -239,6 +239,9 @@ class OrionMqtt:
             f.online = False
         return f
 
+    def temp_range_c(self) -> tuple[float, float] | None:
+        return (10.0, 45.0)                     # what the topper takes (set_zone and validate hold commands to it)
+
     def status(self) -> dict:
         f = self._frame
         return {"driver": self.id, "name": self.name, "online": bool(f and f.online and time.time() - f.ts < 20),

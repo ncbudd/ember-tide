@@ -6,6 +6,7 @@ import type { GuestSide, PersonView } from "../types";
 import BedSidePicker, { sideTitle } from "./BedSidePicker";
 import Tip from "./Tip";
 import Icon from "./Icon";
+import { clampBed } from "../bedRange";
 
 const sideName = (z: string) => sideTitle(z === "right" ? "right" : "left");
 
@@ -21,7 +22,7 @@ export function GuestCard({ person }: { person: PersonView }) {
   const pending = useRef<{ c: number; at: number } | null>(null);
   const nudge = (sign: number) => {
     const base = pending.current && Date.now() - pending.current.at < 4000 ? pending.current.c : g.temp_c;
-    const c = Math.min(43, Math.max(13, Math.round((base + sign * stepC(u)) * 100) / 100));
+    const c = clampBed(base + sign * stepC(u));                       // the bed's own range
     pending.current = { c, at: Date.now() };
     set({ temp_c: c, ...(g.on ? {} : { on: true }) });
   };
@@ -79,9 +80,9 @@ export function GuestStart({ onDone }: { onDone?: () => void }) {
       <div className="row">
         <span>Temperature</span>
         <span className="stepper">
-          <button aria-label="Cooler" onClick={() => setTemp(t => Math.max(13, Math.round((t - stepC(u)) * 100) / 100))}>−</button>
+          <button aria-label="Cooler" onClick={() => setTemp(t => clampBed(t - stepC(u)))}>−</button>
           <span className="v num">{tempNum(temp, u)}°</span>
-          <button aria-label="Warmer" onClick={() => setTemp(t => Math.min(43, Math.round((t + stepC(u)) * 100) / 100))}>+</button>
+          <button aria-label="Warmer" onClick={() => setTemp(t => clampBed(t + stepC(u)))}>+</button>
         </span>
       </div>
       <div className="row">

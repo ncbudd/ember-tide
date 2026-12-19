@@ -12,13 +12,14 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from .api import LEAK_HOLD_MSG
+from .models import HARD_MAX_C, HARD_MIN_C
 
 
 class LayoutBody(BaseModel):
     usual: Literal["sides", "whole"] | None = None
     sleeper: str | None = None
     other: Literal["off", "own_temp"] | None = None
-    split_temp_c: float | None = Field(None, ge=10.0, le=45.0)
+    split_temp_c: float | None = Field(None, ge=HARD_MIN_C, le=HARD_MAX_C)
     back_to_whole: bool | None = None
     back_after_min: int | None = Field(None, ge=30, le=90)
 
