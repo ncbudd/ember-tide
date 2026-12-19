@@ -5,6 +5,21 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.44
+
+A temperature fix. Update the server; update the bedside dial firmware to have the dials follow the new range. The phone
+app is unchanged.
+
+- **The temperature limit is now whatever your bed accepts, for both hot and cold, everywhere.** Rhythms, by-hand
+  changes, Warmer and Cooler, flashes, guest sides, Autopilot, Home Assistant and the bedside dials all use the connected
+  bed's own range. Before, a hidden 12–35 °C everyday cap applied, so a by-hand setting above 95 °F was shown but not
+  run. Each supported bed reports its own range (Orion 10–45 °C, Sleepme 13–48 °C, Pod 55–110 °F, a bed through Home
+  Assistant its thermostat's own limits). Saved rhythms are never rewritten when you switch beds; they are held to the
+  bed's range when run.
+- **Upgrading:** a rhythm or by-hand setting above 35 °C (95 °F) will now really run that warm, up to your bed's limit.
+  The household "everyday range" settings are no longer used.
+- **Bedside dials** now read their limits from Home Assistant instead of a fixed 55–110 °F, and can show Celsius.
+
 ## 0.1.43
 
 A presence fix for two-person beds with a radar zone per side. Update the server; the phone app is unchanged.
