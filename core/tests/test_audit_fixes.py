@@ -87,6 +87,15 @@ def test_partner_mutating_endpoints_and_household_redact_other_person(tmp_path):
         op1 = next(p for p in oh["people"] if p["id"] == "p1")
         assert "notify" in op1["settings"]
 
+        # whole-bed layout live toggle also redacts p1 for partner
+        assert c.put("/api/layout", json={"usual": "whole", "sleeper": "p1"}, headers=H).status_code == 200
+        lr = partner.post("/api/layout/live", json={"live": "split"}, headers=H)
+        assert lr.status_code == 200, lr.text
+        lp1 = next(p for p in lr.json()["people"] if p["id"] == "p1")
+        assert lp1["presence"]["hr"] is None
+        assert lp1["night"]["home"] is None
+        assert "notify" not in lp1["settings"]
+
 
 def test_ha_origin_blocks_ssrf_and_injection():
     assert ha_origin("http://192.168.1.10:8123/") == "http://192.168.1.10:8123"
