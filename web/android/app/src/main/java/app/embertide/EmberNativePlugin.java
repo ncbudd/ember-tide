@@ -111,14 +111,18 @@ public class EmberNativePlugin extends Plugin {
     public void setBars(PluginCall call) {
         final int color = android.graphics.Color.parseColor(call.getString("color", "#100e12"));
         final boolean light = Boolean.TRUE.equals(call.getBoolean("light", false));
-        getActivity().runOnUiThread(() -> {
-            android.view.Window w = getActivity().getWindow();
-            w.getDecorView().setBackgroundColor(color);
-            if (Build.VERSION.SDK_INT < 35) { w.setStatusBarColor(color); w.setNavigationBarColor(color); }
-            androidx.core.view.WindowInsetsControllerCompat c = androidx.core.view.WindowCompat.getInsetsController(w, w.getDecorView());
-            c.setAppearanceLightStatusBars(light);
-            c.setAppearanceLightNavigationBars(light);
-        });
+        final android.app.Activity act = getActivity();
+        if (act != null && !act.isDestroyed()) {
+            act.runOnUiThread(() -> {
+                if (act.isDestroyed()) return;
+                android.view.Window w = act.getWindow();
+                w.getDecorView().setBackgroundColor(color);
+                if (Build.VERSION.SDK_INT < 35) { w.setStatusBarColor(color); w.setNavigationBarColor(color); }
+                androidx.core.view.WindowInsetsControllerCompat c = androidx.core.view.WindowCompat.getInsetsController(w, w.getDecorView());
+                c.setAppearanceLightStatusBars(light);
+                c.setAppearanceLightNavigationBars(light);
+            });
+        }
         call.resolve();
     }
 
@@ -130,7 +134,12 @@ public class EmberNativePlugin extends Plugin {
                 .putExtra(android.content.Intent.EXTRA_SUBJECT, call.getString("title", "Ember & Tide"))
                 .putExtra(android.content.Intent.EXTRA_TEXT, call.getString("text", ""));
         android.content.Intent chooser = android.content.Intent.createChooser(send, call.getString("title", "Share"));
-        getActivity().startActivity(chooser);
+        android.app.Activity act = getActivity();
+        if (act == null || act.isDestroyed()) {
+            call.reject("activity unavailable");
+            return;
+        }
+        act.startActivity(chooser);
         call.resolve();
     }
 

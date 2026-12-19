@@ -38,22 +38,26 @@ object WearApi {
     fun call(c: Context, method: String, path: String, body: String? = null): String {
         if (method != "GET") invalidateSnapshot(c)    // any change (POST) drops the cached snapshot before the follow-up fetch
         val h = URL(server(c) + path).openConnection() as HttpURLConnection
-        h.requestMethod = method
-        h.instanceFollowRedirects = false           // never carry the token to wherever a redirect points
-        h.connectTimeout = 8000
-        h.readTimeout = 10000
-        h.setRequestProperty("Authorization", "Bearer ${token(c)}")
-        h.setRequestProperty("X-Embertide", "1")
-        h.setRequestProperty("X-Embertide-Client", "app")
-        if (body != null) {
-            h.doOutput = true
-            h.setRequestProperty("Content-Type", "application/json")
-            h.outputStream.use { it.write(body.toByteArray()) }
+        try {
+            h.requestMethod = method
+            h.instanceFollowRedirects = false           // never carry the token to wherever a redirect points
+            h.connectTimeout = 8000
+            h.readTimeout = 10000
+            h.setRequestProperty("Authorization", "Bearer ${token(c)}")
+            h.setRequestProperty("X-Embertide", "1")
+            h.setRequestProperty("X-Embertide-Client", "app")
+            if (body != null) {
+                h.doOutput = true
+                h.setRequestProperty("Content-Type", "application/json")
+                h.outputStream.use { it.write(body.toByteArray()) }
+            }
+            val code = h.responseCode
+            val text = (if (code < 400) h.inputStream else h.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+            if (code >= 400) throw IllegalStateException("HTTP $code")
+            return text
+        } finally {
+            h.disconnect()
         }
-        val code = h.responseCode
-        val text = (if (code < 400) h.inputStream else h.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
-        if (code >= 400) throw IllegalStateException("HTTP $code")
-        return text
     }
 
     data class SnapshotHit(val json: JSONObject, val ageMs: Long)

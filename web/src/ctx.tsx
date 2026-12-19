@@ -37,6 +37,7 @@ export function Provider({ children }: { children: ReactNode }) {
   });
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(toastTimer.current), []);
   const say = (m: string) => { setToast(m); window.clearTimeout(toastTimer.current); toastTimer.current = window.setTimeout(() => setToast(null), 2600); };
   const setMe = (id: string) => { if (locked) return; setMeId(id); try { localStorage.setItem("et-me", id); } catch { /* private mode */ } };
   const me = snap?.people.find(p => p.id === meId);

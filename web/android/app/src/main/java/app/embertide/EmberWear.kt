@@ -11,7 +11,9 @@ import java.util.concurrent.TimeUnit
  *  encrypted phone-to-watch link, and takes it back. */
 object EmberWear {
     private const val PATH = "/embertide/auth"
+    private const val HR_PATH = "/embertide/watchhr"
     private val ALL = android.net.Uri.parse("wear://*$PATH")
+    private val ALL_HR = android.net.Uri.parse("wear://*$HR_PATH")
 
     /** After sign-in and on every app start; blocking, off the main thread. Makes a watch key when a watch is connected
      *  (or one was signed in before) and hands it over when the watch doesn't have it yet. That also replaces the
@@ -55,5 +57,6 @@ object EmberWear {
 
     @JvmStatic fun signOut(c: Context) {
         try { Wearable.getDataClient(c).deleteDataItems(ALL) } catch (_: Exception) {}
+        try { Wearable.getDataClient(c).deleteDataItems(ALL_HR) } catch (_: Exception) {}
     }
 }

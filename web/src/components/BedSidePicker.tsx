@@ -66,7 +66,7 @@ export function personHalves(value: Side | null, me: { name: string; color: stri
 }
 /** Each half shows whoever sleeps there now. */
 export function peopleHalves(people: PersonView[]): Partial<Record<Side, Half>> {
-  const out: Partial<Record<Side, Half>> = {};
+  const out: Partial<Record<Side, Half>> = Object.create(null);
   for (const p of people) if (p.zone === "left" || p.zone === "right") out[p.zone] = { name: p.name, color: personaColor(p) };
   return out;
 }

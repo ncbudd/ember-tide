@@ -132,26 +132,30 @@ public final class Ember {
     private static String request(Context c, String bearer, String method, String path, String jsonBody) throws Exception {
         URL url = new URL(server(c) + path);
         HttpURLConnection h = (HttpURLConnection) url.openConnection();
-        h.setRequestMethod(method);
-        h.setInstanceFollowRedirects(false);       // never carry the token to wherever a redirect points
-        h.setConnectTimeout(8000);
-        h.setReadTimeout(10000);
-        h.setRequestProperty("Authorization", "Bearer " + bearer);
-        h.setRequestProperty("X-Embertide", "1");
-        h.setRequestProperty("X-Embertide-Client", "app");
-        if (jsonBody != null) {
-            h.setDoOutput(true);
-            h.setRequestProperty("Content-Type", "application/json");
-            try (OutputStream os = h.getOutputStream()) { os.write(jsonBody.getBytes(StandardCharsets.UTF_8)); }
+        try {
+            h.setRequestMethod(method);
+            h.setInstanceFollowRedirects(false);       // never carry the token to wherever a redirect points
+            h.setConnectTimeout(8000);
+            h.setReadTimeout(10000);
+            h.setRequestProperty("Authorization", "Bearer " + bearer);
+            h.setRequestProperty("X-Embertide", "1");
+            h.setRequestProperty("X-Embertide-Client", "app");
+            if (jsonBody != null) {
+                h.setDoOutput(true);
+                h.setRequestProperty("Content-Type", "application/json");
+                try (OutputStream os = h.getOutputStream()) { os.write(jsonBody.getBytes(StandardCharsets.UTF_8)); }
+            }
+            int code = h.getResponseCode();
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(code < 400 ? h.getInputStream() : h.getErrorStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = r.readLine()) != null) sb.append(line);
+            } catch (Exception ignored) {}
+            if (code >= 400) throw new HttpError(code, sb.toString());
+            return sb.toString();
+        } finally {
+            h.disconnect();
         }
-        int code = h.getResponseCode();
-        StringBuilder sb = new StringBuilder();
-        try (BufferedReader r = new BufferedReader(new InputStreamReader(code < 400 ? h.getInputStream() : h.getErrorStream(), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = r.readLine()) != null) sb.append(line);
-        } catch (Exception ignored) {}
-        if (code >= 400) throw new HttpError(code, sb.toString());
-        return sb.toString();
     }
 
     /** "me" from a snapshot JSON. */
