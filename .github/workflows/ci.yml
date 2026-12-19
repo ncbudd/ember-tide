@@ -36,6 +36,14 @@ jobs:
         npx tsc --noEmit -p .
         npm run build
 
+  relay:
+    uses: Ncbudd/ncbudd-pipeline/.github/workflows/ci-node.yml@c8b06c32492a5fe8bbb74ce284f73309779cab52 # v1
+    permissions:
+      contents: read
+    with:
+      working-directory: relay
+      commands: npm test
+
   docker:
     runs-on: ubuntu-latest
     permissions:

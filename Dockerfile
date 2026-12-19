@@ -21,10 +21,10 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/
 # itself without fetching anything else.
 COPY core/requirements-lock.txt /tmp/requirements-lock.txt
 RUN pip install --no-cache-dir --require-hashes -r /tmp/requirements-lock.txt && rm /tmp/requirements-lock.txt
-COPY core/ /app/core
-RUN pip install --no-cache-dir --no-deps --no-build-isolation /app/core
+COPY core/embertide /app/embertide
 COPY --from=web /web/dist /app/web
-ENV ET_WEB_DIR=/app/web \
+ENV PYTHONPATH=/app \
+    ET_WEB_DIR=/app/web \
     ET_DATA_DIR=/data \
     ET_PORT=8790
 # Run as an unprivileged user (uid/gid 1000). /data is created owned by it, so a fresh named volume just works;

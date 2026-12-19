@@ -231,6 +231,49 @@ test("body size: rejects oversized content-length before reading and checks byte
   assert.equal((await handle(sendLie, env, NOW)).status, 413);
 });
 
+test("send: deduplicates tokens and counts unique tokens toward daily quota", async () => {
+  const { env, reg } = await setup();
+  const seen = mockFcm();
+  const tokA = "a".repeat(150);
+  const tokB = "b".repeat(150);
+  const r = await post(env, reg, { tokens: [tokA, tokA, tokB] });
+  assert.equal(r.status, 200);
+  const j = await r.json();
+  assert.equal(j.results.length, 2);
+  assert.equal(seen.filter((s) => s.url.includes("messages:send")).length, 2);
+  const d = Math.floor(NOW / 86400);
+  assert.equal(env.RELAY_KV.m.get(`s:${reg.install_id}:${d}`), "2");
+  assert.equal(env.RELAY_KV.m.get(`g:s:${d}`), "2");
+  env.RELAY_KV.m.set(`s:${reg.install_id}:${d}`, "499");
+  assert.equal((await post(env, reg, { tokens: [tokA, tokB] })).status, 429);
+  assert.equal((await post(env, reg, { tokens: [tokA] })).status, 200);
+});
+
+test("body size: rejects non-numeric content-length and aborts oversized chunked streams", async () => {
+  const { env } = await setup();
+  const badCl = {
+    url: "https://r/v1/register",
+    method: "POST",
+    headers: new Headers({ "CF-Connecting-IP": "5.6.7.8", "content-length": "not-a-number" }),
+    arrayBuffer: async () => { throw new Error("should not read body"); },
+  };
+  assert.equal((await handle(badCl, env, NOW)).status, 413);
+
+  let canceled = false;
+  let pulls = 0;
+  const stream = new ReadableStream({
+    pull(controller) {
+      pulls++;
+      controller.enqueue(new Uint8Array(4096).fill(65));
+    },
+    cancel() { canceled = true; },
+  });
+  const chunked = new Request("https://r/v1/register", { method: "POST", headers: { "CF-Connecting-IP": "5.6.7.8" }, body: stream, duplex: "half" });
+  assert.equal((await handle(chunked, env, NOW)).status, 413);
+  assert.equal(canceled, true);
+  assert.ok(pulls <= 4);
+});
+
 test("health", async () => {
   const j = await (await handle(new Request("https://r/v1/health"), {}, NOW)).json();
   assert.equal(j.ok, true);
