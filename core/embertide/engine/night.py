@@ -6,7 +6,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from zoneinfo import ZoneInfo
 
-from ..models import FlashSettings, Person
+from ..models import FlashSettings, Person, bed_range, clamp_to_bed
 from .rhythm import ResolvedNight, fitted_late, next_phase, night_date, pick_rhythm, resolve, target_at
 
 
@@ -155,6 +155,13 @@ class NightEngine:
             delta_c = cur.delta_c + delta_c
         if delta_c is not None and cur and cur.temp_c is not None and cur.until == until:
             temp_c, delta_c = cur.temp_c + delta_c, None
+        # never past what the bed can do: Warmer at the top (or Cooler at the bottom) changes nothing, and nothing
+        # piles up out of sight that the other button would first have to undo
+        if temp_c is not None:
+            temp_c = clamp_to_bed(temp_c)
+        elif delta_c is not None and self.s.base_c is not None:
+            lo, hi = bed_range()
+            delta_c = round(max(lo - self.s.base_c, min(hi - self.s.base_c, delta_c)), 2)
         merged = cur is not None and step is not None and cur.until == until and cur.phase_id == self.s.phase_id
         # turned on by hand while the rhythm has the side off (a nap, an early night): it runs until the timer, or
         # until the rhythm itself starts, and never carries on into the night
@@ -669,7 +676,7 @@ class NightEngine:
         else:
             self.s.empty_on_since = None
 
-        self.s.target_c = None if target is None else round(target, 2)
+        self.s.target_c = None if target is None else clamp_to_bed(target)    # what the bed itself can do
         return self.s.target_c
 
     # ---------- a night given up early starts again ----------

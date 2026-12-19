@@ -69,6 +69,9 @@ class OrionCloud:
     def latest(self) -> BedFrame | None:
         return self._frame
 
+    def temp_range_c(self) -> tuple[float, float] | None:
+        return self._range                      # the device's own temperature_range once read (10-45 °C until then)
+
     def status(self) -> dict:
         f = self._frame
         fresh = bool(f and time.time() - f.ts < 3 * self.poll_s + 10)

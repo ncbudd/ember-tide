@@ -71,6 +71,10 @@ class FreeSleepBed:
     def latest(self) -> BedFrame | None:
         return self._frame
 
+    def temp_range_c(self) -> tuple[float, float] | None:
+        # whole °F on the Pod: the inside of MIN_F..MAX_F in °C (so a value at the edge never rounds past it)
+        return (math.ceil((MIN_F - 32) * 5 / 9 * 100) / 100, math.floor((MAX_F - 32) * 5 / 9 * 100) / 100)
+
     def status(self) -> dict:
         f = self._frame
         now = _now()

@@ -17,12 +17,12 @@ from pydantic import BaseModel, Field
 from .drivers.base import CommandError
 from .engine.night import NightNotRunning
 from .units import clock_style
-from .models import Person, PersonSettings, Rhythm, clamp_phase_temp, off_nights, sync_rhythm_days, work_nights
+from .models import HARD_MAX_C, HARD_MIN_C, Person, PersonSettings, Rhythm, clamp_phase_temp, off_nights, sync_rhythm_days, work_nights
 
 
 class AdjustBody(BaseModel):
     delta_c: float | None = Field(None, ge=-10, le=10)
-    temp_c: float | None = Field(None, ge=10, le=45)
+    temp_c: float | None = Field(None, ge=HARD_MIN_C, le=HARD_MAX_C)
     until: Literal["next_phase", "night", "every_night"] = "next_phase"
     source: str = Field("app", max_length=20)          # app | widget | tile | watch | voice | ha …
     minutes: int | None = Field(None, ge=5, le=720)            # a timer, e.g. a nap
@@ -38,7 +38,7 @@ GuestZone = Literal["left", "right", "both"]
 
 
 class GuestStartBody(BaseModel):
-    temp_c: float | None = Field(None, ge=10.0, le=45.0)
+    temp_c: float | None = Field(None, ge=HARD_MIN_C, le=HARD_MAX_C)
     morning_off_min: int | None = Field(None, ge=30, le=45)
     ends: float | None = None
     dial: bool | None = None                       # None = keep the current choice (on for a new guest)
@@ -47,7 +47,7 @@ class GuestStartBody(BaseModel):
 
 class GuestSetBody(BaseModel):
     on: bool | None = None
-    temp_c: float | None = Field(None, ge=10.0, le=45.0)
+    temp_c: float | None = Field(None, ge=HARD_MIN_C, le=HARD_MAX_C)
     morning_off_min: int | None = Field(None, ge=30, le=45)
     ends: float | None = None                      # 0 = until stopped
     dial: bool | None = None

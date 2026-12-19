@@ -34,7 +34,7 @@ from typing import Any, Literal
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from .models import clamp_phase_temp
+from .models import HARD_MAX_C, HARD_MIN_C, clamp_phase_temp
 from .units import clock_style, fmt_delta, fmt_temp, language_line
 
 SMALL_C = 1.5                    # automatic changes: at most this much warmer/cooler in total for one night
@@ -103,7 +103,7 @@ class AdjustTonight(_Strict):
 class ChangeRhythmPhase(_Strict):
     rhythm_id: str = Field(max_length=60)
     phase_id: str = Field(max_length=60)
-    temp_c: float | None = Field(None, ge=10, le=45, description="New phase temperature, °C")
+    temp_c: float | None = Field(None, ge=HARD_MIN_C, le=HARD_MAX_C, description="New phase temperature, °C")
     ramp_min: int | None = Field(None, ge=0, le=120, description="New transition length into this phase, minutes")
     start_offset_min: int | None = Field(None, ge=-720, le=720, description="New start offset from the phase's anchor, minutes")
 

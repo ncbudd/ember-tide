@@ -12,6 +12,7 @@ import AwayNote from "../components/AwayNote";
 import LeakBanner from "../components/LeakBanner";
 import PhoneNotifications from "./PhoneNotifications";
 import PhoneSources from "./PhoneSources";
+import { clampBed } from "../bedRange";
 
 /**
  * The Simple app: for someone who just wants their side of the bed to be right. Three tabs (Home, Schedule, Me),
@@ -75,7 +76,7 @@ function Home() {
   const idle = n.target_c == null && !resumable && !f;
   const first = me.phases[0]?.temp_c ?? fToC(70);
   const adjust = (sign: number) => idle
-    ? act(`${base}/adjust`, { temp_c: (me.bed.setpoint_c ?? first) + sign * step, until: "next_phase" })
+    ? act(`${base}/adjust`, { temp_c: clampBed((me.bed.setpoint_c ?? first) + sign * step), until: "next_phase" })
     : act(`${base}/adjust`, { delta_c: sign * step, until: "next_phase" });
   const rate = async (temp: string) => {
     if (!lastNight) return;
@@ -175,7 +176,7 @@ function ScheduleCard({ rh, units, onSave }: { rh: Rhythm; units: "F" | "C"; onS
   }, []);
   const step = stepC(units);
   const coolest = Math.min(...cur.phases.map(p => p.temp_c));
-  const shift = (sign: number) => { const c = latest.current; save({ ...c, phases: c.phases.map(p => ({ ...p, temp_c: Math.round((p.temp_c + sign * step) * 100) / 100 })) }, 900); };
+  const shift = (sign: number) => { const c = latest.current; save({ ...c, phases: c.phases.map(p => ({ ...p, temp_c: clampBed(p.temp_c + sign * step) })) }, 900); };
   return (
     <div className="card sa-sched">
       <div className="row"><b style={{ fontWeight: 500 }}>{cur.name}</b><span className="mute" style={{ fontSize: 13 }}>{rhythmNights(cur)}</span></div>

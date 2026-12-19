@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import logging
 import re
 import socket
@@ -29,7 +30,7 @@ from .mqtt_url import client_kwargs, parse_mqtt_url
 
 from . import __version__
 from .engine.rhythm import night_date, pick_rhythm
-from .models import PALETTE, clamp_phase_temp, person_color
+from .models import HARD_MAX_C, HARD_MIN_C, PALETTE, bed_range, clamp_phase_temp, clamp_to_bed, person_color
 from .units import c_to_f, clock_style, f_to_c
 
 log = logging.getLogger(__name__)
@@ -94,7 +95,16 @@ class HaBridge:
         return "/".join([BASE, p.id, *parts])
 
     # ---------- discovery ----------
+    @staticmethod
+    def _climate_limits(f: bool) -> tuple[float, float]:
+        """The bed's own range in the person's units, rounded inward (whole °F, 0.5 °C) so HA never offers past it."""
+        lo, hi = bed_range()
+        if f:
+            return float(math.ceil(lo * 9 / 5 + 32 - 1e-6)), float(math.floor(hi * 9 / 5 + 32 + 1e-6))
+        return math.ceil(lo * 2 - 1e-6) / 2, math.floor(hi * 2 + 1e-6) / 2
+
     def discovery(self) -> list[tuple[str, dict]]:
+        self._range_announced = bed_range()
         out: list[tuple[str, dict]] = []
         avail = {"availability_topic": f"{BASE}/status"}
         bed = {"identifiers": ["embertide_bed"], "name": "Ember & Tide · Bed", "manufacturer": "Ember & Tide", "sw_version": __version__}
@@ -129,7 +139,7 @@ class HaBridge:
                 "temperature_state_topic": self.t(p, "target"), "temperature_command_topic": self.t(p, "set", "target"),
                 "current_temperature_topic": self.t(p, "measured"), "action_topic": self.t(p, "action"),
                 "temperature_unit": "F" if f else "C", "temp_step": 1 if f else 0.5, "precision": 1.0 if f else 0.5,
-                "min_temp": 55 if f else 13, "max_temp": 110 if f else 43, "icon": "mdi:bed-king-outline"}))
+                "min_temp": self._climate_limits(f)[0], "max_temp": self._climate_limits(f)[1], "icon": "mdi:bed-king-outline"}))
             for kind, label, icon in (("hot", "Hot flash", "mdi:snowflake"), ("cold", "Cold flash", "mdi:fire"), ("stop", "Stop flash", "mdi:stop-circle-outline"),
                                       ("extend", "Flash +5 min", "mdi:timer-plus-outline")):
                 out.append((f"{self.prefix}/button/{o}_{kind}_flash/config", {
@@ -181,7 +191,7 @@ class HaBridge:
                 out.append((f"{self.prefix}/number/{o}_{ph.id}_temp/config", {
                     **common, "name": f"{ph.name} temperature", "unique_id": f"embertide_{p.id}_{ph.id}_temp", "object_id": f"{o}_{ph.id}_temp",
                     "state_topic": self.t(p, "phase_temp", ph.id), "command_topic": self.t(p, "set", "phase_temp", ph.id),
-                    "min": 55 if f else 13, "max": 95 if f else 35, "step": 1 if f else 0.5, "mode": "box",
+                    "min": self._climate_limits(f)[0], "max": self._climate_limits(f)[1], "step": 1 if f else 0.5, "mode": "box",
                     "unit_of_measurement": "°F" if f else "°C", "device_class": "temperature", "entity_category": "config"}))
         return [(t, {k: v for k, v in c.items() if k != "_oid"}) for t, c in self._ids(out)]
 
@@ -351,7 +361,7 @@ class HaBridge:
                     return "guest side on"
                 if what == "target":
                     c = to_c(payload)
-                    if not 10 <= c <= 45:
+                    if not HARD_MIN_C <= c <= HARD_MAX_C:          # junk (no bed goes there); inside: the bed's edge
                         return None
                     self.c.guest_set(p.zone, None, round(c, 2))
                     return f"guest target {payload}"
@@ -366,7 +376,7 @@ class HaBridge:
                     done = "side on (split)"
                 elif what == "target":
                     c = to_c(payload)
-                    if not 10 <= c <= 45:
+                    if not HARD_MIN_C <= c <= HARD_MAX_C:          # junk (no bed goes there); inside: the bed's edge
                         return None
                     self.c.layout_side_on("ha")
                     self.c.guest_set(p.zone, None, round(c, 2))
@@ -395,9 +405,9 @@ class HaBridge:
                     return None
             elif what == "target":
                 c = to_c(payload)
-                if not 10 <= c <= 45:
+                if not HARD_MIN_C <= c <= HARD_MAX_C:          # junk (no bed goes there); inside: the bed's edge
                     return None
-                e.adjust(now, temp_c=round(c, 2), until="next_phase", source="ha")
+                e.adjust(now, temp_c=clamp_to_bed(c), until="next_phase", source="ha")   # past the bed's range: its edge
                 done = f"target {payload}"
             elif what == "flash":
                 if payload in ("hot", "cold"):
@@ -440,7 +450,7 @@ class HaBridge:
                     done = f"feels {payload.replace('_', ' ')}"
             elif what == "phase_temp" and len(parts) == 5:
                 c = to_c(payload)
-                if not 10 <= c <= 45:
+                if not HARD_MIN_C <= c <= HARD_MAX_C:          # junk (no bed goes there); inside: the bed's edge
                     return None
                 rh = self._rhythm(p)
                 ph = next((x for x in (rh.phases if rh else []) if x.id == parts[4]), None)
@@ -493,6 +503,8 @@ class HaBridge:
     async def publish_state(self, snap: dict) -> None:
         if not self._client:
             return
+        if getattr(self, "_range_announced", None) not in (None, bed_range()):
+            await self.announce()            # the bed reported a different range (a new bed, or HA learnt it): new limits
         for topic, value in self.states(snap).items():
             if self._last.get(topic) != value:
                 self._last[topic] = value

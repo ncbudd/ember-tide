@@ -9,7 +9,7 @@ from collections.abc import Callable
 
 from ..clock import Clock
 from ..drivers.base import BedDriver, CommandError
-from ..models import Household, Person
+from ..models import Household, Person, bed_range, clamp_to_bed, set_bed_range
 from ..store import Store
 from ..units import clamp
 from .night import NightEngine
@@ -38,6 +38,7 @@ class Controller:
         self.clock = clock
         self.presence = PresenceFilter()
         self.engines: dict[str, NightEngine] = {p.id: NightEngine(p, clock.tz) for p in household.people}
+        self.refresh_bed_range()
         self.home: dict[str, bool | None] = {p.id: None for p in household.people}      # manual switch (wins)
         self._person_errors: dict[str, int] = {}
         self.context: dict[str, dict] = {}                                                # from context devices
@@ -699,8 +700,19 @@ class Controller:
                 log.exception("tick failed")
             await asyncio.sleep(TICK_S)
 
+    def refresh_bed_range(self) -> tuple[float, float]:
+        """Take the connected bed's own temperature range from its driver (every tick: some only learn it once they
+        reach the bed). Every temperature used anywhere is held to it."""
+        fn = getattr(self.driver, "temp_range_c", None)
+        try:
+            rng = fn() if callable(fn) else None
+        except Exception:                      # a driver bug must not stop the loop
+            rng = None
+        return set_bed_range(rng)
+
     async def tick(self, force: set[str] | None = None) -> dict:
         now = self.clock.now_ts()
+        self.refresh_bed_range()
         frame = self.driver.latest()
         online = bool(frame and getattr(frame, "online", True))
         # reporting and done starting up (sensor codes 1 / 255 = initializing / invalid while it boots)
@@ -1316,7 +1328,7 @@ class Controller:
             cur = self.household.guest.get(z)
             self.household.guest[z] = GuestSide(
                 since=cur.since if cur else now, on=True,
-                temp_c=temp_c if temp_c is not None else (cur.temp_c if cur else 21.0),
+                temp_c=clamp_to_bed(temp_c) if temp_c is not None else (cur.temp_c if cur else 21.0),
                 morning_off_min=morning_off_min or (cur.morning_off_min if cur else 40), ends=ends)
             for p in self.household.people:
                 if p.zone == z:
@@ -1348,7 +1360,7 @@ class Controller:
             g.on = on
             self._guest_empty.pop(zone, None)
         if temp_c is not None:
-            g.temp_c = round(clamp(temp_c, self.household.bed_min_c, self.household.bed_max_c), 2)
+            g.temp_c = clamp_to_bed(temp_c)
         self.reload_household(self.household)
 
     @property
@@ -1388,11 +1400,12 @@ class Controller:
             target = None
             if z.on:
                 forced = True
-        hh = self.household
-        e = self.engines[(flash_of or p).id]                  # whole bed: the sleeper's flash widens both zones
         if target is not None:
-            lo, hi = (hh.bed_min_c, hh.bed_max_c) if (e.s.flash or p.zone in hh.guest) else (hh.user_min_c, hh.user_max_c)
+            # the bed's own range, for everything (rhythm, by hand, flashes, guest): nothing narrower is applied
+            # quietly here, so what the app and the dials show is what the bed runs
+            lo, hi = bed_range()
             target = round(clamp(target, lo, hi) * 10) / 10
+            target = min(hi, max(lo, target))           # rounding to 0.1 never steps past an edge like 12.78
         want_on = target is not None
         key = (want_on, target)
         pending_force = self.__dict__.setdefault("_pending_force", set())
@@ -1599,7 +1612,9 @@ class Controller:
                        "hub": self.hub_summary(frame),
                        # ticks in a row a person's update has failed (0 / absent = fine; notify.py says so after a while)
                        "tick_errors": dict(self._person_errors)},
-            "household": {"user_min_c": self.household.user_min_c, "user_max_c": self.household.user_max_c},
+            "household": {"min_c": bed_range()[0], "max_c": bed_range()[1],
+                          # older apps read these names: the same range
+                          "user_min_c": bed_range()[0], "user_max_c": bed_range()[1]},
             "guest": {z: g.model_dump() for z, g in self.household.guest.items()},
             "layout": self.household.layout.model_dump(),
             "layout_zones": self.layout_zones(),

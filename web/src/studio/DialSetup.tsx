@@ -9,6 +9,7 @@ import { temp } from "../format";
 import type { PersonView } from "../types";
 import { personLabel, sideWord } from "./deviceKinds";
 import { agoText } from "./PhoneRows";
+import { bedMaxF, bedMinF, bedRange } from "../bedRange";
 
 /**
  * Bedside dials: see the dials Ember & Tide already knows (through Home Assistant and their Bluetooth beacons) and
@@ -270,7 +271,7 @@ function LegacyDial({ people, oids, units, say }: { people: PersonView[]; oids: 
     <span className="mute" style={{ fontSize: 12.5 }}>Only for dials still on the older ESPHome Elecrow firmware: replace the profile substitutions with these and reflash. New dials use the setup above instead.</span>
     <div className="row"><b style={{ fontWeight: 500, fontSize: 13 }}>1 · Dial substitutions</b><button type="button" className="pill" onClick={() => copyText(dial, say)}>Copy</button></div>
     <pre className="codeblock">{dial}</pre>
-    <span className="mute" style={{ fontSize: 12.5 }}>The offsets page edits each phase's temperature directly (in °{units}). Set the dial's offset range to 55–95 with a step of 1.</span>
+    <span className="mute" style={{ fontSize: 12.5 }}>The offsets page edits each phase's temperature directly (in °{units}). Set the dial's offset range to {units === "F" ? `${bedMinF()}–${bedMaxF()} with a step of 1` : `${Math.ceil(bedRange()[0] * 2) / 2}–${Math.floor(bedRange()[1] * 2) / 2} with a step of 0.5`} (what your bed can do).</span>
     <div className="row"><b style={{ fontWeight: 500, fontSize: 13 }}>2 · Hot flash scripts (scripts.yaml)</b><button type="button" className="pill" onClick={() => copyText(scripts, say)}>Copy</button></div>
     <pre className="codeblock">{scripts}</pre>
   </>;
