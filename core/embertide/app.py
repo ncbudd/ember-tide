@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -59,23 +60,6 @@ def _ha_climate(cfg: Config, clock: Clock):
         return HaClimateBed(cfg.ha_url, cfg.ha_token, entities, kind=cfg.bed_kind, neutral_c=cfg.ha_neutral_c)
     except ValueError as e:
         raise SystemExit(str(e)) from None
-
-
-def _sleepme(cfg: Config, clock: Clock):
-    if not cfg.sleepme_token:
-        raise SystemExit("ET_SLEEPME_TOKEN is required for the sleepme driver (Sleepme account → Developer API → Create new token)")
-    from .drivers.sleepme import SleepmeBed, parse_devices
-    try:
-        return SleepmeBed(cfg.sleepme_token, parse_devices(cfg.sleepme_devices))
-    except ValueError as e:
-        raise SystemExit(str(e)) from None
-
-
-def _free_sleep(cfg: Config, clock: Clock):
-    if not cfg.free_sleep_url:
-        raise SystemExit("ET_FREE_SLEEP_URL is required for the free-sleep driver, e.g. http://192.168.1.60:3000")
-    from .drivers.free_sleep import FreeSleepBed
-    return FreeSleepBed(cfg.free_sleep_url)
 
 
 def _sleepme(cfg: Config, clock: Clock):
@@ -462,6 +446,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         app.mount("/assets", StaticFiles(directory=web / "assets"), name="assets")
 
         root = web.resolve()
+        root_s = str(root)
 
         @app.get("/{path:path}")
         async def spa(path: str):
@@ -470,8 +455,12 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             if path == "api" or path.startswith("api/"):
                 return JSONResponse({"detail": "Not Found"}, status_code=404)
             # only files inside the built web app; "../" (also sent encoded as %2e%2e / %2F) never leaves it
-            f = (root / path).resolve()
-            if path and f.is_relative_to(root) and f.is_file():
-                return FileResponse(f)
+            if path and "\x00" not in path:
+                try:
+                    f = (root / path).resolve()
+                    if os.path.commonpath([root_s, str(f)]) == root_s and f.is_file():
+                        return FileResponse(f)
+                except (ValueError, OSError):
+                    pass
             return FileResponse(root / "index.html")
     return app

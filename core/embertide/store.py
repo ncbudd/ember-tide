@@ -47,7 +47,7 @@ def cant_write_message(folder) -> str:
 # (cloud/sealed.py, row name as associated data), so a copied database or export holds no usable secret. get()/put()
 # do it transparently; rows written plain by older versions still read and are resealed at startup.
 SEALED_KEYS = frozenset({"ai_settings", "ha_connection", "ha_bridge", "notify", "notify_settings", "cloud_polls",
-                         "cloud_hooks", "push_relay"})
+                         "cloud_hooks", "push_relay", "sources"})
 SEALED_PATTERN = re.compile(r"^[a-z]+_(?:token|app)(?::[A-Za-z0-9_-]+)?$")      # cloud providers: <id>_app, <id>_token:<person>
 
 
@@ -72,6 +72,12 @@ class Store:
         self._db = sqlite3.connect(self.path, check_same_thread=False)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
+        if self.path != ":memory:" and os.name == "posix":
+            for suffix in ("", "-wal", "-shm"):
+                try:
+                    os.chmod(self.path + suffix, 0o600)
+                except OSError:
+                    pass
         for col in ("bed_occ INTEGER", "person TEXT"):
             try:
                 # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- col comes from the literal tuple above, never from input (DDL cannot be parameterised)

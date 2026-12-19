@@ -22,10 +22,11 @@ class HaConnBody(BaseModel):
 
 
 def _clean_url(u: str) -> str:
-    u = u.strip().rstrip("/")
-    if not re.match(r"^https?://[A-Za-z0-9._\-\[\]:]+(:\d+)?(/.*)?$", u):
+    from .studio_api import ha_origin
+    origin = ha_origin(u)
+    if not origin:
         raise HTTPException(422, "Enter the Home Assistant address, e.g. http://homeassistant.local:8123")
-    return u
+    return origin
 
 
 # what fits each device type, best first: (domain, device classes, entity-id words, units)
@@ -121,7 +122,7 @@ def build_ha_router(state) -> APIRouter:
         return state.controller.store.get("ha_connection") or {}
 
     def client(transport=None, token=None):
-        return httpx.AsyncClient(timeout=10, headers={"Authorization": f"Bearer {token}"},
+        return httpx.AsyncClient(timeout=10, follow_redirects=False, headers={"Authorization": f"Bearer {token}"},
                                  transport=transport if transport is not None else getattr(src(), "http_transport", None))
 
     async def probe(url: str, token: str) -> dict:

@@ -32,9 +32,12 @@ TEMPLATE = ("{% for e in integration_entities('esphome') %}{% set d = device_id(
             "{{ device_attr(d, 'model') }}|{{ e }}|{{ states(e) }}|"
             "{{ (as_timestamp(states[e].last_changed) | int(0)) if states[e] else 0 }}\n{% endif %}{% endfor %}")
 OFFLINE = ("unavailable", "unknown", "none", "")
-# the shared dial firmware package (no secrets: Wi-Fi comes from the ESPHome secrets file), served for the setup wizard
-FILES = {"embertide-dial-common.yaml": ".embertide-dial-common.yaml", "et_dial.h": "et_dial.h"}
 DIAL_DIR = Path(__file__).parent / "dial"
+# the shared dial firmware package (no secrets: Wi-Fi comes from the ESPHome secrets file), served for the setup wizard
+FILES = {
+    "embertide-dial-common.yaml": (DIAL_DIR / "embertide-dial-common.yaml", ".embertide-dial-common.yaml"),
+    "et_dial.h": (DIAL_DIR / "et_dial.h", "et_dial.h"),
+}
 
 
 class DialSide(BaseModel):
@@ -198,10 +201,12 @@ def build_dials_router(state) -> APIRouter:
     async def dial_file(name: str):
         """The shared package for a new dial: save it next to the dial's own file in ESPHome (with the name given in
         the download, starting with a dot so the ESPHome dashboard doesn't list it as a device)."""
-        if name not in FILES:
+        entry = FILES.get(name)
+        if entry is None:
             raise HTTPException(404, "unknown file")
-        return PlainTextResponse((DIAL_DIR / name).read_text(encoding="utf-8"),
-                                 headers={"Content-Disposition": f'attachment; filename="{FILES[name]}"'})
+        src_path, dl_name = entry
+        return PlainTextResponse(src_path.read_text(encoding="utf-8"),
+                                 headers={"Content-Disposition": f'attachment; filename="{dl_name}"'})
 
     @r.put("/dials/{did}")
     async def set_side(did: str, b: DialSide):

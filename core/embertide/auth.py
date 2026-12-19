@@ -187,6 +187,7 @@ class Auth:
                 except Exception:  # noqa: BLE001
                     pass                                                       # already there
         self._fails: dict[str, list[float]] = {}
+        self._inflight: dict[str, int] = {}
         self._tickets: dict[str, tuple[float, Principal]] = {}
         self._tickets_lock = threading.Lock()
         self._internal: dict[str, tuple[float, Principal]] = {}          # et_i_ keys for in-process calls: memory only
@@ -285,7 +286,19 @@ class Auth:
     def throttled(self, key: str, now: float, limit: int, window: float) -> bool:
         xs = [t for t in self._fails.get(key, []) if now - t < window]
         self._fails[key] = xs
-        return len(xs) >= limit
+        return len(xs) + self._inflight.get(key, 0) >= limit
+
+    def begin_try(self, *keys: str) -> None:
+        for k in keys:
+            self._inflight[k] = self._inflight.get(k, 0) + 1
+
+    def end_try(self, *keys: str) -> None:
+        for k in keys:
+            n = self._inflight.get(k, 0) - 1
+            if n > 0:
+                self._inflight[k] = n
+            else:
+                self._inflight.pop(k, None)
 
     def failed(self, key: str, now: float) -> None:
         if len(self._fails) > 5000:                  # names / addresses never tried again would otherwise pile up forever
