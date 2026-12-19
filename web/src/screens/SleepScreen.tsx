@@ -275,10 +275,10 @@ export default function SleepScreen() {
         const legendLabel = weekDevices.length === 1 ? `${weekDevices[0]} totals` : "Stage totals";
         return <>
           <div className="daynav">
-            <button aria-label="Previous night" data-key="arrowleft" disabled={!older} onClick={() => older && setDate(older.date)}>‹</button>
+            <button type="button" aria-label="Previous night" data-key="arrowleft" disabled={!older} onClick={() => older && setDate(older.date)}>‹</button>
             <div style={{ textAlign: "center" }}><h1 style={{ fontSize: 24 }}>{n?.in_progress ? "Tonight" : n?.label ?? "…"}</h1>
               <span className="mute" style={{ fontSize: 12.5 }}>{n?.in_progress ? "so far" : "night of"}</span></div>
-            <button aria-label="Next night" data-key="arrowright" disabled={!newer} onClick={() => newer && setDate(newer.date)}>›</button>
+            <button type="button" aria-label="Next night" data-key="arrowright" disabled={!newer} onClick={() => newer && setDate(newer.date)}>›</button>
           </div>
           {week.length > 1 && <div className="week" role="tablist" aria-label="Last 7 nights">
             {week.map(x => { const d = new Date(x.date + "T12:00:00"); const sel = x.date === date; const m = barMin(x);

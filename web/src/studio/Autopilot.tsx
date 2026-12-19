@@ -295,7 +295,7 @@ export default function Autopilot() {
 
           <div className="box">
             <div className="row"><span className="k">The night</span>
-              <span className="pills"><Tip text="The night before"><button className="pill" aria-label="Previous night" onClick={() => shiftDate(-1)}>‹</button></Tip><span className="num" style={{ fontSize: 13, padding: "5px 4px" }}>{date}</span><Tip text="The night after"><button className="pill" aria-label="Next night" onClick={() => shiftDate(1)}>›</button></Tip></span></div>
+              <span className="pills"><Tip text="The night before"><button type="button" className="pill" aria-label="Previous night" onClick={() => shiftDate(-1)}>‹</button></Tip><span className="num" style={{ fontSize: 13, padding: "5px 4px" }}>{date}</span><Tip text="The night after"><button type="button" className="pill" aria-label="Next night" onClick={() => shiftDate(1)}>›</button></Tip></span></div>
             {night && night.rows.length > 1 ? <NightChart n={night} u={u} tz={snap.tz} replay={replay?.decisions ?? null} onPick={setSel} /> : <span className="mute" style={{ padding: "30px 0", textAlign: "center" }}>{night && night.start > snap.now - 600 ? "This night hasn't started yet. Pick an earlier night with ‹." : "No bed data for this night."}</span>}
             <div className="chips" style={{ fontSize: 11.5 }}>
               <span className="chip" style={{ cursor: "default" }}><i style={{ display: "inline-block", width: 10, height: 2, background: "var(--acc)", verticalAlign: "middle" }} /> plan</span>
@@ -423,7 +423,7 @@ export default function Autopilot() {
 
 function Num({ label, help, v, min, max, step, fmt, set }: { label: string; help?: string; v: number; min: number; max: number; step: number; fmt: (v: number) => string; set: (v: number) => void }) {
   const c = (x: number) => Math.min(max, Math.max(min, Math.round(x / step) * step));
-  return <div className="row ap-num"><span>{label}{help && <small className="faint" style={{ display: "block", fontSize: 11.5 }}>{help}</small>}</span><span className="stepper"><button aria-label={`Less: ${label}`} disabled={v <= min} onClick={() => set(c(v - step))}>−</button><span className="v num" aria-live="polite">{fmt(v)}</span><button aria-label={`More: ${label}`} disabled={v >= max} onClick={() => set(c(v + step))}>+</button></span></div>;
+  return <div className="row ap-num"><span>{label}{help && <small className="faint" style={{ display: "block", fontSize: 11.5 }}>{help}</small>}</span><span className="stepper"><button type="button" aria-label={`Less: ${label}`} disabled={v <= min} onClick={() => set(c(v - step))}>−</button><span className="v num" aria-live="polite">{fmt(v)}</span><button type="button" aria-label={`More: ${label}`} disabled={v >= max} onClick={() => set(c(v + step))}>+</button></span></div>;
 }
 
 function ScoreBar({ d }: { d: Decision }) {

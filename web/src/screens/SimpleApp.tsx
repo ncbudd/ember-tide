@@ -116,8 +116,8 @@ function Home() {
           </>}
         </div>
         <div className="sa-steps">
-          <button aria-label="Warmer" disabled={!!f || leakHold} onClick={() => adjust(1)}>+<small>Warmer</small></button>
-          <button aria-label="Cooler" disabled={!!f || leakHold} onClick={() => adjust(-1)}>−<small>Cooler</small></button>
+          <button type="button" aria-label="Warmer" disabled={!!f || leakHold} onClick={() => adjust(1)}>+<small>Warmer</small></button>
+          <button type="button" aria-label="Cooler" disabled={!!f || leakHold} onClick={() => adjust(-1)}>−<small>Cooler</small></button>
         </div>
       </div>
 
@@ -188,8 +188,8 @@ function ScheduleCard({ rh, units, onSave }: { rh: Rhythm; units: "F" | "C"; onS
       <div className="sa-overall">
         <span>Overall temperature<br /><span className="mute" style={{ fontSize: 12.5 }}>Coolest part of the night {tempNum(coolest, units)}°</span></span>
         <div className="sa-pair">
-          <button onClick={() => shift(-1)} aria-label={`Cooler, ${cur.name}`}>− Cooler</button>
-          <button onClick={() => shift(1)} aria-label={`Warmer, ${cur.name}`}>+ Warmer</button>
+          <button type="button" onClick={() => shift(-1)} aria-label={`Cooler, ${cur.name}`}>− Cooler</button>
+          <button type="button" onClick={() => shift(1)} aria-label={`Warmer, ${cur.name}`}>+ Warmer</button>
         </div>
       </div>
       <span className="mute" role="status" aria-live="polite" style={{ fontSize: 12.5, minHeight: 18 }}>{state ?? ""}</span>

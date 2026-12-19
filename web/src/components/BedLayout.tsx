@@ -115,9 +115,9 @@ export function BedLayoutEditor() {
         ? <p className="faint bl-help">No heating or cooling on their side. Presence and sleep are still recorded.</p>
         : <div className="row"><span>Their temperature</span>
           <span className="stepper">
-            <button aria-label="Cooler" disabled={busy} onClick={() => setTemp(-1)}>−</button>
+            <button type="button" aria-label="Cooler" disabled={busy} onClick={() => setTemp(-1)}>−</button>
             <span className="v num">{tempNum(l.split_temp_c, u)}°</span>
-            <button aria-label="Warmer" disabled={busy} onClick={() => setTemp(1)}>+</button>
+            <button type="button" aria-label="Warmer" disabled={busy} onClick={() => setTemp(1)}>+</button>
           </span></div>}
       <label className="row bl-back"><span>Back to Whole bed in the morning<small className="mute">{l.back_after_min} min after their side is empty</small></span>
         <input type="checkbox" className="toggle" checked={l.back_to_whole} disabled={busy} onChange={e => void save({ back_to_whole: e.target.checked })} /></label>

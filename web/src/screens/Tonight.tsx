@@ -435,8 +435,8 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
             <button className="cold" disabled={!canFlash || !connected || sideOff} onClick={() => act(`${base}/flash`, { kind: "cold" })}><Icon name="sun" className="fl-ico" /><span className="fl-txt">Cold flash<small>Warm up fast</small></span></button>
           </div>
           <div className="steps">
-            <button aria-label="Warmer" disabled={!connected || !canAdjust || sideOff || (!showTurnOn && n.target_c == null && n.state !== "paused" && n.state !== "skipped")} onClick={() => nudge(1)}>+<small>Warmer</small></button>
-            <button aria-label="Cooler" disabled={!connected || !canAdjust || sideOff || (!showTurnOn && n.target_c == null && n.state !== "paused" && n.state !== "skipped")} onClick={() => nudge(-1)}>−<small>Cooler</small></button>
+            <button type="button" aria-label="Warmer" disabled={!connected || !canAdjust || sideOff || (!showTurnOn && n.target_c == null && n.state !== "paused" && n.state !== "skipped")} onClick={() => nudge(1)}>+<small>Warmer</small></button>
+            <button type="button" aria-label="Cooler" disabled={!connected || !canAdjust || sideOff || (!showTurnOn && n.target_c == null && n.state !== "paused" && n.state !== "skipped")} onClick={() => nudge(-1)}>−<small>Cooler</small></button>
           </div>
         </div>
         {others && <p className="for-whom">{canAdjust ? `These change ${target.name}'s side` : canFlash ? `Flashes only: ${target.name} hasn't shared the temperature` : `${target.name} hasn't shared their side`}</p>}

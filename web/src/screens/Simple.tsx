@@ -80,8 +80,8 @@ export default function Simple({ person, partner, onExit, night }: { person: Per
           </>}
         </div>
         <div className="steps">
-          <button aria-label="Warmer" disabled={!!f} onClick={() => adjust(1)}>+</button>
-          <button aria-label="Cooler" disabled={!!f} onClick={() => adjust(-1)}>−</button>
+          <button type="button" aria-label="Warmer" disabled={!!f} onClick={() => adjust(1)}>+</button>
+          <button type="button" aria-label="Cooler" disabled={!!f} onClick={() => adjust(-1)}>−</button>
         </div>
       </div>
 

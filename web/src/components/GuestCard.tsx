@@ -42,8 +42,8 @@ export function GuestCard({ person }: { person: PersonView }) {
           <Icon name="power" size={22} /> {g.on ? "Turn off" : "Turn on"}
         </button>
         <div className="guest-steps">
-          <button aria-label="Warmer" onClick={() => nudge(1)}>+<small>Warmer</small></button>
-          <button aria-label="Cooler" onClick={() => nudge(-1)}>−<small>Cooler</small></button>
+          <button type="button" aria-label="Warmer" onClick={() => nudge(1)}>+<small>Warmer</small></button>
+          <button type="button" aria-label="Cooler" onClick={() => nudge(-1)}>−<small>Cooler</small></button>
         </div>
       </div>
       <p className="faint guest-note">Guest mode keeps no record of the night. {isOwner
@@ -79,9 +79,9 @@ export function GuestStart({ onDone }: { onDone?: () => void }) {
       <div className="row">
         <span>Temperature</span>
         <span className="stepper">
-          <button aria-label="Cooler" onClick={() => setTemp(t => Math.max(13, Math.round((t - stepC(u)) * 100) / 100))}>−</button>
+          <button type="button" aria-label="Cooler" onClick={() => setTemp(t => Math.max(13, Math.round((t - stepC(u)) * 100) / 100))}>−</button>
           <span className="v num">{tempNum(temp, u)}°</span>
-          <button aria-label="Warmer" onClick={() => setTemp(t => Math.min(43, Math.round((t + stepC(u)) * 100) / 100))}>+</button>
+          <button type="button" aria-label="Warmer" onClick={() => setTemp(t => Math.min(43, Math.round((t + stepC(u)) * 100) / 100))}>+</button>
         </span>
       </div>
       <div className="row">

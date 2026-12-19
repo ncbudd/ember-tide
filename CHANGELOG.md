@@ -5,6 +5,9 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+- **Steppers behave like buttons.** Tapping + or − (or ‹ › between nights) quickly steps every time, and no longer
+  selects the sign, opens the copy menu or zooms the page on iPhone. Update the server and the phone app.
+
 ## 0.1.43
 
 A presence fix for two-person beds with a radar zone per side. Update the server; the phone app is unchanged.

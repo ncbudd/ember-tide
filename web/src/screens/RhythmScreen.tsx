@@ -28,9 +28,9 @@ function TimeStep({ label, value, onChange, tip }: { label: string; value: strin
     <div className="row">
       <span>{label}{tip && <Tip text={tip} label={`About ${label.toLowerCase()}`} />}</span>
       <span className="stepper">
-        <button aria-label={`${label} 15 minutes earlier`} onClick={() => onChange(shiftHM(value, -15))}>−</button>
+        <button type="button" aria-label={`${label} 15 minutes earlier`} onClick={() => onChange(shiftHM(value, -15))}>−</button>
         <span className="v num">{hm12(value)}</span>
-        <button aria-label={`${label} 15 minutes later`} onClick={() => onChange(shiftHM(value, 15))}>+</button>
+        <button type="button" aria-label={`${label} 15 minutes later`} onClick={() => onChange(shiftHM(value, 15))}>+</button>
       </span>
     </div>
   );
@@ -139,17 +139,17 @@ export default function RhythmScreen() {
               {isOpen && (
                 <div style={{ display: "grid", gap: 12, paddingTop: 12 }}>
                   <div className="row"><span className="mute">Temperature</span>
-                    <span className="stepper"><button aria-label="Cooler" onClick={() => setPhase(i, { temp_c: Math.round((p.temp_c - stepC(u)) * 100) / 100 })}>−</button>
+                    <span className="stepper"><button type="button" aria-label="Cooler" onClick={() => setPhase(i, { temp_c: Math.round((p.temp_c - stepC(u)) * 100) / 100 })}>−</button>
                       <span className="v num">{tempNum(p.temp_c, u)}°</span>
-                      <button aria-label="Warmer" onClick={() => setPhase(i, { temp_c: Math.round((p.temp_c + stepC(u)) * 100) / 100 })}>+</button></span></div>
+                      <button type="button" aria-label="Warmer" onClick={() => setPhase(i, { temp_c: Math.round((p.temp_c + stepC(u)) * 100) / 100 })}>+</button></span></div>
                   {p.start.kind === "clock" ? (
                     <TimeStep label="Starts at" value={p.start.time ?? "03:00"} onChange={v => setPhase(i, { start: { ...p.start, time: v } })} />
                   ) : (
                     <div className="row"><span className="mute">Starts</span>
-                      <span className="stepper"><button aria-label="15 minutes earlier" onClick={() => setPhase(i, { start: { ...p.start, offset_min: p.start.offset_min - 15 } })}>−</button>
+                      <span className="stepper"><button type="button" aria-label="15 minutes earlier" onClick={() => setPhase(i, { start: { ...p.start, offset_min: p.start.offset_min - 15 } })}>−</button>
                         <span className="v num" style={{ minWidth: 128, fontSize: 13 }}>{(() => { const m = Math.abs(p.start.offset_min); const what = p.start.kind === "in_bed" ? "in bed" : p.start.kind === "wake" ? "wake" : "bedtime";
                           return p.start.offset_min === 0 ? `at ${what}` : `${m} min ${p.start.offset_min > 0 ? "after" : "before"} ${what}`; })()}</span>
-                        <button aria-label="15 minutes later" onClick={() => setPhase(i, { start: { ...p.start, offset_min: p.start.offset_min + 15 } })}>+</button></span></div>
+                        <button type="button" aria-label="15 minutes later" onClick={() => setPhase(i, { start: { ...p.start, offset_min: p.start.offset_min + 15 } })}>+</button></span></div>
                   )}
                   <div style={{ display: "grid", gap: 8 }}><span className="mute">Change over gradually<Tip label="About changing over gradually" text="How long the bed takes to glide from the previous temperature to this one. Now means straight away." /></span>
                     <span className="chips">{[0, 10, 20, 30].map(m => <button key={m} className="chip" aria-pressed={p.ramp_min === m} onClick={() => setPhase(i, { ramp_min: m })}>{m ? `${m} min` : "now"}</button>)}</span></div>
