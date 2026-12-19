@@ -67,7 +67,10 @@ class OrionCloud:
         await self._http.aclose()
 
     def latest(self) -> BedFrame | None:
-        return self._frame
+        f = self._frame
+        if f and time.time() - f.ts >= 3 * self.poll_s + 10:
+            f.online = False
+        return f
 
     def temp_range_c(self) -> tuple[float, float] | None:
         return self._range                      # the device's own temperature_range once read (10-45 °C until then)

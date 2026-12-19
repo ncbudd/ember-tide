@@ -300,7 +300,8 @@ def bedside_side(store, cur: dict | None, now: float) -> str | None:
     if near.get("side") and since is not None and since <= near.get("at", 0) and now - near["at"] <= STICKY_S:
         # ...unless this scan hears the OTHER side's dial as the strongest, and not faintly: then it has moved
         sides = {int(b["minor"]): b["side"] for b in dial_beacons(store) if b.get("side") in ("left", "right")}
-        strongest = max(((float(d.get("rssi", -999)), sides.get(int(d.get("minor", -1)))) for d in seen), default=None)
+        strongest = max(((float(d.get("rssi", -999)), sides.get(int(d.get("minor", -1)))) for d in seen),
+                        key=lambda x: x[0], default=None)
         if strongest and strongest[1] and strongest[1] != near["side"] and strongest[0] >= FAINT_RSSI:
             return None
         return near["side"]

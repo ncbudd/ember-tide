@@ -503,7 +503,7 @@ class NightEngine:
                 if self.s.absent_since is None:
                     self.s.out_since = now
                 self.s.absent_since = self.s.absent_since or now
-        if self.s.hand_wait is not None and (not self.s.started or self.s.ended):
+        if self.s.hand_wait is not None and (not self.s.started or self.s.ended or self.s.state == "done"):
             self.s.hand_wait = None
         if self.s.hand_wait is not None:
             pressed = self.s.hand_wait

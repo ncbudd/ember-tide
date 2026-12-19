@@ -22,7 +22,7 @@ def _hour(ts: float, tz: ZoneInfo) -> int:
 
 def insights(person: Person, nights: list[dict], tz: ZoneInfo, now: float) -> list[dict]:
     units, ck = person.settings.units, clock_style(person.settings)
-    done = [n for n in nights if n.get("has_data") and not n.get("in_progress")]
+    done = [n for n in nights if n.get("has_data") and not n.get("in_progress") and not n.get("slept_away")]
     out: list[dict] = []
     if not done and any(n.get("away") for n in nights):
         # every recent night fell while they were marked away: nothing of theirs to learn from

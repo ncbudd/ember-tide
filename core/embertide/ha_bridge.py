@@ -74,6 +74,7 @@ class HaBridge:
         self._client = None
         self._last: dict[str, str] = {}
         self._announced: set[str] = set()
+        self._pub_lock = asyncio.Lock()
         self.handled = 0
         self.ignored_retained = 0
 
@@ -307,7 +308,10 @@ class HaBridge:
         sch = pv.get("schedule")
         if not sch or pv["night"]["state"] != "done" or not (sch["end"] <= now < sch["end"] + 5 * 3600):
             return None
-        return datetime.fromtimestamp(sch["bedtime"], self.c.clock.tz).date().isoformat()
+        if sch.get("date"):
+            return str(sch["date"])
+        from .engine.rhythm import night_date
+        return night_date(datetime.fromtimestamp(sch["bedtime"], self.c.clock.tz)).isoformat()
 
     def _checkin_due(self, p, pv, now: float) -> bool:
         d = self._checkin_night(p, pv, now)
@@ -355,15 +359,21 @@ class HaBridge:
             try:
                 if what == "mode" and payload == "off":
                     self.c.guest_set(p.zone, False, None)
+                    self.handled += 1
+                    await self.c.tick(force={p.id})
                     return "guest side off"
                 if what == "mode" and payload in ("heat_cool", "auto", "cool", "heat"):
                     self.c.guest_set(p.zone, True, None)
+                    self.handled += 1
+                    await self.c.tick(force={p.id})
                     return "guest side on"
                 if what == "target":
                     c = to_c(payload)
                     if not HARD_MIN_C <= c <= HARD_MAX_C:          # junk (no bed goes there); inside: the bed's edge
                         return None
                     self.c.guest_set(p.zone, None, round(c, 2))
+                    self.handled += 1
+                    await self.c.tick(force={p.id})
                     return f"guest target {payload}"
             except (ValueError, TypeError, KeyError):
                 return None
@@ -476,13 +486,18 @@ class HaBridge:
             self._task = asyncio.create_task(self._run())
 
     async def stop(self) -> None:
-        if self._task:
-            self._task.cancel()
         if self._client:
             try:
                 await self._client.publish(f"{BASE}/status", b"offline", retain=True)
             except Exception:  # noqa: BLE001
                 pass
+        if self._task:
+            self._task.cancel()
+            try:
+                await self._task
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+            self._task = None
 
     async def restart(self, url: str | None, prefix: str) -> None:
         await self.stop()
@@ -501,14 +516,24 @@ class HaBridge:
                 "object_ids": {p.id: self.oid(p) for p in self.c.household.people}}
 
     async def publish_state(self, snap: dict) -> None:
-        if not self._client:
-            return
-        if getattr(self, "_range_announced", None) not in (None, bed_range()):
-            await self.announce()            # the bed reported a different range (a new bed, or HA learnt it): new limits
-        for topic, value in self.states(snap).items():
-            if self._last.get(topic) != value:
-                self._last[topic] = value
-                await self._client.publish(topic, value.encode(), retain=True)
+        async with self._pub_lock:
+            client = self._client
+            if not client:
+                return
+            if getattr(self, "_range_announced", None) not in (None, bed_range()):
+                try:
+                    await self.announce()            # the bed reported a different range (a new bed, or HA learnt it): new limits
+                except Exception as e:  # noqa: BLE001
+                    log.warning("home assistant mqtt announce failed: %s", e)
+                    return
+            for topic, value in self.states(snap).items():
+                if self._last.get(topic) != value:
+                    try:
+                        await client.publish(topic, value.encode(), retain=True)
+                    except Exception as e:  # noqa: BLE001
+                        log.warning("home assistant mqtt publish failed (%s): %s", topic, e)
+                        return
+                    self._last[topic] = value
 
     async def announce(self) -> None:
         if not self._client:
@@ -574,6 +599,7 @@ class HaBridge:
                         if on_snap in self.c.listeners:
                             self.c.listeners.remove(on_snap)
             except asyncio.CancelledError:
+                self._client = None
                 raise
             except Exception as e:  # noqa: BLE001
                 self._client = None

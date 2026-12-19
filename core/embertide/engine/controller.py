@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable
 
 from ..clock import Clock
-from ..drivers.base import BedDriver, CommandError
+from ..drivers.base import BedDriver, Cap, CommandError
 from ..models import Household, Person, bed_range, clamp_to_bed, set_bed_range
 from ..store import Store
 from ..units import clamp
@@ -119,7 +119,7 @@ class Controller:
 
     # what the bed has seen on a side tonight (someone got in, the night started, they got up): it belongs to whoever
     # is lying on that side, so it moves to the person who now has it when two people swap sides
-    SIDE_FIELDS = ("started", "in_bed", "presence_since", "absent_since", "unknown_since", "started_by", "out_since", "reanchor")
+    SIDE_FIELDS = ("started", "in_bed", "presence_since", "absent_since", "unknown_since", "started_by", "out_since", "reanchor", "hand_wait")
 
     def swap_sides(self) -> None:
         """Swap which side each of the two people sleeps on (POST /api/household/swap-sides).
@@ -715,8 +715,11 @@ class Controller:
         self.refresh_bed_range()
         frame = self.driver.latest()
         online = bool(frame and getattr(frame, "online", True))
-        # reporting and done starting up (sensor codes 1 / 255 = initializing / invalid while it boots)
-        ready = online and any(z.sensor.status not in (None, 1, 255) for z in frame.zones.values())
+        # reporting and done starting up (sensor codes 1 / 255 = initializing / invalid while it boots;
+        # drivers without built-in occupancy sensors report status=None and are ready as soon as online)
+        has_occ = Cap.OCCUPANCY in getattr(self.driver, "capabilities", ())
+        ready = online and (any(z.sensor.status not in (None, 1, 255) for z in frame.zones.values())
+                            if has_occ else not any(z.sensor.status in (1, 255) for z in frame.zones.values()))
         if ready and not self.__dict__.get("_was_ready", True):
             # the bed is back (after a power cut, a reboot or the broker being down): whatever it ignored while away
             # goes out at once, not after the backed-off retry gap
@@ -1588,9 +1591,9 @@ class Controller:
                              "since": s.since if s else None, "echo": s.echo if s else False, "stale": s.stale if s else False,
                              "hr": s.hr if s else None, "br": s.br if s else None, "status": s.status if s else None,
                              "status_text": STATUS_TEXT.get(s.status, None) if s and s.status is not None else None},
-                "schedule": None if not n else {"bedtime": n.bedtime, "precool": n.precool, "window_start": n.window_start,
-                                                "window_end": n.window_end, "wake": n.wake, "end": n.end, "rhythm_id": n.rhythm_id,
-                                                "wake_source": wake_source},
+                "schedule": None if not n else {"date": n.date.isoformat(), "bedtime": n.bedtime, "precool": n.precool,
+                                                "window_start": n.window_start, "window_end": n.window_end, "wake": n.wake,
+                                                "end": n.end, "rhythm_id": n.rhythm_id, "wake_source": wake_source},
                 "phases": phases,
                 "next": e.next_info(now),
                 "curve": e.curve(n, 600) if n else [],

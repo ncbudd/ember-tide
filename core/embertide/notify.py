@@ -367,7 +367,7 @@ class Notifier:
             return False
         if not sch["bedtime"] - 3 * 3600 <= now < sch["end"] + 4 * 3600:
             return False
-        night = datetime.fromtimestamp(sch["bedtime"], self.c.clock.tz).date().isoformat()
+        night = self._night_key(sch)
         return f"morning:{person.id}:{night}" not in self.store.get("notify_sent", [])
 
     def _count(self, who: str, kind: str, now: float, add: bool = False) -> tuple[int, int]:
@@ -492,7 +492,7 @@ class Notifier:
             out.append(m)
         if not sch:
             return
-        night = datetime.fromtimestamp(sch["bedtime"], tz).date().isoformat()
+        night = self._night_key(sch)
         if prefs.away_precool and n["state"] == "away" and not n.get("away") and now >= sch["precool"] and self._once(f"away:{person.id}:{night}"):
             t, b = self._say("away_precool", {"name": person.name}, person, now)
             out.append(Message("away_precool", t, b, person.id,
@@ -785,7 +785,10 @@ class Notifier:
         return owner_page if (not owners or pid in owners) else other_page
 
     def _night_key(self, sch: dict) -> str:
-        return datetime.fromtimestamp(sch["bedtime"], self.c.clock.tz).date().isoformat()
+        if sch.get("date"):
+            return str(sch["date"])
+        from .engine.rhythm import night_date
+        return night_date(datetime.fromtimestamp(sch["bedtime"], self.c.clock.tz)).isoformat()
 
     @staticmethod
     def _deg(c: float, units: str) -> str:
