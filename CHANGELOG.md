@@ -5,6 +5,31 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.45
+
+Security, reliability, and mobile app fixes. Update the server, the Android phone app, and the Wear OS app; update the
+bedside dial firmware if you display temperatures in Celsius.
+
+- **Partner privacy across every change:** changing a temperature, starting a flash, or toggling whole-bed / split mode
+  now redacts the other sleeper's heart rate, breathing, presence votes, home status, and private settings just like the
+  live snapshot. Saved device source credentials (Home Assistant tokens, MQTT passwords, private calendar links) are now
+  sealed at rest in the database and automatically resealed on startup.
+- **Tighter server and relay hardening:** stricter Home Assistant URL validation, same-host checks for grouped device
+  secrets, concurrent-burst protection on sign-in rate limits, direct static file indexing for the web UI, container
+  hardening in the example Compose file, Mosquitto connection/packet limits, and per-token daily quotas with
+  stream-capped request reading in the push relay.
+- **Post-midnight bedtimes:** schedules starting at or after midnight (`00:00`–`11:59`) now use the logical night date
+  for morning summaries, alerts, and Home Assistant / dial morning check-ins instead of the next calendar day.
+- **Bed drivers, engine, and Home Assistant bridge:** HTTP polling drivers (`orion-cloud`, `ha-climate`, `free-sleep`,
+  `sleepme`) now mark themselves offline when polls go stale instead of recording frozen telemetry; non-occupancy drivers
+  recover immediately when coming back online; Home Assistant MQTT publishing is serialized and publishes `offline` cleanly
+  on shutdown; guest-mode HA/dial changes apply immediately; `mqtts://` TLS works for MQTT sensor sources; `slept_away`
+  nights are excluded from Insights and Tuning Guide; bedside dials now include the `.` glyph for Celsius temperatures.
+- **Phone and Wear OS apps:** WebSockets now follow the verified home-network fallback when the internet is down; bottom
+  sheet close-button detection and keyboard listeners are fixed; signing out on the phone stops passive heart-rate
+  monitoring on the watch; disabling all "From this phone" sources disarms background wake alarms; Wear OS now excludes
+  app data from backups and device transfers.
+
 ## 0.1.44
 
 A temperature fix. Update the server; update the bedside dial firmware to have the dials follow the new range. The phone
