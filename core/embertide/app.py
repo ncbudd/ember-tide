@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import re
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -446,7 +445,16 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         app.mount("/assets", StaticFiles(directory=web / "assets"), name="assets")
 
         root = web.resolve()
-        root_s = str(root)
+        # Index the built static files once at startup: user-supplied paths never touch the filesystem.
+        static_files: dict[str, Path] = {}
+        for item in root.rglob("*"):
+            try:
+                resolved = item.resolve()
+                if resolved.is_relative_to(root) and resolved.is_file():
+                    static_files[item.relative_to(root).as_posix()] = resolved
+            except OSError:
+                pass
+        index_html = root / "index.html"
 
         @app.get("/{path:path}")
         async def spa(path: str):
@@ -454,13 +462,6 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             # page: a 200 page there was cached by the app's web view and kept breaking that screen after an update
             if path == "api" or path.startswith("api/"):
                 return JSONResponse({"detail": "Not Found"}, status_code=404)
-            # only files inside the built web app; "../" (also sent encoded as %2e%2e / %2F) never leaves it
-            if path and "\x00" not in path:
-                try:
-                    f = (root / path).resolve()
-                    if os.path.commonpath([root_s, str(f)]) == root_s and f.is_file():
-                        return FileResponse(f)
-                except (ValueError, OSError):
-                    pass
-            return FileResponse(root / "index.html")
+            target = static_files.get(path.lstrip("/")) if path else None
+            return FileResponse(target if target is not None else index_html)
     return app
