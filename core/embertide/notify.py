@@ -785,8 +785,6 @@ class Notifier:
         return owner_page if (not owners or pid in owners) else other_page
 
     def _night_key(self, sch: dict) -> str:
-        if sch.get("date"):
-            return str(sch["date"])
         from .engine.rhythm import night_date
         return night_date(datetime.fromtimestamp(sch["bedtime"], self.c.clock.tz)).isoformat()
 

@@ -308,8 +308,6 @@ class HaBridge:
         sch = pv.get("schedule")
         if not sch or pv["night"]["state"] != "done" or not (sch["end"] <= now < sch["end"] + 5 * 3600):
             return None
-        if sch.get("date"):
-            return str(sch["date"])
         from .engine.rhythm import night_date
         return night_date(datetime.fromtimestamp(sch["bedtime"], self.c.clock.tz)).isoformat()
 
