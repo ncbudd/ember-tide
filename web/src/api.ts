@@ -89,7 +89,8 @@ const LAN_TTL_MS = 60_000;
 let lanVerdict: { lan: string; ok: boolean; at: number } | null = null;
 let lanCheck: Promise<boolean> | null = null;
 let lanGen = 0;
-function forgetLan() { lanVerdict = null; lanCheck = null; lanGen++; }
+let activeBase = "";
+function forgetLan() { lanVerdict = null; lanCheck = null; lanGen++; activeBase = ""; }
 if (typeof window !== "undefined") {
   window.addEventListener("online", forgetLan);
   window.addEventListener("offline", forgetLan);
@@ -125,13 +126,15 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   try {
     const init: RequestInit = { method, headers, body: body ? JSON.stringify(body) : undefined, credentials: isApp() ? "omit" : "same-origin", signal: ctl.signal };
     try {
-      r = await fetch(appServer() + path, init);
+      const primary = appServer();
+      r = await fetch(primary + path, init);
+      activeBase = primary;
     } catch (e) {
       // the encrypted address is out of reach (internet down): the home address still works on the home Wi-Fi, once
       // it has proved it's this same server (see lanIsOurs); otherwise the session never leaves for it
       const lan = isApp() && appServer().startsWith("https://") ? store.get("et-lan") : null;
       if (!lan || ctl.signal.aborted || !(await lanIsOurs(lan)) || ctl.signal.aborted) throw e;
-      try { r = await fetch(lan + path, init); } catch (e2) { forgetLan(); throw e2; }
+      try { r = await fetch(lan + path, init); activeBase = lan; } catch (e2) { forgetLan(); throw e2; }
     }
   } catch {
     throw new Error("can't reach your server right now");
@@ -269,15 +272,20 @@ export function useLive() {
       // the app: a fresh single-use ticket for every connection, so the session itself never goes in a URL
       const mine = ++gen;
       api.post<{ ticket: string }>("/api/live/ticket")
-        .then(r => { if (!stop && mine === gen) open(`${base.replace(/^http/, "ws")}/api/live?ticket=${encodeURIComponent(r.ticket)}`); })
+        .then(r => {
+          const wsBase = activeBase || base;
+          if (!stop && mine === gen) open(`${wsBase.replace(/^http/, "ws")}/api/live?ticket=${encodeURIComponent(r.ticket)}`);
+        })
         .catch(() => { if (!stop && mine === gen) again(); });   // a signed-out session is reported by api itself (401)
     };
     let detach = () => {};
     // battery: no live connection while the app is in the background. Close it 30 s after the app is hidden and
     // reconnect (with a fresh snapshot) as soon as it is shown again.
     let hideTimer: number | undefined;
-    const pause = () => { stop = true; gen++; fails = 0; pollIdx = 0; clearTimeout(retry); stopPoll(); detach(); wsRef.current?.close(); wsRef.current = null; setConnected(false); };
+    let staleTimer: number | undefined;
+    const pause = () => { stop = true; gen++; fails = 0; pollIdx = 0; clearTimeout(retry); clearTimeout(staleTimer); stopPoll(); detach(); wsRef.current?.close(); wsRef.current = null; setConnected(false); };
     const onVis = () => {
+      clearTimeout(staleTimer);
       if (document.visibilityState === "hidden") {
         stopPoll();                                        // stop fallback polling at once; socket still closes after 30 s
         clearTimeout(hideTimer);
@@ -291,14 +299,14 @@ export function useLive() {
       if (stop) { stop = false; connect(); return; }
       if (fails > 0 && wsRef.current?.readyState !== WebSocket.OPEN) startPoll();
       const shownAt = Date.now();
-      window.setTimeout(() => {
+      staleTimer = window.setTimeout(() => {
         if (!stop && lastMsg < shownAt && wsRef.current) { wsRef.current.close(); }     // silent socket: onclose reconnects
       }, 10_000);
     };
     document.addEventListener("visibilitychange", onVis);
     api.get<Snapshot>("/api/snapshot").then(setSnap).catch(() => {});
     connect();
-    return () => { document.removeEventListener("visibilitychange", onVis); clearTimeout(hideTimer); pause(); };
+    return () => { document.removeEventListener("visibilitychange", onVis); clearTimeout(hideTimer); clearTimeout(staleTimer); pause(); };
   }, []);
   return { snap, connected, apply: (s: Snapshot) => setSnap(s) };
 }

@@ -192,8 +192,9 @@ def build_router(app_state) -> APIRouter:
         if ctl().leak_hold:
             raise HTTPException(409, LEAK_HOLD_MSG)
 
-    async def refresh(pid: str | None = None):
-        return await ctl().tick(force={pid} if pid else None)
+    async def refresh(pid: str | None = None, request: Request | None = None):
+        snap = await ctl().tick(force={pid} if pid else None)
+        return for_viewer(snap, request.scope.get("state", {}).get("principal")) if request is not None else snap
 
     @r.get("/snapshot")
     async def snapshot(request: Request):
@@ -244,7 +245,7 @@ def build_router(app_state) -> APIRouter:
         ok, err = c.clear_leak_hold(source=source, actor=actor)
         if not ok:
             raise HTTPException(409, err)
-        return await ctl().tick(force={p.id for p in c.household.people})
+        return for_viewer(await ctl().tick(force={p.id for p in c.household.people}), who)
 
     @r.post("/people/{pid}/adjust")
     async def adjust(pid: str, b: AdjustBody, request: Request):
@@ -272,40 +273,40 @@ def build_router(app_state) -> APIRouter:
             ctl().store.event(now, "rhythm_changed", pid, b.source, phase=phase_id)
         else:
             e.adjust(now, delta_c=b.delta_c, temp_c=b.temp_c, until=b.until, source=b.source, minutes=b.minutes)
-        return await refresh(pid)
+        return await refresh(pid, request)
 
     @r.post("/people/{pid}/adjust/clear")
-    async def adjust_clear(pid: str, source: str = Query("app", max_length=20, pattern=r"^[a-z_]{1,20}$")):
+    async def adjust_clear(pid: str, request: Request, source: str = Query("app", max_length=20, pattern=r"^[a-z_]{1,20}$")):
         find(pid)
         not_guest(pid)
         ctl().engine_for(pid).clear_override(ctl().clock.now_ts(), source)
-        return await refresh(pid)
+        return await refresh(pid, request)
 
     @r.post("/people/{pid}/flash")
-    async def flash(pid: str, b: FlashBody):
+    async def flash(pid: str, b: FlashBody, request: Request):
         find(pid)
         not_guest(pid)
         not_leaking()
         ctl().engine_for(pid).flash(b.kind, ctl().clock.now_ts(), b.minutes, b.source)
-        return await refresh(pid)
+        return await refresh(pid, request)
 
     @r.post("/people/{pid}/flash/extend")
-    async def flash_extend(pid: str, minutes: int | None = Query(None, ge=1, le=60), source: str = Query("app", max_length=20, pattern=r"^[a-z_]{1,20}$")):
+    async def flash_extend(pid: str, request: Request, minutes: int | None = Query(None, ge=1, le=60), source: str = Query("app", max_length=20, pattern=r"^[a-z_]{1,20}$")):
         find(pid)
         not_guest(pid)
         not_leaking()
         ctl().engine_for(pid).extend_flash(ctl().clock.now_ts(), minutes, source)
-        return await refresh(pid)
+        return await refresh(pid, request)
 
     @r.post("/people/{pid}/flash/stop")
-    async def flash_stop(pid: str, source: str = Query("app", max_length=20, pattern=r"^[a-z_]{1,20}$")):
+    async def flash_stop(pid: str, request: Request, source: str = Query("app", max_length=20, pattern=r"^[a-z_]{1,20}$")):
         find(pid)
         not_guest(pid)
         ctl().engine_for(pid).stop_flash(ctl().clock.now_ts(), source)
-        return await refresh(pid)
+        return await refresh(pid, request)
 
     @r.post("/people/{pid}/tonight")
-    async def tonight(pid: str, b: TonightBody):
+    async def tonight(pid: str, b: TonightBody, request: Request):
         find(pid)
         not_guest(pid)
         if b.action in ("resume", "start_now"):
@@ -314,10 +315,10 @@ def build_router(app_state) -> APIRouter:
             ctl().engine_for(pid).tonight(ctl().clock.now_ts(), b.action, b.minutes, b.source)
         except NightNotRunning as ex:
             raise HTTPException(409, str(ex)) from None
-        return await refresh(pid)
+        return await refresh(pid, request)
 
     @r.post("/people/{pid}/context")
-    async def context(pid: str, b: ContextBody):
+    async def context(pid: str, b: ContextBody, request: Request):
         find(pid)
         if b.home is not None:
             ctl().home[pid] = b.home
@@ -328,7 +329,7 @@ def build_router(app_state) -> APIRouter:
             st = ctl().engine_for(pid).s
             st.wake_override, st.wake_by_hand = b.wake, True       # by hand: the phone's alarm no longer moves it
             st.wake_from_alarm, st.wake_source = None, b.wake_source or "hand"
-        return await refresh(pid)
+        return await refresh(pid, request)
 
     @r.post("/people/{pid}/away")
     async def set_away(pid: str, b: AwayBody, request: Request):
@@ -350,10 +351,10 @@ def build_router(app_state) -> APIRouter:
                 e.s.started, e.s.in_bed, e.s.reanchor = False, None, None   # started by whatever lay there: not their night
         else:
             away.end(c, pid, now, "back", by=by)
-        return await refresh(pid)
+        return await refresh(pid, request)
 
     @r.post("/people/{pid}/away-check")
-    async def away_check(pid: str, b: AwayCheckBody):
+    async def away_check(pid: str, b: AwayCheckBody, request: Request):
         """The morning check answered: away / night / home, or back / still."""
         find(pid)
         from .engine import away
@@ -363,12 +364,27 @@ def build_router(app_state) -> APIRouter:
             raise HTTPException(404, "no such question")
         except ValueError as ex:
             raise HTTPException(422, str(ex))
-        return await refresh(pid)
+        return await refresh(pid, request)
 
     # ---------- configuration ----------
     @r.get("/household")
-    async def household():
-        return ctl().household.model_dump()
+    async def household(request: Request):
+        d = ctl().household.model_dump()
+        who = request.scope.get("state", {}).get("principal")
+        if who is None or who.role == "owner" or who.kind == "open":
+            return d
+        people = []
+        for p in d.get("people", []):
+            if p.get("id") == who.person:
+                people.append(p)
+                continue
+            raw_settings = p.get("settings") or {}
+            settings = {k: raw_settings[k] for k in PARTNER_SETTINGS if k in raw_settings}
+            for fk in ("hot_flash", "cold_flash"):
+                if isinstance(raw_settings.get(fk), dict) and "extend_min" in raw_settings[fk]:
+                    settings[fk] = {"extend_min": raw_settings[fk]["extend_min"]}
+            people.append({**p, "settings": settings})
+        return {**d, "people": people}
 
     @r.get("/household/region")
     async def region():
@@ -386,17 +402,17 @@ def build_router(app_state) -> APIRouter:
         return await region()
 
     @r.put("/people/{pid}/settings")
-    async def put_settings(pid: str, s: PersonSettings):
+    async def put_settings(pid: str, s: PersonSettings, request: Request):
         p = find(pid)
         s.autopilot.learn_since = p.settings.autopilot.learn_since    # only "Start over: recalibrate" moves this
         p.settings = s
         sync_rhythm_days(p)
         ctl().reload_household(ctl().household)
-        return await refresh(pid)
+        return await refresh(pid, request)
 
 
     @r.patch("/people/{pid}/settings")
-    async def patch_settings(pid: str, b: dict):
+    async def patch_settings(pid: str, b: dict, request: Request):
         """Change only the given settings (e.g. the owner switching a partner's phone to the Simple app), so a change
         the person makes at the same moment isn't overwritten."""
         p = find(pid)
@@ -408,10 +424,10 @@ def build_router(app_state) -> APIRouter:
             raise HTTPException(422, str(e).splitlines()[0])
         sync_rhythm_days(p)                      # work days changed: the work-night / day-off rhythms follow
         ctl().reload_household(ctl().household)
-        return await refresh(pid)
+        return await refresh(pid, request)
 
     @r.put("/people/{pid}/profile")
-    async def put_profile(pid: str, b: ProfileBody):
+    async def put_profile(pid: str, b: ProfileBody, request: Request):
         p = find(pid)
         if b.zone and b.zone != p.zone and any(x.id != pid and x.zone == b.zone for x in ctl().household.people):
             raise HTTPException(409, "someone already sleeps on that side; use 'swap sides' instead")
@@ -421,7 +437,7 @@ def build_router(app_state) -> APIRouter:
             from .seed import apply_persona_temps
             apply_persona_temps(p)
         ctl().reload_household(ctl().household)
-        return await refresh(pid)
+        return await refresh(pid, request)
 
     # ---------- guest mode ----------
     @r.get("/guest")
@@ -429,7 +445,7 @@ def build_router(app_state) -> APIRouter:
         return {z: g.model_dump() for z, g in ctl().household.guest.items()}
 
     @r.post("/guest/{zone}/start")
-    async def guest_start(zone: GuestZone, b: GuestStartBody):
+    async def guest_start(zone: GuestZone, b: GuestStartBody, request: Request):
         c = ctl()
         not_leaking()
         if b.ends is not None and not c.clock.now_ts() < b.ends <= c.clock.now_ts() + 30 * 86400:
@@ -440,15 +456,15 @@ def build_router(app_state) -> APIRouter:
         for z in zones:
             c.household.guest[z].dial = dial[z]
         c.reload_household(c.household)
-        return await refresh()
+        return await refresh(request=request)
 
     @r.post("/guest/{zone}/stop")
-    async def guest_stop(zone: GuestZone, source: str = Query("app", max_length=20, pattern=r"^[a-z_]{1,20}$")):
+    async def guest_stop(zone: GuestZone, request: Request, source: str = Query("app", max_length=20, pattern=r"^[a-z_]{1,20}$")):
         ctl().guest_stop(["left", "right"] if zone == "both" else [zone], source)
-        return await refresh()
+        return await refresh(request=request)
 
     @r.post("/guest/{zone}/set")
-    async def guest_set(zone: GuestZone, b: GuestSetBody):
+    async def guest_set(zone: GuestZone, b: GuestSetBody, request: Request):
         c = ctl()
         if b.on is True or b.temp_c is not None:
             not_leaking()
@@ -468,10 +484,10 @@ def build_router(app_state) -> APIRouter:
             if b.dial is not None:
                 g.dial = b.dial
         c.reload_household(c.household)
-        return await refresh()
+        return await refresh(request=request)
 
     @r.post("/household/swap-sides")
-    async def swap_sides():
+    async def swap_sides(request: Request):
         """Swap which side of the bed each person sleeps on (Controller.swap_sides says what moves and what stays)."""
         c = ctl()
         if c.household.guest:
@@ -480,14 +496,14 @@ def build_router(app_state) -> APIRouter:
             raise HTTPException(409, "swapping needs exactly two people")
         c.swap_sides()
         c.store.event(c.clock.now_ts(), "sides_swapped", None, "app", left=next((p.name for p in c.household.people if p.zone == "left"), None))
-        return await refresh()
+        return await refresh(request=request)
 
     @r.get("/people/{pid}/rhythms")
     async def get_rhythms(pid: str):
         return [x.model_dump() for x in find(pid).rhythms]
 
     @r.put("/people/{pid}/rhythms/{rid}")
-    async def put_rhythm(pid: str, rid: str, rh: Rhythm):
+    async def put_rhythm(pid: str, rid: str, rh: Rhythm, request: Request):
         p = find(pid)
         if any(abs(ph.start.offset_min) > 720 for ph in rh.phases):
             raise HTTPException(422, "a phase can start at most 12 hours from its anchor")
@@ -514,7 +530,7 @@ def build_router(app_state) -> APIRouter:
             p.rhythms.append(rh)
         ctl().reload_household(ctl().household)
         ctl().store.event(ctl().clock.now_ts(), "rhythm_changed", pid, "studio", rhythm=rid)
-        return await refresh(pid)
+        return await refresh(pid, request)
 
     # ---------- nights (Sleep screen) ----------
     @r.get("/people/{pid}/nights")

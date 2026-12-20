@@ -52,9 +52,12 @@ object EmberCrypto {
 
     /** Pure function so it can be checked against the RFC's test vector. */
     fun decrypt(data: ByteArray, priv: PrivateKey, uaPublic: ByteArray, authSecret: ByteArray): ByteArray {
+        require(data.size >= 86) { "encrypted payload too short" }
         val salt = data.copyOfRange(0, 16)
         val idLen = data[20].toInt() and 0xff
+        require(idLen == 65 && data.size > 21 + idLen + 16) { "invalid aes128gcm header" }
         val asPublic = data.copyOfRange(21, 21 + idLen)
+        require(asPublic[0] == 0x04.toByte()) { "invalid sender public key" }
         val body = data.copyOfRange(21 + idLen, data.size)
         val params = (priv as ECPrivateKey).params
         val x = BigInteger(1, asPublic.copyOfRange(1, 33))
@@ -70,6 +73,7 @@ object EmberCrypto {
         val plain = cipher.doFinal(body)
         var end = plain.size - 1
         while (end >= 0 && plain[end] == 0.toByte()) end--          // padding, then the record delimiter (0x02)
+        require(end >= 0 && plain[end] == 0x02.toByte()) { "invalid aes128gcm delimiter" }
         return plain.copyOfRange(0, end)
     }
 

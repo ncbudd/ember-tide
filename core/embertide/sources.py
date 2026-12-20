@@ -176,7 +176,7 @@ FLAPS = {"presence": (6, 600), "weight": (6, 600), "home": (6, 1800)}     # (tra
 BAD_LIMIT, BAD_WINDOW_S, CALM_S = 3, 1800, 1800
 
 
-_URL_RE = re.compile(r"https?://[^\s'\"<>)]+", re.IGNORECASE)
+_URL_RE = re.compile(r"(?:https?|mqtts?|webcal)://[^\s'\"<>)]+", re.IGNORECASE)
 
 
 def scrub_urls(text: str) -> str:
@@ -671,7 +671,7 @@ class SourceManager:
             span = STUCK_S[role]
             same = [v for x, v in hist if ts - x <= span]
             if (len(same) >= 20 and hist[0][0] <= ts - span and max(same) - min(same) < (0.05 if role == "weight" else 1e-9)
-                    and (role != "weight" or value >= float(t.get("threshold_kg") or self.calibration.weight_threshold_kg))):
+                    and (role != "weight" or self.net_kg(c, value) >= self.scale_threshold(c, t))):
                 self._erratic(c, h, ts, f"the same reading ({value:g}) for {round(span / 60)} min, which a working sensor never does",
                               stuck=True)
             elif h["status"] == "erratic" and h.get("stuck") and len(set(v for _, v in hist[-3:])) > 1:
@@ -895,10 +895,15 @@ class SourceManager:
 
     async def _run_mqtt(self, c: SourceConfig) -> None:
         import aiomqtt
+        from .mqtt_url import client_kwargs, parse_mqtt_url
         p = c.params
-        u = urlparse(p["url"])
-        async with aiomqtt.Client(u.hostname or "localhost", u.port or 1883, username=p.get("username") or u.username,
-                                  password=p.get("password") or u.password) as client:
+        t = parse_mqtt_url(p["url"])
+        kw = client_kwargs(t)
+        if p.get("username"):
+            kw["username"] = p["username"]
+        if p.get("password"):
+            kw["password"] = p["password"]
+        async with aiomqtt.Client(t.host, t.port, **kw) as client:
             await client.subscribe(p["topic"])
             self.latest[c.id] = {**self.latest.get(c.id, {"value": None, "ts": None}), "error": None}
             async for msg in client.messages:

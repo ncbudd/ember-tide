@@ -476,7 +476,7 @@ function AndroidPush({ onOn }: { onOn: () => void }) {
       await askNotifications();
       try { localStorage.setItem("et-asked-notify", "1"); } catch { /* private mode */ }
       const r = await pushEnable("auto");
-      if (r.registered || r.allowed) { setSt("on"); onOn(); } else setSt("off");
+      if (r.registered) { setSt("on"); onOn(); } else setSt("off");
     } catch { setSt("off"); }
   };
   return <div className="webpush">

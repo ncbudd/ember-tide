@@ -193,7 +193,7 @@ class PresenceFilter:
         SEEN_TOTAL_S in all since the pad came on: a short blip (him moving beside her zone) doesn't count. It holds until that radar sees someone, the pad empties for
         UNSEEN_RESET_S, or the two heartbeats are clearly apart. Never on a side whose night is running (her radar
         losing her mid-night must not turn her side off), an away side, or a suspected pet."""
-        dt = min(ts - self._unseen_ts, 30.0) if self._unseen_ts is not None else 0.0
+        dt = max(0.0, min(ts - self._unseen_ts, 30.0)) if self._unseen_ts is not None else 0.0
         self._unseen_ts = ts
         for side, other in (("left", "right"), ("right", "left")):
             sd, od = self.sides[side], self.sides[other]

@@ -113,7 +113,10 @@ class HaClimateBed:
         await self._http.aclose()
 
     def latest(self) -> BedFrame | None:
-        return self._frame
+        f = self._frame
+        if f and _now() - f.ts >= 3 * self.poll_s + 10:
+            f.online = False
+        return f
 
     def temp_range_c(self) -> tuple[float, float] | None:
         """From the climate entities' own min_temp/max_temp (converted from °F when HA uses °F); both sides: the overlap."""

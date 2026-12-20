@@ -31,7 +31,14 @@ class EmberPushPlugin : Plugin() {
                 call.resolve(st())
             } else {
                 if (EmberPush.method(context) == "fcm") EmberPush.disable(context)
-                activity.runOnUiThread { pickDistributor(call) }
+                val act = activity
+                if (act == null || act.isDestroyed) {
+                    call.reject("activity unavailable")
+                } else {
+                    act.runOnUiThread {
+                        if (!act.isDestroyed) pickDistributor(call) else call.reject("activity unavailable")
+                    }
+                }
             }
         }.start()
     }

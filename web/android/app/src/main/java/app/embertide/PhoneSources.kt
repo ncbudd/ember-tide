@@ -106,14 +106,19 @@ object PhoneSources {
     fun unschedule(c: Context) {
         prefs(c).edit().remove("plug_sent").remove("night_kick_at").apply()
         val wm = WorkManager.getInstance(c)
-        for (n in listOf(WORK, "$WORK-now", "$WORK-night", "$WORK-retry", "$WORK-oncharge")) wm.cancelUniqueWork(n)
+        for (n in listOf(WORK, "$WORK-now", "$WORK-night", "$WORK-alarm", "$WORK-retry", "$WORK-oncharge")) wm.cancelUniqueWork(n)
         c.getSystemService(AlarmManager::class.java)?.cancel(android.app.PendingIntent.getBroadcast(c, 41, Intent(c, NightAlarmReceiver::class.java),
             android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT))
     }
 
     fun schedule(c: Context) {
         val wm = WorkManager.getInstance(c)
-        if (enabled(c).isEmpty()) { wm.cancelUniqueWork(WORK); return }
+        if (enabled(c).isEmpty()) {
+            wm.cancelUniqueWork(WORK)
+            armOnCharge(c)
+            armNightAlarm(c)
+            return
+        }
         // NETWORK: while the phone dozes, Android gives a background job internet only if it asks for it (without it
         // the scan ran but the send failed with "unable to resolve host", 2026-11-08). UPDATE so phones that already
         // have the old job get the new constraint.

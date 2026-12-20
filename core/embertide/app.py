@@ -78,23 +78,6 @@ def _free_sleep(cfg: Config, clock: Clock):
     return FreeSleepBed(cfg.free_sleep_url)
 
 
-def _sleepme(cfg: Config, clock: Clock):
-    if not cfg.sleepme_token:
-        raise SystemExit("ET_SLEEPME_TOKEN is required for the sleepme driver (Sleepme account → Developer API → Create new token)")
-    from .drivers.sleepme import SleepmeBed, parse_devices
-    try:
-        return SleepmeBed(cfg.sleepme_token, parse_devices(cfg.sleepme_devices))
-    except ValueError as e:
-        raise SystemExit(str(e)) from None
-
-
-def _free_sleep(cfg: Config, clock: Clock):
-    if not cfg.free_sleep_url:
-        raise SystemExit("ET_FREE_SLEEP_URL is required for the free-sleep driver, e.g. http://192.168.1.60:3000")
-    from .drivers.free_sleep import FreeSleepBed
-    return FreeSleepBed(cfg.free_sleep_url)
-
-
 # ET_BED value -> factory(cfg, clock) returning a driver (see docs/drivers.md). Add a built-in driver by adding a line here.
 DRIVERS = {"sim": _sim, "orion-mqtt": _orion_mqtt, "orion-cloud": _orion_cloud, "ha-climate": _ha_climate,
            "sleepme": _sleepme, "free-sleep": _free_sleep}
@@ -462,6 +445,16 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         app.mount("/assets", StaticFiles(directory=web / "assets"), name="assets")
 
         root = web.resolve()
+        # Index the built static files once at startup: user-supplied paths never touch the filesystem.
+        static_files: dict[str, Path] = {}
+        for item in root.rglob("*"):
+            try:
+                resolved = item.resolve()
+                if resolved.is_relative_to(root) and resolved.is_file():
+                    static_files[item.relative_to(root).as_posix()] = resolved
+            except OSError:
+                pass
+        index_html = root / "index.html"
 
         @app.get("/{path:path}")
         async def spa(path: str):
@@ -469,9 +462,6 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             # page: a 200 page there was cached by the app's web view and kept breaking that screen after an update
             if path == "api" or path.startswith("api/"):
                 return JSONResponse({"detail": "Not Found"}, status_code=404)
-            # only files inside the built web app; "../" (also sent encoded as %2e%2e / %2F) never leaves it
-            f = (root / path).resolve()
-            if path and f.is_relative_to(root) and f.is_file():
-                return FileResponse(f)
-            return FileResponse(root / "index.html")
+            target = static_files.get(path.lstrip("/")) if path else None
+            return FileResponse(target if target is not None else index_html)
     return app

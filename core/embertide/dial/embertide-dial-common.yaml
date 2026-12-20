@@ -239,7 +239,7 @@ font:
     id: f_hero
     size: 140
     bpp: 4
-    glyphs: "-0123456789"
+    glyphs: "-.0123456789"
   - file: "gfonts://Figtree@500"
     id: f_unit
     size: 26

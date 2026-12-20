@@ -382,7 +382,11 @@ def build_auth_router(state) -> APIRouter:
         # slowed tries is refused
         if not home(request) and (a.throttled(name, now, 40, 3600) or a.throttled("all", now, 60, 60)):
             await _slow_down()
-        u = await _hashing(a.verify, clean, b.password)
+        a.begin_try(who, where, name, "all")
+        try:
+            u = await _hashing(a.verify, clean, b.password)
+        finally:
+            a.end_try(who, where, name, "all")
         if not u:
             a.failed(who, now)
             a.failed(where, now)
@@ -422,13 +426,17 @@ def build_auth_router(state) -> APIRouter:
     async def accept(b: AcceptBody, request: Request, response: Response):
         a = auth()
         now = time.time()
-        if a.throttled(f"ip:{ip(request)}", now, 20, 600):
+        ip_key = f"ip:{ip(request)}"
+        if a.throttled(ip_key, now, 20, 600):
             raise HTTPException(429, "Too many tries. Wait a few minutes and try again.")
+        a.begin_try(ip_key)
         try:
             u = await _hashing(a.accept_invite, b.code, b.username.strip(), b.password)
         except ValueError as e:
-            a.failed(f"ip:{ip(request)}", now)
+            a.failed(ip_key, now)
             raise HTTPException(422, str(e))
+        finally:
+            a.end_try(ip_key)
         tok = a.new_session(u["id"], request.headers.get("user-agent"), ip(request))
         set_cookie(response, request, tok)
         app_token = tok if request.headers.get("x-embertide-client") == "app" else None
@@ -443,14 +451,18 @@ def build_auth_router(state) -> APIRouter:
         if p.kind != "user":
             raise HTTPException(400, "Only accounts have passwords.")
         a, now = auth(), time.time()
-        if a.throttled(f"pw:{p.id}", now, 5, 300):
+        pw_key = f"pw:{p.id}"
+        if a.throttled(pw_key, now, 5, 300):
             raise HTTPException(429, "Too many tries. Wait a few minutes and try again.")
+        a.begin_try(pw_key)
         try:
             await _hashing(a.set_password, p.id, b.current, b.new)
         except ValueError as e:
             if "current" in str(e).lower():
-                a.failed(f"pw:{p.id}", now)
+                a.failed(pw_key, now)
             raise HTTPException(422, str(e))
+        finally:
+            a.end_try(pw_key)
         n = auth().end_other_sessions(p.id, p.session)
         return {"ok": True, "signed_out_elsewhere": n}
 
