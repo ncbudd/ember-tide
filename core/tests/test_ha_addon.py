@@ -256,3 +256,16 @@ def test_backup_database_copies_wal_db_consistently(tmp_path: Path):
     finally:
         check.close()
     assert rows == [(1, "cool"), (2, "warm")]
+
+
+def test_the_server_image_still_runs_as_uid_1000():
+    # .trivyignore skips DS-0002 for the add-on's root start; this keeps the main image covered
+    users = re.findall(r"^USER\s+(\S+)", (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8"), re.M)
+    assert users and users[-1] == "1000:1000"
+
+
+def test_the_addon_drops_root_before_starting_the_server():
+    run = _load_run_module()
+    src = (ADDON_DIR / "run.py").read_text(encoding="utf-8")
+    assert run.APP_UID == 1000 and run.APP_GID == 1000
+    assert '"setpriv"' in src and "--clear-groups" in src and "--reuid=" in src and "--regid=" in src

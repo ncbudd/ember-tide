@@ -14,6 +14,7 @@ from urllib.parse import quote
 DATA_DIR = Path("/data")
 OPTIONS_PATH = DATA_DIR / "options.json"
 SUPERVISOR_CORE_URL = "http://supervisor/core"
+# nosemgrep: python.lang.security.audit.insecure-transport.urllib.insecure-request-object.insecure-request-object -- Supervisor's fixed address on Home Assistant's internal add-on network, which has no TLS
 SUPERVISOR_MQTT_URL = "http://supervisor/services/mqtt"
 APP_UID = 1000
 APP_GID = 1000
