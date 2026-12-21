@@ -307,7 +307,7 @@ function PersonAutopilot({ pid, setPid }: { pid: string; setPid: (id: string) =>
 
           <div className="box">
             <div className="row"><span className="k">The night</span>
-              <span className="pills"><Tip text="The night before"><button className="pill" aria-label="Previous night" onClick={() => shiftDate(-1)}>‹</button></Tip><span className="num" style={{ fontSize: 13, padding: "5px 4px" }}>{date}</span><Tip text="The night after"><button className="pill" aria-label="Next night" onClick={() => shiftDate(1)}>›</button></Tip></span></div>
+              <span className="pills"><Tip text="The night before"><button className="pill" aria-label="Previous night" onClick={() => shiftDate(-1)}>‹</button></Tip><span className="num" style={{ fontSize: 13, padding: "5px 4px" }}>{date ? new Date(`${date}T12:00:00`).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }) : ""}</span><Tip text="The night after"><button className="pill" aria-label="Next night" onClick={() => shiftDate(1)}>›</button></Tip></span></div>
             {night && night.rows.length > 1 ? <NightChart n={night} u={u} tz={snap.tz} replay={replay?.decisions ?? null} onPick={setSel} /> : <span className="mute" style={{ padding: "30px 0", textAlign: "center" }}>{night && night.start > snap.now - 600 ? "This night hasn't started yet. Pick an earlier night with ‹." : "No bed data for this night."}</span>}
             <div className="chips" style={{ fontSize: 11.5 }}>
               <span className="chip" style={{ cursor: "default" }}><i style={{ display: "inline-block", width: 10, height: 2, background: "var(--acc)", verticalAlign: "middle" }} /> plan</span>
@@ -524,8 +524,8 @@ function NightChart({ n, u, tz, replay, onPick }: { n: NightData; u: string; tz:
   const boxW = box.current?.clientWidth ?? W;
   const px = hx != null ? (hx / W) * boxW : 0;
   return (
-    <div ref={box} style={{ position: "relative" }}>
-      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", display: "block", cursor: "crosshair", touchAction: "pan-y" }}
+    <div className="chart-scroll"><div ref={box} className="chart-wide" style={{ position: "relative" }}>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", display: "block", cursor: "crosshair" }}
         onPointerMove={e => { const r = box.current!.getBoundingClientRect(); setHx(((e.clientX - r.left) / r.width) * W); }} onPointerLeave={() => setHx(null)}
         onClick={() => hDec && onPick(hDec)}>
         {n.phases.filter(p => p.start >= t0 && p.start <= t1).map((p, i, arr) => <g key={p.id}><line x1={X(p.start)} x2={X(p.start)} y1={8} y2={H - 4} stroke="var(--line2)" strokeDasharray="2 3" />{X(arr[i + 1]?.start ?? t1) - X(p.start) > p.name.length * 5 + 6 && <text x={X(p.start) + 3} y={10} fontSize="9" fill="var(--mute)">{p.name}</text>}</g>)}
@@ -562,7 +562,7 @@ function NightChart({ n, u, tz, replay, onPick }: { n: NightData; u: string; tz:
           {hDec && <div className="srow" style={{ color: STATUS_COLOR[hDec.status] }}>{STATUS_TEXT[hDec.status]}: {hDec.reasons.map(r => r.label.toLowerCase()).join(", ")} · click for why</div>}
         </div>
       )}
-    </div>
+    </div></div>
   );
 }
 

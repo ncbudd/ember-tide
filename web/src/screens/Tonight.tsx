@@ -274,6 +274,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
   if (v !== "both" && n.state === "split_off") return (
     // split with this side off: watched and recorded, not heated or cooled; one button turns it on
     <div className="screen fill tn">
+      <h1 className="only-read">Tonight</h1>
       <div className="tn-main">
         <div className="top">
           <span className="num"><span className="dot" style={{ background: !connected ? "var(--faint)" : snap.system.online ? "var(--good)" : "var(--bad)" }} />{clock(snap.now, snap.tz)}</span>
@@ -287,6 +288,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
   if (v !== "both" && n.guest) return (
     // a side lent to a guest: just the guest's on/off and temperature, no chart, plan or story
     <div className="screen fill tn">
+      <h1 className="only-read">Tonight</h1>
       <div className="tn-main">
         <div className="top">
           <span className="num"><span className="dot" style={{ background: !connected ? "var(--faint)" : snap.system.online ? "var(--good)" : "var(--bad)" }} />{clock(snap.now, snap.tz)}</span>
@@ -300,6 +302,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
 
   return (
     <div className="screen fill tn">
+      <h1 className="only-read">Tonight</h1>
       <div className="tn-main">
       <div className="tn-upper" ref={upperRef}>
       <div className="top">

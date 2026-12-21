@@ -1505,3 +1505,17 @@ button.bedpick-half:focus-visible,.bedpick-whole:focus-visible{outline:2px solid
 .bl-other{display:grid;gap:8px;padding:10px 14px 4px}
 .bl-other-opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-width:440px}
 .bl-other-opts .chip{min-height:44px;font-size:13px;white-space:normal;line-height:1.25}
+
+/* ---------- page check (2026-12) ---------- */
+/* read out by a screen reader, not drawn: the page's name where the design has no title */
+.only-read{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* a chip or pill that only says something (not a button): no 44 px tap height, text centred */
+.studio span.chip,.studio span.pill.still{min-height:0;cursor:default;display:inline-flex;align-items:center;gap:5px}
+/* numbers never break in the middle; a table that scrolls sideways keeps its words whole */
+table.t td.num{white-space:nowrap;overflow-wrap:normal}
+.tscroll table.t td{overflow-wrap:normal}
+/* wide charts on a phone: scroll sideways at a readable size instead of shrinking the text */
+@media (max-width:640px){.chart-scroll{overflow-x:auto;max-width:100%}.chart-wide{min-width:720px}}
+/* contrast: the smaller words on a picked half, and "Cold flash" on its tinted button in the light theme */
+.bedpick-half.on .bedpick-sub{color:var(--text)}
+.light .dockctl .flashes .cold{background:color-mix(in srgb,var(--warm) 6%,var(--surf))}

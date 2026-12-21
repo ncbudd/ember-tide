@@ -244,15 +244,15 @@ export default function RhythmEditor() {
             <tbody>{draft.phases.map((p, i) => (
               <tr key={p.id}>
                 <td><b style={{ fontWeight: 500 }}>{p.name}</b><br /><span className="faint" style={{ fontSize: 11.5 }}>{anchorWord(p)}</span></td>
-                <td><span className="stepper"><button aria-label="cooler" onClick={() => setPhase(i, { temp_c: clampBed(p.temp_c - step) })}>−</button>
+                <td><span className="stepper"><button aria-label={`${p.name}: cooler`} onClick={() => setPhase(i, { temp_c: clampBed(p.temp_c - step) })}>−</button>
                   <span className="num" style={{ minWidth: 36, textAlign: "center" }}>{deg(p.temp_c)}</span>
-                  <button aria-label="warmer" onClick={() => setPhase(i, { temp_c: clampBed(p.temp_c + step) })}>+</button></span></td>
-                <td><select value={p.start.kind} onChange={e => setPhase(i, { start: { ...p.start, kind: e.target.value as Phase["start"]["kind"], time: e.target.value === "clock" ? p.start.time ?? "03:00" : null } })}>
+                  <button aria-label={`${p.name}: warmer`} onClick={() => setPhase(i, { temp_c: clampBed(p.temp_c + step) })}>+</button></span></td>
+                <td><select aria-label={`${p.name} starts from`} value={p.start.kind} onChange={e => setPhase(i, { start: { ...p.start, kind: e.target.value as Phase["start"]["kind"], time: e.target.value === "clock" ? p.start.time ?? "03:00" : null } })}>
                   <option value="bedtime">bedtime</option><option value="in_bed">getting in bed</option><option value="clock">clock time</option><option value="wake">wake</option></select></td>
-                <td>{p.start.kind === "clock" ? <input type="time" value={p.start.time ?? "03:00"} onChange={e => setPhase(i, { start: { ...p.start, time: e.target.value } })} />
-                  : <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><input type="number" step={5} min={-720} max={720} style={{ width: 72 }} value={p.start.offset_min} onChange={e => setPhase(i, { start: { ...p.start, offset_min: Math.max(-720, Math.min(720, parseInt(e.target.value || "0") || 0)) } })} /><span className="faint">min</span></span>}</td>
-                <td><select value={p.ramp_min} onChange={e => setPhase(i, { ramp_min: parseInt(e.target.value) })}>{[0, 5, 10, 15, 20, 30, 45, 60].map(m => <option key={m} value={m}>{m ? `${m} min` : "immediate"}</option>)}</select></td>
-                <td><input type="checkbox" className="toggle" checked={p.autopilot} onChange={e => setPhase(i, { autopilot: e.target.checked })} /></td>
+                <td>{p.start.kind === "clock" ? <input type="time" aria-label={`${p.name} starts at`} value={p.start.time ?? "03:00"} onChange={e => setPhase(i, { start: { ...p.start, time: e.target.value } })} />
+                  : <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><input type="number" aria-label={`${p.name}: minutes after that (minus for before)`} step={5} min={-720} max={720} style={{ width: 72 }} value={p.start.offset_min} onChange={e => setPhase(i, { start: { ...p.start, offset_min: Math.max(-720, Math.min(720, parseInt(e.target.value || "0") || 0)) } })} /><span className="faint">min</span></span>}</td>
+                <td><select aria-label={`${p.name}: how long the change takes`} value={p.ramp_min} onChange={e => setPhase(i, { ramp_min: parseInt(e.target.value) })}>{[0, 5, 10, 15, 20, 30, 45, 60].map(m => <option key={m} value={m}>{m ? `${m} min` : "immediate"}</option>)}</select></td>
+                <td><input type="checkbox" className="toggle" aria-label={`Autopilot may adjust ${p.name}`} checked={p.autopilot} onChange={e => setPhase(i, { autopilot: e.target.checked })} /></td>
               </tr>))}</tbody>
           </table></div>
         </div>

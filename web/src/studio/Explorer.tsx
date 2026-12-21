@@ -293,10 +293,10 @@ export default function Explorer() {
               <button className="pill" onClick={() => setZoom(null)} disabled={!zoom}>Whole night</button>
             </span>
           </div>
-          <div ref={wrap} style={{ position: "relative" }}>
+          <div className="chart-scroll"><div ref={wrap} className="chart-wide" style={{ position: "relative" }}>
             <svg viewBox={`0 0 ${w} ${H}`} width="100%" style={{ display: "block", cursor: "crosshair", userSelect: "none" }}
               onPointerMove={onMove} onPointerLeave={() => { setHover(null); }}
-              onPointerDown={e => { const r = e.currentTarget.getBoundingClientRect(); const px = ((e.clientX - r.left) / r.width) * w; if (px >= L) { e.preventDefault(); setDrag({ x0: px, x1: px }); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ } } }}
+              onPointerDown={e => { if (e.pointerType === "touch") return; /* a finger scrolls the chart; the buttons above zoom */ const r = e.currentTarget.getBoundingClientRect(); const px = ((e.clientX - r.left) / r.width) * w; if (px >= L) { e.preventDefault(); setDrag({ x0: px, x1: px }); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ } } }}
               onPointerUp={onUp} onDoubleClick={() => setZoom(null)}>
               {/* phases as faint bands */}
               {data.phases.map((p, i) => { const nx = data.phases[i + 1]; const a = Math.max(p.start, x0), b = Math.min(nx?.start ?? data.end, x1); if (b <= a) return null;
@@ -354,7 +354,7 @@ export default function Explorer() {
                 {!tipRows.length && !nearMoments.length && !stageSrcs.some(src => src.segments.some(x => x.start <= hover.t && x.end > hover.t)) && <span className="mute">No data at this moment.</span>}
               </div>
             )}
-          </div>
+          </div></div>
         </div>
 
         <div style={{ display: "grid", gap: 12, alignContent: "start" }}>
@@ -392,7 +392,7 @@ export default function Explorer() {
               <tbody>{stageSrcs.map(src => { const tt: Record<string, number> = { deep: 0, light: 0, rem: 0, awake: 0 };
                 src.segments.forEach(g => { const a2 = Math.max(g.start, x0), b2 = Math.min(g.end, x1); if (b2 > a2) tt[g.stage] += (b2 - a2) / 60; });
                 return <tr key={src.id}><td>{src.kind === "estimate" ? "Bed estimate" : src.label.split(" · ")[0]}</td>{["deep", "light", "rem", "awake"].map(k => <td key={k} className="num">{Math.round(tt[k])}m</td>)}</tr>; })}</tbody></table>}
-            <span className="faint" style={{ fontSize: 11 }}>Temperatures in °{units}{cmp ? `. Dashed lines are ${cmp.date}, aligned by clock time.` : ""}</span>
+            <span className="faint" style={{ fontSize: 11 }}>Temperatures in °{units}{cmp ? `. Dashed lines are ${new Date(`${cmp.date}T12:00:00`).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}, aligned by clock time.` : ""}</span>
           </div>
         </div>
       </div>
