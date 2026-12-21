@@ -7,7 +7,7 @@ schedule while the bed was empty, never counts):
 - "charger": their phone went on the charger by their own bedside dial (the same "phone by the bed" evidence the
   in-bed vote uses: phone_context.bedside_side);
 - "settled": the bed itself shows them settling: still (no movement in at least 90% of the readings) for the last
-  30 minutes, with the heart rate in each 5 minutes of the last 15 at least 4 bpm below where it was just before that still
+  30 minutes, with the heart rate in each 5 minutes of the last 15 at least 6 bpm below where it was just before that still
   stretch began. Reading quietly is still too, but the heart rate holds; falling asleep brings it down. Judged no
   earlier than 30 minutes after getting in, and never while "active, not sleeping yet" (engine/active.py);
 - "watch": a watch or ring sending sleep stages in real time says asleep (a recent segment that began after getting in);

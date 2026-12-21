@@ -6,6 +6,7 @@ import pytest
 
 from embertide.engine.rhythm import fitted_late, pick_rhythm, resolve
 from embertide.engine.summary import summarize
+from embertide.seed import default_household
 from sim_edges import TZ, Rig, household, ts
 
 
@@ -28,8 +29,8 @@ def test_three_am_squeezes_the_night_to_fit_before_the_warm_wake():
     s = starts(n)
     t0 = ts("2026-11-06T03:00")
     assert s["fall_asleep"] == t0
-    assert t0 + 10 * 60 <= s["deep"] < t0 + 40 * 60          # still falls asleep first, just for less long
-    assert s["deep"] + 60 * 60 <= s["late"] < s["wake"]        # deep gets real time; late night after it
+    assert s["deep"] == t0 + 40 * 60                          # falling asleep takes as long as on any night
+    assert s["deep"] + 45 * 60 <= s["late"] < s["wake"]        # deep gets real time; late night after it
     assert s["wake"] == ts("2026-11-06T06:30")                 # the warm wake stays put before 07:00
     order = [s[k] for k in ("fall_asleep", "deep", "late", "wake")]
     assert order == sorted(order) and len(set(order)) == 4     # nothing skipped
@@ -45,6 +46,51 @@ def test_a_little_late_keeps_the_usual_layout(hm):
     assert s["fall_asleep"] == t0 and s["deep"] == t0 + 40 * 60
     assert s["late"] == ts("2026-11-06T03:00")
     assert not fitted_late(rh, d, TZ, t0)
+
+
+def day_off_rhythm():
+    from datetime import date
+    d = date(2026, 11, 7)                  # a Saturday: bed 23:00, wake 08:00
+    return pick_rhythm(default_household().people[0].rhythms, d), d
+
+
+def test_a_squeezed_night_keeps_the_wait_before_deep():
+    """In at 1:28 with an 8:00 wake: Deep came after 28 minutes instead of 40, with the person still awake."""
+    rh, d = day_off_rhythm()
+    s = starts(resolve(rh, d, TZ, in_bed=ts("2026-11-08T01:28")))
+    assert s["fall_asleep"] == ts("2026-11-08T01:28") and s["deep"] == ts("2026-11-08T02:08")
+    assert s["late"] == pytest.approx(ts("2026-11-08T04:25"), abs=60)        # Deep and Late night share what is left
+    assert s["wake"] == ts("2026-11-08T07:30")
+    s = starts(resolve(rh, d, TZ, in_bed=ts("2026-11-08T01:00")))            # half an hour earlier: not squeezed
+    assert s["deep"] == ts("2026-11-08T01:40") and s["late"] == ts("2026-11-08T03:00")
+
+
+@pytest.mark.parametrize("hm", ["03:00", "03:01", "03:30", "04:00", "05:00", "05:45", "06:30", "06:59"])
+@pytest.mark.parametrize("wake", [None, "2026-11-08T07:30", "2026-11-08T09:30"])
+def test_getting_in_after_the_clock_phase_counts_from_getting_in(hm, wake):
+    """After 3:00 every arrival was laid out as if they had got in at 3:00."""
+    rh, d = day_off_rhythm()
+    t0, w = ts(f"2026-11-08T{hm}"), ts(wake) if wake else None
+    n = resolve(rh, d, TZ, in_bed=t0, wake=w)
+    s, end = starts(n), n.wake - 30 * 60
+    assert s["wake"] == end
+    if t0 >= end:
+        return                                                               # nothing left to share out
+    assert s["fall_asleep"] == t0
+    assert s["deep"] == pytest.approx(t0 + min(40 * 60, (end - t0) / 3), abs=1)   # at most a third of what is left
+    assert s["deep"] < s["late"] < s["wake"]
+    assert fitted_late(rh, d, TZ, t0, w)
+
+
+def test_later_arrivals_never_move_a_phase_earlier():
+    rh, d = day_off_rhythm()
+    before = None
+    for m in range(0, 8 * 60, 5):
+        s = starts(resolve(rh, d, TZ, in_bed=ts("2026-11-07T23:30") + m * 60))
+        assert s["fall_asleep"] <= s["deep"] <= s["late"] <= s["wake"]
+        if before:
+            assert s["deep"] >= before["deep"] and s["late"] >= before["late"]
+        before = s
 
 
 # ───────────── end to end ─────────────
@@ -63,7 +109,7 @@ async def test_three_am_arrival_end_to_end(tmp_path):
     seen = {}
 
     def watch(rig, now):
-        for hm in ("21:50", "22:50", "01:45", "02:30", "03:10", "03:40", "05:30", "06:45"):
+        for hm in ("21:50", "22:50", "01:45", "02:30", "03:10", "03:50", "05:30", "06:45"):
             if abs(now - ts(("2026-11-05T" if hm >= "12" else "2026-11-06T") + hm)) < 1:
                 seen[hm] = (rig.e(rig.p1).s.state, rig.e(rig.p1).s.phase_id, rig.bed.z["left"].on,
                             rig.e(rig.p2).s.state, rig.e(rig.p2).s.phase_id)
@@ -74,7 +120,7 @@ async def test_three_am_arrival_end_to_end(tmp_path):
     assert seen["02:30"][:3] == ("missed", None, False)
     # the night starts properly and gets every phase, squeezed
     assert seen["03:10"][:3] == ("rhythm", "fall_asleep", True)
-    assert seen["03:40"][1] == "deep" and seen["05:30"][1] == "late" and seen["06:45"][1] == "wake"
+    assert seen["03:50"][1] == "deep" and seen["05:30"][1] == "late" and seen["06:45"][1] == "wake"
     started = r.events("rhythm_started", "p1")
     assert len(started) == 1 and started[0]["fitted"] and abs(started[0]["in_bed"] - ts("2026-11-06T03:00")) <= 60
     # the partner who went to bed on time: their own night, untouched

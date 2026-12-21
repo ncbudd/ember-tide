@@ -36,7 +36,8 @@ The Android app builds with Gradle (see [docs/android.md](docs/android.md)). CI 
 cd core && uv run pytest -q           # Python tests
 cd ../web && npx tsc --noEmit -p . && npm run build
 python scripts/publish_check.py       # no secrets, no private words
-cd ../web/android && ./gradlew :app:testMinimalDebugUnitTest :app:assembleMinimalDebug   # if you touched Android
+cd ../web/android && ./gradlew :app:testMinimalDebugUnitTest :app:assembleMinimalDebug   # if you touched the phone app
+./gradlew :wear:testDebugUnitTest :wear:assembleDebug               # if you touched the watch app
 ```
 
 Every pull request also runs the security checks (Semgrep, Trivy, gitleaks, CodeQL and dependency review). Fill in
