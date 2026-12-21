@@ -189,7 +189,7 @@ def test_env_missing_option_notes(bed: str, missing_opt: str):
 def test_addon_metadata_and_versions_consistent():
     repo = yaml.safe_load((REPO_ROOT / "repository.yaml").read_text(encoding="utf-8"))
     cfg = yaml.safe_load((ADDON_DIR / "config.yaml").read_text(encoding="utf-8"))
-    build = yaml.safe_load((ADDON_DIR / "build.yaml").read_text(encoding="utf-8"))
+    dockerfile = (ADDON_DIR / "Dockerfile").read_text(encoding="utf-8")
     en = yaml.safe_load((ADDON_DIR / "translations" / "en.yaml").read_text(encoding="utf-8"))
 
     assert repo["name"] == "Ember & Tide"
@@ -207,10 +207,9 @@ def test_addon_metadata_and_versions_consistent():
     assert cfg["arch"] == ["aarch64", "amd64"]
     assert not cfg.get("ingress", False)
 
-    build_from = build["build_from"]
-    assert set(build_from.keys()) == {"aarch64", "amd64"}
-    for arch, image in build_from.items():
-        assert image == f"ghcr.io/ncbudd/ember-tide:{version}", f"Tag mismatch for {arch}: {image}"
+    froms = re.findall(r"^FROM\s+(\S+)", dockerfile, re.M)
+    assert froms == [f"ghcr.io/ncbudd/ember-tide:{version}"], f"Dockerfile FROM must be the published image {version}: {froms}"
+    assert not (ADDON_DIR / "build.yaml").exists()      # deprecated by Supervisor 2026.12: the base image is in the Dockerfile
 
     schema_keys = set(cfg["schema"].keys())
     trans_cfg = en["configuration"]
