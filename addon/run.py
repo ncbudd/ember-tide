@@ -146,6 +146,7 @@ def fetch_mqtt_service(supervisor_token: str | None) -> dict | None:
     token = _clean(supervisor_token)
     if not token:
         return None
+    # nosemgrep: python.lang.security.audit.insecure-transport.urllib.insecure-request-object.insecure-request-object, python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- fixed Supervisor address on Home Assistant's internal add-on network, which has no TLS; no user input in the URL
     req = urllib.request.Request(
         SUPERVISOR_MQTT_URL,
         headers={
@@ -154,6 +155,7 @@ def fetch_mqtt_service(supervisor_token: str | None) -> dict | None:
         },
     )
     try:
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- the fixed Supervisor request built above
         with urllib.request.urlopen(req, timeout=5) as resp:
             if getattr(resp, "status", None) != 200:
                 return None
