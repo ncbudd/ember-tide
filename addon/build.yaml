@@ -1,0 +1,5 @@
+# Keep these tags equal to version in config.yaml, and only bump them after
+# that release has finished publishing the multi-arch image to ghcr.io.
+build_from:
+  aarch64: "ghcr.io/ncbudd/ember-tide:0.1.46"
+  amd64: "ghcr.io/ncbudd/ember-tide:0.1.46"
