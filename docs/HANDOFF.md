@@ -399,8 +399,10 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
   setting a dial's side moves its beacon too. Devices lists everything by person through studio/deviceGroups.ts
   (sources, dials, phones, cloud accounts, the Settings watch); add new device kinds there.
 - Late bedtime (rhythm.py `_fit_late_start`): when getting in late would leave a phase between in-bed and the warm
-  wake with under half its fair share, those phases are squeezed proportionally (a 3 AM start with a 7 AM wake: fall
-  asleep 03:00, deep ~03:17, late ~04:58, warm wake 06:30 as usual). A little late keeps the usual layout. The
+  wake with under half its fair share, those phases are squeezed. The wait before a second in-bed phase keeps its length
+  (at most a third of the time left, `WAIT_SHARE`) and the phases after it share the rest (a 3 AM start with a 7 AM wake:
+  fall asleep 03:00, deep 03:40, late ~05:08, warm wake 06:30 as usual). It counts from really getting in, also after the
+  clock phase has begun. A little late keeps the usual layout. The
   `rhythm_started` event carries `fitted`; summaries mark `late_by_min` (≥ 2 h after bedtime); Autopilot doesn't
   learn from nights that started 2 h+ later than the person's own median in-bed time. Pre-conditioning an empty side still follows "Pre-condition an empty side until" (window_end).
 - A night given up early starts again (night.py `_given_up_early`): a night started by presence, then out of bed
@@ -421,7 +423,7 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
   the usual bedtime runs as always but the in-bed phases after the first ("Deep" at in-bed + 40) count from the sleep
   anchor `NightState.sleep_at` (persisted), the earliest of: phone bedtime mode coming on after getting in
   (`phone_ctx.bedtime_since`), the phone going on the charger after getting in by their own dial (`bedside_side`),
-  the bed settling (still in 90%+ of readings for 30 min and the heart rate in each 5 min of the last 15 at least 4 bpm
+  the bed settling (still in 90%+ of readings for 30 min and the heart rate in each 5 min of the last 15 at least 6 bpm
   under the 15 min before that stretch; never while active), a live sleep-stage segment from a watch/ring, a bedroom
   light going off, and the usual bedtime as the backstop (no signs = as if they got in at bedtime). Signs only count
   while they're in bed on their side. Event `sleep_anchor` (`at`, `why`), trace `night.sleep`, snapshot `night.sleep`
