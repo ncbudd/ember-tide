@@ -475,10 +475,12 @@ def build_auth_router(state) -> APIRouter:
         hit = next((u for u in users if u["username"].lower() == name.lower()), None)
         if hit:
             code = a.new_reset_code(hit["id"], "forgot")
+            # nosemgrep: python.lang.security.audit.logging.logger-credential-leak.python-logger-credential-disclosure -- on purpose, like the setup code: the server's log is how the person who runs it proves that, and the code is one-time and expires in 30 minutes
             log.warning("Password reset code for %s: %s (enter it on the sign-in page within 30 minutes)", hit["username"], code)
             state.controller.store.event(now, "password_reset_requested", hit["person"], "auth", username=hit["username"])
         else:
             names = ", ".join(u["username"] for u in users) or "none"
+            # nosemgrep: python.lang.security.audit.logging.logger-credential-leak.python-logger-credential-disclosure -- no secret: the typed name and the account names, for the person who runs the server
             log.warning("Password reset asked for %r, but there is no account with that name. Accounts: %s", name, names)
         return {"ok": True, "log_hint": state.cfg.log_hint}
 
