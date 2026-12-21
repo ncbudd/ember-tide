@@ -7,6 +7,7 @@ import csv
 import math
 import io
 import json
+import time
 from datetime import datetime
 from typing import Literal
 
@@ -18,6 +19,8 @@ from .drivers.base import CommandError
 from .engine.night import NightNotRunning
 from .units import clock_style
 from .models import HARD_MAX_C, HARD_MIN_C, Person, PersonSettings, Rhythm, clamp_phase_temp, off_nights, sync_rhythm_days, work_nights
+
+LIVE_RECHECK_S = 30          # how often an open live feed checks that its sign-in still stands
 
 
 class AdjustBody(BaseModel):
@@ -227,9 +230,20 @@ def build_router(app_state) -> APIRouter:
         try:
             if ctl().last_snapshot:
                 await ws.send_text(_dumps(for_viewer(ctl().last_snapshot, who)))
+            check_at = time.monotonic() + LIVE_RECHECK_S
             while True:
-                s = await q.get()
-                await ws.send_text(_dumps(for_viewer(s, who)))
+                try:
+                    s = await asyncio.wait_for(q.get(), max(LIVE_RECHECK_S, 1))
+                except asyncio.TimeoutError:
+                    s = None
+                if who is not None and time.monotonic() >= check_at:
+                    # signed out, removed, or another role since it opened
+                    who, check_at = app_state.auth.recheck(who), time.monotonic() + LIVE_RECHECK_S
+                    if who is None:
+                        await ws.close(4401)
+                        return
+                if s is not None:
+                    await ws.send_text(_dumps(for_viewer(s, who)))
         except (WebSocketDisconnect, RuntimeError):
             pass
         finally:
