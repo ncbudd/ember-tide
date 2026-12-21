@@ -233,7 +233,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
     : n.state === "paused" && n.pause_until ? `Paused until ${clock(n.pause_until, snap.tz)}`
     : n.state === "away" && n.away ? (others ? `${target.name} is away` : "You're away")
     : STATE_TEXT[n.state] ?? n.state;
-  const heroNext = flashOn ? (n.state === "rhythm" && n.phase_name ? `Then back to ${n.phase_name}` : n.base_c != null ? `Then back to ${tempNum(n.base_c, u)}°` : "Then off")
+  const heroNext = flashOn ? (n.state === "rhythm" && n.phase_name ? `Then back to ${n.phase_name}` : (n.base_c ?? n.override?.temp_c) != null ? `Then back to ${tempNum((n.base_c ?? n.override?.temp_c)!, u)}°` : "Then off")
     : n.flash ? "Easing back after the flash"
     : manualOn ? (n.override?.end_ts ? `Until ${clock(n.override.end_ts, snap.tz)}, then off` : "Until your night starts")
     : n.override && !n.override.manual && n.override.delta_c != null ? `${deltaText(n.override.delta_c, u)} from your rhythm · ${n.override.until === "night" ? "rest of the night" : "until the next phase"}`
