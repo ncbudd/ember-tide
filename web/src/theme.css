@@ -1299,7 +1299,7 @@ button.bedpick-half:focus-visible,.bedpick-whole:focus-visible{outline:2px solid
 .care-card{display:grid;gap:8px;padding:14px;border-radius:var(--r-md,12px);background:var(--raise);border-left:3px solid var(--line2)}
 .care-card.soon{border-left-color:var(--warn)}
 .care-card.warn{border-left-color:var(--bad)}
-.care-card.off{opacity:.7}
+.care-card.off{background:transparent;border-left-color:var(--line)}
 .care-status{font-size:13.5px;font-weight:600;color:var(--mute);white-space:nowrap}
 .care-status.soon{color:var(--warn)}
 .care-status.warn{color:var(--bad)}
