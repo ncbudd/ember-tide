@@ -5,6 +5,18 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.47
+
+Forgot password without a command, and a Home Assistant add-on. Update the server; the phone app and dials are unchanged.
+
+- **Forgot password?** on the sign-in screen. From home, type your username and Ember & Tide writes a one-time code
+  (good for 30 minutes) to its server log, the same place as the setup code. Enter it with a new password and you're
+  signed in; devices still on the old password are signed out. The `reset-password` command still works.
+- **Home Assistant add-on.** On Home Assistant OS (64-bit), add the repository `https://github.com/ncbudd/ember-tide`
+  in the Add-on Store and install Ember & Tide: no separate computer needed. It connects to Home Assistant's API and
+  MQTT broker by itself. See `addon/DOCS.md`.
+- **Docs:** using the maker's app alongside Ember & Tide (turn off its schedule; Ember & Tide stays in charge).
+
 ## 0.1.46
 
 A fix for the Orion cloud connection. Update the server; the phone app and dials are unchanged.
