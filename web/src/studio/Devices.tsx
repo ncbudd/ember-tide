@@ -403,7 +403,7 @@ export default function Devices() {
           {people.map(p => <label key={p.id} className="voterow" style={{ gridTemplateColumns: "1fr auto" }}>
             <span>{p.name}</span><span><input type="number" style={{ width: 80 }} aria-label={`${p.name}'s body weight in ${wu}`}
               value={cal.person_kg[p.id] == null ? "" : wu === "kg" ? cal.person_kg[p.id] : Math.round(kgTo(cal.person_kg[p.id], "lb"))} placeholder="—"
-              onChange={e => setCal({ ...cal, person_kg: { ...cal.person_kg, [p.id]: Math.round(toKg(Number(e.target.value), wu) * 100) / 100 } })} onBlur={() => saveCal(cal)} /> {wu}</span></label>)}
+              onChange={e => { const { [p.id]: _, ...rest } = cal.person_kg; setCal({ ...cal, person_kg: e.target.value.trim() ? { ...rest, [p.id]: Math.round(toKg(Number(e.target.value), wu) * 100) / 100 } : rest }); }} onBlur={() => saveCal(cal)} /> {wu}</span></label>)}
         </Fold>
         <Fold id="devices.agree" className="box" title="Agreement with the combined answer · this night" keepSummary summary={people.map(p => `${p.name}: ${(agree[p.id] ?? []).length ? `${(agree[p.id] ?? []).length} signals` : "needs a night"}`).join(" · ")}>
           <p className="faint" style={{ fontSize: 12 }}>How often each device matched the side's final in-bed answer.<Tip label="What to do about a low score" text="A device that often disagrees is either placed badly or needs tuning. For a radar, a longer hold usually fixes it." /></p>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { api } from "../api";
+import { api, SLOW_MS } from "../api";
 import Fold from "../components/Fold";
 import Tip from "../components/Tip";
 import { HelpLink } from "./Help";
@@ -73,7 +73,7 @@ export default function Insights() {
     if (busy) return;
     const asked = person.id;
     setMsgs(m => [...m, { role: "me", text }]); setQ(""); setBusy(true);
-    try { const r = await api.post<{ answer: string; proposals: Change[]; applied: Change[]; model: string | null }>("/api/assistant/ask", { person_id: asked, question: text });
+    try { const r = await api.post<{ answer: string; proposals: Change[]; applied: Change[]; model: string | null }>("/api/assistant/ask", { person_id: asked, question: text }, SLOW_MS);
       if (personRef.current === asked) setMsgs(m => [...m, { role: "ai", text: r.answer, changes: [...r.applied, ...r.proposals], model: r.model }]); }
     catch (e) { if (personRef.current === asked) setMsgs(m => [...m, { role: "ai", text: `Sorry, that failed: ${(e as Error).message}` }]); }
     setBusy(false);

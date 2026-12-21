@@ -39,6 +39,11 @@ export function Provider({ children }: { children: ReactNode }) {
   const toastTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
   const say = (m: string) => { setToast(m); window.clearTimeout(toastTimer.current); toastTimer.current = window.setTimeout(() => setToast(null), 2600); };
+  useEffect(() => {
+    const failed = (e: Event) => say(`Couldn't do that: ${(e as CustomEvent<string>).detail}`);
+    window.addEventListener("et-failed", failed);
+    return () => window.removeEventListener("et-failed", failed);
+  }, []);
   const setMe = (id: string) => { if (locked) return; setMeId(id); try { localStorage.setItem("et-me", id); } catch { /* private mode */ } };
   const me = snap?.people.find(p => p.id === meId);
   useEffect(() => {
