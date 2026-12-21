@@ -133,7 +133,7 @@ Studio, the power tools on a computer or tablet:
 - **Android app** with a resizable home-screen **widget**, a Quick Settings **Hot flash tile**, native notifications, optional phone sources
   and **Health Connect** sync. **Wear OS app, tile and complication** for tonight, temperature and flashes.
 - **iPhone**: the web app as a Home Screen app, with notifications (iOS 16.4 or newer). A native app is planned.
-- **Home Assistant** over MQTT discovery: a thermostat per side, flash buttons, phase and in-bed sensors, per-phase temperatures. **Voice**
+- **Home Assistant**: runs as a Home Assistant add-on, or on its own machine. MQTT discovery gives a thermostat per side, flash buttons, phase and in-bed sensors, per-phase temperatures. **Voice**
   works through Home Assistant's assistants (Siri, Google Assistant, Alexa, Assist), and through Apple Shortcuts on an iPhone
   ([Talk to your bed](docs/voice.md)).
 - **ESPHome bedside dial**: a rotary touch dial per side (shared package in `core/embertide/dial/`), also a Bluetooth beacon that helps
@@ -177,7 +177,8 @@ goes through the same checks. Data lives in one SQLite file.
 ## Hardware and requirements
 
 - **Required:** a machine that is always on at home with Docker, or Python 3.12. A Raspberry Pi 4, a NAS or a mini PC is
-  plenty. And a bed from [Works with](#works-with), or none at all to start on the simulator.
+  plenty, and it can share that machine with anything else. **Home Assistant OS is enough on its own:** Ember & Tide
+  installs as an add-on ([Home Assistant add-on](docs/install.md#home-assistant-add-on), 64-bit only). And a bed from [Works with](#works-with), or none at all to start on the simulator.
 - **For your bed:** Orion, a router or DNS server where you can add one local DNS record (or a personal key for Orion's
   cloud API, slower and needs the internet). Sleepme, a developer token from your Sleepme account. Eight Sleep Pod,
   Home Assistant with the Eight Sleep integration, or free-sleep installed on it. BedJet or OOLER, Home Assistant with the bed set up. Details in [Bed drivers](docs/drivers.md).
@@ -192,6 +193,8 @@ Five steps. The [install guide](docs/install.md) has the same steps with what yo
 TrueNAS, Proxmox, Raspberry Pi and Linux, Windows and Mac, Portainer, CasaOS and Home Assistant users.
 
 1. **Pick your platform** in [Which way should I install?](docs/install.md#which-way-should-i-install). You need an always-on computer with Docker.
+   **On Home Assistant OS, skip the rest:** add the repository `https://github.com/ncbudd/ember-tide` in the Add-on Store and install
+   **Ember & Tide** ([add-on guide](addon/DOCS.md)).
 2. **Get the Compose file.** On a NAS (Synology, Unraid) or Windows or Mac, follow the guided steps in [Which way should I install?](docs/install.md#which-way-should-i-install) instead of the terminal commands below. (The project folder holds it and the broker's settings; the app itself comes as a ready-made image.)
    ```bash
    git clone https://github.com/Ncbudd/ember-tide.git
@@ -213,7 +216,7 @@ All settings are in [docs/configuration.md](docs/configuration.md).
 
 | Guide | |
 |---|---|
-| [Install](docs/install.md) | Step by step for Unraid, Synology, TrueNAS, Proxmox, Linux and Raspberry Pi, Windows and Mac, Portainer and CasaOS; first run, HTTPS and iPhone, Home Assistant, fixed addresses, updates and backups |
+| [Install](docs/install.md) | Step by step for Unraid, Synology, TrueNAS, Proxmox, Linux and Raspberry Pi, Windows and Mac, Portainer and CasaOS, and the Home Assistant add-on; first run, HTTPS and iPhone, Home Assistant, fixed addresses, updates and backups |
 | [Bed drivers](docs/drivers.md) | Setting up each bed: Orion, Sleepme, Eight Sleep Pod (through Home Assistant, free-sleep or the Eight+ gateway), BedJet and OOLER through Home Assistant; writing a driver for another bed |
 | [Bed cutover](docs/bed-cutover.md) | Orion: the local DNS record, checking the connection, blocking the hub's internet, rolling back, firmware updates |
 | [Android](docs/android.md) | Download the APK (Google push or no Google), build it yourself, your own Firebase project, Health Connect, widget and tile, Wear OS |

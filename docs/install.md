@@ -33,7 +33,7 @@ Pick the row that matches what you already own. If you are unsure, use the Linux
 | A **Windows** PC or a **Mac** | [Windows and Mac](#windows-and-mac) |
 | **Portainer** | [Portainer](#portainer) |
 | **CasaOS**, **Umbrel**, **Cosmos**, **Runtipi** or similar | [CasaOS and similar](#casaos-umbrel-and-similar) |
-| **Home Assistant OS** (a Pi or a VM running only Home Assistant) | [Home Assistant](#home-assistant) |
+| **Home Assistant OS** (a Pi or a VM running only Home Assistant) | [Home Assistant add-on](#home-assistant-add-on) |
 | Just curiosity, no bed | [Try it without a bed](#try-it-without-a-bed) |
 | I write code | [Advanced: plain Docker and running from source](#advanced-plain-docker-and-running-from-source) |
 
@@ -550,7 +550,19 @@ Whichever you use, the web port is **8790** and the broker must own the host's p
 
 ## Home Assistant
 
-**Home Assistant OS has no Ember & Tide add-on.** Run Ember & Tide on another machine (any section above), and connect the two over MQTT. Home Assistant stays exactly as it is.
+### Home Assistant add-on
+
+On **Home Assistant OS** (64-bit, `amd64` or `aarch64`), Ember & Tide runs directly as an add-on with no separate server:
+
+1. In Home Assistant, open **Settings, Add-ons, Add-on Store**, open the three-dot menu (top right), choose **Repositories**, paste `https://github.com/ncbudd/ember-tide` and click **Add**.
+2. Find **Ember & Tide** in the store, click **Install**, then **Start**.
+3. Open the **Log** tab for the one-time setup code, then click **Open Web UI** (on the **Info** tab) to create the owner account.
+
+With the **Mosquitto broker** add-on and **MQTT** integration installed, the add-on connects to Home Assistant automatically (restart Ember & Tide after installing Mosquitto). See [addon/DOCS.md](../addon/DOCS.md) for bed options, phone access, backups and 32-bit Pi notes.
+
+### Running Ember & Tide on another machine
+
+If you run Ember & Tide on another machine (any section above), connect the two over MQTT. Home Assistant stays exactly as it is.
 
 Ember & Tide publishes each person's side to Home Assistant through MQTT discovery: a thermostat, flash buttons, the current phase, next change, an in-bed sensor,
 and a number for each phase's temperature. No custom integration is needed.
