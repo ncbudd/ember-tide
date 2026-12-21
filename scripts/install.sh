@@ -1,0 +1,202 @@
+#!/bin/sh
+# Ember & Tide: install it with one command on a Raspberry Pi, a Linux machine or a Mac.
+#
+#   curl -fsSL https://raw.githubusercontent.com/ncbudd/ember-tide/main/scripts/install.sh | sh
+#
+# It checks Docker (and offers to install it on Linux), makes the folder ~/ember-tide with a Compose file in it, fills in
+# your time zone, starts the server, waits until it is ready, and prints the address to open. Safe to run again: it never
+# replaces an existing Compose file or touches your data.
+#
+# Later, from the same folder:   sh install.sh doctor     what is wrong, in plain words
+#                                sh install.sh update     get the newest version
+#                                sh install.sh code       show the setup link again
+#
+# EMBERTIDE_DIR=/some/folder and EMBERTIDE_PORT=8791 change where it goes and its port.
+set -u
+
+RAW="${EMBERTIDE_RAW:-https://raw.githubusercontent.com/ncbudd/ember-tide/main}"    # another source: only for tests
+DIR="${EMBERTIDE_DIR:-$HOME/ember-tide}"
+PORT="${EMBERTIDE_PORT:-8790}"
+WAIT="${EMBERTIDE_WAIT:-180}"
+DOCKER="docker"
+
+say() { printf '%s\n' "$*"; }
+step() { printf '\n==> %s\n' "$*"; }
+stop() { printf '\nStopped: %s\n' "$1" >&2; shift; for l in "$@"; do printf '  %s\n' "$l" >&2; done; exit 1; }
+
+# The script itself comes in on stdin (curl | sh), so questions go to the terminal. No terminal = the answer is no.
+ask() {
+  [ -r /dev/tty ] && [ -w /dev/tty ] || return 1
+  { printf '%s [y/N] ' "$1" > /dev/tty && read -r a < /dev/tty; } 2>/dev/null || return 1
+  case "$a" in [Yy]*) return 0 ;; *) return 1 ;; esac
+}
+
+as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
+
+find_docker() {
+  if ! command -v docker >/dev/null 2>&1; then
+    if [ "$(uname -s)" = Darwin ]; then
+      stop "Docker isn't installed on this Mac." "Install Docker Desktop from https://www.docker.com/products/docker-desktop/" "Open it once, wait until it says it is running, then run this command again."
+    fi
+    say "Docker isn't installed yet. Ember & Tide runs inside it."
+    if ask "Install Docker now, with Docker's own installer (get.docker.com)?"; then
+      curl -fsSL https://get.docker.com -o "${TMPDIR:-/tmp}/get-docker.$$" || stop "Couldn't download Docker's installer." "Check this machine's internet connection and run the command again."
+      as_root sh "${TMPDIR:-/tmp}/get-docker.$$"; got=$?
+      rm -f "${TMPDIR:-/tmp}/get-docker.$$"
+      [ "$got" = 0 ] || stop "Docker's installer didn't finish (its message is above)." "Follow https://docs.docker.com/engine/install/ for this system, then run this command again."
+    else
+      stop "Docker is needed first." "Install it from https://docs.docker.com/engine/install/ and run this command again."
+    fi
+  fi
+  if ! docker info >/dev/null 2>&1; then
+    if [ "$(uname -s)" != Darwin ] && command -v sudo >/dev/null 2>&1 && sudo docker info >/dev/null 2>&1; then
+      DOCKER="sudo docker"
+    elif [ "$(uname -s)" = Darwin ]; then
+      stop "Docker is installed but not running." "Open Docker Desktop, wait until it says it is running, then run this command again."
+    else
+      stop "Docker is installed but not running." "Start it with: sudo systemctl enable --now docker" "Then run this command again."
+    fi
+  fi
+  $DOCKER compose version >/dev/null 2>&1 || stop "This Docker is too old: it has no 'docker compose'." "Update Docker: https://docs.docker.com/compose/install/"
+  case "$($DOCKER version --format '{{.Server.Arch}}' 2>/dev/null)" in
+    amd64|arm64|"") ;;
+    *) stop "This system is 32-bit, and Ember & Tide needs a 64-bit one." "On a Raspberry Pi 3, 4 or 5: put the 64-bit Raspberry Pi OS on the card, then run this command again." ;;
+  esac
+}
+
+time_zone() {
+  z=""
+  command -v timedatectl >/dev/null 2>&1 && z="$(timedatectl show -p Timezone --value 2>/dev/null)"
+  [ -n "$z" ] || z="$(cat /etc/timezone 2>/dev/null)"
+  [ -n "$z" ] || z="$(readlink /etc/localtime 2>/dev/null | sed 's|.*zoneinfo/||')"
+  case "$z" in *[!A-Za-z0-9_+/-]*|"") z="Etc/UTC" ;; esac
+  printf '%s' "$z"
+}
+
+# curl's exit code 7 = nobody is listening there
+port_free() { curl -s -o /dev/null --max-time 3 "http://127.0.0.1:$1/"; [ $? = 7 ]; }
+healthy() { curl -fs --max-time 3 "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; }
+compose() { (cd "$DIR" && $DOCKER compose "$@"); }
+used_port() { sed -n 's/^ *- *"\([0-9][0-9]*\):8790".*/\1/p' "$DIR/docker-compose.yml" 2>/dev/null | head -n 1; }
+
+address() {
+  ip=""
+  command -v ip >/dev/null 2>&1 && ip="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n 1)"
+  [ -n "$ip" ] || { command -v ipconfig >/dev/null 2>&1 && ip="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null)"; }
+  [ -n "$ip" ] || ip="$(hostname -I 2>/dev/null | cut -d' ' -f1)"
+  case "$ip" in *[!0-9.]*|"") ip="localhost" ;; esac
+  printf 'http://%s:%s' "$ip" "$PORT"
+}
+
+show_link() {
+  code="$(compose exec -T embertide python -m embertide setup-code 2>/dev/null | sed -n 's/^First-time setup code: *//p' | tr -d '\r')"
+  if [ -n "$code" ]; then
+    say "Open this on your phone or computer, on the same home network:"
+    say ""
+    say "    $(address)/#setup=$code"
+    say ""
+    say "The setup code ($code) is already in that link. Next: make your account, then connect your bed."
+  else
+    say "Open this on your phone or computer, on the same home network:"
+    say ""
+    say "    $(address)"
+  fi
+}
+
+wait_ready() {
+  i=0
+  while ! healthy; do
+    i=$((i + 3)); [ "$i" -ge "$WAIT" ] && return 1
+    sleep 3
+  done
+}
+
+install() {
+  step "Checking Docker"
+  find_docker
+  say "Docker is ready."
+
+  step "Setting up $DIR"
+  mkdir -p "$DIR" || stop "Couldn't make the folder $DIR." "Pick another one: EMBERTIDE_DIR=/some/folder in front of 'sh'."
+  if [ -f "$DIR/docker-compose.yml" ]; then
+    p="$(used_port)"; [ -n "$p" ] && PORT="$p"
+    say "Already set up here: keeping your docker-compose.yml and your data."
+  else
+    if [ -n "$($DOCKER ps -aq --filter 'name=^/?ember-tide$' 2>/dev/null)" ]; then
+      stop "Ember & Tide is already installed on this machine, in another folder." "Run this from that folder: EMBERTIDE_DIR=\"\$PWD\" sh install.sh doctor"
+    fi
+    if ! port_free "$PORT"; then
+      old="$PORT"
+      for p in 8791 8792 8793 8794 8795; do if port_free "$p"; then PORT="$p"; break; fi; done
+      [ "$PORT" = "$old" ] && stop "Port $old is in use by something else on this machine." "Pick a free one: EMBERTIDE_PORT=9790 in front of 'sh'."
+      say "Port $old is in use by something else, so Ember & Tide gets $PORT."
+    fi
+    tz="$(time_zone)"
+    curl -fsSL "$RAW/docker-compose.example.yml" -o "$DIR/.compose.new" || { rm -f "$DIR/.compose.new"; stop "Couldn't download the Compose file from GitHub." "Check this machine's internet connection and run the command again."; }
+    sed -e "s|^\( *TZ:\) .*|\1 $tz|" -e "s|\"8790:8790\"|\"$PORT:8790\"|" "$DIR/.compose.new" > "$DIR/docker-compose.yml"
+    rm -f "$DIR/.compose.new"
+    curl -fsSL "$RAW/scripts/install.sh" -o "$DIR/install.sh" 2>/dev/null || rm -f "$DIR/install.sh"
+    say "Time zone: $tz"
+    [ "$tz" = "Etc/UTC" ] && say "That may be wrong. Your bedtimes use it: change the TZ line in $DIR/docker-compose.yml, then run this again."
+  fi
+
+  step "Downloading and starting Ember & Tide (a few minutes the first time)"
+  compose up -d || { say ""; doctor_body; exit 1; }
+
+  step "Waiting until it is ready"
+  wait_ready || { say "It isn't answering yet."; doctor_body; exit 1; }
+
+  step "Ember & Tide is running"
+  show_link
+  say ""
+  say "Something not working later?  cd $DIR && sh install.sh doctor"
+}
+
+# One plain answer for each thing that commonly goes wrong. Reads only.
+doctor_body() {
+  bad=0
+  hint() { bad=1; printf '\n  ! %s\n' "$1"; shift; for l in "$@"; do printf '    %s\n' "$l"; done; }
+  step "Checking"
+  log="$(compose logs --no-color --tail 300 embertide 2>&1)"
+  state="$($DOCKER inspect -f '{{.State.Status}}' ember-tide 2>/dev/null)"
+  case "$log" in *"can't write to its data folder"*)
+    hint "It can't write to its data folder." "Fix it with: sudo chown -R 1000:1000 $DIR/data" "Then: cd $DIR && $DOCKER compose up -d" ;; esac
+  case "$log" in *" is required for the "*|*"isn't a known bed driver"*)
+    hint "A bed setting in docker-compose.yml isn't complete:" "$(printf '%s\n' "$log" | grep -e ' is required for the ' -e "isn't a known bed driver" | tail -n 1 | sed 's/^[^|]*| *//')" "Easiest: set it back to 'ET_BED: sim' and choose the bed in the app (Studio, Bed hub)." ;; esac
+  if [ -z "$state" ]; then
+    hint "Ember & Tide hasn't been started on this machine." "Start it with: cd $DIR && $DOCKER compose up -d" "If that says a port is already allocated: change \"$PORT:8790\" to \"8791:8790\" in docker-compose.yml."
+  elif [ "$state" != running ]; then
+    [ "$bad" = 1 ] || hint "It stopped (state: $state). The last lines of its log:" "$(printf '%s\n' "$log" | tail -n 5)"
+  elif ! healthy; then
+    hint "It is running but not answering yet." "Give it a minute and run this again. A slow SD card can take a few minutes the first time."
+  fi
+  z="$(sed -n 's/^ *TZ: *\([^ #]*\).*/\1/p' "$DIR/docker-compose.yml" | head -n 1)"
+  [ "$z" = "Etc/UTC" ] && hint "The time zone is UTC, so bedtimes are probably hours off." "Change the TZ line in $DIR/docker-compose.yml, for example America/New_York, then: cd $DIR && $DOCKER compose up -d"
+  if [ "$bad" = 0 ]; then
+    say "Everything looks fine on this machine."
+    show_link
+    say ""
+    say "Can't open that address from your phone? The phone has to be on the same home network (not a guest network, no VPN)."
+  fi
+  return "$bad"
+}
+
+here() {
+  [ -f "$DIR/docker-compose.yml" ] || { [ -f ./docker-compose.yml ] && grep -q ember-tide ./docker-compose.yml && DIR="$PWD"; }
+  [ -f "$DIR/docker-compose.yml" ] || stop "Ember & Tide isn't set up in $DIR." "Run this from its folder, or put EMBERTIDE_DIR=/its/folder in front."
+  p="$(used_port)"; [ -n "$p" ] && PORT="$p"
+  find_docker
+}
+
+main() {
+  command -v curl >/dev/null 2>&1 || stop "This needs 'curl'." "Install it, for example with: sudo apt install curl"
+  case "${1:-install}" in
+    install) install ;;
+    doctor) here; doctor_body ;;
+    update) here; step "Getting the newest version"; compose pull && compose up -d && wait_ready && say "Up to date and running." || { doctor_body; exit 1; } ;;
+    code) here; show_link ;;
+    *) stop "Unknown word '$1'." "Use: sh install.sh [doctor | update | code]" ;;
+  esac
+}
+
+main "$@"

@@ -81,31 +81,34 @@ The short list. [Using Ember & Tide](docs/using.md) shows how to do each of thes
 **Apps**
 - **Notifications:** Google push, ntfy, Web Push, or Home Assistant alerts, with quiet hours and tap actions.
 - **Phone and watch:** Android app with widget, Hot flash tile, and Wear OS app/tile; iPhone works as a Home Screen web app.
-- **Home Assistant and dial:** Home Assistant add-on and entities, voice through Home Assistant ([Talk to your bed](docs/voice.md)), and an ESPHome bedside dial.
+- **Home Assistant and dial:** Home Assistant app (add-on) and entities, voice through Home Assistant ([Talk to your bed](docs/voice.md)), and an ESPHome bedside dial.
 
 ## What you need
 
-- **A home server:** An always-on computer at home with Docker (NAS, mini PC, Raspberry Pi 4+, or spare laptop; it can share the machine), **or** 64-bit Home Assistant OS for the add-on.
+- **A home server:** An always-on computer at home with Docker (NAS, mini PC, Raspberry Pi 4+, or spare laptop; it can share the machine), **or** 64-bit Home Assistant OS. A Raspberry Pi 4 with 2 GB is enough; an old laptop works too, so there is no need to buy a top model.
 - **Your bed:** A bed from [Works with](#works-with) ([Bed drivers](docs/drivers.md)), or no bed to start on the simulator.
 - **Optional extras:** mmWave radar, bed scales, room sensors, Android phone, Wear OS watch, iPhone, or an ESPHome bedside dial ([3D-printable stand](hardware/dial-stand/)).
 
 ## Get started
 
-**Home Assistant OS**
-1. Go to **Settings → Add-ons → Add-on Store → ⋮ → Repositories** and add `https://github.com/ncbudd/ember-tide`.
-2. Install **Ember & Tide**, tap **Start**, then **Open Web UI**, and enter the setup code from the **Log** tab. See [addon/DOCS.md](addon/DOCS.md).
+Pick one. Both start with a practice bed, so you can look around first.
 
-**Docker (NAS, PC, Pi)**
-1. Run the commands below (for Unraid, Synology, Windows, Mac, and other setups, see [docs/install.md](docs/install.md)):
-   ```bash
-   git clone https://github.com/Ncbudd/ember-tide.git
-   cd ember-tide
-   cp docker-compose.example.yml docker-compose.yml     # set TZ to your time zone
-   docker compose up -d
-   ```
-2. Open `http://<server>:8790` in your browser.
-3. Find the one-time setup code with `docker compose logs embertide` and create the owner account. It starts on the simulator so you can look around first.
-4. Connect your bed when you're ready, with a line or two in the Compose file. For Orion, a personal API key from `docs.orionsleep.com/api-keys` is easiest ([how](docs/install.md#c-point-the-bed-at-your-server); fully local: [docs/bed-cutover.md](docs/bed-cutover.md)). Other beds: [docs/drivers.md](docs/drivers.md). Your people, rhythms and settings stay when you switch.
+**A. No terminal: Home Assistant** (easiest if you have it or want voice control; [starting from an empty Raspberry Pi](docs/install.md#easiest-from-an-empty-raspberry-pi-no-terminal))
+1. In Home Assistant, go to **Settings → Apps → Install app**, then **⋮ → Repositories → Add**, and add `https://github.com/ncbudd/ember-tide`.
+   (Older versions: **Settings → Add-ons → Add-on Store → ⋮ → Repositories**.)
+2. Install **Ember & Tide**, tap **Start**, then **Open Web UI**, and enter the setup code from the **Log** tab. More in [addon/DOCS.md](addon/DOCS.md).
+
+**B. One command: a Raspberry Pi, Linux machine or Mac**
+```bash
+curl -fsSL https://raw.githubusercontent.com/ncbudd/ember-tide/main/scripts/install.sh | sh
+```
+It checks Docker (and offers to install it on Linux), sets your time zone, starts the server and prints the link to open. If something is wrong it says what, and how to fix it. [What it does, and doing it by hand](docs/install.md#docker-compose-on-linux-or-a-raspberry-pi).
+
+Unraid, Synology, TrueNAS, Windows, Portainer and others: [docs/install.md](docs/install.md).
+
+**Then connect your bed**, in the app: **Studio → Bed hub → Bed connection**. For Orion, paste a personal key from `docs.orionsleep.com/api-keys`. Other beds: [docs/drivers.md](docs/drivers.md); Orion fully local: [docs/bed-cutover.md](docs/bed-cutover.md). (In version 0.1.47 and older the bed is [a line in the Compose file](docs/install.md#c-point-the-bed-at-your-server).)
+
+Wondering which passwords you'll need? [Every password you'll meet](docs/install.md#every-password-youll-meet).
 
 **Phone**
 - **Android & Wear OS:** Install the APK from the [latest release](https://github.com/Ncbudd/ember-tide/releases/latest) ([docs/android.md](docs/android.md#download-the-app)).
