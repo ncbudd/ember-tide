@@ -106,9 +106,90 @@ function useSubmit(fn: () => Promise<void>) {
   return { busy, err, submit };
 }
 
+function Forgot({ initialUsername, onBack, done }: { initialUsername: string; onBack: () => void; done: () => void }) {
+  const [step, setStep] = useState(0);
+  const [dir, setDir] = useState<"f" | "b">("f");
+  const [u, setU] = useState(initialUsername);
+  const [logHint, setLogHint] = useState("");
+  const [code, setCode] = useState(""), [p, setP] = useState(""), [p2, setP2] = useState("");
+  const [resending, setResending] = useState(false);
+  const [resendErr, setResendErr] = useState<string | null>(null);
+  const [resent, setResent] = useState(false);
+  const go = (to: number) => { setDir(to > step ? "f" : "b"); setStep(to); };
+  const back = () => { if (step > 0) go(step - 1); else onBack(); };
+  useEffect(() => pushBack(back), [step]);   // eslint-disable-line react-hooks/exhaustive-deps     // Android back: previous step or back to sign-in
+  const req = useSubmit(async () => {
+    const r = await api.post<{ ok: boolean; log_hint: string }>("/api/auth/forgot", { username: u.trim() });
+    setLogHint(r.log_hint ?? "");
+    setResendErr(null);
+    setResent(false);
+    go(1);
+  });
+  const confirm = useSubmit(async () => {
+    setResendErr(null);
+    setResent(false);
+    if (p !== p2) throw new Error("The two passwords don't match.");
+    const r = await api.post<{ token?: string }>("/api/auth/forgot/confirm", { code: code.trim(), password: p });
+    if (r.token) setAppSession(null, r.token);
+    done();
+  });
+  const resend = async () => {
+    setResending(true); setResendErr(null); setResent(false);
+    try {
+      const r = await api.post<{ ok: boolean; log_hint: string }>("/api/auth/forgot", { username: u.trim() });
+      setLogHint(r.log_hint ?? "");
+      setResent(true);
+    } catch (x) {
+      setResendErr((x as Error).message);
+    }
+    setResending(false);
+  };
+  const ownerNote = <p className="faint" style={{ fontSize: 12.5 }}>Not the owner? The owner can also send you a reset link from Studio, Settings, People and access.</p>;
+  if (step === 0) return (
+    <Shell>
+      <AuthSteps at={0} count={2} onBack={back} />
+      <div className="au-step" data-dir={dir} key="forgot-request">
+        <h2 className="au-title">Reset your password</h2>
+        <p className="mute">We'll write a one-time code to your server's log. Do this from home.</p>
+        <form className="authform" onSubmit={req.submit} onKeyDown={nextField}>
+          <Field label="Username" value={u} set={setU} auto="username" />
+          {req.err && <p className="err" role="alert">{req.err}</p>}
+          <button className="btn pri big" disabled={req.busy || !u.trim()}>{req.busy ? "Requesting…" : "Get a reset code"}</button>
+        </form>
+        {ownerNote}
+      </div>
+    </Shell>
+  );
+  const step2Err = confirm.err || resendErr;
+  return (
+    <Shell>
+      <AuthSteps at={1} count={2} onBack={back} />
+      <div className="au-step" data-dir={dir} key="forgot-confirm">
+        <h2 className="au-title">Reset your password</h2>
+        <p className="mute">A reset code is in the server log now. It works for 30 minutes.</p>
+        {logHint && <p className="mute" style={{ fontSize: 13 }}>{logHint}</p>}
+        <form className="authform" onSubmit={confirm.submit} onKeyDown={nextField}>
+          <Field label="Reset code" value={code} set={setCode} auto="one-time-code" hint="Looks like ABCD-EFGH-JKLM" enter="next" />
+          <Field label="New password" type="password" value={p} set={setP} auto="new-password" hint="At least 8 characters." enter="next" />
+          <Field label="New password again" type="password" value={p2} set={setP2} auto="new-password" enter="go" />
+          {step2Err && <p className="err" role="alert">{step2Err}</p>}
+          <button className="btn pri big" disabled={confirm.busy || !code.trim() || !p || !p2}>{confirm.busy ? "Saving…" : "Set new password"}</button>
+        </form>
+        <button type="button" className="link" style={{ textAlign: "center" }} disabled={resending} onClick={() => void resend()}>
+          {resending ? "Sending…" : "Send a new code"}
+        </button>
+        {resent && <p className="mute" style={{ fontSize: 13, textAlign: "center" }}>A new code is in the server log now.</p>}
+        {ownerNote}
+      </div>
+    </Shell>
+  );
+}
+
 function Login({ done }: { done: () => void }) {
   const [u, setU] = useState(""), [p, setP] = useState("");
+  const [forgot, setForgot] = useState(false);
   const { busy, err, submit } = useSubmit(async () => { const r = await api.post<{ token?: string }>("/api/auth/login", { username: u.trim(), password: p }); if (r.token) setAppSession(null, r.token); done(); });
+  if (forgot) return <Forgot initialUsername={u} onBack={() => setForgot(false)} done={done} />;
   return (
     <Shell>
       <p className="mute">Sign in to your bed.</p>
@@ -119,11 +200,7 @@ function Login({ done }: { done: () => void }) {
         <button className="btn pri big" disabled={busy || !u || !p}>{busy ? "Signing in…" : "Sign in"}</button>
       </form>
       {isApp() && <button type="button" className="link" style={{ textAlign: "center" }} onClick={() => { forgetAppServer(); location.reload(); }}>Server: {appServer().replace(/^https?:\/\//, "")} · change</button>}
-      <p className="faint" style={{ fontSize: 12.5 }}>Forgot your password? Ask the owner for a reset link (Studio → Settings → People and access).</p>
-      <details className="faint" style={{ fontSize: 12.5 }}>
-        <summary style={{ cursor: "pointer" }}>I'm the owner and locked out</summary>
-        <p style={{ marginTop: 6, textAlign: "left" }}>Run <code>reset-password</code> on the server (see the README).</p>
-      </details>
+      <button type="button" className="link" style={{ textAlign: "center" }} onClick={() => setForgot(true)}>Forgot password?</button>
     </Shell>
   );
 }

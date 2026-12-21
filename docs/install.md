@@ -173,7 +173,7 @@ Ember & Tide should use a separate login or an unpublished listener that can wri
 
 The first seven nights are a **calibration week**: Autopilot watches and stays quiet, then it starts suggesting small, explained changes.
 
-Locked out later? On the server, run `docker exec -it ember-tide python -m embertide reset-password <username>`. It prints a one-time link, valid for 24 hours.
+Locked out later? On the sign-in screen, tap Forgot password? (from your home network) and enter the code it writes to the server log. As a fallback on the server, run `docker exec -it ember-tide python -m embertide reset-password <username>`, which prints a one-time link valid for 24 hours.
 
 ### C. Point the bed at your server
 
@@ -186,6 +186,11 @@ It checks the bed about every 10 seconds, so it is a little slower.
    A key made earlier on Orion's older API keys page still works for now, but Orion is retiring that API: Ember & Tide's Studio says "old API key" when it sees one, so make a new key when you can.
 2. In `docker-compose.yml`, switch to the cloud lines: `ET_BED: orion-cloud` and `ET_ORION_API_KEY: <your key>`, pasted as it is, no quotes needed (see "Other choices" above for how to switch lines).
    Then apply it: in a terminal, `docker compose up -d`; on **Synology**, edit the file in File Station, then in Container Manager open **Project**, `embertide`, **Action**, **Build**; on a pasted-in stack (Portainer, Unraid), edit the stack and redeploy. Do not share this key or post it anywhere.
+
+**Using the Orion app as well.** Both can stay connected, but Ember & Tide is in charge: a temperature changed in the Orion app is set
+back to Ember & Tide's plan within a few seconds, and a side the Orion app turns on outside a night is turned off again. In the Orion app,
+turn off the schedule and Orion Intelligence so the two don't take turns, and make temperature changes in Ember & Tide (app, widget,
+Home Assistant or dial). The Orion app stays useful for water, firmware updates and its sleep reports.
 
 **Option 2, advanced: fully local.** Faster and works without the internet, but it needs a local DNS record, and the maker's cloud features stop while it is in place.
 
@@ -701,7 +706,7 @@ without one, skip step 1's service user and the systemd steps and use "Try it in
    The fully local way needs an MQTT broker on port 1883 (install Mosquitto from your distribution and use `deploy/mosquitto/` as the model)
    and the DNS step from [bed-cutover.md](bed-cutover.md).
 
-Locked out of the owner account? Run `/opt/embertide/venv/bin/python -m embertide reset-password <username>` with the same `ET_DATA_DIR` set; it prints a one-time link.
+Locked out of the owner account? On the sign-in screen, tap Forgot password? (from your home network) and enter the code it writes to the server log. As a fallback, run `/opt/embertide/venv/bin/python -m embertide reset-password <username>` with the same `ET_DATA_DIR` set; it prints a one-time link.
 
 To update: `git pull`, `pip install` the core again, rebuild the web app, `sudo systemctl restart embertide`. Back up `/var/lib/embertide`.
 

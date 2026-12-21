@@ -118,7 +118,7 @@ the most reliable way to tell two people apart), and use "Fix this night" on the
 First-time setup needs the one-time setup code from the server log (`docker compose logs embertide`, or run
 `docker compose exec embertide python -m embertide setup-code`), and only works from your home network on the server's local
 address (`http://192.168.1.20:8790`), never through a proxy or tunnel. Use the local address once, then sign in from anywhere.
-Locked out later: `docker exec -it ember-tide python -m embertide reset-password <username>`.
+Locked out later? On the sign-in screen, tap Forgot password? (from your home network) and enter the code it writes to the server log. If you prefer a command on the server: `docker exec -it ember-tide python -m embertide reset-password <username>`.
 
 ## The phone app says "Lost the connection"
 

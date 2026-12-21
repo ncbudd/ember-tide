@@ -34,6 +34,7 @@ def test_env_sim_defaults():
         "ET_DATA_DIR": "/data",
         "ET_PORT": "8790",
         "ET_UPDATE_CHECK": "off",
+        "ET_LOG_HINT": "Open Ember & Tide in Home Assistant (Settings, Add-ons) and look in its Log tab.",
         "ET_BED": "sim",
     }
     assert notes == []
@@ -94,7 +95,7 @@ def test_env_ha_climate_missing_token_note():
 
 def test_env_mqtt_url_quotes_special_chars_and_uses_mqtts_for_ssl():
     run = _load_run_module()
-    password = "p@ss:word/with/chars"
+    password = "test@ss:word/with/chars"
     mqtt_svc = {
         "host": "core-mosquitto",
         "port": 8883,
@@ -122,11 +123,11 @@ def test_env_mqtt_plain_when_ssl_false():
         "host": "core-mosquitto",
         "port": 1883,
         "username": "addons",
-        "password": "plainpassword",
+        "password": "password",
         "ssl": False,
     }
     env, notes = run.env_from_options({"bed": "sim", "home_assistant_mqtt": True}, "tok", mqtt_svc)
-    assert env["ET_HA_MQTT_URL"] == "mqtt://addons:plainpassword@core-mosquitto:1883"
+    assert env["ET_HA_MQTT_URL"] == "mqtt://addons:password@core-mosquitto:1883"
     assert notes == []
 
 
