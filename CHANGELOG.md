@@ -5,6 +5,14 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.46
+
+A fix for the Orion cloud connection. Update the server; the phone app and dials are unchanged.
+
+- **Orion topper through the cloud API key: fixes "Status offline (HTTPStatusError)"** with "400 Bad Request" in the
+  logs right after setup. Orion's API now takes only the bed's device id, not its serial number, which Ember & Tide was
+  sending. The device id is now used, with the serial kept as a fallback. Error statuses now include Orion's own message.
+
 ## 0.1.45
 
 Security, reliability, and mobile app fixes. Update the server, the Android phone app, and the Wear OS app; update the
