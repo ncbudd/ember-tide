@@ -19,6 +19,7 @@ log = logging.getLogger(__name__)
 TICK_S = 1.0
 MIN_CMD_GAP_S = 8.0          # per zone, for automatic changes (user actions go immediately)
 TELEMETRY_EVERY_S = 15.0     # virtual seconds
+PET_RECENT_S = 2 * 3600      # a pet suspected on a side this lately: movement there may still be the pet's
 
 
 def sched_confirm(p: Person, e: NightEngine) -> float:
@@ -875,6 +876,11 @@ class Controller:
             signs = self.__dict__.setdefault("_sleep_signs", SleepSigns())
             lit = (self.context.get(p.id) or {}).get("lights_on")
             e.sleep_sign = signs.sign(self, p, e, now, lit)
+            pet = (self.fused.get(p.zone) or {}).get("pet") or {}
+            seen = self.__dict__.setdefault("_pet_seen", {})
+            if pet.get("suspected") or pet.get("with_person"):
+                seen[p.zone] = now
+            e.pet_here = 0 <= now - seen.get(p.zone, -1e18) <= PET_RECENT_S
             e.awake = signs.awake(self, p, e, now, lit)
         except Exception:  # noqa: BLE001
             e.sleep_sign = e.awake = None                              # no sign: bedtime is still the backstop

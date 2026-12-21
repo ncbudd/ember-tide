@@ -435,7 +435,8 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
   bedroom light on when it is due (`sleepsign.awake_sign`) holds it until a sign, until nothing shows that any more, or
   for 40 more minutes (`rhythm.late_wait_room`: less on a short night, a third of the time left in all; the warm wake
   never moves). No sign and nothing known: on time. A "Deep" that has started is never pulled back
-  (`NightState.late_wait`: None, "held", "done"). Tests: test_late_wait.py.
+  (`NightState.late_wait`: None, "held", "done"). With a pet suspected on that side in the last 2 hours movement says
+  nothing (`pet_here`). Tests: test_late_wait.py.
 - Restarts / power cuts (controller._restore): nights are persisted with `_saved_at`; downtime doesn't count towards
   an out-of-bed hold; presence is judged afresh, and when both pads come back with identical readings the side whose
   night is running is the real one (PresenceFilter.prefer, `_tie_echo`). No telemetry from a frozen frame while the

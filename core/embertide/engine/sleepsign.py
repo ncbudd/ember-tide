@@ -16,7 +16,9 @@ The usual bedtime is the backstop (night.py). Nothing here starts a night or end
 
 In bed at or after the usual bedtime, the same signs count until "Deep" starts, and `awake_sign` says whether anything
 shows they're still awake when it is due: moving in at least 20% of the last 10 minutes' readings (more than turning
-over; the same line engine/active.py calls calm), or a bedroom light on. Lying still says nothing either way.
+over; the same line engine/active.py calls calm), or a bedroom light on. Lying still says nothing either way, and with a
+pet on the side (now or in the last 2 hours: after bedtime the pet guard no longer goes by the phone alone) neither
+does movement.
 """
 
 from __future__ import annotations
@@ -155,6 +157,8 @@ class SleepSigns:
         if not e.wants_awake():
             self.moving.pop(p.id, None)
             return None
+        if e.pet_here:                                 # the movement may be the pet's
+            return awake_sign([], now, lights_on)
         checked, was = self.moving.get(p.id, (-1e18, None))
         if now - checked >= EVERY_S or now < checked:
             was = awake_sign(c.store.history(p.zone, max(e.s.in_bed, now - AWAKE_S), now, person=p.id), now, None)

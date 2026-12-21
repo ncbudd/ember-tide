@@ -213,3 +213,23 @@ def test_what_counts_as_awake():
     assert awake_sign(rows(0.5, n=6), now, None) is None           # too little to go on
     assert awake_sign(rows(0.5, occupied=0), now, None) is None    # nobody there
     assert awake_sign([dict(x, ts=x["ts"] - 900) for x in rows(0.5)], now, None) is None
+
+
+async def test_a_dog_moving_on_the_side_is_not_them_being_awake(tmp_path):
+    """A pet was suspected on this side this evening: movement there may be the dog's, so Deep comes as always."""
+    from embertide.engine.controller import PET_RECENT_S
+    r = Sim(tmp_path, "2026-11-05T22:35")
+    r.dt = 30.0
+    plan = tossing(Plan().sleep("left", "23:00", "06:50"), "23:05", "23:55")
+    plan.at("22:50", lambda x: x.c.__dict__.setdefault("_pet_seen", {}).update(left=ts("2026-11-05T22:50")))
+    await r.run("2026-11-06T01:30", script=plan)
+    assert PET_RECENT_S >= 3600 and 40 <= mins(r) <= 42 and anchors(r) == []
+
+
+async def test_a_light_left_on_still_counts_with_a_dog_there(tmp_path):
+    r = Sim(tmp_path, "2026-11-05T22:35")
+    r.dt = 30.0
+    plan = Plan().sleep("left", "23:00", "06:50").at("22:36", lambda x: light(x, True))
+    plan.at("22:50", lambda x: x.c.__dict__.setdefault("_pet_seen", {}).update(left=ts("2026-11-05T22:50")))
+    await r.run("2026-11-06T01:30", script=plan)
+    assert 78 <= mins(r) <= 82

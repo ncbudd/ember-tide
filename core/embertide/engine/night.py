@@ -115,6 +115,7 @@ class NightEngine:
         self.sleep_sign: tuple[float, str] | None = None
         self.awake: str | None = None              # what shows they're still awake: "moving", "light" or None
         self.quiet_since: float | None = None      # since when nothing has (a late night, _late_tick)
+        self.pet_here = False                      # a pet on this side now or lately (PET_RECENT_S): movement may be the pet's
         # the person's own devices this tick, set by the controller: {"voting": the phone by the bed or the watch says
         # they are in bed, "disagree": the watch and the pad clearly don't match}; None = no information
         self.personal: dict | None = None
@@ -795,6 +796,7 @@ class NightEngine:
     # - no sign, and movement or a bedroom light shows they're still awake when it is due: it waits until a sign, until
     #   nothing shows that any more, or for as long as it may (40 more minutes, less on a short night);
     # - nothing either way: it starts when it is due. Once started it is never pulled back.
+    # With a pet on this side now or in the last 2 hours, movement says nothing (it may be the pet's); a light still does.
     LATE_QUIET_S = 3 * 60              # nothing shows it for this long (a light's state is unknown right after a restart)
     LATE_DUE_S = 10 * 60               # due longer ago than this (the server was off): it has started, don't hold it now
 
@@ -806,6 +808,8 @@ class NightEngine:
         if late is None:
             return n
         due, room = late
+        if self.pet_here:
+            active = None                      # the movement may be the pet's: it says nothing about them
         held = s.late_wait == "held"
         up = s.absent_since is not None
         self.quiet_since = None if (self.awake or active is not None or up) else (self.quiet_since or now)
