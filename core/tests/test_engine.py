@@ -292,9 +292,8 @@ def test_projection_while_waiting_starts_from_now():
     assert e.s.state == "waiting"
     n = e.projected(t)
     phases = {p.id: p.start for p in n.phases}
-    # 1:30 with a 6:30 wake is a short night: "Deep" comes sooner than the usual 40 min (squeezed to fit, see
-    # test_rhythm_edges), but still after "Fall asleep"
-    assert phases["fall_asleep"] == t and t + 15 * 60 < phases["deep"] <= t + 40 * 60
+    # 1:30 with a 6:30 wake is a short night, squeezed to fit (see test_rhythm_edges): the 40 min before "Deep" stay
+    assert phases["fall_asleep"] == t and phases["deep"] == t + 40 * 60
     v, ph = target_at(n, t + 60)
     assert ph.id == "fall_asleep"              # not "deep" as if bed had started at 10:15
     assert e.next_info(t)["phase"] == "deep"
