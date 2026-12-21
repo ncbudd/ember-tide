@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.os.Build;
 
 /**
@@ -35,6 +36,20 @@ public final class FlashNotifier {
     }
 
     static void show(Context c, String kind, long endMillis, String name) {
+        Ember.prefs(c).edit().putString("flash_kind", kind).putLong("flash_end", endMillis).putString("flash_name", name).apply();
+        post(c, kind, endMillis, (name == null || name.isEmpty() ? "" : name + " · ") + "then back to the rhythm");
+    }
+
+    /** A button didn't get through: put the running flash back with its buttons and say so, instead of letting
+     *  "Working…" disappear as if it had worked. */
+    static void failed(Context c) {
+        SharedPreferences p = Ember.prefs(c);
+        long end = p.getLong("flash_end", 0);
+        if (end <= System.currentTimeMillis()) { clear(c); return; }
+        post(c, p.getString("flash_kind", "hot"), end, "Couldn't reach Ember & Tide. Please try again.");
+    }
+
+    private static void post(Context c, String kind, long endMillis, String text) {
         channel(c);
         Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent tap = PendingIntent.getActivity(c, 1, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
@@ -42,7 +57,7 @@ public final class FlashNotifier {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, CHANNEL) : new Notification.Builder(c);
         b.setSmallIcon(R.drawable.ic_stat_flash)
                 .setContentTitle(hot ? "Hot flash" : "Cold flash")
-                .setContentText((name == null || name.isEmpty() ? "" : name + " · ") + "then back to the rhythm")
+                .setContentText(text)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -104,6 +119,7 @@ public final class FlashNotifier {
                     else EmberWidget.refreshFlash(app);
                 } catch (Exception e) {
                     android.util.Log.w("EmberTide", "action " + act + " failed: " + e.getMessage());
+                    if (act.equals("app.embertide.FLASH_EXTEND") || act.equals("app.embertide.FLASH_STOP")) FlashNotifier.failed(app);
                     try { EmberWidget.refreshFlash(app); } catch (Exception ignored) {}   // puts the real notification back after "Working…"
                 } finally {
                     pending.finish();
