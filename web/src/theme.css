@@ -1464,7 +1464,7 @@ button.bedpick-half:focus-visible,.bedpick-whole:focus-visible{outline:2px solid
 .shist-mid{flex:1;display:grid;gap:5px;min-width:0;font-size:14.5px}
 .shist-tags{display:flex;gap:6px;flex-wrap:wrap}
 .shist-tag{font-size:12px;padding:2px 8px;border-radius:8px;background:var(--line);color:var(--mute)}
-.shist-tag.good{color:var(--good)}.shist-tag.tide{color:var(--cool)}.shist-tag.ember{color:var(--warm)}
+.shist-tag.good{color:color-mix(in srgb,var(--good) 70%,var(--text))}.shist-tag.tide{color:color-mix(in srgb,var(--cool) 70%,var(--text))}.shist-tag.ember{color:color-mix(in srgb,var(--warm) 70%,var(--text))}
 
 /* Tonight + Settings: two phones reporting for one person */
 .planrow.two-phones-note{display:grid;gap:6px;color:var(--text)}
