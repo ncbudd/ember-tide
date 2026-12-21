@@ -115,6 +115,23 @@ def test_ha_origin_blocks_ssrf_and_injection():
         _clean_url("http://[::ffff:169.254.169.254]:8123")
 
 
+@pytest.mark.parametrize("addresses, ok", [
+    (["fe80::1%12", "192.168.1.10", "fd00::10"], True),        # Home Assistant's own .local answer
+    (["192.168.1.10"], True),
+    ([], True),                                                 # not found right now: the connection says so
+    (["fe80::1%12"], False),
+    (["192.168.1.10", "169.254.169.254"], False),
+    (["fe80::1", "169.254.169.254"], False),
+    (["192.168.1.10", "::ffff:169.254.169.254"], False),
+    (["192.168.1.10", "0.0.0.0"], False),
+])
+def test_ha_name_with_a_link_local_address_next_to_real_ones(monkeypatch, addresses, ok):
+    import socket
+    monkeypatch.setattr(socket, "getaddrinfo", lambda host, port, **kw: [(0, 0, 0, "", (a, port)) for a in addresses])
+    url = "http://homeassistant.local:8123"
+    assert ha_origin(url) == (url if ok else None)
+
+
 def test_sources_kv_is_sealed_at_rest(tmp_path):
     assert is_sealed_key("sources")
     st = Store(tmp_path / "et.db")
