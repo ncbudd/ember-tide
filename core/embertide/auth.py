@@ -748,6 +748,7 @@ OWNER_ONLY = [
     re.compile(r"^/api/guest/(left|right|both)/(start|stop)$"), re.compile(r"^/api/bed-orientation$"),
     re.compile(r"^/api/layout$"),                                        # how the bed is normally used (the live whole/split switch below is any account's)
     re.compile(r"^/api/dials(/|$)"), re.compile(r"^/api/notify/log$"),   # dial setup asks HA with the owner's token; the log is everyone's messages
+    re.compile(r"^/api/bed-setup(/|$)"),                                 # which bed, and its key
     re.compile(r"^/api/ai/settings"),                                    # the model address and key
     re.compile(r"^/api/hub(/|$)"),                                      # the control unit's detail (network name, address) and maintenance
     re.compile(r"^/api/dial-beacons$"),                                  # Studio's dial map; the phone app never reads it

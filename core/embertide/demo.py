@@ -60,6 +60,7 @@ DEMO_BLOCKED_PREFIXES = (
     "/mcp",
     "/api/notify",
     "/api/ai/settings",
+    "/api/bed-setup",
     "/api/integrations",
     "/api/hooks",
     "/api/cloud",

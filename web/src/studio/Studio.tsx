@@ -4,6 +4,7 @@ import { Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom"
 import { api, appServer, isApp, useVisibleInterval } from "../api";
 import ErrorBoundary from "../components/ErrorBoundary";
 import LeakBanner from "../components/LeakBanner";
+import { PracticeBedNote } from "../components/PracticeBedNote";
 import ShowMore from "../components/ShowMore";
 import Horizon from "../components/Horizon";
 import { useApp } from "../ctx";
@@ -135,6 +136,7 @@ function Overview() {
     <>
       <LeakBanner />
       <GuestBanner />
+      <PracticeBedNote snap={snap} />
       {auth.isOwner && !auth.state.demo && update?.available && update.latest && (
         <div className="box setup-banner" role="status" style={{ borderColor: "color-mix(in srgb, var(--acc) 55%, var(--line))", background: "color-mix(in srgb, var(--acc) 8%, var(--surf))", padding: "10px 16px" }}>
           <div className="row" style={{ flexWrap: "wrap", gap: 10 }}>
@@ -149,7 +151,7 @@ function Overview() {
       {!auth.state.demo && needsWelcome(me, auth.state.enabled, auth.me?.person) && (
         <div className="box setup-banner" role="status" style={{ borderColor: "color-mix(in srgb, var(--acc) 55%, var(--line))", background: "color-mix(in srgb, var(--acc) 8%, var(--surf))", padding: "10px 16px" }}>
           <div className="row" style={{ flexWrap: "wrap", gap: 10 }}>
-            <span><b style={{ fontWeight: 500 }}>Finish setting up your side</b> · 6 quick questions, about two minutes: your name, your side, bedtimes and how warm you like it.</span>
+            <span><b style={{ fontWeight: 500 }}>Finish setting up your side</b> · a few quick questions, about two minutes: your name, your side, bedtimes and how warm you like it.</span>
             <NavLink to="/" className="btn pri">Start setup</NavLink>
           </div>
         </div>

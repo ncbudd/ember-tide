@@ -34,7 +34,7 @@ def test_env_sim_defaults():
         "ET_DATA_DIR": "/data",
         "ET_PORT": "8790",
         "ET_UPDATE_CHECK": "off",
-        "ET_LOG_HINT": "Open Ember & Tide in Home Assistant (Settings, Add-ons) and look in its Log tab.",
+        "ET_LOG_HINT": "Open Ember & Tide in Home Assistant (Settings, Apps) and look in its Log tab.",
         "ET_BED": "sim",
     }
     assert notes == []
