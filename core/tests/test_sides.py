@@ -43,6 +43,18 @@ async def test_swap_moves_the_started_night_to_whoever_is_lying_there(tmp_path):
     assert abs(n.side("left").setpoint - n.e(right).s.target_c) < 0.1
 
 
+async def test_swap_moves_what_the_night_waited_for_too(tmp_path):
+    """Going to sleep belongs to whoever is lying there, like getting in: not left behind with the other person."""
+    n = Night(tmp_path, "2026-11-05T22:20")
+    n.present("left", True)
+    await n.until("2026-11-05T23:00")
+    a, b = n.e(n.p1).s, n.e(n.p2).s
+    a.sleep_at, a.sleep_why, a.late_wait = a.in_bed + 600, "charger", "done"
+    n.c.swap_sides()
+    assert (b.sleep_at, b.sleep_why, b.late_wait) == (b.in_bed + 600, "charger", "done")
+    assert (a.sleep_at, a.sleep_why, a.late_wait) == (None, None, None)
+
+
 async def test_swap_with_both_in_bed_keeps_both_nights_running(tmp_path):
     n = Night(tmp_path, "2026-11-05T22:20")
     n.present("left", True)

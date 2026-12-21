@@ -119,7 +119,8 @@ class Controller:
 
     # what the bed has seen on a side tonight (someone got in, the night started, they got up): it belongs to whoever
     # is lying on that side, so it moves to the person who now has it when two people swap sides
-    SIDE_FIELDS = ("started", "in_bed", "presence_since", "absent_since", "unknown_since", "started_by", "out_since", "reanchor", "hand_wait")
+    SIDE_FIELDS = ("started", "in_bed", "presence_since", "absent_since", "unknown_since", "started_by", "out_since", "reanchor", "hand_wait",
+                   "sleep_at", "sleep_why", "late_wait")
 
     def swap_sides(self) -> None:
         """Swap which side each of the two people sleeps on (POST /api/household/swap-sides).
@@ -872,9 +873,11 @@ class Controller:
         try:
             from .sleepsign import SleepSigns
             signs = self.__dict__.setdefault("_sleep_signs", SleepSigns())
-            e.sleep_sign = signs.sign(self, p, e, now, (self.context.get(p.id) or {}).get("lights_on"))
+            lit = (self.context.get(p.id) or {}).get("lights_on")
+            e.sleep_sign = signs.sign(self, p, e, now, lit)
+            e.awake = signs.awake(self, p, e, now, lit)
         except Exception:  # noqa: BLE001
-            e.sleep_sign = None                              # no sign: bedtime is still the backstop
+            e.sleep_sign = e.awake = None                              # no sign: bedtime is still the backstop
             log.exception("sleep signs failed for %s", p.id)
         e.personal = self._personal_signals(p.zone)
         # live evidence about the bed right now (the bed strip actually reporting, or their own watch or phone
@@ -1582,7 +1585,7 @@ class Controller:
                     "lie_in": e.s.lie_in, "running": e.running(),
                     "room_note": self.room_note(p.id), "lead_min": round(e.lead_s / 60) if e.lead_s else None,
                     "pause_until": e.s.pause_until, "home": e.s.home,
-                    # in bed early: waiting for a sign of sleep before the night moves on (engine/sleepsign.py)
+                    # waiting for a sign of sleep before the night moves on: in bed early, or late and still awake
                     "sleep": {"waiting": bool(settle_ids) or e.waiting_for_sleep(), "at": e.s.sleep_at, "why": e.s.sleep_why}, "away": self._away_view(p.id), "away_check": self._away_check_view(p.id),
                     "settle": (self.__dict__.get("_settle_info") or {}).get(p.id), "context": None if p.zone in self.household.guest else self.context.get(p.id),
                     "guest": self.household.guest[p.zone].model_dump() if p.zone in self.household.guest else None,
