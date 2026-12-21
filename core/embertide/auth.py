@@ -41,6 +41,7 @@ from .store import Store
 COOKIE = "et_session"
 SESSION_DAYS = 90
 INVITE_DAYS = 7
+RESET_CODE_S = 1800
 ROLES = ("owner", "sleeper", "viewer")
 TICKET_S = 30
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9._-]{2,32}$")
@@ -456,6 +457,32 @@ class Auth:
                 (_h(code), u["person"], u["role"], now, now + 86400, by, uid))
         return code
 
+    def new_reset_code(self, uid: str, by: str) -> str:
+        """A one-time code (30 min, XXXX-XXXX-XXXX) written to the server log to reset an existing account's password."""
+        u = self.user(uid)
+        if not u:
+            raise ValueError("unknown user")
+        code = _generate_setup_code()
+        now = time.time()
+        self._x("DELETE FROM invites WHERE user_id=? AND used_by IS NULL", (uid,))           # only the newest code works
+        self._x("INSERT INTO invites(hash,person,role,created,expires,created_by,user_id) VALUES(?,?,?,?,?,?,?)",
+                (_h(normalize_setup_code(code)), u["person"], u["role"], now, now + RESET_CODE_S, by, uid))
+        return code
+
+    def accept_reset_code(self, code: str, password: str) -> dict:
+        """Redeem a log-based password reset code. Never creates an account from an invite link."""
+        bad = "That code isn't right or has expired. Ask for a new one."
+        norm = normalize_setup_code(code)
+        inv = self.invite(norm) if norm else None
+        if not inv or not inv.get("reset_for"):
+            raise ValueError(bad)
+        try:
+            return self.accept_invite(norm, "", password)
+        except ValueError as e:
+            if str(e) == "This invite link has expired or was already used. Ask for a new one.":
+                raise ValueError(bad) from None
+            raise
+
     def invites(self) -> list[dict]:
         now = time.time()
         return [dict(zip(("id", "person", "role", "created", "expires"), (r[0][:12], *r[1:])))
@@ -693,6 +720,7 @@ class Auth:
 # ---------- what each role may do ----------
 PUBLIC = {("GET", "/api/auth/state"), ("POST", "/api/auth/login"), ("POST", "/api/auth/setup"),
           ("POST", "/api/auth/logout"), ("GET", "/api/auth/invite"), ("POST", "/api/auth/invite"), ("POST", "/api/auth/accept"),
+          ("POST", "/api/auth/forgot"), ("POST", "/api/auth/forgot/confirm"),
           ("POST", "/api/client-error"),
           ("GET", "/api/oura/callback")}        # Oura's OAuth redirect: the single-use state names the person        # app crash reports: small, rate-limited, must work before sign-in
 OWNER_ONLY = [

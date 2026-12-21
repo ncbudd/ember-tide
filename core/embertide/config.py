@@ -49,6 +49,10 @@ def resolve_tz() -> tuple[str, str]:
 # self-hoster points ET_PUSH_RELAY_URL at their own copy of relay/.
 DEFAULT_PUSH_RELAY_URL = "https://embertide.homepush.dev"
 DEFAULT_UPDATE_URL = "https://github.com/Ncbudd/ember-tide/releases/latest/download/latest.json"
+DEFAULT_LOG_HINT = (
+    "Docker: run docker compose logs embertide, or open the container's log in Docker Desktop, "
+    "Portainer, Unraid or Synology. Home Assistant add-on: the add-on's Log tab."
+)
 
 
 def push_relay_url() -> str:
@@ -105,6 +109,7 @@ class Config:
     demo: bool = field(default_factory=lambda: (_env("ET_DEMO", "off") or "off").lower() in ("on", "1", "true", "yes"))
     update_check: bool = field(default_factory=lambda: (_env("ET_UPDATE_CHECK", "on") or "on").lower() not in ("off", "0", "false", "no"))
     update_url: str = field(default_factory=lambda: _env("ET_UPDATE_URL", DEFAULT_UPDATE_URL) or DEFAULT_UPDATE_URL)
+    log_hint: str = field(default_factory=lambda: _env("ET_LOG_HINT", DEFAULT_LOG_HINT) or DEFAULT_LOG_HINT)
 
     def __post_init__(self) -> None:
         if self.demo:

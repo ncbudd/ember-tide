@@ -36,6 +36,11 @@ New here as a tester? Read [TESTING.md](TESTING.md) first: safety notes, the rec
 | Other beds in Home Assistant | Any `climate` entity, one per side | New |
 | **No bed yet** | The built-in simulator runs the whole app | Supported, not just a test mode |
 
+**Keeping the maker's app?** You can, but Ember & Tide is in charge of the bed: it checks the bed every few seconds and puts back its own
+setting, so a temperature changed in the maker's app is undone shortly after. Turn off the maker's own schedule (for Orion, its schedule and
+Orion Intelligence) so the two don't take turns, and make temperature changes in Ember & Tide. The maker's app stays useful for
+water, firmware updates and its own sleep reports. To hand the bed back, stop Ember & Tide or switch it to the simulator.
+
 Every bed gets the same app: rhythms, flashes, presence, Autopilot, sleep history, notifications and Home Assistant
 entities. Controls a bed can't do (lights, a water fill, heart rate from the bed) are hidden. Beds without their own
 in-bed sensor start the night from the presence sensors you add, or from the schedule. Setup for each bed is in
@@ -233,9 +238,11 @@ All settings are in [docs/configuration.md](docs/configuration.md).
 - **Local first.** The server runs in your home. The bed talks to your broker, the apps talk to your server, and no account with anyone is
   needed. Sleep data lives in one database file in your data folder.
 - **Accounts and roles.** The first visit from your home network creates the **owner** using a one-time setup code printed on the server; setup over a tunnel or proxy is refused on purpose.
+  **Forgot a password?** Tap **Forgot password?** on the sign-in screen at home: a one-time code (good for 30 minutes) is written to the
+  server's log, the same place the setup code was, and no command is needed. The owner can also send anyone a reset link from Studio.
   **Sleepers** control their own side (the partner's only as far as the partner shares it); **viewers** can look. Scripts, Home Assistant and
   dials use API keys; the widget, tile and watch get their own limited device keys that sign-out revokes.
-- **Bounded writes.** Everyday range 12 to 35 °C, the bed's hard range 10 to 45 °C, per-side rate limits, an end time stored before any flash
+- **Bounded writes.** Every temperature stays inside the connected bed's own range (an Orion takes 10 to 45 °C), per-side rate limits, an end time stored before any flash
   begins. Firmware, Wi-Fi and low-level pump and valve commands are refused.
 - **What leaves the house, only if you turn it on:** push messages through Google (FCM; encrypted for each phone, Google carries ciphertext) or
   through a ntfy server you pick; cloud wearable accounts you connect (Oura, Withings, WHOOP, Polar, Garmin); an AI model if you point the assistant at one

@@ -42,6 +42,10 @@ On your home network, open Ember & Tide at:
 
 For away-from-home access and iPhone Home Screen notifications, put HTTPS in front of port 8790 (for example Tailscale Serve or a reverse proxy) and set **`public_url`** to your `https://` address. See [HTTPS: phones away from home and iPhone notifications](https://github.com/ncbudd/ember-tide/blob/main/docs/install.md#d-https-phones-away-from-home-and-iphone-notifications).
 
+## Forgot your password?
+
+On the sign-in screen (from your home network), tap **Forgot password?**, enter your username, and request a reset code. Open Ember & Tide in Home Assistant (**Settings, Add-ons**) and look in its **Log** tab for the one-time code, then enter it on the sign-in screen within 30 minutes to set a new password.
+
 ## Backups and restore
 
 Home Assistant backups automatically include Ember & Tide's data folder (`/data`). Before a backup runs, the add-on writes a consistent snapshot of the SQLite database to `embertide-backup.db` (live `-wal` and `-shm` files are excluded).

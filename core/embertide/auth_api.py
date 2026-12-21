@@ -33,6 +33,15 @@ class AcceptBody(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
+class ForgotBody(BaseModel):
+    username: str = Field(min_length=1, max_length=32)
+
+
+class ForgotConfirmBody(BaseModel):
+    code: str = Field(min_length=1, max_length=40)
+    password: str = Field(min_length=1, max_length=200)
+
+
 class InviteCheckBody(BaseModel):
     code: str = Field(min_length=1, max_length=200)
 
@@ -240,6 +249,8 @@ SETUP_VIA_PROXY = ("First-time setup has to be done from your home network. On a
                    "address.")
 SETUP_BAD_CODE = ("That setup code isn't right. Find it in the server log (docker compose logs embertide) "
                   "or run: docker compose exec embertide python -m embertide setup-code")
+FORGOT_OUTSIDE = ("Ask for a reset code from your home network: open the server's local address "
+                  "(like http://192.168.1.20:8790) on a phone or computer at home.")
 
 
 def _log_setup_code(a: Auth) -> None:
@@ -441,6 +452,61 @@ def build_auth_router(state) -> APIRouter:
         set_cookie(response, request, tok)
         app_token = tok if request.headers.get("x-embertide-client") == "app" else None
         state.controller.store.event(now, "account_created", u["person"], "auth", username=u["username"], role=u["role"])
+        return {"ok": True, "me": {"kind": "user", "id": u["id"], "name": u["username"], "role": u["role"], "person": u["person"]},
+                **({"token": app_token} if app_token else {})}
+
+    @r.post("/forgot")
+    async def forgot(b: ForgotBody, request: Request):
+        a = auth()
+        if state.cfg.demo or not a.enabled:
+            raise HTTPException(404, "Sign-in isn't on.")
+        if a.setup_needed():
+            raise HTTPException(409, "This home isn't set up yet.")
+        if via_untrusted_proxy(hdrs(request), state.cfg.trust_proxy) or not home(request):
+            raise HTTPException(403, FORGOT_OUTSIDE)
+        now = time.time()
+        ip_key, all_key = f"forgot:{ip(request)}", "forgot:all"
+        if a.throttled(ip_key, now, 5, 600) or a.throttled(all_key, now, 20, 3600):
+            raise HTTPException(429, "Too many tries. Wait a few minutes and try again.")
+        a.failed(ip_key, now)
+        a.failed(all_key, now)
+        name = b.username.strip()
+        users = a.users()
+        hit = next((u for u in users if u["username"].lower() == name.lower()), None)
+        if hit:
+            code = a.new_reset_code(hit["id"], "forgot")
+            log.warning("Password reset code for %s: %s (enter it on the sign-in page within 30 minutes)", hit["username"], code)
+            state.controller.store.event(now, "password_reset_requested", hit["person"], "auth", username=hit["username"])
+        else:
+            names = ", ".join(u["username"] for u in users) or "none"
+            log.warning("Password reset asked for %r, but there is no account with that name. Accounts: %s", name, names)
+        return {"ok": True, "log_hint": state.cfg.log_hint}
+
+    @r.post("/forgot/confirm")
+    async def forgot_confirm(b: ForgotConfirmBody, request: Request, response: Response):
+        a = auth()
+        if state.cfg.demo or not a.enabled:
+            raise HTTPException(404, "Sign-in isn't on.")
+        if a.setup_needed():
+            raise HTTPException(409, "This home isn't set up yet.")
+        if via_untrusted_proxy(hdrs(request), state.cfg.trust_proxy) or not home(request):
+            raise HTTPException(403, FORGOT_OUTSIDE)
+        now = time.time()
+        ip_key = f"forgotc:{ip(request)}"
+        if a.throttled(ip_key, now, 10, 600):
+            raise HTTPException(429, "Too many tries. Wait a few minutes and try again.")
+        a.begin_try(ip_key)
+        try:
+            u = await _hashing(a.accept_reset_code, b.code, b.password)
+        except ValueError as e:
+            a.failed(ip_key, now)
+            raise HTTPException(422, str(e))
+        finally:
+            a.end_try(ip_key)
+        tok = a.new_session(u["id"], request.headers.get("user-agent"), ip(request))
+        set_cookie(response, request, tok)
+        app_token = tok if request.headers.get("x-embertide-client") == "app" else None
+        state.controller.store.event(now, "password_reset", u["person"], "auth", username=u["username"])
         return {"ok": True, "me": {"kind": "user", "id": u["id"], "name": u["username"], "role": u["role"], "person": u["person"]},
                 **({"token": app_token} if app_token else {})}
 
