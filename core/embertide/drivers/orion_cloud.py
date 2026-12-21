@@ -122,10 +122,16 @@ class OrionCloud:
             log.warning("orion cloud: %s", NEW_KEY)
         self.legacy = legacy
         self.serial = dev.get("serial_number") or self.serial
-        # Both APIs take the serial number in the path: the official docs say `id`, but a real account answers 403
-        # "Device not found ... their serials" to the id (checked 2026-12-05). The id is kept as a fallback.
-        self._device_id = dev.get("serial_number") or dev.get("id")
-        self._other_id = None if legacy else (dev.get("id") if dev.get("id") != self._device_id else None)
+        # The official API takes the device `id` in the path and answers 400 "... is not a device id" to a serial
+        # number (docs.orionsleep.com/api/errors, 2026-12-20). During its first days a real account answered 403 to
+        # the id and took the serial instead (2026-12-05), so the serial is kept as a fallback. The older API takes
+        # the serial.
+        if legacy:
+            self._device_id, self._other_id = dev.get("serial_number"), None
+        else:
+            self._device_id = dev.get("id") or dev.get("serial_number")
+            other = dev.get("serial_number")
+            self._other_id = other if other and other != self._device_id else None
         rng = dev.get("temperature_range") or {}
         if isinstance(rng, dict) and _num(rng.get("min")) and _num(rng.get("max")) and rng["min"] < rng["max"]:
             self._range = (float(rng["min"]), float(rng["max"]))
@@ -147,13 +153,13 @@ class OrionCloud:
                 self._state = "waiting (too many requests)"
                 wait = max(self.poll_s, e.after)
             except Exception as e:  # noqa: BLE001
-                if isinstance(e, httpx.HTTPStatusError) and e.response.status_code in (403, 404):
-                    if self._other_id:                  # refused by serial: try the id the docs name
+                if isinstance(e, httpx.HTTPStatusError) and e.response.status_code in (400, 403, 404):
+                    if self._other_id:                  # refused by one identifier: try the bed's other one
                         self._device_id, self._other_id = self._other_id, None
                     elif e.response.status_code == 404:
                         self._device_id = None          # the bed was removed or re-paired: look it up again
-                self._state = f"error ({type(e).__name__})"
-                log.warning("orion cloud: %s", e)
+                self._state = f"error ({_why(e)})"
+                log.warning("orion cloud: %s%s", e, _orion_says(e))
             await asyncio.sleep(wait)
 
     def _set_target(self, zf: ZoneFrame, side: str, z: dict) -> None:
@@ -362,7 +368,19 @@ def _retry_after(v: str | None) -> float:
     return min(300.0, max(1.0, s))
 
 
-def _why(e: httpx.HTTPError) -> str:
+def _orion_says(e: Exception) -> str:
+    """Orion's own error message (`{"error": {"code", "message"}}`), as ': message', or '' when there is none."""
+    if not isinstance(e, httpx.HTTPStatusError):
+        return ""
+    try:
+        err = e.response.json().get("error")
+    except (ValueError, AttributeError):
+        return ""
+    msg = err.get("message") if isinstance(err, dict) else None
+    return f": {' '.join(msg.split())[:160]}" if isinstance(msg, str) and msg.strip() else ""
+
+
+def _why(e: Exception) -> str:
     if isinstance(e, httpx.HTTPStatusError):
-        return f"HTTP {e.response.status_code}"
+        return f"HTTP {e.response.status_code}{_orion_says(e)}"
     return type(e).__name__
