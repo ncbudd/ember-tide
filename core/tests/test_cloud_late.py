@@ -6,8 +6,9 @@ from types import SimpleNamespace
 
 import httpx
 
+from embertide.engine.sleeps import all_for
 from embertide.store import Store
-from test_cloud import H, Fake, client, connect, iso
+from test_cloud import H, Fake, client, connect, iso, ts
 
 
 def _whoop(records):
@@ -44,10 +45,9 @@ def test_nights_uploaded_days_late_are_fetched(tmp_path):
         records += [(f"2026-11-{d:02d}T23:00", f"2026-11-{d + 1:02d}T07:00") for d in range(5, 11)]
         sync("2026-11-11T12:00")                                 # all of them at once
         assert asked[-1] <= "2026-11-05"
-        ends = {round(x["end"]) for x in c.app.state.cloud.c.store.get("sleeps:p2") or []} or None
+        assert [x["start"] for x in all_for(c.app.state.cloud.c.store, "p2")] == [ts(a) for a, _ in records]
         sync("2026-11-11T14:00")
         assert len(asked) == 1                                   # and only once
-        assert ends is None or len(ends) >= 6
 
 
 def test_an_import_leaves_the_loop_free(tmp_path, monkeypatch):
