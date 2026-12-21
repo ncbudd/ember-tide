@@ -360,7 +360,8 @@ def shown_night(store, p, d: date, tz, now: float) -> dict | None:
     """One night as Sleep shows it: the bed's summary with the person's "Which to trust more" applied. For every other
     place that says how a night went (morning card and notification, AI review, a connected AI app)."""
     from . import summary as _summary
-    return lean_summary(store, p, _summary.summarize(store, p, d, tz, now), tz, now)
+    s = _summary.summarize(store, p, d, tz, now)
+    return lean_summary(store, p, {"date": d.isoformat(), **s}, tz, now) if s else s
 
 
 def wakeups_line(wear_name: str, woke: int, up: int) -> str:
