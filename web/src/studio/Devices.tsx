@@ -390,7 +390,7 @@ export default function Devices() {
                 <input type="range" min={0} max={1} step={0.05} value={cal.weights.bed ?? 0.5} onChange={e => setCal({ ...cal, weights: { ...cal.weights, bed: Number(e.target.value) } })} onMouseUp={() => saveCal(cal)} onTouchEnd={() => saveCal(cal)} onKeyUp={() => saveCal(cal)} />
                 <span className="num">{(cal.weights.bed ?? 0.5).toFixed(2)}</span></label>
               {voters.map(s => <label key={s.id} className="voterow"><span>{s.name} <small className="faint">{s.kind_label}</small> <button type="button" className="link" onClick={e => { e.preventDefault(); openEdit(s, true); }}>Edit</button></span>
-                <input type="range" min={0} max={1} step={0.05} value={s.vote_weight ?? 0.3}
+                <input type="range" aria-label={`How much ${s.name} counts`} min={0} max={1} step={0.05} value={s.vote_weight ?? 0.3}
                   onChange={e => setSources(xs => xs.map(x => x.id === s.id ? { ...x, vote_weight: Number(e.target.value) } : x))}
                   onMouseUp={e => saveDevice(s, { ...s.tuning, weight: Number((e.target as HTMLInputElement).value) })}
                   onTouchEnd={e => saveDevice(s, { ...s.tuning, weight: Number((e.target as HTMLInputElement).value) })}
