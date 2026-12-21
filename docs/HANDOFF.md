@@ -4,13 +4,8 @@ Where the project stands and how to work on it. Household-specific details (addr
 deploy targets) are deliberately NOT in this repo; they live in a private notes file next to it
 (`../ember-tide-private/HANDOFF-PRIVATE.md`). Read both before changing anything that touches a real bed.
 
-Last updated: 2026-11-11.
-
-**2026-11-11, public-repo refresh.** README rewritten as a project front page with screenshots (`docs/images/`, made with
-`scripts/screenshots/`); new guides `docs/install.md`, `docs/bed-cutover.md` (replaces LOCAL.md), `docs/android.md`,
-`docs/configuration.md` (all `ET_*` variables), `docs/troubleshooting.md`; `docker-compose.example.yml` now includes a pinned Mosquitto 2.0.20
-with `deploy/mosquitto/{broker.conf,acl-bed,acl-app}`; CONTRIBUTING, CODE_OF_CONDUCT, CHANGELOG, issue and PR templates; CI also builds the image.
-Two test files were reworded so `publish_check.py` is clean (`hub_first`, banned-word list). The repository is still private.
+For what the app does and how people use it, read [Using Ember & Tide](using.md) first. What changed in each release is in
+[CHANGELOG.md](../CHANGELOG.md).
 
 ## What it is
 
@@ -73,7 +68,7 @@ core/                     Python 3.12 · FastAPI · SQLite (one file in the data
     ha_bridge.py          Home Assistant MQTT discovery bridge (climate, buttons, sensors, numbers per person)
     integrations_api.py   HA bridge settings
     align.py              wearable import alignment (lag cross-correlation)
-  tests/                  pytest (asyncio auto); ~194 tests
+  tests/                  pytest (asyncio auto); about 2,300 tests
 web/                      React + Vite + TypeScript (one bundle: phone app + Studio)
   src/
     App.tsx               phone shell (tabs Tonight/Rhythm/Sleep/More), theme, routes; /studio → Studio
@@ -160,11 +155,11 @@ defaults to claude-opus-5-5, key from ET_LLM_KEY or the SDK's own credentials), 
 ## Tests and checks
 
 ```bash
-cd core && .venv/Scripts/python.exe -m pytest -q            # all; ~3 min
+cd core && .venv/Scripts/python.exe -m pytest -q            # everything; run only the files you touched while iterating
 cd web && npx tsc --noEmit -p . && npm run build
 cd web/android && ./gradlew.bat assembleFullDebug assembleMinimalDebug :wear:assembleDebug --no-daemon -q
 cd web/android && ./gradlew.bat lintMinimalDebug --no-daemon -q   # expect 0 errors
-cd web/android && ./gradlew.bat testFullDebugUnitTest testMinimalDebugUnitTest   # EmberCrypto RFC vector
+cd web/android && ./gradlew.bat testFullDebugUnitTest testMinimalDebugUnitTest :wear:testDebugUnitTest   # the watch has no flavors: name its task
 npm audit --omit=dev ; uvx pip-audit -r <freeze>              # deps (2 moderate react-router left: needs v7)
 ```
 Simulation lab: tests/lab.py + test_lab_*.py (profiles over many nights, wearable misalignment, fusion, decisions,
@@ -471,28 +466,8 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
 - Tests accompany behaviour changes; run the full suite before deploying.
 - Never put personal names, addresses or household details in this repo.
 
-## Status (2026-11-07)
+## Status
 
-Done and in daily use: real bed under local control; phone web app + Android app (widget, tile, flash
-notification, Health Connect, native push via FCM, back button, light/dark); Studio (all pages swept); Wear OS
-tile on a real watch; two bedside dials on the v5 dial firmware (home side per dial, person colours); HA bridge;
-Autopilot (suggest mode); device types with per-device tuning and votes.
-
-New 2026-11-07 (built and tested on the simulator, not yet deployed): person colours; desktop opens Studio; web
-sign-in page; Autopilot calibration week + baseline + trust weights + monthly cadence; context devices (phone,
-GPS, calendar, light) with away / heading-home / late-event behaviour; tuning guide; Health Connect with 13
-toggleable types and duplicate removal; ~350 tests including the simulation lab.
-
-New 2026-11-07 (branch onboarding-pwa): work days per person (`PersonSettings.work_days`, rhythms with
-`nights: "work" | "off"` follow them; hand-picked days opt out); guided first-time setup; Web Push for the iPhone
-Home Screen app; Oura cloud connection; iPhone/Studio safe-area and narrow-nav fixes; PNG icons.
-
-## Next up / open
-
-1. Deploy the 2026-11-07 work to the server; install the new debug APK on the phone.
-2. Cut the first release with the release workflow (docs/PUBLISHING.md section 4); proguard/minify is still off.
-3. Partner onboarding (invite from More → Invite; push turns on by itself with FCM).
-4. Setup wizard for first-time users (step by step).
-5. Connect real context devices (phone tracker, proximity, calendar, bedroom light) in Studio → Devices.
-6. iOS app later (FCM → APNs reuses the same server push code).
-7. React Router v7 to clear the last moderate advisories.
+Released and in daily use. The version is in `core/embertide/__init__.py`; finished work is in the changelog and open work is in the
+[issues](https://github.com/ncbudd/ember-tide/issues). Not built yet: the iPhone app ([plan](IOS-PLAN.md)) and cycle tracking
+([plan](cycle.md)). Known locale gaps are listed in [setup-audit.md](setup-audit.md).
