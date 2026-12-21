@@ -1,6 +1,6 @@
 name: "Ember & Tide"
 slug: embertide
-version: "0.1.46"
+version: "0.1.47"
 description: "Local-first temperature controller for heated and cooled beds."
 url: https://github.com/ncbudd/ember-tide
 arch:
