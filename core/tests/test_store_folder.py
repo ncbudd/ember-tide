@@ -30,3 +30,10 @@ def test_writable_folder_still_works(tmp_path):
     s = Store(tmp_path / "sub" / "embertide.db")
     s.put("k", 1)
     assert s.get("k") == 1
+
+
+def test_saving_does_not_wait_for_the_disk_on_every_commit(tmp_path):
+    """Saves run on the event loop, so the write-ahead log is paired with synchronous=NORMAL (1), not FULL (2)."""
+    s = Store(tmp_path / "et.db")
+    assert s._db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    assert s._db.execute("PRAGMA synchronous").fetchone()[0] == 1

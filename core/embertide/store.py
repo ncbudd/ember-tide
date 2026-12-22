@@ -71,6 +71,10 @@ class Store:
                 raise SystemExit(cant_write_message(folder))
         self._db = sqlite3.connect(self.path, check_same_thread=False)
         self._db.execute("PRAGMA journal_mode=WAL")
+        # With the write-ahead log this is SQLite's recommended setting: a power cut can cost the newest changes,
+        # never the file. The default (FULL) waits for the disk on every commit, on the event loop: ~10 ms on an SSD and far
+        # longer on a Raspberry Pi's SD card, several times a minute all night.
+        self._db.execute("PRAGMA synchronous=NORMAL")
         self._db.executescript(SCHEMA)
         if self.path != ":memory:" and os.name == "posix":
             for suffix in ("", "-wal", "-shm"):

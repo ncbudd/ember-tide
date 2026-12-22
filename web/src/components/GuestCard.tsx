@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { api } from "../api";
 import { useAuth } from "../auth";
 import { useApp } from "../ctx";
 import { personaColor, stepC, tempNum } from "../format";
@@ -56,16 +57,21 @@ export function GuestCard({ person }: { person: PersonView }) {
 
 /** Start guest mode: which side, a temperature, and how soon it turns off after they get up. Owner only. */
 export function GuestStart({ onDone }: { onDone?: () => void }) {
-  const { act, snap, me, say } = useApp();
+  const { snap, me, say } = useApp();
+  const [busy, setBusy] = useState(false);
   const u = me?.settings.units ?? "F";
   const [zone, setZone] = useState<"left" | "right" | "both">(() => (me?.zone === "left" ? "right" : "left"));
   const [temp, setTemp] = useState(21.0);
   const [mins, setMins] = useState(40);
   const active = Object.keys(snap?.guest ?? {});
   const start = async () => {
-    await act(`/api/guest/${zone}/start`, { temp_c: temp, morning_off_min: mins });
-    say(zone === "both" ? "Whole bed in guest mode" : `${sideName(zone)} in guest mode`);
-    onDone?.();
+    setBusy(true);
+    try {
+      await api.post(`/api/guest/${zone}/start`, { temp_c: temp, morning_off_min: mins });      // the live feed shows it
+      say(zone === "both" ? "Whole bed in guest mode" : `${sideName(zone)} in guest mode`);
+      onDone?.();
+    } catch (e) { say(`Couldn't start: ${(e as Error).message}`); }
+    setBusy(false);
   };
   return (
     <div className="guest-start">
@@ -90,7 +96,7 @@ export function GuestStart({ onDone }: { onDone?: () => void }) {
         <div className="chips">{[30, 40, 45].map(m => <button key={m} className="chip" aria-pressed={mins === m} onClick={() => setMins(m)}>{m} min</button>)}</div>
       </div>
       {active.length > 0 && <p className="faint" style={{ fontSize: 12.5 }}>Already a guest on: {active.map(sideName).join(", ")}.</p>}
-      <button className="btn pri big" onClick={start}>Start guest mode</button>
+      <button className="btn pri big" disabled={busy} onClick={() => void start()}>{busy ? "Starting…" : "Start guest mode"}</button>
     </div>
   );
 }

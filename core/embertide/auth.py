@@ -535,8 +535,26 @@ class Auth:
     def revoke_token(self, tid: str) -> int:
         return self._x("DELETE FROM tokens WHERE id=?", (tid,))
 
+    def recheck(self, p: Principal) -> Principal | None:
+        """The same sign-in as it stands now (role, side), or None when it has ended: for a connection that stays open
+        (the live feed), which is only checked by the middleware when it opens."""
+        if not self.enabled:
+            return OPEN
+        if p.kind == "user":
+            if p.session:
+                return self._session_by_hash(p.session)
+            u = self.user(p.id)                    # signed in by the proxy in front (forward-auth): no session of our own
+            return Principal("user", u["id"], u["username"], u["role"], u["person"]) if u else None
+        if p.kind in ("token", "device"):
+            r = self._q("SELECT hash FROM tokens WHERE id=?", (p.id,))
+            return self._token_by_hash(r[0][0]) if r else None
+        return None                                # opened before sign-in was turned on
+
     def token_principal(self, tok: str) -> Principal | None:
-        r = self._q("SELECT id,name,role,person,last_used,kind,user_id,session,scope FROM tokens WHERE hash=?", (_h(tok),))
+        return self._token_by_hash(_h(tok))
+
+    def _token_by_hash(self, h: str) -> Principal | None:
+        r = self._q("SELECT id,name,role,person,last_used,kind,user_id,session,scope FROM tokens WHERE hash=?", (h,))
         if not r:
             return None
         tid, name, role, person, last, kind, uid, session, scope = r[0]
