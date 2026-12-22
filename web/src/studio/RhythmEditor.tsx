@@ -46,7 +46,7 @@ export default function RhythmEditor() {
   const wrap = useRef<HTMLDivElement>(null);
   const person = snap?.people.find(p => p.id === (pid ?? mine ?? snap?.people[0]?.id));
 
-  useEffect(() => { if (!wrap.current) return; const ro = new ResizeObserver(() => setW(Math.max(560, wrap.current!.clientWidth))); ro.observe(wrap.current); return () => ro.disconnect(); }, [draft?.id]);
+  useEffect(() => { if (!wrap.current) return; const ro = new ResizeObserver(() => setW(Math.max(260, wrap.current!.clientWidth))); ro.observe(wrap.current); return () => ro.disconnect(); }, [draft?.id]);
   useEffect(() => {
     if (!person) return;
     let live = true;
@@ -112,7 +112,8 @@ export default function RhythmEditor() {
   const gLo = u === "F" ? Math.floor((cToF(minC) - 1) / 4) * 4 : Math.floor((minC - 0.5) / 2) * 2;
   const gHi = u === "F" ? Math.ceil((cToF(maxC) + 1) / 4) * 4 : Math.ceil((maxC + 0.5) / 2) * 2;
   const lo = u === "F" ? fToC(gLo - 1.5) : gLo - 0.8, hi = u === "F" ? fToC(gHi + 1.5) : gHi + 0.8;
-  const H = 340, L = 52, R = 18, T = 34, B = 54;
+  const small = w < 600;                               // a phone: drawn at its real size, with fewer and shorter labels
+  const H = 340, L = small ? 34 : 52, R = small ? 12 : 18, T = 34, B = small ? 40 : 54;
   const X = (m: number) => L + ((m - x0) / (x1 - x0)) * (w - L - R);
   const Y = (c: number) => T + (1 - (c - lo) / (hi - lo)) * (H - T - B);
   const step = stepC(u);
@@ -126,7 +127,18 @@ export default function RhythmEditor() {
   curve.push([end, pts[pts.length - 1].c]);
   const pathD = curve.map(([m, c], i) => `${i ? "L" : "M"}${X(m).toFixed(1)},${Y(c).toFixed(1)}`).join(" ");
   const areaD = `${pathD} L${X(end).toFixed(1)},${H - B} L${X(pts[0].m).toFixed(1)},${H - B} Z`;
-  const ticks: number[] = []; for (let m = Math.ceil(x0 / 60) * 60; m <= x1; m += 60) ticks.push(m);
+  const hourPx = X(60) - X(0), every = 60 * ([1, 2, 3, 4].find(h => h * hourPx >= 40) ?? 6);     // hours that fit side by side
+  const ticks: number[] = []; for (let m = Math.ceil(x0 / every) * every; m <= x1; m += every) ticks.push(m);
+  // each temperature sits above its dot, or below or beside it when it would cover another dot or label (phases close together)
+  const dots = pts.map(p => ({ x: X(p.m + p.ramp), y: Y(p.c) }));
+  const tags: { x: number; y: number }[] = [];               // the middle of each label (44 × 20)
+  dots.forEach((d, i) => {
+    const spots = [[0, -22], [0, 23], [-35, 0], [35, 0]].map(([dx, dy]) => ({ x: Math.min(w - 22, Math.max(22, d.x + dx)), y: d.y + dy }));
+    const free = (s: { x: number; y: number }) => tags.every(t => Math.abs(t.x - s.x) >= 46 || Math.abs(t.y - s.y) >= 21)
+      && dots.every((o, k) => k === i || Math.abs(o.x - s.x) >= 30 || Math.abs(o.y - s.y) >= 18);
+    tags.push(spots.find(free) ?? spots[0]);
+  });
+  const windowText = `night can start ${fmtM(hmToM(sch.window_start))} · keep pre-conditioning an empty side until ${fmtM(hmToM(sch.window_end))}`;
   const gridF: number[] = [];
   for (let v = gLo; v <= gHi; v += gStep) gridF.push(u === "F" ? fToC(v) : v);
   const lastPath = showLast && last ? last.pts.filter(p => p[0] >= x0 && p[0] <= x1).map(([m, c], i) => `${i ? "L" : "M"}${X(m).toFixed(1)},${Y(c).toFixed(1)}`).join(" ") : "";
@@ -162,7 +174,7 @@ export default function RhythmEditor() {
     <>
       <div className="row" style={{ flexWrap: "wrap", alignItems: "flex-end" }}>
         <div><div className="k">Configure</div><h1 style={{ fontSize: 32 }}>Rhythm editor</h1>
-          <p className="mute" style={{ fontSize: 13 }}>Drag a point up or down to change its temperature, sideways to change when the phase starts. Hover to read the plan.</p></div>
+          <p className="mute" style={{ fontSize: 13 }}>Drag a point up or down to change its temperature, sideways to change when the phase starts. Hover (or tap) to read the plan.</p></div>
         <div className="pills" style={{ alignItems: "center" }}>
           {snap.people.map(p => <button key={p.id} className="pill" aria-pressed={p.id === person.id} disabled={dirty && p.id !== person.id} title={dirty && p.id !== person.id ? "Save or revert your changes first" : undefined} onClick={() => { setPid(p.id); setRhythms(null); setDraft(null); }}>{p.name}</button>)}
           <span style={{ width: 1, height: 22, background: "var(--line2)" }} />
@@ -202,12 +214,12 @@ export default function RhythmEditor() {
               <text x={L - 10} y={Y(c) + 4} fontSize="11" textAnchor="end" fill="var(--faint)">{Math.round(toUnits(c))}°</text></g>)}
             {/* when the night may start */}
             <rect x={X(hmToM(sch.window_start))} y={H - B + 8} width={Math.max(2, X(Math.min(hmToM(sch.window_end), x1)) - X(hmToM(sch.window_start)))} height="6" rx="3" fill="var(--acc)" opacity=".25" />
-            <text x={X(hmToM(sch.window_start))} y={H - B + 28} fontSize="10.5" fill="var(--faint)">night can start {fmtM(hmToM(sch.window_start))} · keep pre-conditioning an empty side until {fmtM(hmToM(sch.window_end))}</text>
+            {!small && <text x={X(hmToM(sch.window_start))} y={H - B + 28} fontSize="10.5" fill="var(--faint)">{windowText}</text>}
             {/* bedtime + wake */}
-            {[[bed, `In bed ~${fmtM(bed)}`], [wake, `Wake ${fmtM(wake)}`]].map(([m, l]) => <g key={l as string}>
+            {[[bed, `In bed ~${fmtM(bed)}`], [wake, `Wake ${fmtM(wake)}`]].map(([m, l]) => { const tx = Math.min(w - 54, Math.max(small ? L + 54 : 54, X(m as number))); return <g key={l as string}>
               <line x1={X(m as number)} x2={X(m as number)} y1={T - 22} y2={H - B} stroke="var(--text)" strokeOpacity=".28" strokeDasharray="3 4" />
-              <rect x={X(m as number) - 52} y={H - B - 22} width="104" height="18" rx="9" fill="var(--raise)" stroke="var(--line2)" />
-              <text x={X(m as number)} y={H - B - 9} fontSize="10.5" textAnchor="middle" fill="var(--mute)">{l}</text></g>)}
+              <rect x={tx - 52} y={H - B - 22} width="104" height="18" rx="9" fill="var(--raise)" stroke="var(--line2)" />
+              <text x={tx} y={H - B - 9} fontSize="10.5" textAnchor="middle" fill="var(--mute)">{l}</text></g>; })}
             {/* last night + plan */}
             {lastPath && <path d={lastPath} fill="none" stroke="var(--text)" strokeOpacity=".35" strokeWidth="1.2" />}
             <path d={areaD} fill="url(#re-area)" />
@@ -218,8 +230,8 @@ export default function RhythmEditor() {
               return <g key={i} style={{ cursor: "grab" }} onPointerDown={e => { e.preventDefault(); const ph = draft.phases[i]; setDrag({ i, x0: e.clientX, y0: e.clientY, c0: ph.temp_c, off0: ph.start.offset_min, time0: ph.start.time });
                 try { (e.currentTarget.ownerSVGElement as SVGSVGElement).setPointerCapture(e.pointerId); } catch { /* synthetic or already released pointer */ } }}>
                 <circle cx={cx} cy={cy} r="18" fill="transparent" />
-                <rect x={cx - 22} y={cy - 32} width="44" height="20" rx="10" fill={active ? "var(--acc)" : "var(--raise)"} stroke="var(--line2)" />
-                <text x={cx} y={cy - 18} fontSize="12" textAnchor="middle" fill={active ? "var(--bg)" : "var(--text)"} fontWeight="500">{deg(p.c)}</text>
+                <rect x={tags[i].x - 22} y={tags[i].y - 10} width="44" height="20" rx="10" fill={active ? "var(--acc)" : "var(--raise)"} stroke="var(--line2)" />
+                <text x={tags[i].x} y={tags[i].y + 4} fontSize="12" textAnchor="middle" fill={active ? "var(--bg)" : "var(--text)"} fontWeight="500">{deg(p.c)}</text>
                 <circle cx={cx} cy={cy} r={active ? 9 : 7} fill="var(--bg)" stroke={color} strokeWidth="3" />
               </g>; })}
             {hover != null && !drag && <line x1={X(hover)} x2={X(hover)} y1={T - 22} y2={H - B} stroke="var(--text)" strokeOpacity=".4" pointerEvents="none" />}
@@ -232,6 +244,7 @@ export default function RhythmEditor() {
             </div>
           )}
         </div>
+        {small && <span className="faint" style={{ fontSize: 12 }}>{windowText[0].toUpperCase() + windowText.slice(1)}</span>}
       </div>
 
       <div className="grid2 wide re-grid">
