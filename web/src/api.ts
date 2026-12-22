@@ -169,7 +169,7 @@ export const api = {
   text: (p: string) => req<string>("GET", p, undefined, true),
   get: <T,>(p: string) => req<T>("GET", p),
   post: <T,>(p: string, b?: unknown, limitMs?: number) => req<T>("POST", p, b ?? {}, false, limitMs),
-  put: <T,>(p: string, b: unknown) => req<T>("PUT", p, b),
+  put: <T,>(p: string, b: unknown, limitMs?: number) => req<T>("PUT", p, b, false, limitMs),
   patch: <T,>(p: string, b: unknown) => req<T>("PATCH", p, b),
   del: <T,>(p: string) => req<T>("DELETE", p),
 };

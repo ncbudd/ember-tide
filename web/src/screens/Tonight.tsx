@@ -2,6 +2,7 @@ import { useNavigate } from "react-router-dom";
 import Icon from "../components/Icon";
 import { settingHref } from "../settings/registry";
 import TodayCard from "../components/TodayCard";
+import { PracticeBedNote } from "../components/PracticeBedNote";
 import { GuestCard, GuestStart } from "../components/GuestCard";
 import { LayoutSwitch, SplitOffCard, wholeBed } from "../components/BedLayout";
 import LeakBanner from "../components/LeakBanner";
@@ -386,6 +387,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
             </div>
           ) : showTurnOn ? (
             <div className="turnon-slot">
+              {target.id === me.id && <PracticeBedNote snap={snap} />}
               {target.id === me.id && <TodayCard me={me} snap={snap} />}
               <TurnOn t={pendingT} units={u} len={onLen} setLen={setOnLen} endsAt={endsAt} onStart={turnOn} connected={connected} />
             </div>

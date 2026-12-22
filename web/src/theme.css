@@ -1505,6 +1505,11 @@ button.bedpick-half:focus-visible,.bedpick-whole:focus-visible{outline:2px solid
 .bl-other{display:grid;gap:8px;padding:10px 14px 4px}
 .bl-other-opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-width:440px}
 .bl-other-opts .chip{min-height:44px;font-size:13px;white-space:normal;line-height:1.25}
+/* Studio · Bed hub: choosing the bed (never wider than its card on a phone) */
+.bedform{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-top:10px}
+.bedform .field{min-width:0}
+.bedform .field input,.bedform .field select{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+.bedform .row{flex-wrap:wrap}
 
 /* ---------- page check (2026-12) ---------- */
 /* read out by a screen reader, not drawn: the page's name where the design has no title */

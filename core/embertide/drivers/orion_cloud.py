@@ -383,4 +383,6 @@ def _orion_says(e: Exception) -> str:
 def _why(e: Exception) -> str:
     if isinstance(e, httpx.HTTPStatusError):
         return f"HTTP {e.response.status_code}{_orion_says(e)}"
+    if isinstance(e, CommandError):
+        return str(e)
     return type(e).__name__
