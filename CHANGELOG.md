@@ -5,6 +5,21 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.49
+
+A small update. Update the server, the phone app and the watch app. Dials: save the shared file from Studio again and
+reinstall the dial to get its two changes.
+
+- **The "more time" button on a flash says what it does.** If you set 10 more minutes for a hot flash, the phone notification,
+  the watch app and its tile now say +10 and add 10. They used to say 5 whatever you had chosen. The dial follows too.
+- **Dials:** the clock page follows each person's 12 or 24-hour setting.
+- **Rhythm editor:** the chart is easy to read on a phone.
+- **API keys:** a very small share of new API keys (about 1 in 4,000) was always refused. They work now, with no need to make a
+  new one.
+- **Home Assistant:** the button "Flash +5 min" is now called "Extend flash" and adds each person's own minutes. Its entity
+  id is the same, so automations keep working. There are two new sensors per side, for those minutes and for the clock setting.
+- Updated libraries on the server and in the apps, including a security fix in the one the phone app is built on.
+
 ## 0.1.48
 
 Easier to set up, and many fixes. Update the server and the phone app. The watch app gets a small update. Dials: save the
