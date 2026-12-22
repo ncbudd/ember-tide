@@ -16,7 +16,8 @@ from pydantic import BaseModel, Field, field_validator
 
 from .engine.autopilot import ALL_SIGNALS, LABELS, THRESHOLD
 from .engine.rhythm import night_date, pick_rhythm, resolve
-from .engine.summary import night_window, summarize
+from .engine.compare import shown_night
+from .engine.summary import night_window
 from .engine.wearables import night_devices
 from . import voice
 from .models import AutopilotPolicy, clamp_phase_temp
@@ -1106,7 +1107,7 @@ async def _review(state, p, d: str | None, question: str | None) -> dict:
     if not win:
         raise HTTPException(404, "no rhythm that night")
     start, end = win
-    s = summarize(c.store, p, dd, c.clock.tz, now) or {}
+    s = shown_night(c.store, p, dd, c.clock.tz, now) or {}
     evs = sorted(
         (x for x in c.store.events(since=start, limit=3000, person=p.id) if x["ts"] <= end and x.get("person") == p.id),
         key=lambda x: x["ts"],

@@ -101,10 +101,11 @@ export default function Explorer() {
   useVisibleInterval(() => setBump(b => b + 1), inProgress ? 30_000 : null, [person?.id, date, inProgress]);
 
   useEffect(() => { if (!wrap.current) return; const ro = new ResizeObserver(() => setW(Math.max(600, wrap.current!.clientWidth))); ro.observe(wrap.current); return () => ro.disconnect(); }, []);
-  useEffect(() => { if (person) api.get<(typeof nights[number] & { in_bed_min?: number })[]>(`/api/people/${person.id}/nights?count=14`).then(n => { setNights(n);
+  useEffect(() => { setData(null); setNights([]); }, [person?.id]);      // never one person's night under the other's name
+  useEffect(() => { let live = true; if (person) api.get<(typeof nights[number] & { in_bed_min?: number })[]>(`/api/people/${person.id}/nights?count=14`).then(n => { if (!live) return; setNights(n);
         const pick = n[0] && (!n[0].in_progress || (n[0].in_bed_min ?? 0) >= 60) ? n[0] : n.find(x => x.has_data && !x.in_progress) ?? n[0];
-        setDate(d => d ?? pick?.date ?? null); }).catch(() => {}); }, [person?.id]);
-  useEffect(() => { if (person && date) api.get<Explore>(`/api/explore?person_id=${person.id}&date=${date}`).then(d => { setDenied(null); setData(d); }).catch(e => { setData(null); setDenied(e instanceof Error ? e.message : "Couldn't load this night."); }); }, [person?.id, date, bump]);
+        setDate(d => d ?? pick?.date ?? null); }).catch(e => { if (live) setDenied((e as Error).message); }); return () => { live = false; }; }, [person?.id]);
+  useEffect(() => { let live = true; if (person && date) api.get<Explore>(`/api/explore?person_id=${person.id}&date=${date}`).then(d => { if (!live) return; setDenied(null); setData(d); }).catch(e => { if (!live) return; setData(null); setDenied(e instanceof Error ? e.message : "Couldn't load this night."); }); return () => { live = false; }; }, [person?.id, date, bump]);
   const [ring, setRing] = useState<Ring | null>(null);         // the ring's own numbers for the night (engine/ring.py)
   const [naps, setNaps] = useState<{ list: Nap[]; night: number | null }>({ list: [], night: null });   // naps that day (engine/sleeps.py)
   useEffect(() => { setRing(null); setNaps({ list: [], night: null }); if (person && date) api.get<{ ring?: Ring | null; naps?: Nap[]; night_asleep_min?: number | null }>(`/api/people/${person.id}/night?date=${date}`)
@@ -276,7 +277,7 @@ export default function Explorer() {
           <p className="mute" style={{ fontSize: 13 }}>Hover anywhere for values and their source · drag to zoom · double-click to reset</p></div>
         <div className="pills">
           {snap.people.map(p => <button key={p.id} className="pill" aria-pressed={p.id === person.id} onClick={() => { setPid(p.id); setDate(null); setZoom(null); }}>{p.name}</button>)}
-          <select value={date ?? ""} onChange={e => { setDate(e.target.value); setZoom(null); }}>{nights.map(n => <option key={n.date} value={n.date}>{n.in_progress ? "Tonight" : n.label}{n.has_data ? "" : " (no data)"}</option>)}</select>
+          <select aria-label="Which night" value={date ?? ""} onChange={e => { setDate(e.target.value); setZoom(null); }}>{nights.map(n => <option key={n.date} value={n.date}>{n.in_progress ? "Tonight" : n.label}{n.has_data ? "" : " (no data)"}</option>)}</select>
           <select value={cmpDate} onChange={e => setCmpDate(e.target.value)} aria-label="Compare with"><option value="">Compare with…</option>{nights.filter(n => n.date !== date && n.has_data).map(n => <option key={n.date} value={n.date}>{n.label}</option>)}</select>
         </div>
       </div>
