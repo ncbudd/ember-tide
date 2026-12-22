@@ -36,7 +36,7 @@ function PageBoundary({ children }: { children: React.ReactNode }) {
 function OwnerOnly() {
   return (
     <div className="box">
-      <span className="mute">Only the owner can open this page.</span>
+      <h1 style={{ fontSize: 22, margin: 0 }}>Only the owner can open this page</h1>
       <div><NavLink to="/studio" className="btn">Back to Overview</NavLink></div>
     </div>
   );
@@ -157,7 +157,7 @@ function Overview() {
       <div><div className="k">Live</div><h1 style={{ fontSize: 34 }}>Tonight</h1></div>
       <div className="grid2">
         <div className="box"><span className="k">Both sides · rhythm (line), pad temperature (faint)</span>
-          <Horizon people={snap.people} now={snap.now} tz={snap.tz} units={u} width={760} height={300} />
+          <Horizon people={snap.people} now={snap.now} tz={snap.tz} units={u} width={window.innerWidth < 640 ? 360 : 760} height={window.innerWidth < 640 ? 190 : 300} />
         </div>
         <div style={{ display: "grid", gap: 16, alignContent: "start" }}>
           {snap.people.map(p => (
@@ -274,12 +274,12 @@ function Simulator() {
           <div className="row"><input type="datetime-local" aria-label="Jump to a date and time" value={jump} onChange={e => setJump(e.target.value)} style={{ flex: 1, minWidth: 0 }} /><button className="btn" onClick={() => jump && post({ jump_to: jump })}>Jump</button></div>
         </div>
         <div className="box"><span className="k">People in bed</span>
-          <div className="row"><span>Follow a realistic night script</span><input type="checkbox" className="toggle" checked={sim.scripted} onChange={e => post({ scripted: e.target.checked })} /></div>
+          <label className="row"><span>Follow a realistic night script</span><input type="checkbox" className="toggle" checked={sim.scripted} onChange={e => post({ scripted: e.target.checked })} /></label>
           {snap.people.map(p => (
-            <div className="row" key={p.id}><span>{p.name.toLowerCase() === p.zone ? `Someone on the ${sideWord(p.zone).toLowerCase()}` : `${p.name} on the ${sideWord(p.zone).toLowerCase()}`}</span>
-              <input type="checkbox" className="toggle" checked={!!sim.presence[p.zone]} onChange={e => post({ presence: { [p.zone]: e.target.checked } })} /></div>))}
-          <div className="row"><span>Cross-side echo (real quirk)</span><input type="checkbox" className="toggle" checked={sim.echo} onChange={e => post({ echo: e.target.checked })} /></div>
-          <div className="row"><span>Half-second false blips (real quirk)</span><input type="checkbox" className="toggle" checked={sim.blips} onChange={e => post({ blips: e.target.checked })} /></div>
+            <label className="row" key={p.id}><span>{p.name.toLowerCase() === p.zone ? `Someone on the ${sideWord(p.zone).toLowerCase()}` : `${p.name} on the ${sideWord(p.zone).toLowerCase()}`}</span>
+              <input type="checkbox" className="toggle" checked={!!sim.presence[p.zone]} onChange={e => post({ presence: { [p.zone]: e.target.checked } })} /></label>))}
+          <label className="row"><span>Cross-side echo (real quirk)</span><input type="checkbox" className="toggle" checked={sim.echo} onChange={e => post({ echo: e.target.checked })} /></label>
+          <label className="row"><span>Half-second false blips (real quirk)</span><input type="checkbox" className="toggle" checked={sim.blips} onChange={e => post({ blips: e.target.checked })} /></label>
           <div className="row"><span>Room temperature</span><span className="num">{temp(sim.room_c, me?.settings.units ?? snap.people[0]?.settings.units ?? "F")}</span></div>
         </div>
       </div>
@@ -296,7 +296,7 @@ function Data() {
       <div className="box">
         <div className="row"><span>Range</span><select value={hours} onChange={e => setHours(parseInt(e.target.value))}>
           <option value={24}>Last 24 hours</option><option value={168}>Last 7 days</option><option value={720}>Last 30 days</option><option value={24 * 365}>Everything (1 year)</option></select></div>
-        <div className="row"><span>Replace names with P1 / P2</span><input type="checkbox" className="toggle" checked={pseudo} onChange={e => setPseudo(e.target.checked)} /></div>
+        <label className="row"><span>Replace names with P1 / P2</span><input type="checkbox" className="toggle" checked={pseudo} onChange={e => setPseudo(e.target.checked)} /></label>
         <p className="mute" style={{ fontSize: 13 }}>One row per side every 15 seconds: setpoint, pad temperature, rhythm target, phase, presence, heart rate, breathing rate and sensor status. Good for spreadsheets or model training.</p>
         {isApp() ? <p style={{ fontSize: 13.5 }}>To download it, open Studio in a browser at {appServer()} and pick Export there.</p> : <div className="pills">
           <a className="btn pri" href={`/api/export?fmt=csv&hours=${hours}&pseudonymize=${pseudo}`}>Download CSV</a>
