@@ -3,11 +3,13 @@
 import json
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from embertide.app import create_app
 from embertide.auth_api import current_setup_code
 from embertide.config import Config
+from embertide.drivers.base import CommandError
 from embertide.notify import Action, Message, Notifier
 from test_scenarios import Night
 
@@ -620,3 +622,28 @@ async def test_start_gate_offer_start_not_on_an_echo_side(tmp_path):
     assert n.c._start_gate(p, e, now) is False
     assert n.c._settle_info[p.id].get("offer_start") is True
 
+
+@pytest.mark.parametrize("err", [CommandError("The bed refused that setting."), RuntimeError("boom")])
+async def test_a_bed_that_refuses_commands_is_reported_and_not_hammered(tmp_path, err):
+    """Readings arrive but every change is refused with an error: nobody was told, and it was retried without a pause."""
+    n = Night(tmp_path, "2026-11-05T21:00")
+    n.c.notifier = Notifier(n.c, None, client=Fake().client())
+    n.present("left", True)
+    await n.until("2026-11-05T22:40")
+    real, n.bed.set_zone = n.bed.set_zone, None
+    tries = []
+
+    async def refuse(zone, **kw):
+        tries.append(zone)
+        raise err
+    n.bed.set_zone = refuse
+    n.e(n.p1).adjust(n.clock.now_ts(), delta_c=-1, until="wake")
+    await n.step(30)                                                         # past the ramp, so it is one steady command
+    assert tries and "left" in n.c.unconfirmed_since
+    assert n.c._unconfirmed["left"][1] >= 3                                   # what the growing pause between tries counts
+    n.clock.advance(21 * 60)
+    out = [m for m in n.c.notifier.observe(n.clock.now_ts(), n.c.snapshot()) if m.kind == "problem"]
+    assert any("isn't taking changes" in m.title for m in out)
+    n.bed.set_zone = real                                                    # obeys again: the mark is gone
+    await n.step(2)
+    assert "left" not in n.c.unconfirmed_since

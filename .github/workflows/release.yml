@@ -172,7 +172,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -eo pipefail
-          tasks="testMinimalDebugUnitTest assembleMinimalRelease :wear:assembleRelease"
+          tasks="testMinimalDebugUnitTest :wear:testDebugUnitTest assembleMinimalRelease :wear:assembleRelease"
           if [ "$HAVE_GOOGLE_SERVICES" = "1" ]; then tasks="testFullDebugUnitTest assembleFullRelease $tasks"; fi
           log="$RUNNER_TEMP/gradle.log"
           # Maven Central sometimes refuses or loses downloads (429 Too Many Requests, 5xx, timeouts, a library briefly
