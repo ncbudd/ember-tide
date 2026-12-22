@@ -69,14 +69,10 @@ inline long long iso_epoch(const std::string &v) {
   return days * 86400 + h * 3600 + mi * 60 + s - off;
 }
 
-// "2026-11-07T03:00:00-05:00" -> "3:00 AM" (the time is already local in Ember & Tide's timestamps)
-inline std::string clock12(const std::string &v) {
-  if (v.size() < 16) return "";
-  int h = atoi(v.substr(11, 2).c_str()), m = atoi(v.substr(14, 2).c_str());
-  const char *ap = h >= 12 ? "PM" : "AM";
-  int h12 = h % 12 == 0 ? 12 : h % 12;
+// The clock page: "23:05" on a 24-hour clock, else "11:05" (no AM/PM, as on a bedside clock).
+inline std::string clock_text(int h, int m, bool h24) {
   char b[16];
-  snprintf(b, sizeof(b), "%d:%02d %s", h12, m, ap);
+  snprintf(b, sizeof(b), h24 ? "%02d:%02d" : "%d:%02d", h24 ? h : (h % 12 == 0 ? 12 : h % 12), m);
   return b;
 }
 
