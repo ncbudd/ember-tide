@@ -119,6 +119,18 @@ class WatchLogicTest {
         assertEquals("7:00 PM", WatchLogic.clock(1_798_761_600.0, "America/New_York"))
     }
 
+    @Test fun clockFollowsThePersonsSetting() {
+        fun set(json: String) = WatchLogic.clock24(org.json.JSONObject(json))
+        assertTrue(set("""{"clock":"24","units":"F"}"""))
+        assertTrue(set("""{"clock":"auto","units":"C"}"""))           // auto follows the units, like the server's texts
+        assertTrue(!set("""{"clock":"12","units":"C"}"""))
+        assertTrue(!set("""{"clock":"auto","units":"F"}"""))
+        assertTrue(!WatchLogic.clock24(null))
+        assertEquals("19:00", WatchLogic.clock(1_798_761_600.0, "America/New_York", true))
+        val s = side().copy(nextAtS = 1_798_761_600.0, clock24 = true)
+        assertEquals("Warm wake at 00:00", WatchLogic.nextLine(s, snap(s).copy(tz = "UTC")))
+    }
+
     @Test fun partnerLineIsJustWhatTheServerSent() {
         val p = side(name = "Alex", state = "skipped", target = null, color = "orange")
         assertEquals("Alex · Off tonight", WatchLogic.partnerLine(p, snap(partner = p)))

@@ -1,7 +1,7 @@
 import { useBedFromFoot } from "../components/BedSidePicker";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { api } from "../api";
+import { api, appServer, isApp } from "../api";
 import Fold from "../components/Fold";
 import Tip from "../components/Tip";
 import { useApp } from "../ctx";
@@ -96,7 +96,7 @@ export default function DialSetup({ people, onClose, onBack, embedded = false }:
   }, [mode, found, plan.map(p => p.name).join()]);
   useEffect(() => {
     if (mode !== "yaml" || pkg) return;
-    Promise.all([fetch("/api/dials/files/embertide-dial-common.yaml").then(r => r.text()), fetch("/api/dials/files/et_dial.h").then(r => r.text())])
+    Promise.all([api.text("/api/dials/files/embertide-dial-common.yaml"), api.text("/api/dials/files/et_dial.h")])
       .then(([yaml, h]) => setPkg({ yaml, h })).catch(() => {});
   }, [mode]);
   if (!info || !mode) return <p className="faint">Looking for dials…</p>;
@@ -234,8 +234,9 @@ export default function DialSetup({ people, onClose, onBack, embedded = false }:
         <div className="row"><b style={{ fontWeight: 500, fontSize: 13.5 }}>{d.name} · {sideWord(d.side ?? "left").toLowerCase()} side</b><button type="button" className="pill" onClick={() => copyText(y, say)}>Copy</button></div>
         <pre className="codeblock">{y}</pre></div>; })}
       <Fold id="devices.dials.pkg" className="fold-sub" title="The two shared files (once per Home Assistant)" summary="same for every dial">
-        <div className="pills"><a className="pill" href="/api/dials/files/embertide-dial-common.yaml" download=".embertide-dial-common.yaml">Download .embertide-dial-common.yaml</a>
-          <a className="pill" href="/api/dials/files/et_dial.h" download="et_dial.h">Download et_dial.h</a>
+        {isApp() && <p className="mute" style={{ fontSize: 13 }}>To download the files, open Studio in a browser at {appServer()}. Copying works here.</p>}
+        <div className="pills">{!isApp() && <><a className="pill" href="/api/dials/files/embertide-dial-common.yaml" download=".embertide-dial-common.yaml">Download .embertide-dial-common.yaml</a>
+          <a className="pill" href="/api/dials/files/et_dial.h" download="et_dial.h">Download et_dial.h</a></>}
           {pkg && <button type="button" className="pill" onClick={() => copyText(pkg.yaml, say)}>Copy the package</button>}
           {pkg && <button type="button" className="pill" onClick={() => copyText(pkg.h, say)}>Copy et_dial.h</button>}</div>
         <small className="faint">No passwords in them: Wi-Fi comes from your ESPHome secrets. The dial shows each person's name and colour from Ember &amp; Tide.</small>

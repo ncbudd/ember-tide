@@ -416,6 +416,14 @@ class Notifier:
             return bool(pv) and bool((n.get("override") or {}).get("manual")) and n.get("target_c") is not None                 and (pv.get("presence") or {}).get("present") is False
         return True
 
+    def _house_only(self, h: dict) -> bool:
+        """A held household message that only a shared household channel can take: nobody who would be told it has a
+        phone or channel of their own."""
+        on = [p for p in self.providers if p.get("enabled", True)]
+        return (h["person"] is None and any(p.get("person") in (None, "", "household") for p in on)
+                and not any(self._wants_held(h, x.id) and (self.devices(x.id) or any(p.get("person") == x.id for p in on))
+                            for x in self.c.household.people))
+
     def _take_held(self, pid: str) -> list[dict]:
         """Held messages for this person (their own, and household ones they haven't had yet) that are still theirs to
         hear and still true; all of them are marked given, so nothing is told twice."""
@@ -423,7 +431,7 @@ class Notifier:
         if not held:
             return []
         people = [p.id for p in self.c.household.people]
-        mine = [h for h in held if h["person"] in (None, pid) and pid not in h["given"]]
+        mine = [h for h in held if h["person"] in (None, pid) and pid not in h["given"] and not self._house_only(h)]
         for h in mine:
             h["given"].append(pid)
         keep = [h for h in held if not (h["person"] is not None and h["person"] in h["given"])
@@ -443,7 +451,8 @@ class Notifier:
         if m.kind in EXEMPT or m.update:
             return None
         recent = self.store.get("notify_recent", []) or []
-        if any(r[0] == m.person and r[1] == m.kind and r[2] == m.title and now - r[3] < DEDUP_S for r in recent):
+        # (a leak is told once per hold already; a second one the same day has the same title and must still go out)
+        if m.kind != "leak" and any(r[0] == m.person and r[1] == m.kind and r[2] == m.title and now - r[3] < DEDUP_S for r in recent):
             return "duplicate"
         pids = [m.person] if m.person else [p.id for p in self.c.household.people]
         if m.kind in OWN_TIMING_KINDS:
@@ -1138,6 +1147,15 @@ class Notifier:
             if items:
                 t, b = voice.say("digest", {"lines": self._held_lines(items)}, day=self._day(now), store=self.store)
                 self.send(Message("digest", t, b, p.id, priority=3, tags=["warning"]))
+        # one shared channel and nobody's own: told there once everyone is up
+        if any(self.quiet(p.id, now) or self._small_hours(p.id, now) for p in self.c.household.people):
+            return
+        held = list(self.store.get("notify_held", []) or [])
+        items = [h for h in held if self._house_only(h)]
+        if items:
+            self.store.put("notify_held", [h for h in held if h not in items])
+            t, b = voice.say("digest", {"lines": self._held_lines(items)}, day=self._day(now), store=self.store)
+            self.send(Message("digest", t, b, None, priority=3, tags=["warning"]))
 
     def _pet_slots(self, q: dict) -> dict:
         from .engine import petq
@@ -1498,6 +1516,8 @@ class Notifier:
             pids = [m.person]
         elif m.kind == "leak":
             pids = [p.id for p in self.c.household.people]
+        elif m.kind == "digest":
+            pids = []          # the household's own "While you slept" is for its shared channel (_release)
         elif m.kind in GAP_KINDS_OWNER or m.kind == "reach":      # the owner's: people who want these and have an owner account (anyone, if none is linked)
             owners = self.owner_persons() if self.owner_persons else set()
             sw = GAP_KINDS_OWNER.get(m.kind, "reach")
