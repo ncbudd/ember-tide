@@ -719,7 +719,8 @@ class Auth:
         if a.lower().startswith("bearer "):
             tok = a[7:].strip()
             if tok.startswith("et_i_"):
-                return self._internal_principal(tok)
+                # one API key in 4096 starts like this by chance: not one of ours in memory, so look it up like any key
+                return self._internal_principal(tok) or self.token_principal(tok)
             if tok.startswith("et_"):
                 return self.token_principal(tok)
             return self.session_principal(tok)          # an app session (same as the cookie, carried by the app)
