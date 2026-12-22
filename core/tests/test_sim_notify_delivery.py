@@ -493,3 +493,42 @@ async def test_a_quiet_update_carries_the_quiet_flag_to_the_app(tmp_path):
     r.phone("p1", "fcm")
     assert await send(r, Message("morning", "Morning, Left", "A steady night.", "p1", [], update=True))
     assert r.sent()[0].raw.get("quiet") is True
+
+
+# ───────────────────────── only a shared channel for the household ─────────────────────────
+def house_only(r):
+    r.nt.save_providers([r._prov("n3", "ntfy", None, {"url": PUSH_SERVER, "topic": "house", "token": None})])
+    r.targets["house"] = None
+
+
+@pytest.mark.parametrize("summary", [False, True])
+async def test_a_problem_held_overnight_reaches_a_household_only_channel(tmp_path, monkeypatch, summary):
+    """One shared ntfy topic and no phones: "Can't reach the bed" at 2 AM was held, then sent to nobody."""
+    if summary:
+        monkeypatch.setattr("embertide.engine.summary.summarize", lambda *a, **k: {"has_data": True, "in_bed_min": 470, "times_up": 0})
+        monkeypatch.setattr("embertide.engine.away.night_verdict", lambda *a, **k: ("home", ""))
+    r = Rig(tmp_path)
+    house_only(r)
+    snap, sch = await hold_one_night(r, [Message("problem", "Can't reach the bed", "b", None)])
+    r.put(snap, "p1", state="done")
+    await r.observe(snap, at=sch["wake"] - 600)
+    assert not [g for g in r.got if "Can't reach the bed" in g.body]             # the other person is still asleep
+    r.put(snap, "p2", state="done")
+    await r.observe(snap, at=sch["end"] + 300)
+    await r.observe(snap, at=sch["end"] + 4000)
+    await r.observe(snap, at=sch["end"] + 5 * H)
+    got = [g for g in r.got if "Can't reach the bed" in g.body]
+    assert len(got) == 1 and got[0].person is None
+    assert not r.c.store.get("notify_held")
+
+
+async def test_the_shared_channel_stays_quiet_when_someones_own_phone_gets_the_note(tmp_path):
+    r = Rig(tmp_path)
+    house_only(r)
+    r.phone("p1", "fcm")
+    snap, sch = await hold_one_night(r, [Message("problem", "Can't reach the bed", "b", None)])
+    for pid in ("p1", "p2"):
+        r.put(snap, pid, state="done")
+    await r.observe(snap, at=sch["wake"] + 1800)
+    assert [g.person for g in r.sent("digest")] == ["p1"]
+    assert not [g for g in r.got if g.person is None]

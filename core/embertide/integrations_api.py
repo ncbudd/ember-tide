@@ -41,6 +41,9 @@ def build_integrations_router(state) -> APIRouter:
         import re as _re
         if host and not _re.fullmatch(r"[A-Za-z0-9._-]{1,200}", host):
             raise HTTPException(422, "That doesn't look like a host name or address (e.g. 192.168.1.20 or homeassistant.local).")
+        prefix = b.prefix.strip().strip("/")
+        if not _re.fullmatch(r"[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*", prefix):
+            raise HTTPException(422, "The discovery prefix can use letters, numbers, - and _ (Home Assistant's own is homeassistant).")
         pw = b.password
         if b.keep_password and not pw and host and state.ha.url:
             saved = urlparse(state.ha.url)
@@ -51,8 +54,8 @@ def build_integrations_router(state) -> APIRouter:
         from urllib.parse import quote
         cred = f"{quote(b.username, safe='')}:{quote(pw, safe='')}@" if b.username else ""
         url = f"mqtt://{cred}{host}:{b.port}" if host else None
-        state.controller.store.put("ha_bridge", {"url": url, "prefix": b.prefix.strip()})
-        await state.ha.restart(url, b.prefix.strip())
+        state.controller.store.put("ha_bridge", {"url": url, "prefix": prefix})
+        await state.ha.restart(url, prefix)
         return masked()
 
     @r.get("/ha/entities")

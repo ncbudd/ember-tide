@@ -74,6 +74,8 @@ class HaBridge:
         self._client = None
         self._last: dict[str, str] = {}
         self._announced: set[str] = set()
+        self._told: list | None = None           # the discovery Home Assistant last got (None: nothing announced)
+        self._stopping = False
         self._pub_lock = asyncio.Lock()
         self.handled = 0
         self.ignored_retained = 0
@@ -105,7 +107,6 @@ class HaBridge:
         return math.ceil(lo * 2 - 1e-6) / 2, math.floor(hi * 2 + 1e-6) / 2
 
     def discovery(self) -> list[tuple[str, dict]]:
-        self._range_announced = bed_range()
         out: list[tuple[str, dict]] = []
         avail = {"availability_topic": f"{BASE}/status"}
         bed = {"identifiers": ["embertide_bed"], "name": "Ember & Tide · Bed", "manufacturer": "Ember & Tide", "sw_version": __version__}
@@ -407,8 +408,13 @@ class HaBridge:
                     if e.tick(now, self.c.fuse(p.zone), self.c.home.get(p.id)) is None:
                         # nothing scheduled right now: turning it on means "on, at the last temperature"
                         z = (self.c.driver.latest().zones.get(p.zone) if self.c.driver.latest() else None)
-                        e.adjust(now, temp_c=(z.setpoint_c if z and z.setpoint_c else f_to_c(70)), until="next_phase", source="ha")
-                        done = "side on by hand"
+                        if e.s.state in ("missed", "away"):
+                            # tonight's rhythm is waiting for someone it gave up on: start it, as Start now does in the app
+                            e.tonight(now, "start_now", source="ha")
+                            done = "night started"
+                        else:
+                            e.adjust(now, temp_c=(z.setpoint_c if z and z.setpoint_c else f_to_c(70)), until="next_phase", source="ha")
+                            done = "side on by hand"
                 else:
                     return None
             elif what == "target":
@@ -480,10 +486,12 @@ class HaBridge:
     async def start(self) -> None:
         if getattr(self.c, "demo", False):
             return
+        self._stopping = False
         if self.url:
             self._task = asyncio.create_task(self._run())
 
     async def stop(self) -> None:
+        self._stopping = True
         if self._client:
             try:
                 await self._client.publish(f"{BASE}/status", b"offline", retain=True)
@@ -518,9 +526,9 @@ class HaBridge:
             client = self._client
             if not client:
                 return
-            if getattr(self, "_range_announced", None) not in (None, bed_range()):
+            if self._told is not None and self.discovery() != self._told:
                 try:
-                    await self.announce()            # the bed reported a different range (a new bed, or HA learnt it): new limits
+                    await self.announce()            # units, a phase, a name or the bed's range changed: HA must know first
                 except Exception as e:  # noqa: BLE001
                     log.warning("home assistant mqtt announce failed: %s", e)
                     return
@@ -542,7 +550,7 @@ class HaBridge:
             await self._client.publish(topic, json.dumps(cfg).encode(), retain=True)
         for gone in self._announced - keep:                # e.g. a phase was removed: take its entity away in HA
             await self._client.publish(gone, b"", retain=True)
-        self._announced = keep
+        self._announced, self._told = keep, msgs
 
     async def unannounce(self) -> int:
         """Remove every Ember & Tide entity from Home Assistant (empty retained configs)."""
@@ -551,8 +559,28 @@ class HaBridge:
         topics = {t for t, _ in self.discovery()} | self._announced
         for t in topics:
             await self._client.publish(t, b"", retain=True)
-        self._announced = set()
+        self._announced, self._told = set(), None
         return len(topics)
+
+    async def on_message(self, topic: str, payload: str, retained: bool = False) -> None:
+        if topic == f"{self.prefix}/status":
+            if payload == "online":
+                await self.announce()
+                self._last.clear()
+            return
+        if topic == f"{BASE}/status":
+            # when a connection drops without a goodbye, the broker keeps the old session until it times out and only then
+            # sends its "offline", after this connection said "online": every entity would stay unavailable
+            if payload == "offline" and not self._stopping and self._client:
+                await self._client.publish(topic, b"online", retain=True)
+            return
+        if retained:
+            # a retained command is the broker replaying an old button press after a reconnect:
+            # never apply it again (HA itself never retains commands)
+            self.ignored_retained += 1
+            return
+        r = await self.handle(topic, payload)
+        log.info("home assistant: %s → %s", topic, r)
 
     async def _run(self) -> None:
         assert not getattr(self.c, "demo", False), "HA MQTT bridge is disabled in demo mode"
@@ -572,6 +600,7 @@ class HaBridge:
                     self._last.clear()
                     await client.subscribe(f"{BASE}/+/set/#")
                     await client.subscribe(f"{self.prefix}/status")          # HA restarted: announce again
+                    await client.subscribe(f"{BASE}/status")                 # our own, see on_message
 
                     def on_snap(s: dict) -> None:
                         asyncio.get_running_loop().create_task(self.publish_state(s))
@@ -581,18 +610,7 @@ class HaBridge:
                             await self.publish_state(self.c.last_snapshot)
                         async for msg in client.messages:
                             topic, payload = str(msg.topic), bytes(msg.payload).decode(errors="replace")
-                            if topic == f"{self.prefix}/status":
-                                if payload == "online":
-                                    await self.announce()
-                                    self._last.clear()
-                                continue
-                            if getattr(msg, "retain", False):
-                                # a retained command is the broker replaying an old button press after a reconnect:
-                                # never apply it again (HA itself never retains commands)
-                                self.ignored_retained += 1
-                                continue
-                            r = await self.handle(topic, payload)
-                            log.info("home assistant: %s → %s", topic, r)
+                            await self.on_message(topic, payload, bool(getattr(msg, "retain", False)))
                     finally:
                         if on_snap in self.c.listeners:
                             self.c.listeners.remove(on_snap)
