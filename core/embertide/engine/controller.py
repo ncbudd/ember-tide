@@ -933,8 +933,10 @@ class Controller:
             e.s.flash = None
             e.s.override = None
             e.s.target_c = None
-        for g in self.household.guest.values():
-            g.on = False
+        if any(g.on for g in self.household.guest.values()):
+            for g in self.household.guest.values():
+                g.on = False
+            self.reload_household(self.household)        # saved too, so a restart doesn't bring the guest side back on
         self._persist()
         return True
 
@@ -1445,6 +1447,12 @@ class Controller:
         pending_desired.pop(p.zone, None)
         self._last_cmd[p.zone] = t
 
+        def not_taken() -> None:
+            prev_key, prev_n = fails.get(p.zone, (None, 0))
+            fails[p.zone] = (key, prev_n + 1 if prev_key == key else 1)
+            # since when this side's commands have gone unconfirmed (notify.py says so after a while)
+            self.__dict__.setdefault("unconfirmed_since", {}).setdefault(p.zone, self.clock.now_ts())
+
         async def send() -> None:
             try:
                 ok = await self.driver.set_zone(p.zone, on=want_on, temp_c=target)
@@ -1452,14 +1460,13 @@ class Controller:
                     fails.pop(p.zone, None)
                     self.__dict__.setdefault("unconfirmed_since", {}).pop(p.zone, None)
                 else:
-                    prev_key, prev_n = fails.get(p.zone, (None, 0))
-                    fails[p.zone] = (key, prev_n + 1 if prev_key == key else 1)
-                    # since when this side's commands have gone unconfirmed (notify.py says so after a while)
-                    self.__dict__.setdefault("unconfirmed_since", {}).setdefault(p.zone, self.clock.now_ts())
+                    not_taken()
                     log.warning("%s: bed did not confirm %s", p.zone, target)
-            except CommandError as ex:
+            except CommandError as ex:                    # refused: the same as not confirmed, so it backs off and is told
+                not_taken()
                 log.warning("%s: %s", p.zone, ex)
             except Exception:  # noqa: BLE001
+                not_taken()
                 log.exception("set_zone failed")
             finally:
                 cur = asyncio.current_task()

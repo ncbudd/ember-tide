@@ -80,7 +80,8 @@ jobs:
       contents: read
     with:
       working-directory: web/android
-      gradle-tasks: testMinimalDebugUnitTest assembleMinimalDebug
+      # the watch app has no push flavors, so its tasks are named on their own (a flavored name silently skips it)
+      gradle-tasks: testMinimalDebugUnitTest assembleMinimalDebug :wear:testDebugUnitTest :wear:assembleDebug
       node-version: "22"
       node-lockfile: web/package-lock.json
       prepare-command: |
