@@ -44,7 +44,7 @@ export default function RhythmScreen() {
   const [reload, setReload] = useState(0);
   const [sel, setSel] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const timer = useRef<number>();
+  const timers = useRef<Record<string, number>>({});      // one per rhythm: editing another one mustn't drop this one's save
   useEffect(() => {
     if (!me) return;
     let live = true;
@@ -82,8 +82,8 @@ export default function RhythmScreen() {
   // edits apply locally at once and save after a short pause, so rapid taps don't spam the server
   const save = (next: Rhythm) => {
     setRhythms(rs => rs!.map(x => (x.id === next.id ? next : x)));
-    clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
+    clearTimeout(timers.current[next.id]);
+    timers.current[next.id] = window.setTimeout(() => {
       api.put(`/api/people/${me.id}/rhythms/${next.id}`, next).then(() => say("Saved")).catch(e => say(`Couldn't save: ${e.message}`));
     }, 700);
   };

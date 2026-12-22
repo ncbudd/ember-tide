@@ -223,8 +223,9 @@ def band_check(w: Window, sig: dict) -> dict | None:
     return {"out": out, "checked": checked}
 
 
-def evaluate(w: Window, policy, last_target: float | None, history: list[dict]) -> Decision:
-    """Decide for one person at one moment. `history` = tonight's earlier autopilot records (for the limits)."""
+def evaluate(w: Window, policy, last_target: float | None, history: list[dict], settled: float | None = None) -> Decision:
+    """Decide for one person at one moment. `history` = tonight's earlier autopilot records (for the limits); `settled` =
+    where this phase is heading while it still ramps there (the change stays on top of it)."""
     sens = getattr(policy, "sensitivity", "medium")
     thr = THRESHOLD.get(sens, 1.0)
     use = set(getattr(policy, "signals", None) or ALL_SIGNALS)
@@ -339,7 +340,8 @@ def evaluate(w: Window, policy, last_target: float | None, history: list[dict]) 
         b.append(f"would go past the ±{policy.max_delta_c:.1f} °C limit for tonight")
     if last_target is not None:
         new = last_target + d.delta_c
-        if new < policy.floor_c - 0.01 or new > policy.ceiling_c + 0.01:
+        ends = [new] if settled is None else [new, settled + d.delta_c]
+        if min(ends) < policy.floor_c - 0.01 or max(ends) > policy.ceiling_c + 0.01:
             b.append("would go outside your never-below / never-above limits")
         d.target_after = round(new, 2)
     if b:
@@ -691,7 +693,10 @@ class Autopilot:
         if e.s.state not in ("rhythm", "out_of_bed_hold") or not e.s.in_bed:
             return
         w = self.window(p, now, since=e.s.in_bed - 600)
-        d = evaluate(w, pol, e.s.target_c, self.tonight(p.id, now))
+        o = e.s.override
+        ph = next((x for x in e.night.phases if x.id == e.s.phase_id), None) if e.night else None
+        settled = None if ph is None else (o.temp_c if o and o.temp_c is not None else ph.temp_c + ((o.delta_c or 0) if o else 0))
+        d = evaluate(w, pol, e.s.target_c, self.tonight(p.id, now), settled)
         d.person = p.id
         if getattr(self.c, "active_since", None) is not None and not any(r.signal == "feedback" for r in d.reasons):
             return                                    # awake and moving, not sleeping yet: only a tap counts
@@ -715,7 +720,9 @@ class Autopilot:
         data.pop("person")
         self.c.store.event(now, "autopilot", p.id, "autopilot", **data)
         if d.status == "applied":
-            e.adjust(now, delta_c=d.delta_c, until="next_phase", source="autopilot")
+            # on top of a change the person made for the rest of the night (or for a time), never in place of it
+            left = max(1, round((o.end_ts - now) / 60)) if o and o.end_ts else None
+            e.adjust(now, delta_c=d.delta_c, until=o.until if o and not o.manual else "next_phase", source="autopilot", minutes=left)
 
     def replay(self, p, start: float, end: float, policy, step_s: float = 60, wake: float | None = None) -> list[dict]:
         """What it would have done over a past stretch, with these settings. Reads only; writes nothing."""

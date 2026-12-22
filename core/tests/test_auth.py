@@ -380,3 +380,38 @@ def test_partner_doesnt_see_everyones_notifications_pet_questions_or_dials(tmp_p
         assert set(r["ranges"]) <= {"p2"} and all(q["person"] == "p2" for q in r["questions"])
         assert c.get("/api/notify/log").status_code == 200
         assert set(c.get("/api/pet-questions").json()["ranges"]) == {"p1", "p2"}
+
+
+@pytest.mark.parametrize("how", ["removed", "signed out"])
+def test_an_open_live_feed_ends_with_the_account(tmp_path, monkeypatch, how):
+    """The feed read who was watching once, at the start: a removed account kept seeing the bedroom."""
+    monkeypatch.setattr("embertide.api.LIVE_RECHECK_S", 0)
+    with make(tmp_path) as c:
+        setup_owner(c)
+        g = TestClient(c.app)
+        assert g.post("/api/auth/accept", json={"code": invite_partner(c), "username": "sam", "password": PW}).status_code == 200
+        uid = next(u["id"] for u in c.get("/api/auth/users").json() if u["person"] == "p2")
+        with g.websocket_connect("/api/live") as ws:
+            ws.receive_json()
+            if how == "removed":
+                assert c.delete(f"/api/auth/users/{uid}", headers=H).status_code == 200
+            else:
+                assert g.post("/api/auth/logout", headers=H).status_code == 200
+            with pytest.raises(WebSocketDisconnect) as gone:
+                for _ in range(20):
+                    ws.receive_json()
+            assert gone.value.code == 4401
+
+
+def test_a_role_change_reaches_an_open_live_feed(tmp_path, monkeypatch):
+    monkeypatch.setattr("embertide.api.LIVE_RECHECK_S", 0)
+    with make(tmp_path) as c:
+        setup_owner(c)
+        g = TestClient(c.app)
+        assert g.post("/api/auth/accept", json={"code": invite_partner(c), "username": "sam", "password": PW}).status_code == 200
+        a = c.app.state.et_state.auth
+        uid = next(u["id"] for u in c.get("/api/auth/users").json() if u["person"] == "p2")
+        who = a.principal({"cookie": "; ".join(f"{k}={v}" for k, v in g.cookies.items())})
+        assert who.role == "sleeper"
+        a.update_user(uid, role="viewer")
+        assert a.recheck(who).role == "viewer"

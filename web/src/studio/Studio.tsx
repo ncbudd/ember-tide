@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import GuestPage, { GuestBanner } from "./Guest";
 import { Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
-import { api, useVisibleInterval } from "../api";
+import { api, appServer, isApp, useVisibleInterval } from "../api";
 import ErrorBoundary from "../components/ErrorBoundary";
 import LeakBanner from "../components/LeakBanner";
 import ShowMore from "../components/ShowMore";
@@ -298,10 +298,10 @@ function Data() {
           <option value={24}>Last 24 hours</option><option value={168}>Last 7 days</option><option value={720}>Last 30 days</option><option value={24 * 365}>Everything (1 year)</option></select></div>
         <div className="row"><span>Replace names with P1 / P2</span><input type="checkbox" className="toggle" checked={pseudo} onChange={e => setPseudo(e.target.checked)} /></div>
         <p className="mute" style={{ fontSize: 13 }}>One row per side every 15 seconds: setpoint, pad temperature, rhythm target, phase, presence, heart rate, breathing rate and sensor status. Good for spreadsheets or model training.</p>
-        <div className="pills">
+        {isApp() ? <p style={{ fontSize: 13.5 }}>To download it, open Studio in a browser at {appServer()} and pick Export there.</p> : <div className="pills">
           <a className="btn pri" href={`/api/export?fmt=csv&hours=${hours}&pseudonymize=${pseudo}`}>Download CSV</a>
           <a className="btn" href={`/api/export?fmt=jsonl&hours=${hours}&pseudonymize=${pseudo}`}>Download JSON Lines</a>
-        </div>
+        </div>}
         <p className="mute" style={{ fontSize: 12 }}>Also available to scripts: <code>GET /api/export?fmt=csv&amp;hours=168</code></p>
       </div>
     </>
@@ -312,7 +312,7 @@ function Data() {
 
 function LiveSignals() {
   const { snap, me } = useApp();
-  const [src, setSrc] = useState<{ id: string; name: string; role: string; role_label: string; zone: string | null; unit: string; value: number | null; age_s: number | null; error: string | null; online: boolean; device: string | null; driver: string }[]>([]);
+  const [src, setSrc] = useState<{ id: string; name: string; role: string; role_label: string; zone: string | null; unit: string; value: number | null; age_s: number | null; error: string | null; online: boolean; device: string | null; driver: string; tuning_resolved?: Record<string, unknown> }[]>([]);
   const [ins, setIns] = useState<{ title: string; detail: string; severity: string; person: string }[]>([]);
   const loadSources = () => api.get<{ sources: typeof src }>("/api/sources").then(d => setSrc(d.sources)).catch(() => {});
   useEffect(() => { void loadSources(); }, []);
@@ -321,8 +321,9 @@ function LiveSignals() {
   if (!snap) return null;
   const u = me?.settings.units ?? snap.people[0]?.settings.units ?? "F";
   const wu = weightUnit(me?.settings ?? snap.people[0]?.settings);
-  const fmt =(s: typeof src[number]) => s.value == null ? "—" : s.unit === "°C" ? `${(u === "F" ? cToF(s.value) : s.value).toFixed(1)}°` : s.role === "light" ? (s.value >= 0.5 ? "on" : "off") : s.role === "leak" ? (s.value >= 0.5 ? "wet" : "dry") : s.role === "presence" ? (s.value >= 0.5 ? "someone there" : "empty")
-    : s.role === "home" ? (s.value >= 0.5 ? "home" : "away") : s.role === "location" ? (s.value < 0.3 ? "home" : `${s.value.toFixed(1)} km`)
+  const yes = (s: typeof src[number]) => ((s.value ?? 0) >= 0.5) !== !!s.tuning_resolved?.invert;      // "Reading is reversed" (Devices)
+  const fmt = (s: typeof src[number]) => s.value == null ? "—" : s.unit === "°C" ? `${(u === "F" ? cToF(s.value) : s.value).toFixed(1)}°` : s.role === "light" ? (yes(s) ? "on" : "off") : s.role === "leak" ? (yes(s) ? "wet" : "dry") : s.role === "presence" ? (yes(s) ? "someone there" : "empty")
+    : s.role === "home" ? (yes(s) ? "home" : "away") : s.role === "location" ? (s.value < 0.3 ? "home" : `${s.value.toFixed(1)} km`)
     : s.role === "calendar" ? (s.value > 0 ? `until ${clock(s.value, snap.tz)}` : "free") : s.role === "weight" ? weight(s.value, wu) : `${Math.round(s.value * 10) / 10} ${s.unit}`;
   const ctx = snap.people.map(p => ({ p, c: p.night.context })).filter(x => x.c && (x.c.home != null || x.c.event_end || x.c.heading_home));
   const lights = snap.people.map(p => p.night.context?.lights_on).find(v => v != null);

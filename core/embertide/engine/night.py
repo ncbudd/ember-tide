@@ -611,8 +611,9 @@ class NightEngine:
             # when the night really ended (the alarm can move it before the schedule's end): the summary counts
             # getting up only until here
             self._ev(now, "night_done", end=min(n.end, now), **({"by_hand": True} if self.s.ended else {}))
+        just_done = state == "done" and self.s.state != "done"      # a flash started after that is wanted: back in bed for a while
         self.s.state, self.s.phase_id, self.s.base_c = state, phase, base
-        if state in ("out_of_bed", "done", "away"):
+        if state in ("out_of_bed", "away") or just_done:
             self._end_flash(now, "away" if state == "away" else "system")
         target = base
 
