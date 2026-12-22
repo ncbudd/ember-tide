@@ -21,7 +21,7 @@ data class Side(
     val manual: Boolean, val manualUntilS: Double?, val flash: FlashInfo?, val nextName: String?, val nextAtS: Double?,
     val nextWhenSettled: Boolean, val firstPhaseC: Double?, val awayKnown: Boolean, val deltaC: Double?,
     val bedtimeS: Double? = null, val firstPhaseName: String? = null, val firstPhaseStartS: Double? = null,
-    val inBed: Boolean? = null, val simpleRed: Boolean = false,
+    val inBed: Boolean? = null, val simpleRed: Boolean = false, val clock24: Boolean = false,
 )
 
 data class Snap(val nowS: Double, val tz: String, val minC: Double, val maxC: Double, val me: Side, val partner: Side?)
@@ -72,6 +72,7 @@ object WatchLogic {
             bedtimeS = sched?.dbl("bedtime"), firstPhaseName = first?.str("name"), firstPhaseStartS = first?.dbl("start"),
             inBed = p.optJSONObject("presence")?.let { if (it.isNull("present") || !it.has("present")) null else it.optBoolean("present") },
             simpleRed = p.optJSONObject("settings")?.optBoolean("simple_red") == true,
+            clock24 = clock24(p.optJSONObject("settings")),
         )
     }
 
@@ -90,9 +91,16 @@ object WatchLogic {
     // ---------- words ----------
     fun degrees(c: Double, f: Boolean): String = if (f) "${(c * 9 / 5 + 32).roundToInt()}°" else String.format(Locale.US, "%.1f°", c)
 
-    fun clock(tsS: Double, tz: String): String {
+    /** The person's clock setting, or (auto) 24 h with °C and 12 h with °F: the same rule as the server's units.clock_style. */
+    fun clock24(settings: JSONObject?): Boolean = when (settings?.optString("clock")) {
+        "24" -> true
+        "12" -> false
+        else -> settings?.optString("units", "F") == "C"
+    }
+
+    fun clock(tsS: Double, tz: String, h24: Boolean = false): String {
         val zone = runCatching { ZoneId.of(tz) }.getOrDefault(ZoneId.of("UTC"))
-        return DateTimeFormatter.ofPattern("h:mm a", Locale.US).format(Instant.ofEpochSecond(tsS.toLong()).atZone(zone))
+        return DateTimeFormatter.ofPattern(if (h24) "HH:mm" else "h:mm a", Locale.US).format(Instant.ofEpochSecond(tsS.toLong()).atZone(zone))
     }
 
     /** Whole minutes left on a flash, rounded up, on the server's clock (`sinceFetchMs` is time passed on the watch). */
@@ -140,7 +148,7 @@ object WatchLogic {
     /** `stateLine` with the clock for a timed by-hand session ("On until 7:30 AM"). */
     fun stateLine(s: Side, snap: Snap, sinceFetchMs: Long = 0): String {
         if (s.targetC != null && s.manual && s.manualUntilS != null && !flashing(s, snap.nowS, sinceFetchMs))
-            return "On until ${clock(s.manualUntilS, snap.tz)}"
+            return "On until ${clock(s.manualUntilS, snap.tz, s.clock24)}"
         return stateLine(s, snap.nowS, sinceFetchMs)
     }
 
@@ -149,7 +157,7 @@ object WatchLogic {
         if (s.state == "skipped" || s.state == "done" || s.state == "paused") return null
         val name = s.nextName ?: return null
         val at = s.nextAtS ?: return null
-        return if (s.nextWhenSettled) "$name when you settle" else "$name at ${clock(at, snap.tz)}"
+        return if (s.nextWhenSettled) "$name when you settle" else "$name at ${clock(at, snap.tz, s.clock24)}"
     }
 
     /**
@@ -163,10 +171,10 @@ object WatchLogic {
         val bed = s.bedtimeS
         val start = s.firstPhaseStartS
         if (bed != null && snap.nowS < bed) {
-            val inBed = "In bed ${clock(bed, snap.tz)}"
+            val inBed = "In bed ${clock(bed, snap.tz, s.clock24)}"
             if (start != null && snap.nowS < start && start < bed) {
                 val name = s.firstPhaseName?.takeIf { it.isNotBlank() } ?: "Wind-down"
-                return "$name ${clock(start, snap.tz)} · $inBed"
+                return "$name ${clock(start, snap.tz, s.clock24)} · $inBed"
             }
             if (s.targetC == null) return inBed
         }
