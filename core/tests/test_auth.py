@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from embertide import auth as authlib
 from embertide import auth_api
 from embertide.app import create_app
 from embertide.config import Config
@@ -151,6 +152,21 @@ def test_viewer_can_only_look(tmp_path):
         v.post("/api/auth/accept", json={"code": code, "username": "guest", "password": PW})
         assert v.get("/api/snapshot").status_code == 200
         assert v.post("/api/people/p1/flash", json={"kind": "hot"}, headers=H).status_code == 403
+
+
+@pytest.mark.parametrize("start", ["i_", "d_", "m_"])
+def test_an_api_token_works_whatever_its_random_part_starts_with(tmp_path, monkeypatch, start):
+    """et_i_, et_d_ and et_m_ are the starts of the server's own, a device's and an AI app's keys. An API key can begin
+    the same way by chance."""
+    with make(tmp_path) as owner:
+        setup_owner(owner)
+        real = authlib.secrets.token_urlsafe
+        monkeypatch.setattr(authlib.secrets, "token_urlsafe", lambda n=32: start + real(n)[2:])
+        tok = owner.post("/api/auth/tokens", json={"name": "Home Assistant", "role": "owner"}, headers=H).json()["token"]
+        assert tok.startswith("et_" + start)
+        bare = TestClient(owner.app)
+        assert bare.get("/api/snapshot", headers={"Authorization": f"Bearer {tok}"}).status_code == 200
+        assert bare.get("/api/snapshot", headers={"Authorization": f"Bearer {tok}x"}).status_code == 401
 
 
 def test_api_token_for_home_assistant(tmp_path):
