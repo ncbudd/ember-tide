@@ -1235,14 +1235,14 @@ class Notifier:
         waiting for tonight it says how many, and its buttons open them (See suggestions) or put them away (Not now);
         otherwise its buttons are the check-in (Too cold / Just right / Too warm), every morning."""
         from datetime import date
-        from .engine.summary import summarize
+        from .engine.compare import shown_night
         from .engine.away import is_away
         if is_away(self.store, person.id, now):
             return None                                   # away: whatever was on their side wasn't their night
         from .engine.away import night_verdict
         if night_verdict(self.c, person, date.fromisoformat(night))[0] == "away":
             return None                                   # clearly not in bed: the away check asks instead
-        s = summarize(self.store, person, date.fromisoformat(night), self.c.clock.tz, now)
+        s = shown_night(self.store, person, date.fromisoformat(night), self.c.clock.tz, now)
         if not s or not s.get("has_data") or not s.get("in_bed_min") or s.get("slept_away"):
             return None                                   # no night in bed: nothing to sum up
         t, body = self._say("morning", {"name": person.name, "summary": summary_line(s)}, person, now)
