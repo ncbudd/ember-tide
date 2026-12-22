@@ -21,7 +21,7 @@ export default function PetQuestions({ person, tz, start, end }: { person: strin
     <div className="box"><span className="k">Pets: questions and what's learned</span>
       <PetQuestion key={`${person}:${start ?? ""}`} person={person} start={start} end={end} onAnswered={load} notifications={false} />
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-        {d.pets.map(p => <span key={p.pet} className="pill">{p.name}: {p.learned ? `learned from ${p.minutes} min · about ${p.hr} bpm, ${p.br} breaths` : "not learned yet"}</span>)}
+        {d.pets.map(p => <span key={p.pet} className="pill still">{p.name}: {p.learned ? `learned from ${p.minutes} min · about ${p.hr} bpm, ${p.br} breaths` : "not learned yet"}</span>)}
       </div>
       {mine.length > 0 && <ul style={{ margin: "8px 0 0", paddingLeft: 18, fontSize: 13 }}>
         {mine.map(q => <li key={q.id}>{clock(q.start, tz)} · {q.title.replace(/^Was /, "").replace(/\?$/, "")} · {q.status === "answered" ? ANSWER[q.answer ?? ""] ?? q.answer : q.status === "open" ? "waiting for an answer" : q.status}

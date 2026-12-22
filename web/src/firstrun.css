@@ -352,7 +352,7 @@ html:not(.et-hidden) .wl-pcard[aria-checked=true] .pa *{animation-play-state:run
 .wl-card.wl-ap,.app.compact .wl-card.wl-ap{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;row-gap:4px;min-height:0;padding:14px 16px}
 .wl-card.wl-ap .mute,.app.compact .wl-card.wl-ap .mute{grid-column:1 / -1;font-size:14px;line-height:1.45}
 .wl-ap-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
-.wl-tag{font-size:12px;font-weight:600;line-height:1;padding:5px 9px;border-radius:99px;color:var(--acc);background:color-mix(in srgb,var(--acc) 14%,transparent);
+.wl-tag{font-size:12px;font-weight:600;line-height:1;padding:5px 9px;border-radius:99px;color:var(--text);background:color-mix(in srgb,var(--acc) 14%,transparent);
   border:1px solid color-mix(in srgb,var(--acc) 35%,transparent)}
 .wl-radio{margin-left:auto;width:22px;height:22px;border-radius:50%;border:2px solid var(--line2);flex:none;display:grid;place-items:center;transition:border-color .3s ease}
 .wl-radio::after{content:"";width:10px;height:10px;border-radius:50%;background:var(--acc);transform:scale(0);transition:transform .3s var(--ease-out)}

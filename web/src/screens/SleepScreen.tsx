@@ -260,7 +260,7 @@ export default function SleepScreen() {
         return <SleepReview pid={me.id} date={d} label={label} units={u} say={say} onDate={setDate}
           older={idx >= 0 && idx < list.length - 1 ? list[idx + 1].date : null} newer={idx > 0 ? list[idx - 1].date : null} />;
       })()}
-      {tab === "history" && <SleepHistory pid={me.id} onOpen={d => { setDate(d); setTab("review"); }} />}
+      {tab === "history" && <><h1 className="only-read">Sleep history</h1><SleepHistory pid={me.id} onOpen={d => { setDate(d); setTab("review"); }} /></>}
       {tab === "night" && <>
       {(() => {
         const list = nights ?? [];

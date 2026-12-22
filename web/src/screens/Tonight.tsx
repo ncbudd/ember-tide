@@ -2,6 +2,7 @@ import { useNavigate } from "react-router-dom";
 import Icon from "../components/Icon";
 import { settingHref } from "../settings/registry";
 import TodayCard from "../components/TodayCard";
+import { PracticeBedNote } from "../components/PracticeBedNote";
 import { GuestCard, GuestStart } from "../components/GuestCard";
 import { LayoutSwitch, SplitOffCard, wholeBed } from "../components/BedLayout";
 import LeakBanner from "../components/LeakBanner";
@@ -233,7 +234,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
     : n.state === "paused" && n.pause_until ? `Paused until ${clock(n.pause_until, snap.tz)}`
     : n.state === "away" && n.away ? (others ? `${target.name} is away` : "You're away")
     : STATE_TEXT[n.state] ?? n.state;
-  const heroNext = flashOn ? (n.state === "rhythm" && n.phase_name ? `Then back to ${n.phase_name}` : n.base_c != null ? `Then back to ${tempNum(n.base_c, u)}°` : "Then off")
+  const heroNext = flashOn ? (n.state === "rhythm" && n.phase_name ? `Then back to ${n.phase_name}` : (n.base_c ?? n.override?.temp_c) != null ? `Then back to ${tempNum((n.base_c ?? n.override?.temp_c)!, u)}°` : "Then off")
     : n.flash ? "Easing back after the flash"
     : manualOn ? (n.override?.end_ts ? `Until ${clock(n.override.end_ts, snap.tz)}, then off` : "Until your night starts")
     : n.override && !n.override.manual && n.override.delta_c != null ? `${deltaText(n.override.delta_c, u)} from your rhythm · ${n.override.until === "night" ? "rest of the night" : "until the next phase"}`
@@ -274,6 +275,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
   if (v !== "both" && n.state === "split_off") return (
     // split with this side off: watched and recorded, not heated or cooled; one button turns it on
     <div className="screen fill tn">
+      <h1 className="only-read">Tonight</h1>
       <div className="tn-main">
         <div className="top">
           <span className="num"><span className="dot" style={{ background: !connected ? "var(--faint)" : snap.system.online ? "var(--good)" : "var(--bad)" }} />{clock(snap.now, snap.tz)}</span>
@@ -287,6 +289,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
   if (v !== "both" && n.guest) return (
     // a side lent to a guest: just the guest's on/off and temperature, no chart, plan or story
     <div className="screen fill tn">
+      <h1 className="only-read">Tonight</h1>
       <div className="tn-main">
         <div className="top">
           <span className="num"><span className="dot" style={{ background: !connected ? "var(--faint)" : snap.system.online ? "var(--good)" : "var(--bad)" }} />{clock(snap.now, snap.tz)}</span>
@@ -300,6 +303,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
 
   return (
     <div className="screen fill tn">
+      <h1 className="only-read">Tonight</h1>
       <div className="tn-main">
       <div className="tn-upper" ref={upperRef}>
       <div className="top">
@@ -383,6 +387,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
             </div>
           ) : showTurnOn ? (
             <div className="turnon-slot">
+              {target.id === me.id && <PracticeBedNote snap={snap} />}
               {target.id === me.id && <TodayCard me={me} snap={snap} />}
               <TurnOn t={pendingT} units={u} len={onLen} setLen={setOnLen} endsAt={endsAt} onStart={turnOn} connected={connected} />
             </div>
