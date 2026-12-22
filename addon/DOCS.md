@@ -15,7 +15,7 @@ This app (Home Assistant called these add-ons until 2026) runs the Ember & Tide 
 
 ## Choosing your bed
 
-**In Ember & Tide itself (easiest):** leave **Bed** on `sim` here, then in Ember & Tide open **Studio, Bed hub, Bed connection**, pick your bed and paste its key. It checks the bed before it switches. (Needs a version after 0.1.47.)
+**In Ember & Tide itself (easiest):** leave **Bed** on `sim` here, then in Ember & Tide open **Studio, Bed hub, Bed connection**, pick your bed and paste its key. It checks the bed before it switches. (Needs version 0.1.48 or newer.)
 
 **Or here:** open the **Configuration** tab, pick **Bed**, fill in the matching option below, click **Save** and restart. A bed set here wins over the choice in the app. Your household, rhythms and settings stay when you switch beds.
 
