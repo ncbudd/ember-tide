@@ -112,8 +112,28 @@ def test_line_series_respect_budget_and_keep_peaks():
     assert all(a[0] < b[0] for a, b in zip(out, out[1:]))
 
 
+def test_a_steady_stretch_is_not_a_gap():
+    """The chart breaks a line after 5 minutes without a point, so a plan that sits at one temperature for hours has
+    to keep a point at least that often. A real silence stays one, with a point on each side of it."""
+    import random
+    rnd = random.Random(4)
+    at, pts = 0.0, []
+    for i in range(3000):                                                  # 12 h, a reading about every 15 s
+        at += 15 + rnd.uniform(-0.4, 0.9) + (rnd.uniform(60, 200) if i % 97 == 0 else 0)
+        pts.append([at, 22.0 if i > 40 else 25.0 - i * 0.05])
+    for kind in ("line", "step"):
+        out = thin(pts, kind, 2000)
+        assert max(b[0] - a[0] for a, b in zip(out, out[1:])) <= 300, kind
+        assert len(out) < len(pts) / 8
+    quiet = pts[:1500] + [[t + 3600, v] for t, v in pts[1500:]]            # an hour with nothing reported
+    for kind in ("line", "step"):
+        out = thin(quiet, kind, 2000)
+        gaps = [(a, b) for a, b in zip(out, out[1:]) if b[0] - a[0] > 300]
+        assert gaps == [(quiet[1499], quiet[1500])], kind
+
+
 def test_flat_runs_shrink_but_short_series_are_untouched():
     flat = [[i * 15, 20.0] for i in range(500)]
-    assert len(thin(flat, "line", 2000)) < 20
+    assert len(thin(flat, "line", 2000)) <= 30
     few = [[0, 1.0], [15, 2.0]]
     assert thin(few, "line", 2000) == few

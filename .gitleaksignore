@@ -1,2 +1,9 @@
 # Fake API key in a test, removed in a later commit of PR #13 (squash-merged, so it never reaches main)
 f3cccb8cf202c142abe4b98f3e81d732eb63d597:core/tests/test_ai_settings.py:generic-api-key:16
+
+# Made-up values in the first commits, seen only by the weekly scan of the whole history (pushes scan new commits).
+# Each was checked by hand: a pretend key in a test, the published RFC 8291 test vector, and a placeholder in a docs example.
+8ab4554e64cf1d340ba5f2a1bd0e8f1437e79a43:core/tests/test_cloud.py:generic-api-key:258
+8ab4554e64cf1d340ba5f2a1bd0e8f1437e79a43:core/tests/test_cloud.py:generic-api-key:273
+8ab4554e64cf1d340ba5f2a1bd0e8f1437e79a43:core/tests/test_webpush.py:generic-api-key:19
+1f0ae82a4935721c1e01dcfd083e09b564bee780:docs/voice.md:curl-auth-header:160

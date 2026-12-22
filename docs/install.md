@@ -209,7 +209,7 @@ Locked out later? On the sign-in screen, tap Forgot password? (from your home ne
 
 When the server works with the simulator and you are ready for the real bed, pick one way.
 
-**In the app (easiest, from the first release after 0.1.47).** Open **Studio, Bed hub, Bed connection**, pick your bed, paste its key or address and press **Connect**.
+**In the app (easiest, from version 0.1.48).** Open **Studio, Bed hub, Bed connection**, pick your bed, paste its key or address and press **Connect**.
 Ember & Tide checks that it can reach the bed first, tells you what is wrong if it can't, and then starts again with it by itself. There is no file to edit.
 The pretend sensors and the practice nights don't count any more from then on. A bed set in the server's own settings (`ET_BED`) wins over the choice in the app.
 
