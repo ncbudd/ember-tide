@@ -74,14 +74,14 @@ def feed(c, p, now: float) -> dict:
     written), and tonight's suggestions. Cards the person put away are left out; nothing when they were away."""
     from ..notify import summary_line
     from .away import is_away, night_verdict
-    from .summary import summarize
+    from .compare import shown_night
     night = last_night(c, now)
     d = night.isoformat()
     out: dict = {"night": d, "cards": []}
     if is_away(c.store, p.id, now) or night_verdict(c, p, night)[0] == "away":
         return out
     gone = dismissed(c, p.id)
-    s = summarize(c.store, p, night, c.clock.tz, now)
+    s = shown_night(c.store, p, night, c.clock.tz, now)
     if s and s.get("has_data") and s.get("in_bed_min") and not s.get("in_progress") and not s.get("slept_away") and f"night-{d}" not in gone:
         fb = c.store.get(f"feedback:{p.id}:{d}") or {}
         out["cards"].append({"id": f"night-{d}", "kind": "night", "line": summary_line(s), "in_bed_min": s.get("in_bed_min"),

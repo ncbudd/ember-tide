@@ -213,7 +213,7 @@ async def test_review_builds_readable_context(monkeypatch):
         (t0 + 180, f"ap:{p.id}:skin_delta", 0.6),
     ])
 
-    monkeypatch.setattr(ap_api, "summarize", lambda *_a, **_kw: {
+    monkeypatch.setattr(ap_api, "shown_night", lambda *_a, **_kw: {
         "in_bed_min": 420, "time_to_settle_min": 15, "times_up": 0, "hr_avg": 58, "hr_low": 52,
         "hot_flashes": 0, "cold_flashes": 0, "adjustments": 0, "tracking_c": 0.56,
         "settled_min": 390, "awake_moving_min": None, "up_minutes": 0,

@@ -373,6 +373,14 @@ def lean_summary(store, p, s: dict, tz, now: float) -> dict:
     return lean_on(s, cmp, stages, now)
 
 
+def shown_night(store, p, d: date, tz, now: float) -> dict | None:
+    """One night as Sleep shows it: the bed's summary with the person's "Which to trust more" applied. For every other
+    place that says how a night went (morning card and notification, AI review, a connected AI app)."""
+    from . import summary as _summary
+    s = _summary.summarize(store, p, d, tz, now)
+    return lean_summary(store, p, {"date": d.isoformat(), **s}, tz, now) if s else s
+
+
 def wakeups_line(wear_name: str, woke: int, up: int) -> str:
     """When the wearable's wake-ups and the bed's trips out of bed differ, in words ("woke 3 times", "didn't get up")."""
     times = lambda k: "once" if k == 1 else f"{k} times"  # noqa: E731

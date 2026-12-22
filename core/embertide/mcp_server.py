@@ -157,9 +157,9 @@ class Tools:
 
     def night_row(self, d: _date, full: bool = False) -> dict:
         from .engine.away import hide_away_night
-        from .engine.summary import summarize
+        from .engine.compare import shown_night
         now = self.c.clock.now_ts()
-        s = summarize(self.c.store, self.p, d, self.tz, now)
+        s = shown_night(self.c.store, self.p, d, self.tz, now)
         if s is None:
             return {"date": d.isoformat(), "has_data": False, "note": "No rhythm was planned for that night."}
         s = hide_away_night(self.c.store, self.p.id, s, now, self.tz) or s
