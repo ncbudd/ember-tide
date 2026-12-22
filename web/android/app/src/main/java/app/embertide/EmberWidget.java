@@ -112,8 +112,11 @@ public class EmberWidget extends AppWidgetProvider {
                 boolean hot = "hot".equals(flash.optString("kind"));
                 d.state = (hot ? "Hot flash · " : "Cold flash · ") + min + " min";
                 d.stateShort = (hot ? "Hot · " : "Cold · ") + min + "m";
+                JSONObject st = me.optJSONObject("settings");
+                JSONObject own = st == null ? null : st.optJSONObject(hot ? "hot_flash" : "cold_flash");
                 FlashNotifier.show(c, flash.optString("kind"),
-                        System.currentTimeMillis() + (long) ((flash.optDouble("end") - now) * 1000), d.name);   // time left, not the server's clock
+                        System.currentTimeMillis() + (long) ((flash.optDouble("end") - now) * 1000), d.name,
+                        own == null ? 0 : own.optInt("extend_min", 0));   // time left, not the server's clock
                 // keep the minutes left roughly right, and show the end of the flash when it comes (the widget's own
                 // update period is 30 min): wake up again in 5 min or just after the flash ends, whichever is first
                 long left = (long) ((flash.optDouble("end") - now) * 1000);

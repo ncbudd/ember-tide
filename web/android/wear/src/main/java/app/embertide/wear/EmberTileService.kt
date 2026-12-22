@@ -33,7 +33,7 @@ import org.json.JSONObject
 
 /**
  * The watch tile: your name, the temperature, what it's doing, and two big buttons.
- * Normally Hot flash and on/off; during a flash they become "+5 min" and "Stop", the two things you want then.
+ * Normally Hot flash and on/off; during a flash they become "+N" (minutes, from your settings) and "Stop", the two things you want then.
  * A press is carried out first and confirmed with a short buzz, so the tile you see afterwards is the result.
  * While a flash runs the tile refreshes itself when it ends (otherwise every 10 minutes).
  */
@@ -60,6 +60,7 @@ class EmberTileService : TileService() {
     override fun onTileRequest(req: RequestBuilders.TileRequest): ListenableFuture<TileBuilders.Tile> = scope.future {
         val c = applicationContext
         var note: String? = null
+        var extended = false
         if (WearApi.ready(c)) {
             val pid = WearApi.person(c)
             // button ids carry the render they came from ("hot#12"): a tile refresh that repeats an old click id
@@ -71,7 +72,7 @@ class EmberTileService : TileService() {
             if (fresh) prefs.edit().putLong("handled", parts[1].toLong()).apply()
             val did: Result<String>? = if (!fresh) null else when (parts[0]) {
                 "hot" -> runCatching { WearApi.call(c, "POST", "/api/people/$pid/flash", "{\"kind\":\"hot\",\"source\":\"watch\"}"); "Hot flash started" }
-                "extend" -> runCatching { WearApi.call(c, "POST", "/api/people/$pid/flash/extend?source=watch"); "5 more minutes" }
+                "extend" -> runCatching { WearApi.call(c, "POST", "/api/people/$pid/flash/extend?source=watch"); extended = true; "More time" }
                 "stop" -> runCatching { WearApi.call(c, "POST", "/api/people/$pid/flash/stop?source=watch"); "Flash stopped" }
                 "power" -> runCatching { togglePower() }
                 else -> null
@@ -85,6 +86,7 @@ class EmberTileService : TileService() {
             (pr.getLong("render", 0L) + 1).also { pr.edit().putLong("render", it).apply() }
         }
         val v = WearApi.view(c)
+        if (extended) note = WatchLogic.moreTime(v.extendMin)
         if (note != null) updateComplications()             // after WearApi.view(c) so the complication reuses its snapshot
         // during a flash, come back just after it ends; 10 min while a night is running, 30 min when idle
         val fresh = when {
@@ -182,7 +184,7 @@ class EmberTileService : TileService() {
         if (WearApi.ready(applicationContext) && v.ok) {
             val row = Row.Builder()
             if (flashing) {
-                row.addContent(button("extend", "Five more minutes", text("+5", 18f, accent, LayoutElementBuilders.FONT_WEIGHT_BOLD)))
+                row.addContent(button("extend", WatchLogic.moreTime(v.extendMin), text("+${v.extendMin ?: ""}", 18f, accent, LayoutElementBuilders.FONT_WEIGHT_BOLD)))
                     .addContent(Spacer.Builder().setWidth(dp(14f)).build())
                     .addContent(button("stop", "Stop the flash", icon("stop", TEXT)))
             } else {

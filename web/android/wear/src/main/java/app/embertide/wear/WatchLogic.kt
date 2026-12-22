@@ -13,7 +13,8 @@ import kotlin.math.roundToInt
  * The watch app's thinking, kept free of Android screens so it can be tested: what the snapshot says (one side),
  * the words for it, the power button's rule, temperature steps and limits, and the flash countdown.
  */
-data class FlashInfo(val kind: String, val endS: Double, val easeEndS: Double)
+/** `extendMin`: what "more time" adds, from the person's settings; null when the server didn't say. */
+data class FlashInfo(val kind: String, val endS: Double, val easeEndS: Double, val extendMin: Int? = null)
 
 data class Side(
     val id: String, val name: String, val zone: String, val color: String, val fahrenheit: Boolean,
@@ -65,7 +66,8 @@ object WatchLogic {
             state = n.optString("state"), phaseName = n.str("phase_name"),
             targetC = n.dbl("target_c"), measuredC = bed?.dbl("measured_c"), setpointC = bed?.dbl("setpoint_c"),
             manual = ov?.optBoolean("manual") == true, manualUntilS = ov?.dbl("end_ts"),
-            flash = fl?.let { FlashInfo(it.optString("kind"), it.optDouble("end"), it.optDouble("ease_end", it.optDouble("end"))) },
+            flash = fl?.let { FlashInfo(it.optString("kind"), it.optDouble("end"), it.optDouble("ease_end", it.optDouble("end")),
+                extendMin(p.optJSONObject("settings"), it.optString("kind"))) },
             nextName = nx?.str("name"), nextAtS = nx?.dbl("at"), nextWhenSettled = nx?.optBoolean("when_settled") == true,
             firstPhaseC = first?.dbl("temp_c"),
             awayKnown = n.opt("away") is JSONObject, deltaC = ov?.dbl("delta_c"),
@@ -115,6 +117,12 @@ object WatchLogic {
     fun flashing(s: Side, nowS: Double, sinceFetchMs: Long = 0) = flashLeftMs(s, nowS, sinceFetchMs) > 0
 
     fun flashLabel(kind: String, leftMs: Long): String = "${if (kind == "hot") "Hot" else "Cold"} flash · ${flashMinutes(leftMs)} min"
+
+    /** What one press of "more time" adds to a flash of this kind (Settings, Flashes); null when it isn't known. */
+    fun extendMin(settings: JSONObject?, kind: String): Int? =
+        settings?.optJSONObject(if (kind == "hot") "hot_flash" else "cold_flash")?.optInt("extend_min", 0)?.takeIf { it > 0 }
+
+    fun moreTime(min: Int?): String = when (min) { null -> "More time"; 1 -> "1 more minute"; else -> "$min more minutes" }
 
     fun isOn(s: Side) = s.targetC != null
 
