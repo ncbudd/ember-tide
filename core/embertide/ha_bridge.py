@@ -182,6 +182,9 @@ class HaBridge:
             out.append((f"{self.prefix}/sensor/{o}_color/config", {
                 **common, "name": "Colour", "unique_id": f"embertide_{p.id}_color", "object_id": f"{o}_color",
                 "state_topic": self.t(p, "color"), "icon": "mdi:palette", "entity_category": "diagnostic"}))
+            out.append((f"{self.prefix}/sensor/{o}_clock/config", {
+                **common, "name": "Clock style", "unique_id": f"embertide_{p.id}_clock", "object_id": f"{o}_clock",
+                "state_topic": self.t(p, "clock"), "icon": "mdi:clock-outline", "entity_category": "diagnostic"}))
             out.append((f"{self.prefix}/button/{o}_pause_hour/config", {
                 **common, "name": "Pause for an hour", "unique_id": f"embertide_{p.id}_pause_hour", "object_id": f"{o}_pause_hour",
                 "command_topic": self.t(p, "set", "tonight"), "payload_press": "pause", "icon": "mdi:pause-circle-outline"}))
@@ -297,6 +300,7 @@ class HaBridge:
             out[self.t(p, "sharing")] = "flash,adjust" if mirror else (
                 ",".join(k for k, v in (("flash", st.partner_can_flash), ("adjust", st.partner_can_adjust)) if v) or "none")
             out[self.t(p, "color")] = PALETTE[person_color(src)][0]   # dark-theme hex, for dials and dashboards
+            out[self.t(p, "clock")] = clock_style(st)     # "12" or "24", for the dial's clock page
             pres = pv["presence"].get("present")
             out[self.t(p, "in_bed")] = "ON" if pres else "OFF"
             rh = self._rhythm(p)                          # their saved rhythm stays their own (these are settings)
