@@ -116,7 +116,8 @@ def _moments(events: list[dict], tz: ZoneInfo, phase_names: dict[str, str] | Non
                         else "Started again from the beginning"})
             continue
         if k == "adjust":
-            if burst and e["ts"] - burst["end"] <= 600 and burst.get("phase") == e.get("phase"):
+            if (burst and e["ts"] - burst["end"] <= 600 and burst.get("phase") == e.get("phase")
+                    and (burst.get("source") == "autopilot") == (e.get("source") == "autopilot")):
                 burst["end"] = e["ts"]
                 burst["count"] += 1
                 burst["delta_c"] += e.get("delta_c") or 0
@@ -550,7 +551,7 @@ def _summarize(store: Store, person: Person, d: date, tz: ZoneInfo, now: float, 
         "coolest_c": round(min(lows), 1) if lows else None, "warmest_c": round(max(lows), 1) if lows else None,
         "hot_flashes": sum(1 for m in moments if m["kind"] == "hot_flash"),
         "cold_flashes": sum(1 for m in moments if m["kind"] == "cold_flash"),
-        "adjustments": sum(m["count"] for m in moments if m["kind"] == "adjust"),
+        "adjustments": sum(m["count"] for m in moments if m["kind"] == "adjust" and m.get("source") != "autopilot"),   # their own
         "moments": moments,
     }
     if series:
