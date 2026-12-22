@@ -110,7 +110,8 @@ def insights(person: Person, nights: list[dict], tz: ZoneInfo, now: float) -> li
                     "proposal": {"rhythm_id": rh.id, "phase_id": target, "field": "temp_c", "from": p.temp_c, "to": round(p.temp_c - F, 2)} if p else None})
 
     # 4. lots of manual adjustment in one direction
-    adj = [m for n in done for m in n.get("moments", []) if m["kind"] == "adjust" and m.get("delta_c")]
+    adj = [m for n in done for m in n.get("moments", []) if m["kind"] == "adjust" and m.get("delta_c")
+           and m.get("source") != "autopilot"]             # the person's own, not what Autopilot did
     if adj:
         net = sum(m["delta_c"] for m in adj)
         if abs(net) >= 1.5:
