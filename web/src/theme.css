@@ -1044,7 +1044,7 @@ button.bz-half{cursor:pointer}
 .bz-half.set{border-style:solid}
 .bz-half.on{border-color:var(--acc);box-shadow:0 0 0 2px color-mix(in srgb,var(--acc) 30%,transparent)}
 .bz-side{font-weight:600;font-size:13px}
-.bz-what{overflow-wrap:anywhere;color:var(--mute)}
+.bz-what{overflow-wrap:anywhere;color:var(--mute)}.bz-what.set,.bedpick-half.on .bz-what{color:var(--text)}
 .bz-read{color:var(--text);font-variant-numeric:tabular-nums}
 .bz-foot{text-align:center;font-size:11px}
 /* device list: a dot, what it is, a plain reading, who it is for, Edit */
