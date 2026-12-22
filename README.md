@@ -61,6 +61,8 @@ Studio on a computer or tablet:
 
 ## What it does
 
+The short list. [Using Ember & Tide](docs/using.md) shows how to do each of these.
+
 **Nights**
 - **Personal rhythms:** Each person gets their own plan for work nights and days off, starting when you get in bed.
 - **Tonight controls:** Make it warmer or cooler, turn off tonight, or start a timed nap.
@@ -115,6 +117,7 @@ Forgot your password? Tap **Forgot password?** on the sign-in screen at home. Th
 
 | Guide | What it covers |
 |---|---|
+| **[Using Ember & Tide](docs/using.md)** | Start here after installing: your first week, how to do each thing, the dial, watch and Autopilot |
 | [Install](docs/install.md) | NAS, PC, Pi, Windows, Mac, and Home Assistant setup, HTTPS, backups |
 | [Bed drivers](docs/drivers.md) | Setup for each bed and adding new ones |
 | [Bed cutover](docs/bed-cutover.md) | Orion local setup, rollback, and firmware updates |
@@ -124,8 +127,8 @@ Forgot your password? Tap **Forgot password?** on the sign-in screen at home. Th
 | [Demo mode](docs/demo.md) | Run a resettable simulated copy |
 | [Configuration](docs/configuration.md) | Environment variables, data folder, ports |
 | [Troubleshooting](docs/troubleshooting.md) | Fixes for bed connection, push, Home Assistant, Health Connect |
-| [Notifications](docs/notifications.md), [Care](docs/care.md), [Cycle](docs/cycle.md), [Integrations](docs/integrations.md), [Onboarding](docs/onboarding.md), [Settings map](docs/settings-map.md) | Feature guides |
-| [Developer handoff](docs/HANDOFF.md) | Architecture, layout, testing, conventions |
+| [Wearables and integrations](docs/integrations.md), [AI models](docs/ai-models.md), [Care](docs/care.md) | Optional extras |
+| [All documentation](docs/README.md) | Every page, including the developer ones |
 
 ## Privacy and security
 

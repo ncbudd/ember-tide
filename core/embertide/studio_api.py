@@ -67,12 +67,12 @@ def ha_origin(url: str) -> str | None:
             infos = socket.getaddrinfo(host, port or (443 if u.scheme == "https" else 80), type=socket.SOCK_STREAM)
         except OSError:
             infos = []
-        for info in infos:
-            try:
-                if _bad_ha_ip(ipaddress.ip_address(info[4][0].split("%", 1)[0])):
-                    return None
-            except ValueError:
-                pass
+        found = [ipaddress.ip_address(info[4][0].split("%", 1)[0]) for info in infos]
+        # homeassistant.local answers with an fe80:: address next to its real ones: that one alone doesn't make the name
+        # bad. A name with only link-local addresses, or any other bad one (169.254.x.x is cloud metadata), still is.
+        fe80 = ipaddress.ip_network("fe80::/10")
+        if any(_bad_ha_ip(a) and a not in fe80 for a in found) or (found and all(map(_bad_ha_ip, found))):
+            return None
     fmt_host = f"[{host}]" if ":" in host else host
     return f"{u.scheme}://{fmt_host}" + (f":{port}" if port is not None else "")
 
