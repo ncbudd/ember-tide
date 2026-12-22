@@ -71,6 +71,10 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
+      - name: Install it the way people do
+        run: |
+          docker tag ember-tide:ci ghcr.io/ncbudd/ember-tide:latest
+          sh scripts/try_install.sh
 
   # The Android app: the no-Google ("minimal") flavor, so CI never needs a Firebase file or a signing key.
   # Release builds, signing and the Google push flavor are in release.yml.
