@@ -158,7 +158,7 @@ export default function SettingsPage({ surface }: { surface: Surface }) {
               <ColorSwatches zone={person.zone} s={s} partner={partner} onPick={c => save({ color: c })} />
             </div>
             {!studio && owner && <div className="row"><span>{auth.state.enabled ? "Showing the app as" : "This phone belongs to"}</span>
-              <select value={person.id} onChange={e => setMe(e.target.value)}>{snap.people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>}
+              <select aria-label={auth.state.enabled ? "Showing the app as" : "This phone belongs to"} value={person.id} onChange={e => setMe(e.target.value)}>{snap.people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>}
           </div>
         </Sect>
         <Sect id="side" summary={sideTitle(person.zone as Side)}>
