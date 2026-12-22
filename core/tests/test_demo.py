@@ -356,3 +356,23 @@ def test_seeding_leaves_the_command_gap_alone(tmp_path: Path):
     before = ctlmod.MIN_CMD_GAP_S
     asyncio.run(seed_demo_store(Store(tmp_path / "seed.db"), "America/New_York", _t.time(), nights=1))
     assert ctlmod.MIN_CMD_GAP_S == before
+
+
+def test_a_reset_forgets_a_night_the_running_demo_saves_meanwhile(tmp_path, monkeypatch):
+    """Seeding takes seconds and the demo keeps running: what it saves of a visitor's night must not come back."""
+    from embertide.engine.controller import Controller
+    with TestClient(_demo_app(tmp_path)) as c:
+        live = c.app.state.et_state.controller
+        assert c.post("/api/people/p1/tonight", json={"action": "start_now"}, headers=H).status_code == 200
+        assert c.post("/api/people/p1/tonight", json={"action": "end"}, headers=H).status_code == 200
+        assert live.engines["p1"].s.ended
+        tick = Controller.tick
+
+        async def busy(self, *a, **kw):
+            out = await tick(self, *a, **kw)
+            if self is not live:                     # the seeding's own controller: the live one saves in between
+                live._persist()
+            return out
+        monkeypatch.setattr(Controller, "tick", busy)
+        c.portal.call(reset_demo_state, c.app.state.et_state)
+        assert not live.engines["p1"].s.ended

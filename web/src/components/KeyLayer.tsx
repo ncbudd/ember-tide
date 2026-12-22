@@ -12,6 +12,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { api } from "../api";
 import { useApp } from "../ctx";
 import { stepC } from "../format";
 import { type ActionId, typingInto, useLauncherActions } from "../keyboard";
@@ -159,8 +160,10 @@ export default function KeyLayer({ compact, easy, setSimpleOn, welcome = false }
     const feel = (v: "too_cold" | "just_right" | "too_hot") => {
       const p = state.current.me;
       if (!p) return;
-      void act(`/api/people/${p.id}/feel`, { feel: v });
-      say(v === "just_right" ? "Noted: just right" : `Noted: ${v === "too_hot" ? "too hot" : "too cold"}`);
+      // not act(): this answers with a short "ok", not the whole snapshot
+      api.post(`/api/people/${p.id}/feel`, { feel: v })
+        .then(() => say(v === "just_right" ? "Noted: just right" : `Noted: ${v === "too_hot" ? "too hot" : "too cold"}`))
+        .catch(e => say(`Couldn't save that: ${(e as Error).message}`));
     };
     const onDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || typingInto(e)) return;   // a screen handled it already

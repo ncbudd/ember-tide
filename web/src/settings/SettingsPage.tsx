@@ -256,7 +256,7 @@ export default function SettingsPage({ surface }: { surface: Surface }) {
               <LinkRow to="/studio/integrations" title="Integrations" sub="Home Assistant, the bedside dials, cloud accounts, MQTT" />
               {auth.isOwner && <LinkRow to="/studio/ai" title="AI model" sub="The model behind Ask and night reviews" />}
               <LinkRow to="/studio/mcp" title="Connect an AI app" sub="Let Claude, ChatGPT or another app read your nights" />
-              <LinkRow to="/studio/data" title="Data export" sub="Download or delete your data" />
+              <LinkRow to="/studio/data" title="Data export" sub="Download your data" />
             </div>
           </Sect></>}
 

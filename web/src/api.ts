@@ -112,7 +112,7 @@ function lanIsOurs(lan: string): Promise<boolean> {
   return check;
 }
 
-async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function req<T>(method: string, path: string, body?: unknown, text = false): Promise<T> {
   const headers: Record<string, string> = { "X-Embertide": "1" };     // proves the request came from this app, not another site
   if (body) headers["content-type"] = "application/json";
   if (isApp()) {
@@ -155,9 +155,11 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
     } catch { /* not json */ }
     throw new Error(msg);
   }
-  return r.json() as Promise<T>;
+  return (text ? r.text() : r.json()) as Promise<T>;
 }
 export const api = {
+  /** A plain text file from the server (goes to the right server with the sign-in, also in the app). */
+  text: (p: string) => req<string>("GET", p, undefined, true),
   get: <T,>(p: string) => req<T>("GET", p),
   post: <T,>(p: string, b?: unknown) => req<T>("POST", p, b ?? {}),
   put: <T,>(p: string, b: unknown) => req<T>("PUT", p, b),
