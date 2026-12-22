@@ -3,6 +3,8 @@ The safety model is in assistant.py."""
 
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
@@ -22,6 +24,11 @@ class PersonBody(BaseModel):
 
 def build_assistant_router(state) -> APIRouter:
     r = APIRouter(prefix="/api/assistant")
+    busy: dict[str, asyncio.Lock] = {}
+
+    def one_at_a_time(pid: str) -> asyncio.Lock:
+        """Apply and undo for a person wait for each other: a double tap must find the first one's result, not run too."""
+        return busy.setdefault(pid, asyncio.Lock())
 
     def ctl():
         return state.controller
@@ -108,7 +115,7 @@ def build_assistant_router(state) -> APIRouter:
             if auto_ok:
                 try:
                     await h.run_steps(plan.steps)
-                    entry.update(status="applied", auto=True, applied_ts=now, undo=plan.undo, after=plan.after)
+                    entry.update(status="applied", auto=True, applied_ts=now, undo=plan.undo, after=h.left(plan))
                     c.store.event(now, "assistant_change", p.id, "assistant", action=name, summary=plan.summary, auto=True, change_id=entry["id"])
                 except A.ActionError as e:
                     entry.update(status="failed", error=e.detail)
@@ -166,8 +173,12 @@ def build_assistant_router(state) -> APIRouter:
 
     @r.post("/proposals/{eid}/apply")
     async def apply(eid: str, b: PersonBody, req: Request):
-        c = ctl()
         p = person(b.person_id)
+        async with one_at_a_time(p.id):
+            return await apply_now(eid, p, req)
+
+    async def apply_now(eid: str, p, req: Request):
+        c = ctl()
         items, e = find(p.id, eid)
         mine(req, e)
         now = c.clock.now_ts()
@@ -192,7 +203,7 @@ def build_assistant_router(state) -> APIRouter:
             e.update(status="failed", error=err.detail)
             A.save_log(c.store, p.id, items)
             raise HTTPException(err.status if err.status in (403, 404, 409, 422) else 409, err.detail)
-        e.update(status="applied", applied_ts=now, summary=plan.summary, undo=plan.undo, after=plan.after, delta_c=plan.delta_c)
+        e.update(status="applied", applied_ts=now, summary=plan.summary, undo=plan.undo, after=h.left(plan), delta_c=plan.delta_c)
         A.save_log(c.store, p.id, items)
         c.store.event(now, "assistant_change", p.id, "assistant", action=e["action"], summary=plan.summary, auto=False, change_id=eid)
         return {"ok": True, "change": A.card(e), "message": f"Done: {plan.summary}."}
@@ -209,8 +220,12 @@ def build_assistant_router(state) -> APIRouter:
 
     @r.post("/changes/{eid}/undo")
     async def undo(eid: str, b: PersonBody, req: Request):
-        c = ctl()
         p = person(b.person_id)
+        async with one_at_a_time(p.id):
+            return await undo_now(eid, p, req)
+
+    async def undo_now(eid: str, p, req: Request):
+        c = ctl()
         items, e = find(p.id, eid)
         mine(req, e)
         if e["status"] != "applied":

@@ -13,11 +13,19 @@ schedule while the bed was empty, never counts):
 - "watch": a watch or ring sending sleep stages in real time says asleep (a recent segment that began after getting in);
 - "lights_off": a bedroom light (Studio → Devices) went off while they were in bed.
 The usual bedtime is the backstop (night.py). Nothing here starts a night or ends one.
+
+In bed at or after the usual bedtime, the same signs count until "Deep" starts, and `awake_sign` says whether anything
+shows they're still awake when it is due: moving in at least 20% of the last 10 minutes' readings (more than turning
+over; the same line engine/active.py calls calm), or a bedroom light on. Lying still says nothing either way, and with a
+pet on the side (now or in the last 2 hours: after bedtime the pet guard no longer goes by the phone alone) neither
+does movement.
 """
 
 from __future__ import annotations
 
 from statistics import median
+
+from .active import MOVING
 
 STILL_S = 30 * 60            # still for this long
 STILL_SHARE = 0.9            # no movement in this share of the readings
@@ -29,10 +37,23 @@ MIN_ROWS = 12                # readings in the still stretch, with no hole over 
 MIN_HR = 5                   # heart-rate readings in each of the two stretches compared
 EVERY_S = 60                 # the bed check is worked out at most once a minute
 WATCH_RECENT_S = 15 * 60     # a sleep segment this recent counts as "now"
+AWAKE_S = 10 * 60            # still awake: judged over the last 10 minutes
+AWAKE_MOVE = 0.20            # moving in at least this share of the readings
 
 WHY_TEXT = {"bedtime_mode": "your phone's bedtime mode came on", "charger": "your phone went on the charger by the bed",
             "settled": "you settled", "watch": "your watch said you were asleep", "lights_off": "the lights went off",
-            "bedtime": "it was your usual bedtime"}
+            "bedtime": "it was your usual bedtime", "quiet": "you were lying still at last",
+            "held_long": "it had waited as long as it can"}
+
+
+def awake_sign(rows: list[dict], now: float, lights_on: bool | None) -> str | None:
+    """Does anything show they're still awake? "light", "moving", or None (nothing says so)."""
+    if lights_on is True:
+        return "light"
+    seen = [r for r in rows if now - AWAKE_S <= r["ts"] <= now and r.get("occupied") == 1 and r.get("status") is not None]
+    if len(seen) >= MIN_ROWS and sum(1 for r in seen if r["status"] in MOVING) / len(seen) >= AWAKE_MOVE:
+        return "moving"
+    return None
 
 
 def phone_sign(store, p, in_bed: float, now: float) -> tuple[float, str] | None:
@@ -97,6 +118,7 @@ class SleepSigns:
         self.bed: dict[str, tuple[float, float | None]] = {}      # pid → (checked at, settled at)
         self.lights: dict[str, bool | None] = {}                    # pid → the bedroom light last time
         self.lights_off: dict[str, float] = {}                      # pid → when it went off
+        self.moving: dict[str, tuple[float, str | None]] = {}       # pid → (checked at, still awake?)
 
     def sign(self, c, p, e, now: float, lights_on: bool | None) -> tuple[float, str] | None:
         prev = self.lights.get(p.id)
@@ -104,8 +126,9 @@ class SleepSigns:
         if prev is True and lights_on is False:
             self.lights_off[p.id] = now
         s = e.s
-        if not (s.started and s.in_bed is not None and s.sleep_at is None and e.waiting_for_sleep()):
+        if not (s.started and s.in_bed is not None and s.sleep_at is None and e.wants_sign()):
             self.bed.pop(p.id, None)
+            self.moving.pop(p.id, None)
             if s.sleep_at is not None or not s.started:
                 self.lights_off.pop(p.id, None)
             return None
@@ -128,3 +151,16 @@ class SleepSigns:
         if at is not None:
             cands.append((at, "settled"))
         return min(cands) if cands else None
+
+    def awake(self, c, p, e, now: float, lights_on: bool | None) -> str | None:
+        """What shows they're still awake (awake_sign), while a late night may wait for it (night.py `_late_tick`)."""
+        if not e.wants_awake():
+            self.moving.pop(p.id, None)
+            return None
+        if e.pet_here:                                 # the movement may be the pet's
+            return awake_sign([], now, lights_on)
+        checked, was = self.moving.get(p.id, (-1e18, None))
+        if now - checked >= EVERY_S or now < checked:
+            was = awake_sign(c.store.history(p.zone, max(e.s.in_bed, now - AWAKE_S), now, person=p.id), now, None)
+            self.moving[p.id] = (now, was)
+        return awake_sign([], now, lights_on) or was

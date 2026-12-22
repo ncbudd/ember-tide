@@ -371,10 +371,6 @@ class Garmin(CloudConnector):
             finally:
                 self._forced.pop(pid, None)
 
-    async def disconnect(self, pid: str) -> None:
-        async with self._locks.setdefault(pid, asyncio.Lock()):   # waits for a running look, so it can't write back
-            await super().disconnect(pid)                          # no revoke address: no request to Garmin
-
     def status(self, pid: str) -> dict:
         out = super().status(pid)
         st = self.store.get(self.k("status", pid), {}) or {}
