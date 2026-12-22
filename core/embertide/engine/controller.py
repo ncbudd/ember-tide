@@ -1441,7 +1441,7 @@ class Controller:
                 pending_desired[p.zone] = (p, target, flash_of)
             return
         was_pending = p.zone in pending_force
-        if not (forced or was_pending) and t - self._last_cmd.get(p.zone, 0) < min(gap, 300):
+        if not (forced or was_pending) and t - self._last_cmd.get(p.zone, float("-inf")) < min(gap, 300):
             return
         pending_force.discard(p.zone)
         pending_desired.pop(p.zone, None)
