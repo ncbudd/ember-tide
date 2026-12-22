@@ -10,6 +10,7 @@ import { sideLower } from "./BedSidePicker";
 import Tip from "./Tip";
 import Icon from "./Icon";
 import type { PersonView } from "../types";
+import { clampBed } from "../bedRange";
 
 /** The bed's layout when one person has the whole bed, else null (a side each: the usual two-person bed). */
 export function wholeBed(snap: Snapshot | null | undefined): { layout: BedLayout; sleeperZone: "left" | "right"; otherZone: "left" | "right" } | null {
@@ -90,7 +91,7 @@ export function BedLayoutEditor() {
   };
   const whole = l.usual === "whole";
   const step = stepC(u);
-  const setTemp = (sign: number) => void save({ split_temp_c: Math.min(35, Math.max(13, Math.round((l.split_temp_c + sign * step) * 100) / 100)) });
+  const setTemp = (sign: number) => void save({ split_temp_c: clampBed(l.split_temp_c + sign * step) });
   return <div className="card list bl-edit">
     <div className="bl-usual" role="radiogroup" aria-label="How this bed is usually used">
       <button type="button" role="radio" aria-checked={!whole} disabled={busy} className="bl-card" onClick={() => whole && void save({ usual: "sides" }, "A side each")}>

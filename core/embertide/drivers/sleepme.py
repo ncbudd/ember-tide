@@ -100,7 +100,13 @@ class SleepmeBed:
         await self._http.aclose()
 
     def latest(self) -> BedFrame | None:
-        return self._frame
+        f = self._frame
+        if f and _now() - f.ts >= 3 * self.poll_s + 30:
+            f.online = False
+        return f
+
+    def temp_range_c(self) -> tuple[float, float] | None:
+        return (MIN_C, MAX_C)
 
     def status(self) -> dict:
         f = self._frame

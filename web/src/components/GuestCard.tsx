@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { api } from "../api";
 import { useAuth } from "../auth";
 import { useApp } from "../ctx";
 import { personaColor, stepC, tempNum } from "../format";
@@ -6,6 +7,7 @@ import type { GuestSide, PersonView } from "../types";
 import BedSidePicker, { sideTitle } from "./BedSidePicker";
 import Tip from "./Tip";
 import Icon from "./Icon";
+import { clampBed } from "../bedRange";
 
 const sideName = (z: string) => sideTitle(z === "right" ? "right" : "left");
 
@@ -21,7 +23,7 @@ export function GuestCard({ person }: { person: PersonView }) {
   const pending = useRef<{ c: number; at: number } | null>(null);
   const nudge = (sign: number) => {
     const base = pending.current && Date.now() - pending.current.at < 4000 ? pending.current.c : g.temp_c;
-    const c = Math.min(43, Math.max(13, Math.round((base + sign * stepC(u)) * 100) / 100));
+    const c = clampBed(base + sign * stepC(u));                       // the bed's own range
     pending.current = { c, at: Date.now() };
     set({ temp_c: c, ...(g.on ? {} : { on: true }) });
   };
@@ -55,16 +57,21 @@ export function GuestCard({ person }: { person: PersonView }) {
 
 /** Start guest mode: which side, a temperature, and how soon it turns off after they get up. Owner only. */
 export function GuestStart({ onDone }: { onDone?: () => void }) {
-  const { act, snap, me, say } = useApp();
+  const { snap, me, say } = useApp();
+  const [busy, setBusy] = useState(false);
   const u = me?.settings.units ?? "F";
   const [zone, setZone] = useState<"left" | "right" | "both">(() => (me?.zone === "left" ? "right" : "left"));
   const [temp, setTemp] = useState(21.0);
   const [mins, setMins] = useState(40);
   const active = Object.keys(snap?.guest ?? {});
   const start = async () => {
-    await act(`/api/guest/${zone}/start`, { temp_c: temp, morning_off_min: mins });
-    say(zone === "both" ? "Whole bed in guest mode" : `${sideName(zone)} in guest mode`);
-    onDone?.();
+    setBusy(true);
+    try {
+      await api.post(`/api/guest/${zone}/start`, { temp_c: temp, morning_off_min: mins });      // the live feed shows it
+      say(zone === "both" ? "Whole bed in guest mode" : `${sideName(zone)} in guest mode`);
+      onDone?.();
+    } catch (e) { say(`Couldn't start: ${(e as Error).message}`); }
+    setBusy(false);
   };
   return (
     <div className="guest-start">
@@ -79,9 +86,9 @@ export function GuestStart({ onDone }: { onDone?: () => void }) {
       <div className="row">
         <span>Temperature</span>
         <span className="stepper">
-          <button aria-label="Cooler" onClick={() => setTemp(t => Math.max(13, Math.round((t - stepC(u)) * 100) / 100))}>−</button>
+          <button aria-label="Cooler" onClick={() => setTemp(t => clampBed(t - stepC(u)))}>−</button>
           <span className="v num">{tempNum(temp, u)}°</span>
-          <button aria-label="Warmer" onClick={() => setTemp(t => Math.min(43, Math.round((t + stepC(u)) * 100) / 100))}>+</button>
+          <button aria-label="Warmer" onClick={() => setTemp(t => clampBed(t + stepC(u)))}>+</button>
         </span>
       </div>
       <div className="row">
@@ -89,7 +96,7 @@ export function GuestStart({ onDone }: { onDone?: () => void }) {
         <div className="chips">{[30, 40, 45].map(m => <button key={m} className="chip" aria-pressed={mins === m} onClick={() => setMins(m)}>{m} min</button>)}</div>
       </div>
       {active.length > 0 && <p className="faint" style={{ fontSize: 12.5 }}>Already a guest on: {active.map(sideName).join(", ")}.</p>}
-      <button className="btn pri big" onClick={start}>Start guest mode</button>
+      <button className="btn pri big" disabled={busy} onClick={() => void start()}>{busy ? "Starting…" : "Start guest mode"}</button>
     </div>
   );
 }

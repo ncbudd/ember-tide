@@ -60,6 +60,7 @@ DEMO_BLOCKED_PREFIXES = (
     "/mcp",
     "/api/notify",
     "/api/ai/settings",
+    "/api/bed-setup",
     "/api/integrations",
     "/api/hooks",
     "/api/cloud",
@@ -324,6 +325,8 @@ async def seed_demo_store(store: Store, tz_name: str, now_ts: float, household: 
                     store.put(f"feedback:{pid}:{night_str}", {"temp": "right" if i != 2 else ("cold" if pid == "p1" else "warm"), "rested": 4 if i % 2 else 5})
 
         ctl.reload_household(hh)
+        # last, with nothing awaited after it: a running demo being reset has been saving the visitor's night meanwhile
+        store.put("nights", None)
     finally:
         with store._lock:
             store._db.execute("PRAGMA synchronous=NORMAL")

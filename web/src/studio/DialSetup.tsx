@@ -1,7 +1,7 @@
 import { useBedFromFoot } from "../components/BedSidePicker";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { api } from "../api";
+import { api, appServer, isApp } from "../api";
 import Fold from "../components/Fold";
 import Tip from "../components/Tip";
 import { useApp } from "../ctx";
@@ -9,6 +9,7 @@ import { temp } from "../format";
 import type { PersonView } from "../types";
 import { personLabel, sideWord } from "./deviceKinds";
 import { agoText } from "./PhoneRows";
+import { bedMaxF, bedMinF, bedRange } from "../bedRange";
 
 /**
  * Bedside dials: see the dials Ember & Tide already knows (through Home Assistant and their Bluetooth beacons) and
@@ -95,7 +96,7 @@ export default function DialSetup({ people, onClose, onBack, embedded = false }:
   }, [mode, found, plan.map(p => p.name).join()]);
   useEffect(() => {
     if (mode !== "yaml" || pkg) return;
-    Promise.all([fetch("/api/dials/files/embertide-dial-common.yaml").then(r => r.text()), fetch("/api/dials/files/et_dial.h").then(r => r.text())])
+    Promise.all([api.text("/api/dials/files/embertide-dial-common.yaml"), api.text("/api/dials/files/et_dial.h")])
       .then(([yaml, h]) => setPkg({ yaml, h })).catch(() => {});
   }, [mode]);
   if (!info || !mode) return <p className="faint">Looking for dials…</p>;
@@ -223,9 +224,9 @@ export default function DialSetup({ people, onClose, onBack, embedded = false }:
     {mode === "yaml" && <>
       <h2 className="addflow-q">Put it on the dial</h2>
       <ol className="guide-steps">
-        <li>In Home Assistant: <b>Settings → Add-ons → ESPHome Device Builder</b> (install it from the Add-on store if it isn't there).</li>
+        <li>In Home Assistant: <b>Settings → Apps → ESPHome Device Builder</b> (not there? <b>Install app</b>; older versions call this Add-ons).</li>
         <li><b>Once</b>: in the Builder, open <b>Secrets</b> and add <code>wifi_ssid</code>, <code>wifi_password</code> and, for each dial, the two lines named in its file below (any long random text works for both).</li>
-        <li><b>Once</b>: save the two shared files below into the ESPHome folder (<code>/config/esphome/</code>) with the File editor or Studio Code Server add-on, named exactly <code>.embertide-dial-common.yaml</code> and <code>et_dial.h</code>.</li>
+        <li><b>Once</b>: save the two shared files below into the ESPHome folder (<code>/config/esphome/</code>) with the File editor or Studio Code Server app, named exactly <code>.embertide-dial-common.yaml</code> and <code>et_dial.h</code>.</li>
         <li>For each dial: <b>+ New device</b> → give it the name below → <b>Skip</b> → <b>Edit</b> → replace everything with the dial's file → <b>Save</b>.</li>
         <li><b>Install</b>: the first time plug the dial into this computer by USB and choose "Plug into this computer" (ESPHome Web); after that updates go over Wi-Fi.</li>
       </ol>
@@ -233,8 +234,9 @@ export default function DialSetup({ people, onClose, onBack, embedded = false }:
         <div className="row"><b style={{ fontWeight: 500, fontSize: 13.5 }}>{d.name} · {sideWord(d.side ?? "left").toLowerCase()} side</b><button type="button" className="pill" onClick={() => copyText(y, say)}>Copy</button></div>
         <pre className="codeblock">{y}</pre></div>; })}
       <Fold id="devices.dials.pkg" className="fold-sub" title="The two shared files (once per Home Assistant)" summary="same for every dial">
-        <div className="pills"><a className="pill" href="/api/dials/files/embertide-dial-common.yaml" download=".embertide-dial-common.yaml">Download .embertide-dial-common.yaml</a>
-          <a className="pill" href="/api/dials/files/et_dial.h" download="et_dial.h">Download et_dial.h</a>
+        {isApp() && <p className="mute" style={{ fontSize: 13 }}>To download the files, open Studio in a browser at {appServer()}. Copying works here.</p>}
+        <div className="pills">{!isApp() && <><a className="pill" href="/api/dials/files/embertide-dial-common.yaml" download=".embertide-dial-common.yaml">Download .embertide-dial-common.yaml</a>
+          <a className="pill" href="/api/dials/files/et_dial.h" download="et_dial.h">Download et_dial.h</a></>}
           {pkg && <button type="button" className="pill" onClick={() => copyText(pkg.yaml, say)}>Copy the package</button>}
           {pkg && <button type="button" className="pill" onClick={() => copyText(pkg.h, say)}>Copy et_dial.h</button>}</div>
         <small className="faint">No passwords in them: Wi-Fi comes from your ESPHome secrets. The dial shows each person's name and colour from Ember &amp; Tide.</small>
@@ -270,7 +272,7 @@ function LegacyDial({ people, oids, units, say }: { people: PersonView[]; oids: 
     <span className="mute" style={{ fontSize: 12.5 }}>Only for dials still on the older ESPHome Elecrow firmware: replace the profile substitutions with these and reflash. New dials use the setup above instead.</span>
     <div className="row"><b style={{ fontWeight: 500, fontSize: 13 }}>1 · Dial substitutions</b><button type="button" className="pill" onClick={() => copyText(dial, say)}>Copy</button></div>
     <pre className="codeblock">{dial}</pre>
-    <span className="mute" style={{ fontSize: 12.5 }}>The offsets page edits each phase's temperature directly (in °{units}). Set the dial's offset range to 55–95 with a step of 1.</span>
+    <span className="mute" style={{ fontSize: 12.5 }}>The offsets page edits each phase's temperature directly (in °{units}). Set the dial's offset range to {units === "F" ? `${bedMinF()}–${bedMaxF()} with a step of 1` : `${Math.ceil(bedRange()[0] * 2) / 2}–${Math.floor(bedRange()[1] * 2) / 2} with a step of 0.5`} (what your bed can do).</span>
     <div className="row"><b style={{ fontWeight: 500, fontSize: 13 }}>2 · Hot flash scripts (scripts.yaml)</b><button type="button" className="pill" onClick={() => copyText(scripts, say)}>Copy</button></div>
     <pre className="codeblock">{scripts}</pre>
   </>;

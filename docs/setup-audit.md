@@ -22,8 +22,7 @@ Written while making the app locale-neutral. What a new household meets, what wa
 
 | What | Where | Suggested fix |
 |---|---|---|
-| The ESPHome dial shows a fixed "°F" label (and "Bed 70°" is whatever number it is sent) | `core/embertide/dial/embertide-dial-common.yaml` lines ~566 and ~965 | The bridge already sends numbers in each person's unit. Publish a small text sensor with the unit ("°F"/"°C") per person (`ha_bridge.py`) and have the dial read it; needs a firmware rebuild, so not done here. |
-| Wear OS app formats times with `Locale.US` "h:mm a" and defaults to °F when units are missing | `web/android/wear/src/main/java/app/embertide/wear/WatchLogic.kt` (~line 82), `WearApi.kt` | Use the system 12/24 h setting (`DateFormat.is24HourFormat`) or the person's `clock`; the server now sends `clock` in settings. Needs a watch build and test. |
+| The watch app shows °F when the server sends no unit | `web/android/wear/src/main/java/app/embertide/wear/WatchLogic.kt` | Default to the synced `units`. (Its times follow the `clock` setting.) |
 | Android widget/tile default to °F when settings are absent; they format numbers with `Locale.US` | `Ember.java` ~170, `EmberWidget.java` | Default to the synced `units`; keep `Locale.US` only for JSON bodies. |
 | Weeks and work days assume Monday to Friday | `PersonSettings.work_days`, `seed.py` (weeknights Mon-Thu + Sun, weekends Fri-Sat) | Offer "which days do you get up early" in first-time setup with the locale's week start; seed from it. |
 | The seeded rhythms use °F starting temperatures converted to °C (so °C users get 22.2, 23.9, ...) | `seed.py` `PERSONA_TEMPS_F` | Store the persona table in °C, rounded to 0.5. |

@@ -41,6 +41,7 @@ from .store import Store
 COOKIE = "et_session"
 SESSION_DAYS = 90
 INVITE_DAYS = 7
+RESET_CODE_S = 1800
 ROLES = ("owner", "sleeper", "viewer")
 TICKET_S = 30
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9._-]{2,32}$")
@@ -187,6 +188,7 @@ class Auth:
                 except Exception:  # noqa: BLE001
                     pass                                                       # already there
         self._fails: dict[str, list[float]] = {}
+        self._inflight: dict[str, int] = {}
         self._tickets: dict[str, tuple[float, Principal]] = {}
         self._tickets_lock = threading.Lock()
         self._internal: dict[str, tuple[float, Principal]] = {}          # et_i_ keys for in-process calls: memory only
@@ -285,7 +287,19 @@ class Auth:
     def throttled(self, key: str, now: float, limit: int, window: float) -> bool:
         xs = [t for t in self._fails.get(key, []) if now - t < window]
         self._fails[key] = xs
-        return len(xs) >= limit
+        return len(xs) + self._inflight.get(key, 0) >= limit
+
+    def begin_try(self, *keys: str) -> None:
+        for k in keys:
+            self._inflight[k] = self._inflight.get(k, 0) + 1
+
+    def end_try(self, *keys: str) -> None:
+        for k in keys:
+            n = self._inflight.get(k, 0) - 1
+            if n > 0:
+                self._inflight[k] = n
+            else:
+                self._inflight.pop(k, None)
 
     def failed(self, key: str, now: float) -> None:
         if len(self._fails) > 5000:                  # names / addresses never tried again would otherwise pile up forever
@@ -443,6 +457,32 @@ class Auth:
                 (_h(code), u["person"], u["role"], now, now + 86400, by, uid))
         return code
 
+    def new_reset_code(self, uid: str, by: str) -> str:
+        """A one-time code (30 min, XXXX-XXXX-XXXX) written to the server log to reset an existing account's password."""
+        u = self.user(uid)
+        if not u:
+            raise ValueError("unknown user")
+        code = _generate_setup_code()
+        now = time.time()
+        self._x("DELETE FROM invites WHERE user_id=? AND used_by IS NULL", (uid,))           # only the newest code works
+        self._x("INSERT INTO invites(hash,person,role,created,expires,created_by,user_id) VALUES(?,?,?,?,?,?,?)",
+                (_h(normalize_setup_code(code)), u["person"], u["role"], now, now + RESET_CODE_S, by, uid))
+        return code
+
+    def accept_reset_code(self, code: str, password: str) -> dict:
+        """Redeem a log-based password reset code. Never creates an account from an invite link."""
+        bad = "That code isn't right or has expired. Ask for a new one."
+        norm = normalize_setup_code(code)
+        inv = self.invite(norm) if norm else None
+        if not inv or not inv.get("reset_for"):
+            raise ValueError(bad)
+        try:
+            return self.accept_invite(norm, "", password)
+        except ValueError as e:
+            if str(e) == "This invite link has expired or was already used. Ask for a new one.":
+                raise ValueError(bad) from None
+            raise
+
     def invites(self) -> list[dict]:
         now = time.time()
         return [dict(zip(("id", "person", "role", "created", "expires"), (r[0][:12], *r[1:])))
@@ -495,8 +535,26 @@ class Auth:
     def revoke_token(self, tid: str) -> int:
         return self._x("DELETE FROM tokens WHERE id=?", (tid,))
 
+    def recheck(self, p: Principal) -> Principal | None:
+        """The same sign-in as it stands now (role, side), or None when it has ended: for a connection that stays open
+        (the live feed), which is only checked by the middleware when it opens."""
+        if not self.enabled:
+            return OPEN
+        if p.kind == "user":
+            if p.session:
+                return self._session_by_hash(p.session)
+            u = self.user(p.id)                    # signed in by the proxy in front (forward-auth): no session of our own
+            return Principal("user", u["id"], u["username"], u["role"], u["person"]) if u else None
+        if p.kind in ("token", "device"):
+            r = self._q("SELECT hash FROM tokens WHERE id=?", (p.id,))
+            return self._token_by_hash(r[0][0]) if r else None
+        return None                                # opened before sign-in was turned on
+
     def token_principal(self, tok: str) -> Principal | None:
-        r = self._q("SELECT id,name,role,person,last_used,kind,user_id,session,scope FROM tokens WHERE hash=?", (_h(tok),))
+        return self._token_by_hash(_h(tok))
+
+    def _token_by_hash(self, h: str) -> Principal | None:
+        r = self._q("SELECT id,name,role,person,last_used,kind,user_id,session,scope FROM tokens WHERE hash=?", (h,))
         if not r:
             return None
         tid, name, role, person, last, kind, uid, session, scope = r[0]
@@ -661,7 +719,8 @@ class Auth:
         if a.lower().startswith("bearer "):
             tok = a[7:].strip()
             if tok.startswith("et_i_"):
-                return self._internal_principal(tok)
+                # one API key in 4096 starts like this by chance: not one of ours in memory, so look it up like any key
+                return self._internal_principal(tok) or self.token_principal(tok)
             if tok.startswith("et_"):
                 return self.token_principal(tok)
             return self.session_principal(tok)          # an app session (same as the cookie, carried by the app)
@@ -680,6 +739,7 @@ class Auth:
 # ---------- what each role may do ----------
 PUBLIC = {("GET", "/api/auth/state"), ("POST", "/api/auth/login"), ("POST", "/api/auth/setup"),
           ("POST", "/api/auth/logout"), ("GET", "/api/auth/invite"), ("POST", "/api/auth/invite"), ("POST", "/api/auth/accept"),
+          ("POST", "/api/auth/forgot"), ("POST", "/api/auth/forgot/confirm"),
           ("POST", "/api/client-error"),
           ("GET", "/api/oura/callback")}        # Oura's OAuth redirect: the single-use state names the person        # app crash reports: small, rate-limited, must work before sign-in
 OWNER_ONLY = [
@@ -689,6 +749,7 @@ OWNER_ONLY = [
     re.compile(r"^/api/guest/(left|right|both)/(start|stop)$"), re.compile(r"^/api/bed-orientation$"),
     re.compile(r"^/api/layout$"),                                        # how the bed is normally used (the live whole/split switch below is any account's)
     re.compile(r"^/api/dials(/|$)"), re.compile(r"^/api/notify/log$"),   # dial setup asks HA with the owner's token; the log is everyone's messages
+    re.compile(r"^/api/bed-setup(/|$)"),                                 # which bed, and its key
     re.compile(r"^/api/ai/settings"),                                    # the model address and key
     re.compile(r"^/api/hub(/|$)"),                                      # the control unit's detail (network name, address) and maintenance
     re.compile(r"^/api/dial-beacons$"),                                  # Studio's dial map; the phone app never reads it

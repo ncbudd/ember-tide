@@ -12,11 +12,13 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { api } from "../api";
 import { useApp } from "../ctx";
 import { stepC } from "../format";
 import { type ActionId, typingInto, useLauncherActions } from "../keyboard";
 import { handleBack } from "./back";
 import Sheet from "./Sheet";
+import { clampBed } from "../bedRange";
 
 const HINTS_OFF = "et-key-hints-off";
 
@@ -106,7 +108,7 @@ export default function KeyLayer({ compact, easy, setSimpleOn, welcome = false }
       const gset = (body: { on?: boolean; temp_c?: number }) => void act(`/api/guest/${p.zone}/set`, body);
       switch (a) {
         case "warmer": case "cooler":
-          gset({ temp_c: Math.round((g.temp_c + (a === "warmer" ? step : -step)) * 100) / 100, ...(g.on ? {} : { on: true }) });
+          gset({ temp_c: clampBed(g.temp_c + (a === "warmer" ? step : -step)), ...(g.on ? {} : { on: true }) });
           say(a === "warmer" ? "Guest side a little warmer" : "Guest side a little cooler"); return true;
         case "off": gset({ on: !g.on }); say(g.on ? "Guest side off" : "Guest side on"); return true;
         case "on": if (!g.on) { gset({ on: true }); say("Guest side on"); return true; } return false;
@@ -158,8 +160,10 @@ export default function KeyLayer({ compact, easy, setSimpleOn, welcome = false }
     const feel = (v: "too_cold" | "just_right" | "too_hot") => {
       const p = state.current.me;
       if (!p) return;
-      void act(`/api/people/${p.id}/feel`, { feel: v });
-      say(v === "just_right" ? "Noted: just right" : `Noted: ${v === "too_hot" ? "too hot" : "too cold"}`);
+      // not act(): this answers with a short "ok", not the whole snapshot
+      api.post(`/api/people/${p.id}/feel`, { feel: v })
+        .then(() => say(v === "just_right" ? "Noted: just right" : `Noted: ${v === "too_hot" ? "too hot" : "too cold"}`))
+        .catch(e => say(`Couldn't save that: ${(e as Error).message}`));
     };
     const onDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || typingInto(e)) return;   // a screen handled it already

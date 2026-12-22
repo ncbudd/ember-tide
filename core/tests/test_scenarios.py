@@ -234,12 +234,15 @@ async def test_clamps(tmp_path):
     n.present("left", True)
     await n.until("2026-11-05T22:40")
     e = n.e(n.p1)
+    # the bed's own range (the sim bed: 10-45 °C) is the only limit, and the shown target is what the bed runs
+    from embertide.models import bed_range
+    lo, hi = bed_range()
     e.adjust(n.clock.now_ts(), temp_c=5)                        # below everything
     await n.step(2)
-    assert n.side("left").setpoint >= n.hh.user_min_c - 0.01
+    assert n.side("left").setpoint == pytest.approx(lo) and e.s.target_c == pytest.approx(lo)
     e.adjust(n.clock.now_ts(), temp_c=60)
     await n.step(2)
-    assert n.side("left").setpoint <= n.hh.user_max_c + 0.01
+    assert n.side("left").setpoint == pytest.approx(hi) and e.s.target_c == pytest.approx(hi)
 
 
 # 14 ─ a frozen sensor never starts a night by itself

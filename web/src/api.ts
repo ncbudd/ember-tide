@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Snapshot } from "./types";
+import { noteBedRange } from "./bedRange";
 
 /** Running inside the Android app (Capacitor) rather than a browser tab. */
 export const isApp = (): boolean => !!(window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.();
@@ -88,7 +89,8 @@ const LAN_TTL_MS = 60_000;
 let lanVerdict: { lan: string; ok: boolean; at: number } | null = null;
 let lanCheck: Promise<boolean> | null = null;
 let lanGen = 0;
-function forgetLan() { lanVerdict = null; lanCheck = null; lanGen++; }
+let activeBase = "";
+function forgetLan() { lanVerdict = null; lanCheck = null; lanGen++; activeBase = ""; }
 if (typeof window !== "undefined") {
   window.addEventListener("online", forgetLan);
   window.addEventListener("offline", forgetLan);
@@ -110,7 +112,14 @@ function lanIsOurs(lan: string): Promise<boolean> {
   return check;
 }
 
-async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** A request that didn't work. `write` = it was meant to change something, so the person must hear about it. */
+export class ApiError extends Error {
+  constructor(message: string, readonly write: boolean) { super(message); }
+}
+/** For answers that take a while (an AI model, working through a whole night again): longer than the usual limit. */
+export const SLOW_MS = 270_000;
+
+async function req<T>(method: string, path: string, body?: unknown, text = false, limitMs = 12_000): Promise<T> {
   const headers: Record<string, string> = { "X-Embertide": "1" };     // proves the request came from this app, not another site
   if (body) headers["content-type"] = "application/json";
   if (isApp()) {
@@ -119,21 +128,23 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   }
   // never leave a tap hanging: after 12 s it fails with a clear message instead of doing nothing
   const ctl = new AbortController();
-  const timer = window.setTimeout(() => ctl.abort(), 12_000);
+  const timer = window.setTimeout(() => ctl.abort(), limitMs);
   let r: Response;
   try {
     const init: RequestInit = { method, headers, body: body ? JSON.stringify(body) : undefined, credentials: isApp() ? "omit" : "same-origin", signal: ctl.signal };
     try {
-      r = await fetch(appServer() + path, init);
+      const primary = appServer();
+      r = await fetch(primary + path, init);
+      activeBase = primary;
     } catch (e) {
       // the encrypted address is out of reach (internet down): the home address still works on the home Wi-Fi, once
       // it has proved it's this same server (see lanIsOurs); otherwise the session never leaves for it
       const lan = isApp() && appServer().startsWith("https://") ? store.get("et-lan") : null;
       if (!lan || ctl.signal.aborted || !(await lanIsOurs(lan)) || ctl.signal.aborted) throw e;
-      try { r = await fetch(lan + path, init); } catch (e2) { forgetLan(); throw e2; }
+      try { r = await fetch(lan + path, init); activeBase = lan; } catch (e2) { forgetLan(); throw e2; }
     }
   } catch {
-    throw new Error("can't reach your server right now");
+    throw new ApiError(ctl.signal.aborted && limitMs > 12_000 ? "it took too long to answer" : "can't reach your server right now", method !== "GET");
   } finally {
     window.clearTimeout(timer);
   }
@@ -149,14 +160,16 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
         msg = `${field ? String(field).replace(/_/g, " ") + ": " : ""}${first.msg ?? "not allowed"}`;
       }
     } catch { /* not json */ }
-    throw new Error(msg);
+    throw new ApiError(msg, method !== "GET");
   }
-  return r.json() as Promise<T>;
+  return (text ? r.text() : r.json()) as Promise<T>;
 }
 export const api = {
+  /** A plain text file from the server (goes to the right server with the sign-in, also in the app). */
+  text: (p: string) => req<string>("GET", p, undefined, true),
   get: <T,>(p: string) => req<T>("GET", p),
-  post: <T,>(p: string, b?: unknown) => req<T>("POST", p, b ?? {}),
-  put: <T,>(p: string, b: unknown) => req<T>("PUT", p, b),
+  post: <T,>(p: string, b?: unknown, limitMs?: number) => req<T>("POST", p, b ?? {}, false, limitMs),
+  put: <T,>(p: string, b: unknown, limitMs?: number) => req<T>("PUT", p, b, false, limitMs),
   patch: <T,>(p: string, b: unknown) => req<T>("PATCH", p, b),
   del: <T,>(p: string) => req<T>("DELETE", p),
 };
@@ -196,7 +209,8 @@ export function useVisibleInterval(fn: () => void, ms: number | null, deps: unkn
 
 /** Live snapshot over WebSocket, falling back to polling. `apply` lets actions show their result instantly. */
 export function useLive() {
-  const [snap, setSnap] = useState<Snapshot | null>(null);
+  const [snap, setSnapRaw] = useState<Snapshot | null>(null);
+  const setSnap = (s: Snapshot | null) => { noteBedRange(s); setSnapRaw(s); };
   const [connected, setConnected] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
   useEffect(() => {
@@ -267,15 +281,20 @@ export function useLive() {
       // the app: a fresh single-use ticket for every connection, so the session itself never goes in a URL
       const mine = ++gen;
       api.post<{ ticket: string }>("/api/live/ticket")
-        .then(r => { if (!stop && mine === gen) open(`${base.replace(/^http/, "ws")}/api/live?ticket=${encodeURIComponent(r.ticket)}`); })
+        .then(r => {
+          const wsBase = activeBase || base;
+          if (!stop && mine === gen) open(`${wsBase.replace(/^http/, "ws")}/api/live?ticket=${encodeURIComponent(r.ticket)}`);
+        })
         .catch(() => { if (!stop && mine === gen) again(); });   // a signed-out session is reported by api itself (401)
     };
     let detach = () => {};
     // battery: no live connection while the app is in the background. Close it 30 s after the app is hidden and
     // reconnect (with a fresh snapshot) as soon as it is shown again.
     let hideTimer: number | undefined;
-    const pause = () => { stop = true; gen++; fails = 0; pollIdx = 0; clearTimeout(retry); stopPoll(); detach(); wsRef.current?.close(); wsRef.current = null; setConnected(false); };
+    let staleTimer: number | undefined;
+    const pause = () => { stop = true; gen++; fails = 0; pollIdx = 0; clearTimeout(retry); clearTimeout(staleTimer); stopPoll(); detach(); wsRef.current?.close(); wsRef.current = null; setConnected(false); };
     const onVis = () => {
+      clearTimeout(staleTimer);
       if (document.visibilityState === "hidden") {
         stopPoll();                                        // stop fallback polling at once; socket still closes after 30 s
         clearTimeout(hideTimer);
@@ -289,14 +308,14 @@ export function useLive() {
       if (stop) { stop = false; connect(); return; }
       if (fails > 0 && wsRef.current?.readyState !== WebSocket.OPEN) startPoll();
       const shownAt = Date.now();
-      window.setTimeout(() => {
+      staleTimer = window.setTimeout(() => {
         if (!stop && lastMsg < shownAt && wsRef.current) { wsRef.current.close(); }     // silent socket: onclose reconnects
       }, 10_000);
     };
     document.addEventListener("visibilitychange", onVis);
     api.get<Snapshot>("/api/snapshot").then(setSnap).catch(() => {});
     connect();
-    return () => { document.removeEventListener("visibilitychange", onVis); clearTimeout(hideTimer); pause(); };
+    return () => { document.removeEventListener("visibilitychange", onVis); clearTimeout(hideTimer); clearTimeout(staleTimer); pause(); };
   }, []);
   return { snap, connected, apply: (s: Snapshot) => setSnap(s) };
 }

@@ -20,6 +20,7 @@ class PhoneLinkService : WearableListenerService() {
                 "/embertide/auth" -> {
                     if (e.type == DataEvent.TYPE_DELETED) {
                         WearApi.save(this, "", "", "")
+                        runBlocking { withTimeoutOrNull(15_000) { WatchHr.control(this@PhoneLinkService, on = false, wanted = false) } }
                     } else {
                         val m = DataMapItem.fromDataItem(e.dataItem).dataMap
                         WearApi.save(this, m.getString("server", ""), m.getString("token", ""), m.getString("person", ""))

@@ -12,6 +12,7 @@ You need:
 
 - [ ] **A computer that stays on all the time.** A NAS, a mini PC, a Raspberry Pi 4 or newer, or a spare laptop.
 - [ ] **Docker** on that computer (the guide shows how to get it), or a NAS that already has it.
+- [ ] **No new expensive hardware.** A Raspberry Pi 4 with 2 GB, a used mini PC or an old laptop is plenty.
 - [ ] **About 10 minutes** for the server, and another 10 for the bed.
 - [ ] **For the real bed only:** an Orion Sleep topper, and either a personal API key from Orion's web app (easiest) or a router (or DNS server) where you can add one local DNS record (advanced, fully local).
 - [ ] A **fixed address** for the server on your network. See [Give the server a fixed address](#give-the-server-a-fixed-address).
@@ -21,10 +22,12 @@ Nothing here updates itself, and nothing needs an account with anyone.
 
 ## Which way should I install?
 
-Pick the row that matches what you already own. If you are unsure, use the Linux or Raspberry Pi steps; they work almost everywhere.
+Pick the row that matches what you already own. **Starting from nothing, or want Alexa, Google or Siri?** Take the first row: one small computer
+does it all, and you never open a terminal.
 
 | I have... | Go to |
 |---|---|
+| **Nothing yet**, or a Raspberry Pi I can start fresh | [Easiest: from an empty Raspberry Pi, no terminal](#easiest-from-an-empty-raspberry-pi-no-terminal) |
 | **Unraid** | [Unraid](#unraid) |
 | **Synology** (DSM 7.2 or newer) | [Synology](#synology) |
 | **TrueNAS SCALE** | [TrueNAS SCALE](#truenas-scale) |
@@ -33,12 +36,39 @@ Pick the row that matches what you already own. If you are unsure, use the Linux
 | A **Windows** PC or a **Mac** | [Windows and Mac](#windows-and-mac) |
 | **Portainer** | [Portainer](#portainer) |
 | **CasaOS**, **Umbrel**, **Cosmos**, **Runtipi** or similar | [CasaOS and similar](#casaos-umbrel-and-similar) |
-| **Home Assistant OS** (a Pi or a VM running only Home Assistant) | [Home Assistant](#home-assistant) |
+| **Home Assistant OS** (a Pi or a VM running only Home Assistant) | [Home Assistant app](#home-assistant-app) |
 | Just curiosity, no bed | [Try it without a bed](#try-it-without-a-bed) |
 | I write code | [Advanced: plain Docker and running from source](#advanced-plain-docker-and-running-from-source) |
 
 Every method ends the same way: open the app, do the [first-run setup](#b-first-run-setup-in-the-app), then
 [point the bed at your server](#c-point-the-bed-at-your-server).
+
+## Easiest: from an empty Raspberry Pi, no terminal
+
+One Raspberry Pi 4 or 5 (2 GB or more) runs Home Assistant and Ember & Tide together. No screen or keyboard on the Pi, no terminal, no Docker, no
+scripts. About half an hour, most of it waiting.
+
+1. **Put Home Assistant on the card.** Follow Home Assistant's own [Raspberry Pi guide](https://www.home-assistant.io/installation/raspberrypi/): their installer
+   runs on your Mac or PC and writes the memory card (32 GB). Put the card in the Pi, connect it to your router with a cable if you can, and switch it on.
+2. **Open** `http://homeassistant.local:8123` on your computer after a few minutes and make your Home Assistant account.
+3. **Add Ember & Tide:** the three steps in [Home Assistant app](#home-assistant-app).
+4. **Connect your bed** in the app: [C. Point the bed at your server](#c-point-the-bed-at-your-server).
+5. **Voice, if you want it:** [Talk to your bed](voice.md). Home Assistant Link (paid, with a free trial) connects Alexa and Google without any scripts; Siri is free.
+
+## Every password you'll meet
+
+Most people need **two** they remember (Home Assistant's and Ember & Tide's). The rest are typed once or not at all.
+
+| Password or code | When you need it | Remember it? |
+|---|---|---|
+| **Ember & Tide account** | You make it on the first screen; one per person | **Yes** |
+| **Home Assistant account** | Only if you use Home Assistant | **Yes** |
+| Setup code | Once, to make the first account. The installer's link already has it; in Home Assistant it is in the app's **Log** tab | No, it stops working |
+| Your bed's key (Orion, Sleepme) | Once, pasted in **Studio, Bed hub** | No. Lost it? Make a new one |
+| Your computer's own password | On a Linux machine, when the installer asks for `sudo` | It's the one you already use |
+| Home Assistant long-lived token | Only if Home Assistant runs on **another** machine and you want its sensors or bed in Ember & Tide | No, paste it once |
+| MQTT user and password | Only if Home Assistant runs on **another** machine. As a Home Assistant app it connects by itself | No, paste it once |
+| Home Assistant Link account | Only for Alexa or Google | Yes, if you use it |
 
 ---
 
@@ -173,19 +203,30 @@ Ember & Tide should use a separate login or an unpublished listener that can wri
 
 The first seven nights are a **calibration week**: Autopilot watches and stays quiet, then it starts suggesting small, explained changes.
 
-Locked out later? On the server, run `docker exec -it ember-tide python -m embertide reset-password <username>`. It prints a one-time link, valid for 24 hours.
+Locked out later? On the sign-in screen, tap Forgot password? (from your home network) and enter the code it writes to the server log. As a fallback on the server, run `docker exec -it ember-tide python -m embertide reset-password <username>`, which prints a one-time link valid for 24 hours.
 
 ### C. Point the bed at your server
 
 When the server works with the simulator and you are ready for the real bed, pick one way.
 
-**Option 1: the maker's cloud with your own API key (easiest).** No network changes, and the maker's own app keeps working.
+**In the app (easiest, from version 0.1.48).** Open **Studio, Bed hub, Bed connection**, pick your bed, paste its key or address and press **Connect**.
+Ember & Tide checks that it can reach the bed first, tells you what is wrong if it can't, and then starts again with it by itself. There is no file to edit.
+The pretend sensors and the practice nights don't count any more from then on. A bed set in the server's own settings (`ET_BED`) wins over the choice in the app.
+
+The two options below set the same thing in the Compose file instead.
+
+**Option 1: the maker's cloud with your own API key.** No network changes, and the maker's own app keeps working.
 It checks the bed about every 10 seconds, so it is a little slower.
 
 1. Sign in at https://docs.orionsleep.com/api-keys with the same account as your Orion phone app, create an API key (any name, such as `ember-tide`) and copy it. It starts with `os_` and is shown only once; if you lose it, revoke it and make a new one.
    A key made earlier on Orion's older API keys page still works for now, but Orion is retiring that API: Ember & Tide's Studio says "old API key" when it sees one, so make a new key when you can.
 2. In `docker-compose.yml`, switch to the cloud lines: `ET_BED: orion-cloud` and `ET_ORION_API_KEY: <your key>`, pasted as it is, no quotes needed (see "Other choices" above for how to switch lines).
    Then apply it: in a terminal, `docker compose up -d`; on **Synology**, edit the file in File Station, then in Container Manager open **Project**, `embertide`, **Action**, **Build**; on a pasted-in stack (Portainer, Unraid), edit the stack and redeploy. Do not share this key or post it anywhere.
+
+**Using the Orion app as well.** Both can stay connected, but Ember & Tide is in charge: a temperature changed in the Orion app is set
+back to Ember & Tide's plan within a few seconds, and a side the Orion app turns on outside a night is turned off again. In the Orion app,
+turn off the schedule and Orion Intelligence so the two don't take turns, and make temperature changes in Ember & Tide (app, widget,
+Home Assistant or dial). The Orion app stays useful for water, firmware updates and its sleep reports.
 
 **Option 2, advanced: fully local.** Faster and works without the internet, but it needs a local DNS record, and the maker's cloud features stop while it is in place.
 
@@ -353,6 +394,24 @@ Older installs used `mosquitto.conf` and `acl`, where any device on your network
 ## Docker Compose on Linux or a Raspberry Pi
 
 Works on Raspberry Pi OS (64-bit), Debian, Ubuntu, Fedora and most others.
+
+**One command.** In a terminal on that machine (from a Mac or PC: `ssh <user>@<its address>` first):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ncbudd/ember-tide/main/scripts/install.sh | sh
+```
+
+It checks Docker and offers to install it, makes `~/ember-tide` with your time zone filled in, starts the server, waits until it answers and
+prints a link with the setup code in it. If port 8790 is taken it uses the next free one. It is a plain script you can
+[read first](../scripts/install.sh), and running it again is safe: it keeps your Compose file and your data. Later, in `~/ember-tide`:
+
+| Command | What it does |
+|---|---|
+| `sh install.sh doctor` | Says what is wrong, in plain words, and how to fix it |
+| `sh install.sh update` | Gets the newest version |
+| `sh install.sh code` | Shows the setup link again |
+
+It also works on a Mac with Docker Desktop running. **By hand instead:**
 
 1. **Install Docker**, if it is not there yet. Check with `docker compose version`; if you see a version number, skip to step 2.
 
@@ -550,12 +609,25 @@ Whichever you use, the web port is **8790** and the broker must own the host's p
 
 ## Home Assistant
 
-**Home Assistant OS has no Ember & Tide add-on.** Run Ember & Tide on another machine (any section above), and connect the two over MQTT. Home Assistant stays exactly as it is.
+### Home Assistant app
+
+Home Assistant calls these **apps** now; until 2026 they were **add-ons**. On **Home Assistant OS** (64-bit, `amd64` or `aarch64`), Ember & Tide runs right inside it, with no separate server:
+
+1. In Home Assistant, open **Settings, Apps, Install app**, open the three-dot menu (top right), choose **Repositories**, then **Add**, and paste `https://github.com/ncbudd/ember-tide`.
+   (Older versions: **Settings, Add-ons, Add-on Store**, the three-dot menu, **Repositories**.)
+2. Find **Ember & Tide**, click **Install**, then **Start**.
+3. Open the **Log** tab for the one-time setup code, then click **Open Web UI** (on the **Info** tab) to create the owner account.
+
+With the **Mosquitto broker** app and **MQTT** integration installed, it connects to Home Assistant automatically (restart Ember & Tide after installing Mosquitto). See [addon/DOCS.md](../addon/DOCS.md) for bed options, phone access, backups and 32-bit Pi notes.
+
+### Running Ember & Tide on another machine
+
+If you run Ember & Tide on another machine (any section above), connect the two over MQTT. Home Assistant stays exactly as it is.
 
 Ember & Tide publishes each person's side to Home Assistant through MQTT discovery: a thermostat, flash buttons, the current phase, next change, an in-bed sensor,
 and a number for each phase's temperature. No custom integration is needed.
 
-1. In Home Assistant, install and start the **Mosquitto broker** add-on (Settings, Add-ons) and add the **MQTT** integration.
+1. In Home Assistant, install and start the **Mosquitto broker** app (Settings, Apps) and add the **MQTT** integration.
 2. Create a Home Assistant user for Ember & Tide (Settings, People, Users, Add user) so it has its own login.
 3. Give Ember & Tide the address. Either set `ET_HA_MQTT_URL: mqtt://user:password@192.168.1.5:1883` in the Compose file (use Home Assistant's address and the user from step 2),
    or open **Studio, Integrations, Home Assistant** in the app and fill it in there.
@@ -689,7 +761,7 @@ without one, skip step 1's service user and the systemd steps and use "Try it in
    The fully local way needs an MQTT broker on port 1883 (install Mosquitto from your distribution and use `deploy/mosquitto/` as the model)
    and the DNS step from [bed-cutover.md](bed-cutover.md).
 
-Locked out of the owner account? Run `/opt/embertide/venv/bin/python -m embertide reset-password <username>` with the same `ET_DATA_DIR` set; it prints a one-time link.
+Locked out of the owner account? On the sign-in screen, tap Forgot password? (from your home network) and enter the code it writes to the server log. As a fallback, run `/opt/embertide/venv/bin/python -m embertide reset-password <username>` with the same `ET_DATA_DIR` set; it prints a one-time link.
 
 To update: `git pull`, `pip install` the core again, rebuild the web app, `sudo systemctl restart embertide`. Back up `/var/lib/embertide`.
 

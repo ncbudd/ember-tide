@@ -16,6 +16,7 @@ import com.getcapacitor.annotation.PermissionCallback
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -35,6 +36,11 @@ import org.json.JSONObject
 )
 class EmberPhonePlugin : Plugin() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override fun handleOnDestroy() {
+        scope.cancel()
+        super.handleOnDestroy()
+    }
 
     // re-arm the periodic job and the on-charger trigger whenever the app starts (e.g. after an update)
     override fun load() { runCatching { PhoneSources.schedule(context) } }
@@ -105,8 +111,15 @@ class EmberPhonePlugin : Plugin() {
             // Second step, "Allow all the time": Android 11+ shows it as a settings page. Asked without waiting for a
             // result (Capacitor loses that result when the settings page replaces the dialog); the page re-reads the
             // status when the app comes back.
-            if (askBackground) activity?.runOnUiThread {
-                androidx.core.app.ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), 7301)
+            if (askBackground) {
+                val act = activity
+                if (act != null && !act.isDestroyed) {
+                    act.runOnUiThread {
+                        if (!act.isDestroyed) {
+                            androidx.core.app.ActivityCompat.requestPermissions(act, arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), 7301)
+                        }
+                    }
+                }
             }
         }
     }

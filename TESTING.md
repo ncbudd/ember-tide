@@ -26,7 +26,7 @@ sleepers. Nothing to install, and it resets every hour.
 
 1. **Simulator first, no bed needed.** This is the default. Install, create your account, and look around in **Studio, Simulator**. Do this before anything else:
    [Try it without a bed](docs/install.md#try-it-without-a-bed).
-2. **Recommended for real use: `orion-cloud`.** Set `ET_BED=orion-cloud` and `ET_ORION_API_KEY` to a personal API key from the maker's web app.
+2. **Recommended for real use: `orion-cloud`.** In **Studio, Bed hub, Bed connection**, paste a personal API key from the maker's web app (in version 0.1.47 and older: set `ET_BED=orion-cloud` and `ET_ORION_API_KEY`).
    No network changes, and the maker's own app keeps working next to it. It polls about every 10 seconds, so it is a little slower. See
    [configuration](docs/configuration.md).
 3. **Advanced: local control (`orion-mqtt`).** Faster and works without the internet, but it needs a local DNS override so the bed's hub talks to your own

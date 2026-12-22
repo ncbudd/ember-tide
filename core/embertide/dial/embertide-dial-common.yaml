@@ -18,8 +18,10 @@ substitutions:
   p1: embertide_right
   c_p0: "0x5FB8B0"
   c_p1: "0xEE8A55"
-  t_min: "55"
-  t_max: "110"
+  # fallback only (the bed's range before HA has sent it: Orion 10-45 °C); the dial follows the thermostat's own
+  # min_temp/max_temp, which Ember & Tide sets from the connected bed
+  t_min: "50"
+  t_max: "113"
   # Which side this dial shows after it starts up: 0 = p0 (left), 1 = p1 (right)
   home_side: "0"
   # Bluetooth beacon the Ember & Tide phone app listens for at night: 1 = the left dial, 2 = the right dial
@@ -88,9 +90,13 @@ wifi:
   password: !secret wifi_password
   ap:
     ssid: "${friendly_name} Fallback"
-    password: "12345678"
+    password: !secret wifi_password      # your own Wi-Fi password: a fixed one here would be public
 
 captive_portal:
+
+# Home Assistant away (a restart, an update) isn't a reason to restart the dial: that lit the screen every 15 minutes
+api:
+  reboot_timeout: 0s
 
 # Wall-clock time from HA, used to count down the hot flash timer.
 time:
@@ -237,7 +243,7 @@ font:
     id: f_hero
     size: 140
     bpp: 4
-    glyphs: "-0123456789"
+    glyphs: "-.0123456789"
   - file: "gfonts://Figtree@500"
     id: f_unit
     size: 26
@@ -262,7 +268,7 @@ font:
     id: f_clock
     size: 120
     bpp: 4
-    glyphs: "0123456789:"
+    glyphs: "-0123456789:"
   - file: "gfonts://Figtree@500"
     id: f_name
     size: 30
@@ -302,6 +308,7 @@ globals:
   - {id: power_action, type: int, restore_value: false, initial_value: '0'}
   - {id: last_swipe, type: uint32_t, restore_value: false, initial_value: '0'}
   - {id: morning, type: bool, restore_value: false, initial_value: 'false'}
+  - {id: live, type: bool, restore_value: false, initial_value: 'false'}      # set by check_live
   - id: note
     type: std::string
     restore_value: false
@@ -341,6 +348,11 @@ sensor:
   - {platform: homeassistant, id: p1_target, entity_id: "climate.${p1}", attribute: temperature, internal: true, on_value: [{script.execute: from_ha}]}
   - {platform: homeassistant, id: p0_bed, entity_id: "climate.${p0}", attribute: current_temperature, internal: true, on_value: [{script.execute: refresh_home}]}
   - {platform: homeassistant, id: p1_bed, entity_id: "climate.${p1}", attribute: current_temperature, internal: true, on_value: [{script.execute: refresh_home}]}
+  # the bed's own range, in the same units as the target (Ember & Tide publishes it from the connected bed)
+  - {platform: homeassistant, id: p0_tmin, entity_id: "climate.${p0}", attribute: min_temp, internal: true, on_value: [{script.execute: refresh_home}]}
+  - {platform: homeassistant, id: p0_tmax, entity_id: "climate.${p0}", attribute: max_temp, internal: true, on_value: [{script.execute: refresh_home}]}
+  - {platform: homeassistant, id: p1_tmin, entity_id: "climate.${p1}", attribute: min_temp, internal: true, on_value: [{script.execute: refresh_home}]}
+  - {platform: homeassistant, id: p1_tmax, entity_id: "climate.${p1}", attribute: max_temp, internal: true, on_value: [{script.execute: refresh_home}]}
   - {platform: homeassistant, id: p0_rh0, entity_id: "number.${p0}_wind_down_temp", internal: true, on_value: [{script.execute: refresh_rhythm}]}
   - {platform: homeassistant, id: p0_rh1, entity_id: "number.${p0}_fall_asleep_temp", internal: true, on_value: [{script.execute: refresh_rhythm}]}
   - {platform: homeassistant, id: p0_rh2, entity_id: "number.${p0}_deep_temp", internal: true, on_value: [{script.execute: refresh_rhythm}]}
@@ -375,6 +387,9 @@ text_sensor:
   - {platform: homeassistant, id: p1_color, entity_id: "sensor.${p1}_color", internal: true, on_value: [{script.execute: refresh_chrome}, {script.execute: refresh_home}, {script.execute: refresh_tonight}]}
   - {platform: homeassistant, id: p0_name, entity_id: "sensor.${p0}_name", internal: true, on_value: [{script.execute: refresh_chrome}]}
   - {platform: homeassistant, id: p1_name, entity_id: "sensor.${p1}_name", internal: true, on_value: [{script.execute: refresh_chrome}]}
+  # "12" or "24": each person's clock setting, for the clock page
+  - {platform: homeassistant, id: p0_clock, entity_id: "sensor.${p0}_clock", internal: true, on_value: [{script.execute: refresh_clock}]}
+  - {platform: homeassistant, id: p1_clock, entity_id: "sensor.${p1}_clock", internal: true, on_value: [{script.execute: refresh_clock}]}
   - {platform: homeassistant, id: p0_checkin, entity_id: "sensor.${p0}_checkin", internal: true}
   - {platform: homeassistant, id: p1_checkin, entity_id: "sensor.${p1}_checkin", internal: true}
   # Tells Ember & Tide whose dial this is (the person it starts on), so Studio shows it by the right side of the bed
@@ -429,6 +444,7 @@ script:
           bool guest = (p == 0 ? id(p0_guest).state : id(p1_guest).state) == "on";
           id(morning) = due == "due" && !guest;
           id(current_page) = guest ? 0 : (id(morning) ? 10 : (power == "off" ? 11 : 0));
+          if (id(current_page) == 10) { id(feel_sel) = 1; et::text(id(lbl_feel_note), "How was the temperature?"); }   // not yesterday's answer
       - if:
           condition: {lambda: 'return id(current_page) == 10;'}
           then: [{lvgl.page.show: feel_page}]
@@ -449,6 +465,13 @@ script:
       - lvgl.page.show: home_page
       - script.execute: refresh_all
 
+  # Can a press reach Ember & Tide right now? If not, say so instead of "Saved" or "Off for tonight"
+  - id: check_live
+    then:
+      - lambda: |-
+          id(live) = api::global_api_server->is_connected() && et::usable(id(active_profile) == 0 ? id(p0_power).state : id(p1_power).state);
+          if (!id(live)) { id(note) = "Not connected"; id(note_until) = millis() + 3500; }
+
   # a tap that was really the end of a swipe must not press anything
   - id: swipe_guard
     then:
@@ -458,11 +481,9 @@ script:
     then:
       - lambda: |-
           auto t = id(ha_time).now();
-          char b[16];
-          if (t.is_valid()) { int h = t.hour % 12 == 0 ? 12 : t.hour % 12; snprintf(b, sizeof(b), "%d:%02d", h, t.minute); }
-          else snprintf(b, sizeof(b), "--:--");
-          et::text(id(lbl_clock), b);
           int p = id(active_profile);
+          bool h24 = (p == 0 ? id(p0_clock).state : id(p1_clock).state) == "24";
+          et::text(id(lbl_clock), t.is_valid() ? et::clock_text(t.hour, t.minute, h24) : "--:--");
           std::string nm = p == 0 ? id(p0_name).state : id(p1_name).state;
           if (!et::usable(nm)) nm = p == 0 ? "${p0_name}" : "${p1_name}";
           if ((p == 0 ? id(p0_guest).state : id(p1_guest).state) == "on") nm = "Guest";
@@ -481,10 +502,11 @@ script:
       - lambda: |-
           bool fresh = id(local_edit_valid) && (millis() - id(last_local_edit) < 8000);
           if (!fresh) {
-            if (!isnan(id(p0_target).state)) id(target)[0] = id(p0_target).state;
-            if (!isnan(id(p1_target).state)) id(target)[1] = id(p1_target).state;
             id(local_edit_valid) = false;
           }
+          // a side being turned right now keeps its own number for a moment; the other side always follows
+          if ((!fresh || id(pending_profile) != 0) && !isnan(id(p0_target).state)) id(target)[0] = id(p0_target).state;
+          if ((!fresh || id(pending_profile) != 1) && !isnan(id(p1_target).state)) id(target)[1] = id(p1_target).state;
       - script.execute: refresh_home
 
   # a short message in the status chip for a few seconds (nothing ever floats over the buttons)
@@ -497,6 +519,9 @@ script:
   - id: pick_side
     parameters: {p: int}
     then:
+      - if:                                       # a turn still waiting to be sent goes out before the side changes
+          condition: {lambda: 'return id(pending);'}
+          then: [{script.stop: push_target}, {script.execute: send_target}]
       - lambda: 'id(active_profile) = p; id(rh_dirty) = false; et::show(id(side_picker), false);'
       - script.execute: refresh_all
 
@@ -550,15 +575,17 @@ script:
           bool on = power == "heat_cool" || flash;
           uint32_t fcol = night ? 0xB9584C : (hot ? 0x5FB8B0 : 0xEE8A55);
           char b[64];
-          // Targets <= 45 are Celsius (HA sends the person's unit); double to preserve 0.5 C steps on LVGL's integer arc.
-          bool celsius = tv <= 45.0f;
+          // The bed's range from HA (the person's unit); without it, targets <= 48 are Celsius. Celsius is doubled to keep
+          // 0.5 C steps on LVGL's integer arc.
+          float rlo, rhi; bool celsius = et::bed_limits(p == 0 ? id(p0_tmin).state : id(p1_tmin).state,
+                                                        p == 0 ? id(p0_tmax).state : id(p1_tmax).state, tv, ${t_min}, ${t_max}, &rlo, &rhi);
           if (flash) {
             lv_arc_set_range(id(ring), 0, 900);
             lv_arc_set_value(id(ring), left > 900 ? 900 : left);
             lv_obj_set_style_arc_color(id(ring), lv_color_hex(fcol), LV_PART_INDICATOR);
           } else {
-            lv_arc_set_range(id(ring), celsius ? 26 : ${t_min}, celsius ? 86 : ${t_max});
-            lv_arc_set_value(id(ring), celsius ? (int) roundf(tv * 2.0f) : (int) tv);
+            lv_arc_set_range(id(ring), celsius ? (int) roundf(rlo * 2.0f) : (int) rlo, celsius ? (int) roundf(rhi * 2.0f) : (int) rhi);
+            lv_arc_set_value(id(ring), celsius ? (int) roundf(tv * 2.0f) : (int) lroundf(tv));
             lv_obj_set_style_arc_color(id(ring), lv_color_hex(on ? col : grey), LV_PART_INDICATOR);
           }
           lv_obj_set_style_bg_color(id(ring), lv_color_hex(on ? 0xF2EADF : grey), LV_PART_KNOB);
@@ -568,7 +595,7 @@ script:
           et::color(id(lbl_top), mute);
           if (flash) { snprintf(b, sizeof(b), "%ld", (left + 59) / 60); et::text(id(lbl_unit), "MIN"); }
           else if (celsius) { snprintf(b, sizeof(b), "%.1f", roundf(tv * 2.0f) / 2.0f); et::text(id(lbl_unit), "°C"); }
-          else { snprintf(b, sizeof(b), "%d", (int) tv); et::text(id(lbl_unit), "°F"); }
+          else { snprintf(b, sizeof(b), "%d", (int) lroundf(tv)); et::text(id(lbl_unit), "°F"); }
           et::text(id(lbl_temp), b);
           et::color(id(lbl_temp), on ? txt : grey);
           et::color(id(lbl_unit), mute);
@@ -577,11 +604,13 @@ script:
           if (id(note_until) && millis() < id(note_until)) { word = id(note); wcol = txt; }
           else if (id(confirm_off_until) && millis() < id(confirm_off_until)) { word = "Tap again to turn off"; wcol = 0xEE8A55; }
           else if (flash) { word = hot ? "Hot flash" : "Cold flash"; wcol = fcol; }
+          else if (!api::global_api_server->is_connected() || !et::usable(power)) { word = "Not connected"; wcol = mute; }
           else if (!on) { word = "Off"; wcol = txt; }
           else {
             float diff = isnan(bed) ? 0 : tv - bed;
-            if (diff < -0.7f) word = "Cooling";
-            else if (diff > 0.7f) word = "Warming";
+            float near = celsius ? 0.4f : 0.7f;          // under one step of the knob
+            if (diff < -near) word = "Cooling";
+            else if (diff > near) word = "Warming";
             else word = "Holding";
             wcol = col;
           }
@@ -612,6 +641,13 @@ script:
       - if:
           condition: {lambda: 'return id(current_page) != 0 && id(current_page) != 3;'}
           then: [{script.execute: go_home}]
+      - if:
+          condition: {lambda: 'return id(current_page) == 0;'}
+          then:
+            - script.execute: check_live
+            - if:
+                condition: {lambda: 'return !id(live);'}
+                then: [{script.execute: refresh_home}, {script.stop: on_turn}]
       - lambda: |-
           int pg = id(current_page), p = id(active_profile);
           if (pg == 0) {
@@ -623,10 +659,11 @@ script:
             if (power == "off") { id(note) = "Off · tap power first"; id(note_until) = millis() + 2500; return; }
             // Only the other person's side can be locked: this dial's own side (home_side) always adjusts.
             if (p != ${home_side}) { std::string sh = p == 0 ? id(p0_sharing).state : id(p1_sharing).state; if (et::usable(sh) && sh.find("adjust") == std::string::npos) { std::string nm = p == 0 ? id(p0_name).state : id(p1_name).state; if (!et::usable(nm)) nm = p == 0 ? "${p0_name}" : "${p1_name}"; id(note) = nm + "'s choice · not shared"; id(note_until) = millis() + 2500; return; } }
-            // Targets <= 45 are Celsius (13..43 in 0.5 steps); otherwise Fahrenheit (${t_min}..${t_max} in 1 F steps).
-            float cur = id(target)[p];
-            bool celsius = cur <= 45.0f;
-            float lo = celsius ? 13.0f : ${t_min}, hi = celsius ? 43.0f : ${t_max}, step = celsius ? 0.5f : 1.0f;
+            // The bed's own range (0.5 C or 1 F steps); without it from HA, the fallback range.
+            float cur = id(target)[p], lo, hi;
+            bool celsius = et::bed_limits(p == 0 ? id(p0_tmin).state : id(p1_tmin).state, p == 0 ? id(p0_tmax).state : id(p1_tmax).state,
+                                          cur, ${t_min}, ${t_max}, &lo, &hi);
+            float step = celsius ? 0.5f : 1.0f;
             float v = cur + dir * step;
             if (v > hi) v = hi;
             if (v < lo) v = lo;
@@ -636,8 +673,10 @@ script:
             id(last_local_edit) = millis();
             id(local_edit_valid) = true;
           } else if (pg == 3) {
-            bool celsius = id(rh_val) <= 45.0f;
-            float lo = celsius ? 13.0f : 55.0f, hi = celsius ? 43.0f : 95.0f, step = celsius ? 0.5f : 1.0f;
+            float lo, hi;
+            bool celsius = et::bed_limits(p == 0 ? id(p0_tmin).state : id(p1_tmin).state, p == 0 ? id(p0_tmax).state : id(p1_tmax).state,
+                                          id(rh_val), ${t_min}, ${t_max}, &lo, &hi);
+            float step = celsius ? 0.5f : 1.0f;
             id(rh_val) += dir * step;
             if (id(rh_val) < lo) id(rh_val) = lo;
             if (id(rh_val) > hi) id(rh_val) = hi;
@@ -662,6 +701,12 @@ script:
 
   - id: send_target
     then:
+      - script.execute: check_live
+      - if:
+          condition: {lambda: 'return id(pending) && !id(live);'}
+          then:
+            - lambda: 'id(pending) = false; id(local_edit_valid) = false;'
+            - script.execute: from_ha
       - if:
           condition: {lambda: 'return id(pending);'}
           then:
@@ -671,7 +716,7 @@ script:
                   entity_id: !lambda 'return id(pending_profile) == 0 ? std::string("climate.${p0}") : std::string("climate.${p1}");'
                   temperature: !lambda |-
                     float v = id(target)[id(pending_profile)];
-                    if (v > 45.0f) return std::to_string((int) v);
+                    if (v > 48.0f) return std::to_string((int) lroundf(v));
                     char b[16];
                     snprintf(b, sizeof(b), "%.1f", v);
                     return std::string(b);
@@ -695,6 +740,10 @@ script:
       - if:
           condition: {lambda: 'return millis() - id(last_swipe) < 450;'}
           then: [{script.stop: on_power}]
+      - script.execute: check_live
+      - if:
+          condition: {lambda: 'return !id(live);'}
+          then: [{script.execute: go_home}, {script.stop: on_power}]
       - lambda: |-
           int p = id(active_profile);
           std::string power = p == 0 ? id(p0_power).state : id(p1_power).state;
@@ -734,6 +783,10 @@ script:
 
   - id: on_right
     then:
+      - script.execute: check_live
+      - if:
+          condition: {lambda: 'return !id(live);'}
+          then: [{script.execute: refresh_home}, {script.stop: on_right}]
       - lambda: |-
           int p = id(active_profile);
           std::string fend = p == 0 ? id(p0_flash_end).state : id(p1_flash_end).state;
@@ -752,6 +805,10 @@ script:
   - id: press_button
     parameters: {suffix: string}
     then:
+      - script.execute: check_live
+      - if:
+          condition: {lambda: 'return !id(live);'}
+          then: [{script.stop: press_button}]
       - homeassistant.action:
           action: button.press
           data:
@@ -766,7 +823,7 @@ script:
       - script.execute:
           id: press_button
           suffix: !lambda 'return which == 2 ? std::string("feel_too_cold") : which == 0 ? std::string("feel_too_hot") : std::string("feel_just_right");'
-      - lambda: 'et::text(id(lbl_feel_note), "Thanks");'
+      - lambda: 'et::text(id(lbl_feel_note), id(live) ? "Thanks" : "Not connected");'
       - script.execute: refresh_feel
       - delay: 900ms
       - script.execute: go_home
@@ -809,11 +866,14 @@ script:
           sensor::Sensor* s0[5] = {id(p0_rh0), id(p0_rh1), id(p0_rh2), id(p0_rh3), id(p0_rh4)};
           sensor::Sensor* s1[5] = {id(p1_rh0), id(p1_rh1), id(p1_rh2), id(p1_rh3), id(p1_rh4)};
           float v = (p == 0 ? s0[i] : s1[i])->state;
-          if (!id(rh_dirty)) id(rh_val) = isnan(v) ? 70 : v;
+          float lo, hi;
+          bool celsius = et::bed_limits(p == 0 ? id(p0_tmin).state : id(p1_tmin).state, p == 0 ? id(p0_tmax).state : id(p1_tmax).state,
+                                        v, ${t_min}, ${t_max}, &lo, &hi);
+          if (!id(rh_dirty)) id(rh_val) = isnan(v) ? (celsius ? 21.0f : 70.0f) : v;
           et::text(id(lbl_rh_phase), names[i]);
           char b[16];
-          if (id(rh_val) <= 45.0f) snprintf(b, sizeof(b), "%.1f", roundf(id(rh_val) * 2.0f) / 2.0f);
-          else snprintf(b, sizeof(b), "%d", (int) id(rh_val));
+          if (id(rh_val) <= 48.0f) snprintf(b, sizeof(b), "%.1f", roundf(id(rh_val) * 2.0f) / 2.0f);
+          else snprintf(b, sizeof(b), "%d", (int) lroundf(id(rh_val)));
           et::text(id(lbl_rh_temp), b);
           et::text(id(lbl_rh_hint), id(rh_dirty) ? "Press knob to save" : "Every night");
           et::color(id(lbl_rh_hint), id(rh_dirty) ? 0xEE8A55 : 0xA39AA4);
@@ -826,6 +886,12 @@ script:
 
   - id: save_rhythm
     then:
+      - script.execute: check_live
+      - if:
+          condition: {lambda: 'return !id(live);'}
+          then:
+            - lambda: 'et::text(id(lbl_rh_hint), "Not connected"); et::color(id(lbl_rh_hint), 0xA39AA4);'
+            - script.stop: save_rhythm
       - homeassistant.action:
           action: number.set_value
           data:
@@ -834,7 +900,7 @@ script:
               return std::string("number.") + (id(active_profile) == 0 ? "${p0}" : "${p1}") + "_" + ids[id(rh_sel)] + "_temp";
             value: !lambda |-
               float v = id(rh_val);
-              if (v > 45.0f) return std::to_string((int) v);
+              if (v > 48.0f) return std::to_string((int) lroundf(v));
               char b[16];
               snprintf(b, sizeof(b), "%.1f", v);
               return std::string(b);
@@ -1128,12 +1194,17 @@ lvgl:
               - if:
                   condition: {lambda: 'return id(confirm_skip_until) && millis() < id(confirm_skip_until) && millis() - id(last_swipe) > 450;'}
                   then:
-                    - homeassistant.action:
-                        action: climate.set_hvac_mode
-                        data:
-                          entity_id: !lambda 'return id(active_profile) == 0 ? std::string("climate.${p0}") : std::string("climate.${p1}");'
-                          hvac_mode: "off"
-                    - lambda: 'id(confirm_skip_until) = 0; et::text(id(lbl_skip), "Off for tonight");'
+                    - script.execute: check_live
+                    - if:
+                        condition: {lambda: 'return !id(live);'}
+                        then: [{lambda: 'id(confirm_skip_until) = 0; et::text(id(lbl_skip), "Off tonight");'}, {script.execute: go_home}]
+                        else:
+                          - homeassistant.action:
+                              action: climate.set_hvac_mode
+                              data:
+                                entity_id: !lambda 'return id(active_profile) == 0 ? std::string("climate.${p0}") : std::string("climate.${p1}");'
+                                hvac_mode: "off"
+                          - lambda: 'id(confirm_skip_until) = 0; et::text(id(lbl_skip), "Off for tonight");'
                   else:
                     - lambda: 'if (millis() - id(last_swipe) > 450) { id(confirm_skip_until) = millis() + 4000; et::text(id(lbl_skip), "Tap again"); }'
 

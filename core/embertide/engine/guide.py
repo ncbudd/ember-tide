@@ -65,7 +65,7 @@ def _ups_with_light(c, start: float, end: float) -> int:
 def tuning_guide(c, p, now: float) -> list[dict]:
     tz = c.clock.tz
     ck = clock_style(p.settings)
-    nights = [n for n in recent(c.store, p, tz, now, 14) if n.get("has_data") and not n.get("in_progress")]
+    nights = [n for n in recent(c.store, p, tz, now, 14) if n.get("has_data") and not n.get("in_progress") and not n.get("slept_away")]
     out: list[dict] = []
     lr = c.autopilot.learning(p, now) if getattr(c, "autopilot", None) else None
     if lr and not lr["done"] and p.settings.autopilot.mode != "off":

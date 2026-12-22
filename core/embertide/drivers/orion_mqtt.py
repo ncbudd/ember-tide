@@ -186,7 +186,10 @@ def validate(raw: str) -> str:
     if p and p[0] == "SET" and len(p) in (3, 4) and p[1] in ("LEFT", "RIGHT", "BOTH"):
         if len(p) == 4 and p[1] != "BOTH":
             raise CommandError("two temperatures need BOTH")
-        temps = [float(v) for v in p[2:]]
+        try:
+            temps = [float(v) for v in p[2:]]
+        except ValueError:
+            raise CommandError("temperature must be a number") from None
         if not all(10 <= t <= 45 for t in temps):
             raise CommandError("temperature must be 10–45 °C")
         return " ".join(p[:2] + [f"{t:.2f}".rstrip("0").rstrip(".") for t in temps])
@@ -238,6 +241,9 @@ class OrionMqtt:
         if f and time.time() - f.ts > 20:
             f.online = False
         return f
+
+    def temp_range_c(self) -> tuple[float, float] | None:
+        return (10.0, 45.0)                     # what the topper takes (set_zone and validate hold commands to it)
 
     def status(self) -> dict:
         f = self._frame

@@ -88,7 +88,7 @@ export interface BedLayout {
 export interface Snapshot {
   now: number; tz: string; speed: number;
   system: { driver: string; name: string; online: boolean; detail: string; capabilities: string[]; firmware: string | null; quiet: boolean | null; brightness: number | null; rgb: number[] | null; system_state: string | null; serial?: string | null; age_s?: number | null; hub?: HubSummary | null };
-  household: { user_min_c: number; user_max_c: number };
+  household: { min_c?: number; max_c?: number; user_min_c: number; user_max_c: number };   // the bed's own range
   guest?: Partial<Record<"left" | "right", GuestSide>>;
   leak_hold?: LeakHold | null;
   layout?: BedLayout;

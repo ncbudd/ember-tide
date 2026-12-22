@@ -50,13 +50,13 @@ def official(seen):
         p = req.url.path
         if p == "/v1/devices":
             return httpx.Response(200, json=DEVICES)
-        if p == "/v1/devices/SN0012345" and req.method == "GET":
+        if p == "/v1/devices/3f6c-dev" and req.method == "GET":
             return httpx.Response(200, json=STATE)
-        if p == "/v1/devices/SN0012345/zones/zone_b" and req.method == "PUT":
+        if p == "/v1/devices/3f6c-dev/zones/zone_b" and req.method == "PUT":
             b = json.loads(req.content)
             return httpx.Response(200, json={"success": True, "zones": [{"id": "zone_a", "temp": 19, "on": True},
                                                                          {"id": "zone_b", "temp": b.get("temp", 24), "on": b["on"]}]})
-        if p == "/v1/devices/SN0012345/settings" and req.method == "PATCH":
+        if p == "/v1/devices/3f6c-dev/settings" and req.method == "PATCH":
             b = json.loads(req.content)
             return httpx.Response(200, json={"success": True, "led_brightness": b.get("led_brightness"), "quiet_mode": b.get("quiet_mode")})
         if p == "/v1/insights":
@@ -74,12 +74,12 @@ def test_reads_the_bed_from_the_official_api():
     seen = []
     d = make(official(seen))
     run(connect(d))
-    assert not d.legacy and d._device_id == "SN0012345" and d._other_id == "3f6c-dev"
+    assert not d.legacy and d._device_id == "3f6c-dev" and d._other_id == "SN0012345"
     f = d.latest()
     assert f.zones["left"].on is True and f.zones["left"].setpoint_c == 19 and f.zones["left"].measured_c == 26.8
     assert f.zones["right"].on is False and f.zones["right"].measured_c == 28.1
     assert f.brightness == 40 and f.quiet_mode is False and f.online is True
-    assert seen[1][1] == "https://api.orionsleep.com/v1/devices/SN0012345"
+    assert seen[1][1] == "https://api.orionsleep.com/v1/devices/3f6c-dev"
 
 
 def test_set_zone_uses_the_zone_route_and_the_beds_own_range():
@@ -88,7 +88,7 @@ def test_set_zone_uses_the_zone_route_and_the_beds_own_range():
     run(connect(d))
     run(d.set_zone("right", on=True, temp_c=50))
     m, url, body = seen[-1]
-    assert (m, url) == ("PUT", "https://api.orionsleep.com/v1/devices/SN0012345/zones/zone_b")
+    assert (m, url) == ("PUT", "https://api.orionsleep.com/v1/devices/3f6c-dev/zones/zone_b")
     assert body == {"on": True, "temp": 44.0}                       # clamped to temperature_range.max
     r = d.latest().zones["right"]
     # the bed took 44 for the 50 asked: shown as 50 while it holds 44, so the controller doesn't resend every tick
@@ -187,7 +187,20 @@ def test_a_session_with_no_side_is_not_given_to_anyone():
     assert left and right and all(g["start"] < six for g in left + right)   # nothing from s3 (06:00, no side)
 
 
-def test_the_id_is_tried_if_the_serial_is_refused():
+def _poll_until_connected(d):
+    d.poll_s = 0
+    async def polls():
+        t = asyncio.create_task(d._run())
+        for _ in range(50):
+            await asyncio.sleep(0.01)
+            if d.latest():
+                break
+        t.cancel()
+    run(polls())
+
+
+def test_a_serial_refused_with_400_is_not_retried_forever():
+    # what Orion answers now to a serial number in the path (docs.orionsleep.com/api/errors)
     seen = []
 
     def h(req):
@@ -196,19 +209,45 @@ def test_the_id_is_tried_if_the_serial_is_refused():
             return httpx.Response(200, json=DEVICES)
         if req.url.path == "/v1/devices/3f6c-dev":
             return httpx.Response(200, json=STATE)
+        return httpx.Response(400, json={"error": {"code": "invalid", "message": "SN0012345 is not a device id."}})
+
+    d = make(h)
+    _poll_until_connected(d)
+    assert seen[1] == "/v1/devices/3f6c-dev" and "/v1/devices/SN0012345" not in seen
+    assert d.latest() is not None and d._state == "connected"
+
+
+def test_the_serial_is_tried_if_the_id_is_refused():
+    # a real account answered 403 to the id and took the serial during the API's first days (2026-12-05)
+    seen = []
+
+    def h(req):
+        seen.append(req.url.path)
+        if req.url.path == "/v1/devices":
+            return httpx.Response(200, json=DEVICES)
+        if req.url.path == "/v1/devices/SN0012345":
+            return httpx.Response(200, json=STATE)
         return httpx.Response(403, json={"error": {"code": "forbidden"}})
 
     d = make(h)
+    _poll_until_connected(d)
+    assert seen[1] == "/v1/devices/3f6c-dev" and seen[-1] == "/v1/devices/SN0012345" and d.latest() is not None
+
+
+def test_the_status_says_what_orion_said():
+    def h(req):
+        if req.url.path == "/v1/devices":
+            return httpx.Response(200, json=DEVICES)
+        return httpx.Response(400, json={"error": {"code": "invalid", "message": "Invalid  input.\n"}})
+
+    d = make(h)
     d.poll_s = 0
-    async def two_polls():
+    async def polls():
         t = asyncio.create_task(d._run())
-        for _ in range(50):
-            await asyncio.sleep(0.01)
-            if d.latest():
-                break
+        await asyncio.sleep(0.1)
         t.cancel()
-    run(two_polls())
-    assert "/v1/devices/SN0012345" in seen and seen[-1] == "/v1/devices/3f6c-dev" and d.latest() is not None
+    run(polls())
+    assert d._state == "error (HTTP 400: Invalid input.)" and d.latest() is None
 
 
 def test_sensor_readings_in_the_real_layout():

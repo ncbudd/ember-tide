@@ -5,6 +5,108 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.48
+
+Easier to set up, and many fixes. Update the server and the phone app. The watch app gets a small update. Dials: save the
+shared file from Studio again and reinstall the dial to get its fixes.
+
+**Setting up**
+- **Connect your bed in the app:** Studio, Bed hub, Bed connection. Pick your bed, paste its key or address, press Connect.
+  It is tried first, and you're told in plain words what is wrong if it doesn't answer. No settings file, no restart by
+  hand. A bed set with `ET_BED` still wins, so nothing changes for servers set up that way.
+- **Install with one command** on a Raspberry Pi, Linux machine or Mac, or without a terminal at all through Home
+  Assistant. `sh install.sh doctor` says what is wrong and how to fix it. The guide lists every password you'll need.
+- **New guide:** Using Ember & Tide, and an index of all the documentation.
+
+**Nights**
+- On late nights, Deep waits as long after you get in as you set, and nights that start after 3 AM are planned from when
+  you really got in. Still awake when it is due (moving about, or a bedroom light on)? It waits up to 40 minutes more.
+- Hot flash and Cold flash work again when you go back to bed after your night has ended.
+- Autopilot no longer cancels a change you made for the rest of the night, and its own changes aren't counted as yours.
+- The morning card, morning notification, AI review and connected AI apps show the same night as Sleep.
+- Nights explorer: a steady temperature is a line instead of a gap, and "Whole night" averages are right.
+- Watches and rings that upload several nights at once now get every night.
+
+**Alerts and safety**
+- A second water leak on the same day, a bed that refuses changes, and overnight trouble in homes with one shared channel
+  are now all reported. A guest side stays off after a leak, also after a restart.
+- Removing an account, signing it out or changing its role also applies to pages that are already open, within 30 seconds.
+
+**App and Studio**
+- When something can't be saved or loaded, the app always tells you. Slow AI answers are no longer cut off.
+- Easier to read on a phone: charts and tables scroll instead of shrinking, and tapping the words beside a switch flips it.
+- Assistant: Undo no longer overrides something you changed since, and a double tap on Apply counts once.
+- Fixes a crash with the "How does it feel?" keyboard shortcut, guest mode saying it started when it didn't, and a lost
+  change when editing two rhythms quickly.
+- Android: stopping a flash without a connection says so, a hidden Wi-Fi name no longer counts as being away, and "on the
+  way home" is noticed sooner. The watch follows your 24-hour clock setting.
+- Saving is much faster, which helps most on a Raspberry Pi.
+
+**Home Assistant and dials**
+- Home Assistant follows a change of units, phases or names right away, recovers after a dropped connection, and can turn
+  your side on when you get home late. `homeassistant.local` is no longer refused on some networks.
+- Dial: says when it isn't connected, and several small fixes.
+
+## 0.1.47
+
+Forgot password without a command, and a Home Assistant add-on. Update the server; the phone app and dials are unchanged.
+
+- **Forgot password?** on the sign-in screen. From home, type your username and Ember & Tide writes a one-time code
+  (good for 30 minutes) to its server log, the same place as the setup code. Enter it with a new password and you're
+  signed in; devices still on the old password are signed out. The `reset-password` command still works.
+- **Home Assistant add-on.** On Home Assistant OS (64-bit), add the repository `https://github.com/ncbudd/ember-tide`
+  in the Add-on Store and install Ember & Tide: no separate computer needed. It connects to Home Assistant's API and
+  MQTT broker by itself. See `addon/DOCS.md`.
+- **Docs:** using the maker's app alongside Ember & Tide (turn off its schedule; Ember & Tide stays in charge).
+
+## 0.1.46
+
+A fix for the Orion cloud connection. Update the server; the phone app and dials are unchanged.
+
+- **Orion topper through the cloud API key: fixes "Status offline (HTTPStatusError)"** with "400 Bad Request" in the
+  logs right after setup. Orion's API now takes only the bed's device id, not its serial number, which Ember & Tide was
+  sending. The device id is now used, with the serial kept as a fallback. Error statuses now include Orion's own message.
+
+## 0.1.45
+
+Security, reliability, and mobile app fixes. Update the server, the Android phone app, and the Wear OS app; update the
+bedside dial firmware if you display temperatures in Celsius.
+
+- **Partner privacy across every change:** changing a temperature, starting a flash, or toggling whole-bed / split mode
+  now redacts the other sleeper's heart rate, breathing, presence votes, home status, and private settings just like the
+  live snapshot. Saved device source credentials (Home Assistant tokens, MQTT passwords, private calendar links) are now
+  sealed at rest in the database and automatically resealed on startup.
+- **Tighter server and relay hardening:** stricter Home Assistant URL validation, same-host checks for grouped device
+  secrets, concurrent-burst protection on sign-in rate limits, direct static file indexing for the web UI, container
+  hardening in the example Compose file, Mosquitto connection/packet limits, and per-token daily quotas with
+  stream-capped request reading in the push relay.
+- **Post-midnight bedtimes:** schedules starting at or after midnight (`00:00`–`11:59`) now use the logical night date
+  for morning summaries, alerts, and Home Assistant / dial morning check-ins instead of the next calendar day.
+- **Bed drivers, engine, and Home Assistant bridge:** HTTP polling drivers (`orion-cloud`, `ha-climate`, `free-sleep`,
+  `sleepme`) now mark themselves offline when polls go stale instead of recording frozen telemetry; non-occupancy drivers
+  recover immediately when coming back online; Home Assistant MQTT publishing is serialized and publishes `offline` cleanly
+  on shutdown; guest-mode HA/dial changes apply immediately; `mqtts://` TLS works for MQTT sensor sources; `slept_away`
+  nights are excluded from Insights and Tuning Guide; bedside dials now include the `.` glyph for Celsius temperatures.
+- **Phone and Wear OS apps:** WebSockets now follow the verified home-network fallback when the internet is down; bottom
+  sheet close-button detection and keyboard listeners are fixed; signing out on the phone stops passive heart-rate
+  monitoring on the watch; disabling all "From this phone" sources disarms background wake alarms; Wear OS now excludes
+  app data from backups and device transfers.
+
+## 0.1.44
+
+A temperature fix. Update the server; update the bedside dial firmware to have the dials follow the new range. The phone
+app is unchanged.
+
+- **The temperature limit is now whatever your bed accepts, for both hot and cold, everywhere.** Rhythms, by-hand
+  changes, Warmer and Cooler, flashes, guest sides, Autopilot, Home Assistant and the bedside dials all use the connected
+  bed's own range. Before, a hidden 12–35 °C everyday cap applied, so a by-hand setting above 95 °F was shown but not
+  run. Each supported bed reports its own range (Orion 10–45 °C, Sleepme 13–48 °C, Pod 55–110 °F, a bed through Home
+  Assistant its thermostat's own limits). Saved rhythms are never rewritten when you switch beds; they are held to the
+  bed's range when run.
+- **Upgrading:** a rhythm or by-hand setting above 35 °C (95 °F) will now really run that warm, up to your bed's limit.
+  The household "everyday range" settings are no longer used.
+- **Bedside dials** now read their limits from Home Assistant instead of a fixed 55–110 °F, and can show Celsius.
+
 ## 0.1.43
 
 A presence fix for two-person beds with a radar zone per side. Update the server; the phone app is unchanged.

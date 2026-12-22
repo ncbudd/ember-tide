@@ -32,11 +32,10 @@ export function needsWelcome(me: PersonView | undefined, enabled: boolean, myPer
 
 type Persona = "ember" | "tide" | "neutral";
 type ApMode = "off" | "suggest" | "act";
-interface Src { id: string; name: string; role: string; person: string | null; zone: string | null; enabled: boolean }
+interface Src { id: string; name: string; role: string; person: string | null; zone: string | null; enabled: boolean; driver?: string }
 interface Step { key: string; title: string; body: ReactNode; save?: () => Promise<unknown>; summary?: string; nextLabel?: string; optional?: boolean }
 
 const CORE = ["persona", "you", "bedlayout", "staysover", "style", "times", "autopilot", "notify"];
-const CORE_COUNT = CORE.length;
 
 const PERSONAS: { k: Persona; name: string; line: string; temp: string; tempC: string }[] = [
   { k: "ember", name: "Ember", line: "I run cold", temp: "Starts warmer, around 72–78°F", tempC: "Starts warmer, around 22–26°C" },
@@ -139,7 +138,7 @@ export default function Welcome({ me, onDone }: { me: PersonView; onDone: () => 
   };
 
   const myCalendars = sources.filter(x => x.role === "calendar" && x.enabled && (x.person === me.id || (!x.person && (!x.zone || x.zone === me.zone))));
-  const household = sources.filter(x => x.enabled && !["calendar"].includes(x.role));
+  const household = sources.filter(x => x.enabled && x.driver !== "sim" && !["calendar"].includes(x.role));
   const apText: Record<ApMode, [string, string]> = {
     off: ["Off", "Never changes anything. Your plan runs exactly as set."],
     suggest: ["Suggest", "Leaves a small idea in the morning, like “1° cooler after 3 AM”. You decide."],
@@ -164,7 +163,7 @@ export default function Welcome({ me, onDone }: { me: PersonView; onDone: () => 
       <div className="wl-brand"><BrandMark size="lg" /><span className="wl-brandname">Ember &amp; Tide</span></div>
       <h1>{named ? `Hi ${me.name}` : "Hi there"}</h1>
       <p className="wl-lead">Your side of the bed follows a gentle temperature plan through the night, starting when you get in.</p>
-      <p className="mute">{CORE_COUNT} quick questions, about two minutes. A good answer is already picked on each, and you can change any of them later.</p>
+      <p className="mute">A few quick questions, about two minutes. A good answer is already picked on each, and you can change any of them later.</p>
     </> },
     // the persona comes first: its colours then carry through the rest of setup
     { key: "persona", title: "Warm or cool", summary: persona === "ember" ? "Ember, runs cold" : persona === "tide" ? "Tide, runs hot" : "In between",
@@ -476,7 +475,7 @@ function AndroidPush({ onOn }: { onOn: () => void }) {
       await askNotifications();
       try { localStorage.setItem("et-asked-notify", "1"); } catch { /* private mode */ }
       const r = await pushEnable("auto");
-      if (r.registered || r.allowed) { setSt("on"); onOn(); } else setSt("off");
+      if (r.registered) { setSt("on"); onOn(); } else setSt("off");
     } catch { setSt("off"); }
   };
   return <div className="webpush">

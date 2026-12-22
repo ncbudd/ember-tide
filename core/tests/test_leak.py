@@ -12,6 +12,7 @@ from embertide.config import Config
 from embertide.drivers.profiles import ORION
 from embertide.ha_bridge import BASE, HaBridge
 from embertide.ha_connection_api import fit_rank, guess
+from embertide.models import GuestSide, Household
 from embertide.notify import Notifier
 from embertide.sources import DEVICE_TYPES, TYPES, SourceConfig, SourceManager, _to_value
 from test_auth import H, PW, invite_partner, setup_owner
@@ -310,3 +311,33 @@ async def test_hub_water_and_fault_notifications_plain_english(tmp_path):
     assert any("Water is low" in t and "distilled water" in t.lower() for t in by_text)
     assert any("Fan isn't running" in t and "vents" in t.lower() for t in by_text)
     assert any("The hub reported a fault (E99)" in t and "Check the hub, hoses and vents." in t for t in by_text)
+
+
+async def test_a_second_leak_the_same_day_is_told_too(tmp_path):
+    """Dried and cleared, then wet again: the bed turned off a second time with nobody told (dropped as a duplicate)."""
+    n = Night(tmp_path, "2026-11-05T14:00")
+    fake = Fake()
+    n.c.notifier = Notifier(n.c, None, client=fake.client())
+    n.c.notifier.save_providers(providers())
+    leak = _add_leak_source(n)
+    for told in (1, 2):
+        _set_leak(n, leak, "wet")
+        await n.step(3)
+        for t in list(n.c.notifier._tasks):
+            await t
+        assert n.c.leak_hold
+        assert len([c for c in fake.calls if c["json"].get("topic") == "house"]) == told
+        n.clock.advance(1800)
+        _set_leak(n, leak, "dry")
+        assert n.c.clear_leak_hold(actor="p1")[0]
+        await n.step(2)
+
+
+async def test_a_guest_side_stays_off_after_a_leak_and_a_restart(tmp_path):
+    n = Night(tmp_path, "2026-11-05T21:00")
+    n.c.household.guest["left"] = GuestSide(on=True, temp_c=24, since=n.clock.now_ts())
+    n.c.reload_household(n.c.household)
+    _set_leak(n, _add_leak_source(n), "wet")
+    await n.step(1)
+    assert n.c.household.guest["left"].on is False
+    assert Household.model_validate(n.store.get("household")).guest["left"].on is False

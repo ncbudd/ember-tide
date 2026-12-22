@@ -34,7 +34,7 @@ from typing import Any, Literal
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from .models import clamp_phase_temp
+from .models import HARD_MAX_C, HARD_MIN_C, clamp_phase_temp
 from .units import clock_style, fmt_delta, fmt_temp, language_line
 
 SMALL_C = 1.5                    # automatic changes: at most this much warmer/cooler in total for one night
@@ -103,7 +103,7 @@ class AdjustTonight(_Strict):
 class ChangeRhythmPhase(_Strict):
     rhythm_id: str = Field(max_length=60)
     phase_id: str = Field(max_length=60)
-    temp_c: float | None = Field(None, ge=10, le=45, description="New phase temperature, °C")
+    temp_c: float | None = Field(None, ge=HARD_MIN_C, le=HARD_MAX_C, description="New phase temperature, °C")
     ramp_min: int | None = Field(None, ge=0, le=120, description="New transition length into this phase, minutes")
     start_offset_min: int | None = Field(None, ge=-720, le=720, description="New start offset from the phase's anchor, minutes")
 
@@ -306,7 +306,7 @@ class Assistant:
             when = "until the next phase" if a.until == "next_phase" else "for the rest of tonight"
             return Plan(f"{self.p.name}'s side {self.deg(abs(a.delta_c), True).lstrip('+')} {word} {when}",
                         [{"method": "POST", "path": f"{base}/adjust", "json": {"delta_c": a.delta_c, "until": a.until, "source": "assistant"}}],
-                        undo, small=abs(a.delta_c) <= SMALL_C + 1e-6, delta_c=a.delta_c)
+                        undo, small=abs(a.delta_c) <= SMALL_C + 1e-6, delta_c=a.delta_c, after={"tonight": "override"})
         if name == "start_flash":
             return Plan(f"A {a.kind} flash on {self.p.name}'s side for {a.minutes} min",
                         [{"method": "POST", "path": f"{base}/flash", "json": {"kind": a.kind, "minutes": a.minutes, "source": "assistant"}}],
@@ -319,13 +319,14 @@ class Assistant:
             left = max(5, min(60, round((f.end - now) / 60)))
             return Plan(f"Stop the {f.kind} flash on {self.p.name}'s side",
                         [{"method": "POST", "path": f"{base}/flash/stop", "params": {"source": "assistant"}}],
-                        [{"method": "POST", "path": f"{base}/flash", "json": {"kind": f.kind, "minutes": left, "source": "assistant"}}], small=True)
+                        [{"method": "POST", "path": f"{base}/flash", "json": {"kind": f.kind, "minutes": left, "source": "assistant"}}], small=True,
+                        after={"tonight": "flash"})
         if name == "turn_off_tonight":
             if e.s.skip:
                 raise ActionError(409, "The side is already off tonight.")
             return Plan(f"Turn {self.p.name}'s side off for tonight",
                         [{"method": "POST", "path": f"{base}/tonight", "json": {"action": "skip", "source": "assistant"}}],
-                        [{"method": "POST", "path": f"{base}/tonight", "json": {"action": "resume", "source": "assistant"}}])
+                        [{"method": "POST", "path": f"{base}/tonight", "json": {"action": "resume", "source": "assistant"}}], after={"tonight": "skip"})
         if name == "change_rhythm_phase":
             rhythms = await self.api.call("GET", f"{base}/rhythms")
             rh = next((r for r in rhythms if r["id"] == a.rhythm_id), None)
@@ -432,6 +433,20 @@ class Assistant:
                 body = {"autopilot": {**self.p.settings.autopilot.model_dump(), "mode": body["autopilot_mode"]}}
             await self.api.call(s["method"], s["path"], body, s.get("params"))
 
+    def tonight_now(self, what: str) -> dict:
+        """What a change for tonight left behind, so undo can tell whether it is still the same night and still there."""
+        e = self.c.engine_for(self.p.id)
+        o, f = e.s.override, e.s.flash
+        return {"night": e.night.date.isoformat() if e.night else None,
+                "is": [o.set_ts, o.until, o.temp_c, o.delta_c, o.end_ts] if what == "override" and o
+                else [f.start] if what == "flash" and f and self.c.clock.now_ts() < f.end
+                else [bool(e.s.skip)] if what == "skip" else None}
+
+    def left(self, plan: Plan) -> dict:
+        """plan.after, filled in once its steps have run."""
+        what = plan.after.get("tonight")
+        return {**plan.after, "tonight_was": self.tonight_now(what)} if what else plan.after
+
     async def still_there(self, entry: dict) -> str | None:
         """Undo only what's still as the assistant left it."""
         after = entry.get("after") or {}
@@ -443,6 +458,8 @@ class Assistant:
             cur = await self.api.call("GET", f"/api/people/{self.p.id}/rhythms")
             if next((r for r in cur if r["id"] == after["rhythm"]), None) != after["value"]:
                 return "That rhythm has been changed again since."
+        if after.get("tonight") and "tonight_was" in after and self.tonight_now(after["tonight"]) != after["tonight_was"]:
+            return "Tonight has been changed again since, or that night is over."
         if after.get("flash"):
             f = self.c.engine_for(self.p.id).s.flash
             if not f or self.c.clock.now_ts() >= f.end:

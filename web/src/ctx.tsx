@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, useLive } from "./api";
+import { api, appToken, useLive } from "./api";
 import { useAuth } from "./auth";
 import { nativeSignedIn, nativeSnapshot } from "./native";
 import { setClockPref } from "./format";
@@ -37,10 +37,22 @@ export function Provider({ children }: { children: ReactNode }) {
   });
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(toastTimer.current), []);
   const say = (m: string) => { setToast(m); window.clearTimeout(toastTimer.current); toastTimer.current = window.setTimeout(() => setToast(null), 2600); };
+  useEffect(() => {
+    const failed = (e: Event) => say(`Couldn't do that: ${(e as CustomEvent<string>).detail}`);
+    window.addEventListener("et-failed", failed);
+    return () => window.removeEventListener("et-failed", failed);
+  }, []);
   const setMe = (id: string) => { if (locked) return; setMeId(id); try { localStorage.setItem("et-me", id); } catch { /* private mode */ } };
   const me = snap?.people.find(p => p.id === meId);
-  useEffect(() => { nativeSignedIn(auth.me?.person ?? meId); }, [auth.me?.person, meId]);
+  useEffect(() => {
+    const tell = () => { if (appToken()) void nativeSignedIn(auth.me?.person ?? meId); };
+    void nativeSignedIn(auth.me?.person ?? meId);
+    // the widget, tile and watch keep their own copy of the address: moving to the https one has to reach them too
+    window.addEventListener("et-app-session", tell);
+    return () => window.removeEventListener("et-app-session", tell);
+  }, [auth.me?.person, meId]);
   useEffect(() => { if (snap) nativeSnapshot(snap, auth.me?.person ?? meId); }, [snap, auth.me?.person, meId]);
   setClockPref(me?.settings);                       // times in the app follow this person's clock choice
   const partner = snap?.people.find(p => p.id !== meId);

@@ -39,20 +39,47 @@ def ha_entity_ok(eid: str) -> bool:
     return bool(domain) and bool(obj) and set(domain) <= _HA_CHARS and set(obj) <= _HA_CHARS
 
 
-def ha_url_ok(url: str) -> bool:
-    """http(s) with a host, and never a link-local address (cloud metadata lives there; Home Assistant never does)."""
+def _bad_ha_ip(addr) -> bool:
+    a = getattr(addr, "ipv4_mapped", None) or addr
+    return a.is_link_local or a.is_unspecified or a.is_multicast
+
+
+def ha_origin(url: str) -> str | None:
+    """Return a canonical http(s)://host[:port] origin for Home Assistant, or None if invalid or link-local."""
     import ipaddress
+    import socket
     from urllib.parse import urlsplit
     try:
         u = urlsplit((url or "").strip())
+        port = u.port
     except ValueError:
-        return False
+        return None
     if u.scheme not in ("http", "https") or not u.hostname:
-        return False
+        return None
+    if u.username or u.password or u.query or u.fragment or u.path not in ("", "/"):
+        return None
+    host = u.hostname
     try:
-        return not ipaddress.ip_address(u.hostname).is_link_local
+        if _bad_ha_ip(ipaddress.ip_address(host)):
+            return None
     except ValueError:
-        return True                                    # a name, such as homeassistant.local
+        try:
+            infos = socket.getaddrinfo(host, port or (443 if u.scheme == "https" else 80), type=socket.SOCK_STREAM)
+        except OSError:
+            infos = []
+        found = [ipaddress.ip_address(info[4][0].split("%", 1)[0]) for info in infos]
+        # homeassistant.local answers with an fe80:: address next to its real ones: that one alone doesn't make the name
+        # bad. A name with only link-local addresses, or any other bad one (169.254.x.x is cloud metadata), still is.
+        fe80 = ipaddress.ip_network("fe80::/10")
+        if any(_bad_ha_ip(a) and a not in fe80 for a in found) or (found and all(map(_bad_ha_ip, found))):
+            return None
+    fmt_host = f"[{host}]" if ":" in host else host
+    return f"{u.scheme}://{fmt_host}" + (f":{port}" if port is not None else "")
+
+
+def ha_url_ok(url: str) -> bool:
+    """http(s) with a host, and never a link-local address (cloud metadata lives there; Home Assistant never does)."""
+    return ha_origin(url) is not None
 
 
 class HaTest(BaseModel):
@@ -117,19 +144,20 @@ class AskBody(BaseModel):
 def thin(pts: list, kind: str, budget: int, keep_every_s: float = 300) -> list:
     """Fewer points, same picture. Step series keep every change plus one point at least every `keep_every_s` (so the
     explorer still sees how often the device reports, and real gaps stay gaps). Line series drop the inside of flat
-    runs, then, if still over `budget`, keep the first, lowest and highest point of each time bucket (peaks survive)."""
+    runs the same way, then, if still over `budget`, keep the first, lowest and highest point of each time bucket
+    (peaks survive). The explorer breaks a line after 5 min without a point: never leave a longer hole than that."""
     if len(pts) <= 2:
         return pts
     if kind == "step":
         out = [pts[0]]
         for i in range(1, len(pts) - 1):
-            if pts[i][1] != out[-1][1] or pts[i][0] - out[-1][0] >= keep_every_s or pts[i + 1][0] - pts[i][0] > keep_every_s:
+            if pts[i][1] != out[-1][1] or pts[i + 1][0] - out[-1][0] > keep_every_s:
                 out.append(pts[i])
         out.append(pts[-1])
         return out
     flat = [pts[0]]
     for i in range(1, len(pts) - 1):
-        if not (pts[i][1] == pts[i - 1][1] == pts[i + 1][1] and pts[i + 1][0] - pts[i - 1][0] <= keep_every_s * 2):
+        if not (pts[i][1] == pts[i - 1][1] == pts[i + 1][1] and pts[i + 1][0] - flat[-1][0] <= keep_every_s):
             flat.append(pts[i])
     flat.append(pts[-1])
     if len(flat) <= budget:
@@ -370,8 +398,11 @@ def build_studio_router(state) -> APIRouter:
             params = dict(part.params)
             keep = old or donor                                 # masked secrets sent back: keep the stored ones
             if keep:                                            # (a new side borrows them from the other side)
+                same_host = _host(params.get("url")) == _host(keep.params.get("url"))
                 for k, v in list(params.items()):
                     if isinstance(v, str) and "•••" in v and k in keep.params:
+                        if k in ("token", "password") and not same_host:
+                            raise HTTPException(422, "The address changed: enter the token or password again.")
                         params[k] = keep.params[k]
             params.pop("layout", None)
             if layout == "two_sensors":
@@ -419,11 +450,12 @@ def build_studio_router(state) -> APIRouter:
     async def test_ha(b: HaTest):
         if not ha_entity_ok(b.entity_id or ""):
             return {"ok": False, "error": "That doesn't look like an entity ID. It looks like sensor.bedroom_temperature."}
-        if not ha_url_ok(b.url):
+        origin = ha_origin(b.url)
+        if not origin:
             return {"ok": False, "error": "The address should look like http://homeassistant.local:8123"}
         try:
-            async with httpx.AsyncClient(timeout=8, headers={"Authorization": f"Bearer {b.token}"}) as http:
-                x = await http.get(b.url.rstrip("/") + f"/api/states/{b.entity_id}")
+            async with httpx.AsyncClient(timeout=8, follow_redirects=False, headers={"Authorization": f"Bearer {b.token}"}) as http:
+                x = await http.get(origin + f"/api/states/{b.entity_id}")
             if x.status_code == 401:
                 return {"ok": False, "error": "Home Assistant rejected the token. Create a long-lived token under your HA profile → Security."}
             if x.status_code == 404:

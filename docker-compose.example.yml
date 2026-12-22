@@ -24,10 +24,16 @@ services:
     restart: "no"
 
   embertide:
-    image: ghcr.io/ncbudd/ember-tide:latest    # ready-made image (amd64 and arm64). Pin a version, e.g. :0.1.43, if you prefer
+    image: ghcr.io/ncbudd/ember-tide:latest    # ready-made image (amd64 and arm64). Pin a version, e.g. :0.1.48, if you prefer
     # build: .                                 # or build it from this checkout instead (then also remove the image line above)
     container_name: ember-tide
     restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    tmpfs:
+      - /tmp:uid=1000,gid=1000
     ports:
       - "8790:8790"                            # web app and Studio; put HTTPS in front before exposing it (docs/install.md)
     volumes:
@@ -42,7 +48,8 @@ services:
       # America/Denver, America/Los_Angeles, Europe/London, Australia/Sydney. Studio -> Your settings shows the zone in use.
       TZ: Etc/UTC
 
-      # --- Which bed? Pick ONE of A, B, C or D. ---
+      # --- Which bed? Easiest: leave this as it is and pick your bed in the app (Studio, Bed hub). ---
+      # Or set it here, which then wins over the app. Pick ONE of A, B, C or D.
       # A line that starts with "#" is switched off. To switch to another choice:
       #   1. Put "# " (a hash and a space) in front of the lines you are using now.
       #   2. Remove the "# " (just those two characters, keep the spaces before them) from the lines you want.
@@ -81,6 +88,10 @@ services:
     image: eclipse-mosquitto:2.0.20
     container_name: ember-tide-mosquitto
     restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
     command: ["mosquitto", "-c", "/mosquitto/config/broker.conf"]
     ports:
       - "1883:1883"                            # the bed connects here. LAN only: never forward this port on your router

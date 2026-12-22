@@ -49,10 +49,10 @@ export function timestampOk(ts, nowSec) {
 }
 
 // A KV counter with a 2-day expiry (KV is not atomic: this is a fair-use limit, not a hard guarantee).
-async function bump(kv, key, limit) {
+async function bump(kv, key, limit, delta = 1) {
   const n = parseInt((await kv.get(key)) || "0", 10);
-  if (n >= limit) return false;
-  await kv.put(key, String(n + 1), { expirationTtl: 2 * 86400 });
+  if (n + delta > limit) return false;
+  await kv.put(key, String(n + delta), { expirationTtl: 2 * 86400 });
   return true;
 }
 
@@ -94,7 +94,31 @@ export function ipBucket(ip) {
 
 async function readBody(request) {
   const cl = request.headers.get("content-length");
-  if (cl !== null && cl !== "" && Number(cl) > MAX_BODY) return null;
+  if (cl !== null && cl !== "") {
+    if (!/^\d+$/.test(cl.trim()) || Number(cl) > MAX_BODY) return null;
+  }
+  if (request.body && typeof request.body.getReader === "function") {
+    const reader = request.body.getReader();
+    const chunks = [];
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_BODY) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+    const out = new Uint8Array(total);
+    let off = 0;
+    for (const c of chunks) {
+      out.set(c, off);
+      off += c.byteLength;
+    }
+    return out.buffer;
+  }
   const raw = await request.arrayBuffer();
   if (raw.byteLength > MAX_BODY) return null;
   return raw;
@@ -187,18 +211,19 @@ async function send(request, env, now) {
   if (!timestampOk(body.ts, now)) return json({ error: "clock is off or request is old" }, 400);
   const tokens = body.tokens;
   if (!Array.isArray(tokens) || tokens.length < 1 || tokens.length > MAX_TOKENS || !tokens.every((t) => typeof t === "string" && TOKEN_RE.test(t))) return json({ error: "1 to 10 push tokens needed" }, 400);
+  const uniqueTokens = [...new Set(tokens)];
   const e = body.data && body.data.e;
   if (typeof e !== "string" || !B64U_RE.test(e)) return json({ error: "bad payload" }, 400);
   if (await hitLimit(env.SEND_LIMIT, body.install_id)) return json({ error: "too many requests, slow down" }, 429);
   const d = day(now);
-  if (!(await bump(env.RELAY_KV, `s:${body.install_id}:${d}`, SEND_PER_DAY))) return json({ error: "daily limit reached" }, 429);
+  if (!(await bump(env.RELAY_KV, `s:${body.install_id}:${d}`, SEND_PER_DAY, uniqueTokens.length))) return json({ error: "daily limit reached" }, 429);
   // Global daily cap in KV is fair-use, not exact (KV counters are not atomic).
-  if (!(await bump(env.RELAY_KV, `g:s:${d}`, SEND_GLOBAL_PER_DAY))) return json({ error: "daily limit reached" }, 429);
+  if (!(await bump(env.RELAY_KV, `g:s:${d}`, SEND_GLOBAL_PER_DAY, uniqueTokens.length))) return json({ error: "daily limit reached" }, 429);
 
   let sa;
   try { sa = JSON.parse(env.FCM_SERVICE_ACCOUNT); } catch { return json({ error: "relay isn't set up" }, 503); }
   const results = [];
-  for (const t of tokens) results.push({ token_suffix: t.slice(-8), status: await sendOne(sa, t, e, !!body.urgent, !!body.ios, now) });
+  for (const t of uniqueTokens) results.push({ token_suffix: t.slice(-8), status: await sendOne(sa, t, e, !!body.urgent, !!body.ios, now) });
   console.log(`send: ${results.length} tokens, ${results.filter((x) => x.status === "ok").length} ok`);   // counts only
   return json({ results });
 }

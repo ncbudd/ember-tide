@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import logging
 import re
 import socket
@@ -29,7 +30,7 @@ from .mqtt_url import client_kwargs, parse_mqtt_url
 
 from . import __version__
 from .engine.rhythm import night_date, pick_rhythm
-from .models import PALETTE, clamp_phase_temp, person_color
+from .models import HARD_MAX_C, HARD_MIN_C, PALETTE, bed_range, clamp_phase_temp, clamp_to_bed, person_color
 from .units import c_to_f, clock_style, f_to_c
 
 log = logging.getLogger(__name__)
@@ -73,6 +74,9 @@ class HaBridge:
         self._client = None
         self._last: dict[str, str] = {}
         self._announced: set[str] = set()
+        self._told: list | None = None           # the discovery Home Assistant last got (None: nothing announced)
+        self._stopping = False
+        self._pub_lock = asyncio.Lock()
         self.handled = 0
         self.ignored_retained = 0
 
@@ -94,6 +98,14 @@ class HaBridge:
         return "/".join([BASE, p.id, *parts])
 
     # ---------- discovery ----------
+    @staticmethod
+    def _climate_limits(f: bool) -> tuple[float, float]:
+        """The bed's own range in the person's units, rounded inward (whole °F, 0.5 °C) so HA never offers past it."""
+        lo, hi = bed_range()
+        if f:
+            return float(math.ceil(lo * 9 / 5 + 32 - 1e-6)), float(math.floor(hi * 9 / 5 + 32 + 1e-6))
+        return math.ceil(lo * 2 - 1e-6) / 2, math.floor(hi * 2 + 1e-6) / 2
+
     def discovery(self) -> list[tuple[str, dict]]:
         out: list[tuple[str, dict]] = []
         avail = {"availability_topic": f"{BASE}/status"}
@@ -129,7 +141,7 @@ class HaBridge:
                 "temperature_state_topic": self.t(p, "target"), "temperature_command_topic": self.t(p, "set", "target"),
                 "current_temperature_topic": self.t(p, "measured"), "action_topic": self.t(p, "action"),
                 "temperature_unit": "F" if f else "C", "temp_step": 1 if f else 0.5, "precision": 1.0 if f else 0.5,
-                "min_temp": 55 if f else 13, "max_temp": 110 if f else 43, "icon": "mdi:bed-king-outline"}))
+                "min_temp": self._climate_limits(f)[0], "max_temp": self._climate_limits(f)[1], "icon": "mdi:bed-king-outline"}))
             for kind, label, icon in (("hot", "Hot flash", "mdi:snowflake"), ("cold", "Cold flash", "mdi:fire"), ("stop", "Stop flash", "mdi:stop-circle-outline"),
                                       ("extend", "Flash +5 min", "mdi:timer-plus-outline")):
                 out.append((f"{self.prefix}/button/{o}_{kind}_flash/config", {
@@ -170,6 +182,9 @@ class HaBridge:
             out.append((f"{self.prefix}/sensor/{o}_color/config", {
                 **common, "name": "Colour", "unique_id": f"embertide_{p.id}_color", "object_id": f"{o}_color",
                 "state_topic": self.t(p, "color"), "icon": "mdi:palette", "entity_category": "diagnostic"}))
+            out.append((f"{self.prefix}/sensor/{o}_clock/config", {
+                **common, "name": "Clock style", "unique_id": f"embertide_{p.id}_clock", "object_id": f"{o}_clock",
+                "state_topic": self.t(p, "clock"), "icon": "mdi:clock-outline", "entity_category": "diagnostic"}))
             out.append((f"{self.prefix}/button/{o}_pause_hour/config", {
                 **common, "name": "Pause for an hour", "unique_id": f"embertide_{p.id}_pause_hour", "object_id": f"{o}_pause_hour",
                 "command_topic": self.t(p, "set", "tonight"), "payload_press": "pause", "icon": "mdi:pause-circle-outline"}))
@@ -181,7 +196,7 @@ class HaBridge:
                 out.append((f"{self.prefix}/number/{o}_{ph.id}_temp/config", {
                     **common, "name": f"{ph.name} temperature", "unique_id": f"embertide_{p.id}_{ph.id}_temp", "object_id": f"{o}_{ph.id}_temp",
                     "state_topic": self.t(p, "phase_temp", ph.id), "command_topic": self.t(p, "set", "phase_temp", ph.id),
-                    "min": 55 if f else 13, "max": 95 if f else 35, "step": 1 if f else 0.5, "mode": "box",
+                    "min": self._climate_limits(f)[0], "max": self._climate_limits(f)[1], "step": 1 if f else 0.5, "mode": "box",
                     "unit_of_measurement": "°F" if f else "°C", "device_class": "temperature", "entity_category": "config"}))
         return [(t, {k: v for k, v in c.items() if k != "_oid"}) for t, c in self._ids(out)]
 
@@ -285,6 +300,7 @@ class HaBridge:
             out[self.t(p, "sharing")] = "flash,adjust" if mirror else (
                 ",".join(k for k, v in (("flash", st.partner_can_flash), ("adjust", st.partner_can_adjust)) if v) or "none")
             out[self.t(p, "color")] = PALETTE[person_color(src)][0]   # dark-theme hex, for dials and dashboards
+            out[self.t(p, "clock")] = clock_style(st)     # "12" or "24", for the dial's clock page
             pres = pv["presence"].get("present")
             out[self.t(p, "in_bed")] = "ON" if pres else "OFF"
             rh = self._rhythm(p)                          # their saved rhythm stays their own (these are settings)
@@ -297,7 +313,8 @@ class HaBridge:
         sch = pv.get("schedule")
         if not sch or pv["night"]["state"] != "done" or not (sch["end"] <= now < sch["end"] + 5 * 3600):
             return None
-        return datetime.fromtimestamp(sch["bedtime"], self.c.clock.tz).date().isoformat()
+        from .engine.rhythm import night_date
+        return night_date(datetime.fromtimestamp(sch["bedtime"], self.c.clock.tz)).isoformat()
 
     def _checkin_due(self, p, pv, now: float) -> bool:
         d = self._checkin_night(p, pv, now)
@@ -345,15 +362,21 @@ class HaBridge:
             try:
                 if what == "mode" and payload == "off":
                     self.c.guest_set(p.zone, False, None)
+                    self.handled += 1
+                    await self.c.tick(force={p.id})
                     return "guest side off"
                 if what == "mode" and payload in ("heat_cool", "auto", "cool", "heat"):
                     self.c.guest_set(p.zone, True, None)
+                    self.handled += 1
+                    await self.c.tick(force={p.id})
                     return "guest side on"
                 if what == "target":
                     c = to_c(payload)
-                    if not 10 <= c <= 45:
+                    if not HARD_MIN_C <= c <= HARD_MAX_C:          # junk (no bed goes there); inside: the bed's edge
                         return None
                     self.c.guest_set(p.zone, None, round(c, 2))
+                    self.handled += 1
+                    await self.c.tick(force={p.id})
                     return f"guest target {payload}"
             except (ValueError, TypeError, KeyError):
                 return None
@@ -366,7 +389,7 @@ class HaBridge:
                     done = "side on (split)"
                 elif what == "target":
                     c = to_c(payload)
-                    if not 10 <= c <= 45:
+                    if not HARD_MIN_C <= c <= HARD_MAX_C:          # junk (no bed goes there); inside: the bed's edge
                         return None
                     self.c.layout_side_on("ha")
                     self.c.guest_set(p.zone, None, round(c, 2))
@@ -389,15 +412,20 @@ class HaBridge:
                     if e.tick(now, self.c.fuse(p.zone), self.c.home.get(p.id)) is None:
                         # nothing scheduled right now: turning it on means "on, at the last temperature"
                         z = (self.c.driver.latest().zones.get(p.zone) if self.c.driver.latest() else None)
-                        e.adjust(now, temp_c=(z.setpoint_c if z and z.setpoint_c else f_to_c(70)), until="next_phase", source="ha")
-                        done = "side on by hand"
+                        if e.s.state in ("missed", "away"):
+                            # tonight's rhythm is waiting for someone it gave up on: start it, as Start now does in the app
+                            e.tonight(now, "start_now", source="ha")
+                            done = "night started"
+                        else:
+                            e.adjust(now, temp_c=(z.setpoint_c if z and z.setpoint_c else f_to_c(70)), until="next_phase", source="ha")
+                            done = "side on by hand"
                 else:
                     return None
             elif what == "target":
                 c = to_c(payload)
-                if not 10 <= c <= 45:
+                if not HARD_MIN_C <= c <= HARD_MAX_C:          # junk (no bed goes there); inside: the bed's edge
                     return None
-                e.adjust(now, temp_c=round(c, 2), until="next_phase", source="ha")
+                e.adjust(now, temp_c=clamp_to_bed(c), until="next_phase", source="ha")   # past the bed's range: its edge
                 done = f"target {payload}"
             elif what == "flash":
                 if payload in ("hot", "cold"):
@@ -440,7 +468,7 @@ class HaBridge:
                     done = f"feels {payload.replace('_', ' ')}"
             elif what == "phase_temp" and len(parts) == 5:
                 c = to_c(payload)
-                if not 10 <= c <= 45:
+                if not HARD_MIN_C <= c <= HARD_MAX_C:          # junk (no bed goes there); inside: the bed's edge
                     return None
                 rh = self._rhythm(p)
                 ph = next((x for x in (rh.phases if rh else []) if x.id == parts[4]), None)
@@ -462,17 +490,24 @@ class HaBridge:
     async def start(self) -> None:
         if getattr(self.c, "demo", False):
             return
+        self._stopping = False
         if self.url:
             self._task = asyncio.create_task(self._run())
 
     async def stop(self) -> None:
-        if self._task:
-            self._task.cancel()
+        self._stopping = True
         if self._client:
             try:
                 await self._client.publish(f"{BASE}/status", b"offline", retain=True)
             except Exception:  # noqa: BLE001
                 pass
+        if self._task:
+            self._task.cancel()
+            try:
+                await self._task
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+            self._task = None
 
     async def restart(self, url: str | None, prefix: str) -> None:
         await self.stop()
@@ -491,12 +526,24 @@ class HaBridge:
                 "object_ids": {p.id: self.oid(p) for p in self.c.household.people}}
 
     async def publish_state(self, snap: dict) -> None:
-        if not self._client:
-            return
-        for topic, value in self.states(snap).items():
-            if self._last.get(topic) != value:
-                self._last[topic] = value
-                await self._client.publish(topic, value.encode(), retain=True)
+        async with self._pub_lock:
+            client = self._client
+            if not client:
+                return
+            if self._told is not None and self.discovery() != self._told:
+                try:
+                    await self.announce()            # units, a phase, a name or the bed's range changed: HA must know first
+                except Exception as e:  # noqa: BLE001
+                    log.warning("home assistant mqtt announce failed: %s", e)
+                    return
+            for topic, value in self.states(snap).items():
+                if self._last.get(topic) != value:
+                    try:
+                        await client.publish(topic, value.encode(), retain=True)
+                    except Exception as e:  # noqa: BLE001
+                        log.warning("home assistant mqtt publish failed (%s): %s", topic, e)
+                        return
+                    self._last[topic] = value
 
     async def announce(self) -> None:
         if not self._client:
@@ -507,7 +554,7 @@ class HaBridge:
             await self._client.publish(topic, json.dumps(cfg).encode(), retain=True)
         for gone in self._announced - keep:                # e.g. a phase was removed: take its entity away in HA
             await self._client.publish(gone, b"", retain=True)
-        self._announced = keep
+        self._announced, self._told = keep, msgs
 
     async def unannounce(self) -> int:
         """Remove every Ember & Tide entity from Home Assistant (empty retained configs)."""
@@ -516,8 +563,28 @@ class HaBridge:
         topics = {t for t, _ in self.discovery()} | self._announced
         for t in topics:
             await self._client.publish(t, b"", retain=True)
-        self._announced = set()
+        self._announced, self._told = set(), None
         return len(topics)
+
+    async def on_message(self, topic: str, payload: str, retained: bool = False) -> None:
+        if topic == f"{self.prefix}/status":
+            if payload == "online":
+                await self.announce()
+                self._last.clear()
+            return
+        if topic == f"{BASE}/status":
+            # when a connection drops without a goodbye, the broker keeps the old session until it times out and only then
+            # sends its "offline", after this connection said "online": every entity would stay unavailable
+            if payload == "offline" and not self._stopping and self._client:
+                await self._client.publish(topic, b"online", retain=True)
+            return
+        if retained:
+            # a retained command is the broker replaying an old button press after a reconnect:
+            # never apply it again (HA itself never retains commands)
+            self.ignored_retained += 1
+            return
+        r = await self.handle(topic, payload)
+        log.info("home assistant: %s → %s", topic, r)
 
     async def _run(self) -> None:
         assert not getattr(self.c, "demo", False), "HA MQTT bridge is disabled in demo mode"
@@ -537,6 +604,7 @@ class HaBridge:
                     self._last.clear()
                     await client.subscribe(f"{BASE}/+/set/#")
                     await client.subscribe(f"{self.prefix}/status")          # HA restarted: announce again
+                    await client.subscribe(f"{BASE}/status")                 # our own, see on_message
 
                     def on_snap(s: dict) -> None:
                         asyncio.get_running_loop().create_task(self.publish_state(s))
@@ -546,22 +614,12 @@ class HaBridge:
                             await self.publish_state(self.c.last_snapshot)
                         async for msg in client.messages:
                             topic, payload = str(msg.topic), bytes(msg.payload).decode(errors="replace")
-                            if topic == f"{self.prefix}/status":
-                                if payload == "online":
-                                    await self.announce()
-                                    self._last.clear()
-                                continue
-                            if getattr(msg, "retain", False):
-                                # a retained command is the broker replaying an old button press after a reconnect:
-                                # never apply it again (HA itself never retains commands)
-                                self.ignored_retained += 1
-                                continue
-                            r = await self.handle(topic, payload)
-                            log.info("home assistant: %s → %s", topic, r)
+                            await self.on_message(topic, payload, bool(getattr(msg, "retain", False)))
                     finally:
                         if on_snap in self.c.listeners:
                             self.c.listeners.remove(on_snap)
             except asyncio.CancelledError:
+                self._client = None
                 raise
             except Exception as e:  # noqa: BLE001
                 self._client = None

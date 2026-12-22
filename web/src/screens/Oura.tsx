@@ -45,7 +45,9 @@ export function CloudConnect({ provider, name, person, compact = false }: { prov
   };
   const connect = () => run("connect", async () => {
     const r = await api.post<{ url: string }>(`/api/cloud/me/${provider}/connect`, { person });
-    if (isApp()) window.open(r.url, "_blank"); else location.href = r.url;
+    const parsed = new URL(r.url);
+    if (parsed.protocol !== "https:") throw new Error("Unexpected sign-in address.");
+    if (isApp()) window.open(parsed.toString(), "_blank", "noopener,noreferrer"); else location.href = parsed.toString();
   });
   if (!st.available) {
     return <p className="mute oura-note">{name}'s direct connection isn't switched on for this home yet. The person who set up Ember &amp; Tide turns it on once in Studio → Integrations.</p>;

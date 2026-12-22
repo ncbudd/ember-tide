@@ -155,6 +155,24 @@ def learn_from_fix(controller, p, d: str, fix: dict, start: float, end: float) -
         note_offset(store, p.id, d, s.get("in_bed_at"), fix.get("in_bed_at"), s.get("out_at"), fix.get("out_at"))
 
 
+def blind_sides(wear: dict) -> tuple[bool, bool]:
+    """(doesn't know when you got into bed, doesn't know when you got up): a watch whose night starts the moment it saw
+    sleep (no awake stretch first), or ends the moment you woke."""
+    return (wear.get("asleep_at") is not None and wear["start"] >= wear["asleep_at"] - 60,
+            wear.get("woke_at") is not None and wear["end"] <= wear["woke_at"] + 60)
+
+
+def _forget_blind(store, pid: str) -> None:
+    """Once per person: watches that start at falling asleep used to teach a false offset (up to 0.1.47). Which nights
+    were taught that way isn't recorded, so everything a watch taught goes and is learned again; corrections stay."""
+    if store.get(f"inbed_offsets_clean:{pid}"):
+        return
+    offs = store.get(f"inbed_offsets:{pid}") or {}
+    if offs:
+        store.put(f"inbed_offsets:{pid}", {k: v for k, v in offs.items() if get_fix(store, pid, k)})
+    store.put(f"inbed_offsets_clean:{pid}", True)
+
+
 def note_offset(store, pid: str, d: str, bed_in, ref_in, bed_out, ref_out) -> None:
     offs = store.get(f"inbed_offsets:{pid}") or {}
     cur = offs.get(d) or {}
@@ -245,9 +263,7 @@ def chosen_times(bed: dict, wear: dict | None, fix: dict | None, trust: str, off
             b = b - adj
         # A watch whose night starts the moment it saw sleep (no awake stretch first) doesn't know when you got into bed,
         # and one that ends the moment you woke doesn't know when you got up: the bed's earlier in / later out wins then.
-        blind = wear is not None and (
-            (k == "in_bed_at" and wear.get("asleep_at") is not None and wear["start"] >= wear["asleep_at"] - 60)
-            or (k == "out_at" and wear.get("woke_at") is not None and wear["end"] <= wear["woke_at"] + 60))
+        blind = wear is not None and k in ("in_bed_at", "out_at") and blind_sides(wear)[0 if k == "in_bed_at" else 1]
         if (blind and w is not None and b is not None and trust != "bed" and 0 < (w - b if k == "in_bed_at" else b - w) <= 3 * 3600):
             out[k] = {"ts": round(b), "source": "bed" if not (off.get("in") or off.get("out")) else "bed, adjusted"}
         elif w is not None and b is not None and abs(w - b) <= 3 * 3600:
@@ -330,6 +346,7 @@ def _times_context(store, p, dd: date, tz, now: float) -> dict | None:
     wear = wearable_night(store, p, start - 2 * 3600, end + 2 * 3600)
     fix = get_fix(store, p.id, dd.isoformat())
     trust = getattr(p.settings.autopilot, "trust_more", "wearable")
+    _forget_blind(store, p.id)
     off = offset(store, p.id)
     times = chosen_times(bed, wear, fix, trust, off)
     rows = _summary.mask_pet_rows(store, p, store.history(p.zone, start, end, person=p.id), start, end)
@@ -354,6 +371,14 @@ def lean_summary(store, p, s: dict, tz, now: float) -> dict:
     if ctx["trust"] == "bed" and not s.get("slept_away"):
         stages = next((x for x in st if x.get("kind") == "estimate"), stages)
     return lean_on(s, cmp, stages, now)
+
+
+def shown_night(store, p, d: date, tz, now: float) -> dict | None:
+    """One night as Sleep shows it: the bed's summary with the person's "Which to trust more" applied. For every other
+    place that says how a night went (morning card and notification, AI review, a connected AI app)."""
+    from . import summary as _summary
+    s = _summary.summarize(store, p, d, tz, now)
+    return lean_summary(store, p, {"date": d.isoformat(), **s}, tz, now) if s else s
 
 
 def wakeups_line(wear_name: str, woke: int, up: int) -> str:
@@ -506,5 +531,7 @@ def compare_night(controller, p, d: str) -> dict:
     out["using"] = using
     out["summary"] = (lines[0] if lines else ("No watch or ring data for this night" if not (wear or slept_away) else ""))
     if wear and not fix and not slept_away:
-        note_offset(store, p.id, d, bed.get("in_bed_at"), wear["start"], bed.get("out_at"), wear["end"])
+        no_in, no_out = blind_sides(wear)               # it can't teach what it doesn't know
+        note_offset(store, p.id, d, bed.get("in_bed_at"), None if no_in else wear["start"],
+                    bed.get("out_at"), None if no_out else wear["end"])
     return out

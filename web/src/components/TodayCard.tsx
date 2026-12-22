@@ -18,6 +18,14 @@ function dur(min: number): string {
 
 const FELT: Record<string, string> = { warm: "felt warm", cold: "felt cool", right: "felt just right", just_right: "felt just right" };
 
+/** The evening "last night" began on: yesterday's, and until 5 AM still the one before the night now under way. */
+function lastNight(now: number, tz: string): string {
+  const day = new Date((now - 5 * 3600) * 1000).toLocaleDateString("en-CA", { timeZone: tz });
+  const d = new Date(`${day}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
 export default function TodayCard({ me, snap }: { me: PersonView; snap: Snapshot }) {
   const nav = useNavigate();
   const [night, setNight] = useState<NightLite | null>(null);
@@ -54,7 +62,7 @@ export default function TodayCard({ me, snap }: { me: PersonView; snap: Snapshot
   useEffect(() => {
     let live = true;
     api.get<NightLite[]>(`/api/people/${me.id}/nights?count=2`)
-      .then(ns => live && setNight(ns.find(n => n.has_data && !n.in_progress && (n.in_bed_min ?? 0) >= 30) ?? null)).catch(() => {});
+      .then(ns => live && setNight(ns.find(n => n.date === lastNight(snap.now, snap.tz) && n.has_data && !n.in_progress && (n.in_bed_min ?? 0) >= 30) ?? null)).catch(() => {});
     api.get<Suggestions>(`/api/people/${me.id}/autopilot/suggestions`).then(s => live && setSug(s)).catch(() => {});
     return () => { live = false; };
   }, [me.id, hour]);

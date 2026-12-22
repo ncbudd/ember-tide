@@ -89,6 +89,10 @@ A release is one tag. The workflow `.github/workflows/release.yml` does the rest
      `ember-tide-X.Y.Z-wear-os.apk` and `SHA256SUMS.txt`, with the CHANGELOG section as the notes.
    If `GOOGLE_SERVICES_JSON_B64` is missing the Google-push APK is skipped with a warning; if the signing key is missing the build stops.
 4. **Check the result**: the Release page has four files, the image has three tags, and `sha256sum -c SHA256SUMS.txt` passes.
+5. **Home Assistant add-on**, after the release run has published the image: in a small pull request set `version` in
+   `addon/config.yaml` and the image tag on the `FROM` line of `addon/Dockerfile` to `X.Y.Z`. Home Assistant offers the update as soon
+   as it is on `main`, and builds the add-on from that image, so never bump it before the image exists. `tests/test_ha_addon.py`
+   checks the two files agree and are not ahead of the server's version.
 
 ### Secrets (repository Settings, Secrets and variables, Actions)
 

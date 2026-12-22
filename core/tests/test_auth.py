@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from embertide import auth as authlib
 from embertide import auth_api
 from embertide.app import create_app
 from embertide.config import Config
@@ -151,6 +152,21 @@ def test_viewer_can_only_look(tmp_path):
         v.post("/api/auth/accept", json={"code": code, "username": "guest", "password": PW})
         assert v.get("/api/snapshot").status_code == 200
         assert v.post("/api/people/p1/flash", json={"kind": "hot"}, headers=H).status_code == 403
+
+
+@pytest.mark.parametrize("start", ["i_", "d_", "m_"])
+def test_an_api_token_works_whatever_its_random_part_starts_with(tmp_path, monkeypatch, start):
+    """et_i_, et_d_ and et_m_ are the starts of the server's own, a device's and an AI app's keys. An API key can begin
+    the same way by chance."""
+    with make(tmp_path) as owner:
+        setup_owner(owner)
+        real = authlib.secrets.token_urlsafe
+        monkeypatch.setattr(authlib.secrets, "token_urlsafe", lambda n=32: start + real(n)[2:])
+        tok = owner.post("/api/auth/tokens", json={"name": "Home Assistant", "role": "owner"}, headers=H).json()["token"]
+        assert tok.startswith("et_" + start)
+        bare = TestClient(owner.app)
+        assert bare.get("/api/snapshot", headers={"Authorization": f"Bearer {tok}"}).status_code == 200
+        assert bare.get("/api/snapshot", headers={"Authorization": f"Bearer {tok}x"}).status_code == 401
 
 
 def test_api_token_for_home_assistant(tmp_path):
@@ -380,3 +396,38 @@ def test_partner_doesnt_see_everyones_notifications_pet_questions_or_dials(tmp_p
         assert set(r["ranges"]) <= {"p2"} and all(q["person"] == "p2" for q in r["questions"])
         assert c.get("/api/notify/log").status_code == 200
         assert set(c.get("/api/pet-questions").json()["ranges"]) == {"p1", "p2"}
+
+
+@pytest.mark.parametrize("how", ["removed", "signed out"])
+def test_an_open_live_feed_ends_with_the_account(tmp_path, monkeypatch, how):
+    """The feed read who was watching once, at the start: a removed account kept seeing the bedroom."""
+    monkeypatch.setattr("embertide.api.LIVE_RECHECK_S", 0)
+    with make(tmp_path) as c:
+        setup_owner(c)
+        g = TestClient(c.app)
+        assert g.post("/api/auth/accept", json={"code": invite_partner(c), "username": "sam", "password": PW}).status_code == 200
+        uid = next(u["id"] for u in c.get("/api/auth/users").json() if u["person"] == "p2")
+        with g.websocket_connect("/api/live") as ws:
+            ws.receive_json()
+            if how == "removed":
+                assert c.delete(f"/api/auth/users/{uid}", headers=H).status_code == 200
+            else:
+                assert g.post("/api/auth/logout", headers=H).status_code == 200
+            with pytest.raises(WebSocketDisconnect) as gone:
+                for _ in range(20):
+                    ws.receive_json()
+            assert gone.value.code == 4401
+
+
+def test_a_role_change_reaches_an_open_live_feed(tmp_path, monkeypatch):
+    monkeypatch.setattr("embertide.api.LIVE_RECHECK_S", 0)
+    with make(tmp_path) as c:
+        setup_owner(c)
+        g = TestClient(c.app)
+        assert g.post("/api/auth/accept", json={"code": invite_partner(c), "username": "sam", "password": PW}).status_code == 200
+        a = c.app.state.et_state.auth
+        uid = next(u["id"] for u in c.get("/api/auth/users").json() if u["person"] == "p2")
+        who = a.principal({"cookie": "; ".join(f"{k}={v}" for k, v in g.cookies.items())})
+        assert who.role == "sleeper"
+        a.update_user(uid, role="viewer")
+        assert a.recheck(who).role == "viewer"

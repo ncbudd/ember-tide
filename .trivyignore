@@ -1,0 +1,4 @@
+# DS-0002 (last USER is root): only addon/Dockerfile, which starts as root so run.py can hand Home Assistant's
+# root-owned /data to uid 1000, then runs the server through setpriv as 1000:1000. Trivy can't scope this to one file,
+# so core/tests/test_ha_addon.py checks that the server image (./Dockerfile) still ends on USER 1000:1000.
+DS-0002

@@ -1,0 +1,33 @@
+configuration:
+  bed:
+    name: Bed
+    description: Which bed driver to use. Start with sim to try the app before connecting a real bed.
+  orion_api_key:
+    name: Orion API key
+    description: Personal API key from docs.orionsleep.com/api-keys (used when Bed is orion-cloud).
+  orion_serial:
+    name: Orion serial number
+    description: Optional. Only needed when your Orion account has more than one bed (orion-cloud and orion-mqtt); found automatically otherwise.
+  sleepme_token:
+    name: Sleepme developer token
+    description: Developer API token from your Sleepme account (used when Bed is sleepme).
+  bed_entities:
+    name: Home Assistant climate entities
+    description: Climate entities for ha-climate, such as left=climate.bedjet_left,right=climate.bedjet_right or a single climate.bed.
+  free_sleep_url:
+    name: free-sleep URL
+    description: Address of your Eight Sleep Pod running free-sleep, such as http://192.168.1.60:3000.
+  mqtt_url:
+    name: Bed MQTT broker URL
+    description: Address of the bed's own anonymous MQTT broker for orion-mqtt. Do not point this at Home Assistant's Mosquitto add-on.
+  home_assistant_mqtt:
+    name: Publish Home Assistant entities
+    description: Connect to Home Assistant's Mosquitto broker add-on automatically to publish climate, button and sensor entities.
+  public_url:
+    name: Public HTTPS URL
+    description: Optional HTTPS address phones use to reach Ember & Tide (for notification buttons and remote access).
+  extra_env:
+    name: Extra ET_* environment variables
+    description: Optional list of advanced ET_NAME=value settings (ET_DATA_DIR and ET_PORT cannot be overridden).
+network:
+  8790/tcp: Web app, Studio and API

@@ -3,7 +3,7 @@ import type { PersonSettings } from "./types";
 import { Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { Toast, useApp } from "./ctx";
 import { nativeBars } from "./native";
-import BedSidePicker, { peopleHalves, type Side, useBedFromFoot } from "./components/BedSidePicker";
+import BedSidePicker, { peopleHalves, useBedFromFoot } from "./components/BedSidePicker";
 import { layoutProps, useLayout } from "./components/layout";
 import KeyLayer from "./components/KeyLayer";
 import ErrorBoundary from "./components/ErrorBoundary";
@@ -25,8 +25,11 @@ function WhoAmI() {
   const { snap, setMe } = useApp();
   if (!snap) return null;
   const halves = peopleHalves(snap.people);
-  for (const p of snap.people) if (p.persona !== "neutral" && halves[p.zone as Side])
-    halves[p.zone as Side]!.lines = <small className="mute">{p.persona === "tide" ? "Tide, runs hot" : "Ember, runs cold"}</small>;
+  for (const p of snap.people) {
+    if (p.persona !== "neutral" && (p.zone === "left" || p.zone === "right") && halves[p.zone]) {
+      halves[p.zone]!.lines = <small className="mute">{p.persona === "tide" ? "Tide, runs hot" : "Ember, runs cold"}</small>;
+    }
+  }
   return (
     <div className="screen" style={{ justifyContent: "center", gap: 16 }}>
       <div style={{ display: "grid", gap: 16, width: "100%", maxWidth: 560, margin: "0 auto", justifyItems: "center" }}>

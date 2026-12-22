@@ -9,7 +9,7 @@ import math
 from statistics import mean, median
 from zoneinfo import ZoneInfo
 
-from ..models import Household, Person, clamp_phase_temp
+from ..models import HARD_MAX_C, HARD_MIN_C, Household, Person, clamp_phase_temp
 from .rhythm import night_date, pick_rhythm
 
 
@@ -22,7 +22,7 @@ def _hour(ts: float, tz: ZoneInfo) -> int:
 
 def insights(person: Person, nights: list[dict], tz: ZoneInfo, now: float) -> list[dict]:
     units, ck = person.settings.units, clock_style(person.settings)
-    done = [n for n in nights if n.get("has_data") and not n.get("in_progress")]
+    done = [n for n in nights if n.get("has_data") and not n.get("in_progress") and not n.get("slept_away")]
     out: list[dict] = []
     if not done and any(n.get("away") for n in nights):
         # every recent night fell while they were marked away: nothing of theirs to learn from
@@ -110,7 +110,8 @@ def insights(person: Person, nights: list[dict], tz: ZoneInfo, now: float) -> li
                     "proposal": {"rhythm_id": rh.id, "phase_id": target, "field": "temp_c", "from": p.temp_c, "to": round(p.temp_c - F, 2)} if p else None})
 
     # 4. lots of manual adjustment in one direction
-    adj = [m for n in done for m in n.get("moments", []) if m["kind"] == "adjust" and m.get("delta_c")]
+    adj = [m for n in done for m in n.get("moments", []) if m["kind"] == "adjust" and m.get("delta_c")
+           and m.get("source") != "autopilot"]             # the person's own, not what Autopilot did
     if adj:
         net = sum(m["delta_c"] for m in adj)
         if abs(net) >= 1.5:
@@ -158,7 +159,7 @@ def insights(person: Person, nights: list[dict], tz: ZoneInfo, now: float) -> li
     return out
 
 
-_FIELDS = {"temp_c": (10.0, 45.0), "ramp_min": (0, 120)}       # what a proposal may change, and its limits
+_FIELDS = {"temp_c": (HARD_MIN_C, HARD_MAX_C), "ramp_min": (0, 120)}   # what a proposal may change, and its outer limits
 
 
 def apply_proposal(person: Person, prop: dict, household: Household | None = None) -> str:

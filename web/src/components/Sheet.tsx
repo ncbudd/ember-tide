@@ -33,10 +33,13 @@ export default function Sheet({ onClose, children, locked, form, ...aria }: {
   }, []);
   const handleOnly = tall || !!form;
 
+  const closeTimer = useRef<number | undefined>(undefined);
+  const warnTimer = useRef<number | undefined>(undefined);
   const close = () => {
     if (locked) return;
     setLeaving(true);
-    window.setTimeout(onClose, 160);
+    window.clearTimeout(closeTimer.current);
+    closeTimer.current = window.setTimeout(onClose, 160);
   };
   const closeRef = useRef(close);
   closeRef.current = close;
@@ -48,11 +51,21 @@ export default function Sheet({ onClose, children, locked, form, ...aria }: {
     if (!form || performance.now() - warnAt.current < 4000) { closeRef.current(); return; }
     warnAt.current = performance.now();
     setWarn(true);
-    window.setTimeout(() => setWarn(false), 4000);
-    unBack.current = pushBack(backPress);                      // still open: the next back press comes here again
+    window.clearTimeout(warnTimer.current);
+    warnTimer.current = window.setTimeout(() => setWarn(false), 4000);
+    unBack.current = pushBack(() => backPressRef.current());   // still open: the next back press comes here again
   };
+  const backPressRef = useRef(backPress);
+  backPressRef.current = backPress;
   const unBack = useRef<() => void>(() => {});
-  useEffect(() => { unBack.current = pushBack(backPress); return () => unBack.current(); }, []);
+  useEffect(() => {
+    unBack.current = pushBack(() => backPressRef.current());
+    return () => {
+      unBack.current();
+      window.clearTimeout(closeTimer.current);
+      window.clearTimeout(warnTimer.current);
+    };
+  }, []);
   // focus moves into the sheet when it opens and goes back to what opened it when it closes
   const [needClose, setNeedClose] = useState(false);
   const me = useRef(Symbol("sheet"));
@@ -63,7 +76,7 @@ export default function Sheet({ onClose, children, locked, form, ...aria }: {
     const el = ref.current;
     el?.focus({ preventScroll: true });
     // a sheet with no Cancel or Close button of its own still needs one a screen reader can reach
-    if (el) setNeedClose(!Array.from(el.querySelectorAll("button")).some(b => /^\s*(cancel|close)/i.test(b.textContent ?? "")));
+    if (el) setNeedClose(!Array.from(el.querySelectorAll("button")).some(b => /^\s*(cancel|close)\b/i.test(b.textContent ?? "")));
     return () => {
       const i = openSheets.indexOf(id);
       if (i >= 0) openSheets.splice(i, 1);
@@ -73,7 +86,7 @@ export default function Sheet({ onClose, children, locked, form, ...aria }: {
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (openSheets[openSheets.length - 1] !== me.current) return;
-      if (e.key === "Escape") { backPress(); return; }
+      if (e.key === "Escape") { backPressRef.current(); return; }
       if (e.key !== "Tab") return;
       const el = ref.current;
       if (!el) return;
@@ -91,7 +104,7 @@ export default function Sheet({ onClose, children, locked, form, ...aria }: {
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
-  });
+  }, []);
 
   const down = (e: React.PointerEvent) => {
     if (locked || (ref.current && ref.current.scrollTop > 0)) return;

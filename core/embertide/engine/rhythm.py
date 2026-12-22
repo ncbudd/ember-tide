@@ -61,15 +61,21 @@ def sleep_phase_ids(rhythm: Rhythm) -> set[str]:
 
 def resolve(rhythm: Rhythm, d: date, tz: ZoneInfo, in_bed: float | None = None, wake: float | None = None,
             sleep_at: float | None = None) -> ResolvedNight:
-    """`sleep_at`: in bed before the usual bedtime and waiting for a sign of sleep (engine/night.py): the in-bed phases
-    after the first count from here instead of from getting in. None = all of them from getting in (as always)."""
+    """`sleep_at`: the in-bed phases after the first count from here instead of from getting in (waiting for a sign of
+    sleep, engine/night.py), within late_wait_room when in bed at or after bedtime. None = all from getting in."""
     s = rhythm.schedule
     bedtime = local_ts(d, s.bedtime, tz)
     wake_ts = wake or local_ts(d, s.wake, tz)
     anchor_in_bed = in_bed if in_bed is not None else bedtime
+    extra = 0.0
+    if in_bed is not None and in_bed >= bedtime and sleep_at is not None:
+        # in bed at or after bedtime: the wait for sleep has a limit (late_wait_room)
+        late = late_wait_room(rhythm, d, tz, in_bed, wake)
+        extra = min(max(0.0, sleep_at - in_bed), late[1]) if late else 0.0
+        sleep_at = in_bed + extra
     raw = _lay_out(rhythm, d, tz, bedtime, anchor_in_bed, wake_ts, sleep_at)
     if in_bed is not None and in_bed > bedtime:
-        _fit_late_start(rhythm, raw, _lay_out(rhythm, d, tz, bedtime, bedtime, wake_ts))
+        _fit_late_start(rhythm, raw, in_bed, _lay_out(rhythm, d, tz, bedtime, bedtime, wake_ts), extra)
     return ResolvedNight(
         date=d, rhythm_id=rhythm.id, bedtime=bedtime, precool=bedtime - s.precool_lead_min * 60,
         window_start=local_ts(d, s.window_start, tz), window_end=local_ts(d, s.window_end, tz),
@@ -104,14 +110,45 @@ def _keep_order(raw: list[ResolvedPhase]) -> None:
 
 
 FIT_SHARE = 0.5     # a phase left with less than half its fair share of a shorter night: squeeze the night to fit
+WAIT_SHARE = 1 / 3  # the wait before the second in-bed phase takes at most this much of a very short night
 
 
-def _fit_late_start(rhythm: Rhythm, raw: list[ResolvedPhase], usual: list[ResolvedPhase]) -> bool:
+LATE_WAIT_S = 40 * 60    # in bed at or after bedtime: "Deep" waits for them to go to sleep at most this much longer
+
+
+def late_wait_room(rhythm: Rhythm, d: date, tz: ZoneInfo, in_bed: float, wake: float | None = None) -> tuple[float, float] | None:
+    """In bed at or after the usual bedtime: (when the second in-bed phase is due, how much later it may start while
+    they're still awake). At most LATE_WAIT_S, a third of what is left before the warm wake (WAIT_SHARE), and without a
+    warm wake to fit before, half of that phase. None = getting in was early, or there is no such phase."""
+    kinds = [p.start.kind for p in rhythm.phases]
+    bedtime = local_ts(d, rhythm.schedule.bedtime, tz)
+    if in_bed < bedtime or "in_bed" not in kinds:
+        return None
+    first = kinds.index("in_bed")
+    if first + 1 >= len(kinds) or kinds[first + 1] != "in_bed":
+        return None
+    ph = resolve(rhythm, d, tz, in_bed=in_bed, wake=wake).phases
+    due = ph[first + 1].start
+    start = in_bed + rhythm.phases[first].start.offset_min * 60
+    last = next((k for k in range(first + 1, len(kinds)) if kinds[k] == "wake"), None)
+    usual = _lay_out(rhythm, d, tz, bedtime, bedtime, wake or local_ts(d, rhythm.schedule.wake, tz))
+    if last is not None and in_bed > bedtime and ph[last].start - start < usual[last].start - usual[first].start:
+        room = start + (ph[last].start - start) * WAIT_SHARE - due
+    else:                                            # nothing squeezes the later phases: leave this one half its time
+        room = (ph[first + 2].start - due) / 2 if first + 2 < len(ph) else LATE_WAIT_S
+    return due, max(0.0, min(LATE_WAIT_S, room))
+
+
+def _fit_late_start(rhythm: Rhythm, raw: list[ResolvedPhase], in_bed: float, usual: list[ResolvedPhase],
+                    extra: float = 0.0) -> bool:
     """Getting in much later than usual (a 3 AM arrival with a 7 AM wake): laid out as usual, the clock-anchored
     phases (e.g. "Late night" at 03:00) would swallow the in-bed ones, so "Fall asleep" and "Deep" would be skipped
     and the night would jump straight to "Late night". When any phase between getting in and the warm wake would get
     less than half its fair share of the shorter night, those phases are squeezed to fit instead, each keeping its
-    usual proportion; the warm wake stays where it is. A night that starts only a little late is left as it was.
+    usual proportion; the warm wake stays where it is. Falling asleep takes as long on a short night, so the wait
+    before a second in-bed phase ("Deep" at in-bed + 40 min) keeps its length (WAIT_SHARE at most) and only the phases
+    after it share what is left. A night that starts only a little late is left as it was.
+    `extra`: how much longer the wait is because they're still awake (late_wait_room).
     Changes `raw` in place; True when it squeezed."""
     kinds = [p.start.kind for p in rhythm.phases]
     if "in_bed" not in kinds:
@@ -125,11 +162,21 @@ def _fit_late_start(rhythm: Rhythm, raw: list[ResolvedPhase], usual: list[Resolv
     end_usual = usual[last].start if last < len(usual) else None
     if end_now is None or end_usual is None:
         return False                                 # no warm-wake phase to fit before: leave the rhythm alone
-    span, span_usual = end_now - raw[first].start, end_usual - usual[first].start
+    # from really getting in: raw[first] was pulled back to a clock phase that had already begun (in at 04:00, "Late
+    # night" at 03:00)
+    start = in_bed + rhythm.phases[first].start.offset_min * 60
+    span, span_usual = end_now - start, end_usual - usual[first].start
     if span <= 0 or span_usual <= 0 or span >= span_usual:
         return False
-    scale = span / span_usual
-    fitted = [raw[first].start + (usual[i].start - usual[first].start) * scale for i in seq] + [end_now]
+    fitted = [start]
+    share = first                                    # the phases from here on share the time in proportion
+    if last > first + 1 and kinds[first + 1] == "in_bed":
+        wait = (rhythm.phases[first + 1].start.offset_min - rhythm.phases[first].start.offset_min) * 60 + extra
+        fitted.append(start + max(0.0, min(wait, span * WAIT_SHARE)))
+        share = first + 1
+    left_usual = end_usual - usual[share].start
+    scale = (end_now - fitted[-1]) / left_usual if left_usual > 0 else 0.0
+    fitted += [fitted[-1] + (usual[i].start - usual[share].start) * scale for i in range(share + 1, last)] + [end_now]
     laid = [raw[i].start for i in seq] + [end_now]
     if all(laid[j + 1] - laid[j] >= FIT_SHARE * (fitted[j + 1] - fitted[j]) for j in range(len(seq))):
         return False
@@ -146,7 +193,7 @@ def fitted_late(rhythm: Rhythm, d: date, tz: ZoneInfo, in_bed: float, wake: floa
         return False
     wake_ts = wake or local_ts(d, rhythm.schedule.wake, tz)
     raw = _lay_out(rhythm, d, tz, bedtime, in_bed, wake_ts)
-    return _fit_late_start(rhythm, raw, _lay_out(rhythm, d, tz, bedtime, bedtime, wake_ts))
+    return _fit_late_start(rhythm, raw, in_bed, _lay_out(rhythm, d, tz, bedtime, bedtime, wake_ts))
 
 
 def target_at(n: ResolvedNight, t: float) -> tuple[float | None, ResolvedPhase | None]:

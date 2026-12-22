@@ -8,8 +8,8 @@ import time
 from collections.abc import Callable
 
 from ..clock import Clock
-from ..drivers.base import BedDriver, CommandError
-from ..models import Household, Person
+from ..drivers.base import BedDriver, Cap, CommandError
+from ..models import Household, Person, bed_range, clamp_to_bed, set_bed_range
 from ..store import Store
 from ..units import clamp
 from .night import NightEngine
@@ -19,6 +19,7 @@ log = logging.getLogger(__name__)
 TICK_S = 1.0
 MIN_CMD_GAP_S = 8.0          # per zone, for automatic changes (user actions go immediately)
 TELEMETRY_EVERY_S = 15.0     # virtual seconds
+PET_RECENT_S = 2 * 3600      # a pet suspected on a side this lately: movement there may still be the pet's
 
 
 def sched_confirm(p: Person, e: NightEngine) -> float:
@@ -38,6 +39,7 @@ class Controller:
         self.clock = clock
         self.presence = PresenceFilter()
         self.engines: dict[str, NightEngine] = {p.id: NightEngine(p, clock.tz) for p in household.people}
+        self.refresh_bed_range()
         self.home: dict[str, bool | None] = {p.id: None for p in household.people}      # manual switch (wins)
         self._person_errors: dict[str, int] = {}
         self.context: dict[str, dict] = {}                                                # from context devices
@@ -118,7 +120,8 @@ class Controller:
 
     # what the bed has seen on a side tonight (someone got in, the night started, they got up): it belongs to whoever
     # is lying on that side, so it moves to the person who now has it when two people swap sides
-    SIDE_FIELDS = ("started", "in_bed", "presence_since", "absent_since", "unknown_since", "started_by", "out_since", "reanchor")
+    SIDE_FIELDS = ("started", "in_bed", "presence_since", "absent_since", "unknown_since", "started_by", "out_since", "reanchor", "hand_wait",
+                   "sleep_at", "sleep_why", "late_wait")
 
     def swap_sides(self) -> None:
         """Swap which side each of the two people sleeps on (POST /api/household/swap-sides).
@@ -699,12 +702,26 @@ class Controller:
                 log.exception("tick failed")
             await asyncio.sleep(TICK_S)
 
+    def refresh_bed_range(self) -> tuple[float, float]:
+        """Take the connected bed's own temperature range from its driver (every tick: some only learn it once they
+        reach the bed). Every temperature used anywhere is held to it."""
+        fn = getattr(self.driver, "temp_range_c", None)
+        try:
+            rng = fn() if callable(fn) else None
+        except Exception:                      # a driver bug must not stop the loop
+            rng = None
+        return set_bed_range(rng)
+
     async def tick(self, force: set[str] | None = None) -> dict:
         now = self.clock.now_ts()
+        self.refresh_bed_range()
         frame = self.driver.latest()
         online = bool(frame and getattr(frame, "online", True))
-        # reporting and done starting up (sensor codes 1 / 255 = initializing / invalid while it boots)
-        ready = online and any(z.sensor.status not in (None, 1, 255) for z in frame.zones.values())
+        # reporting and done starting up (sensor codes 1 / 255 = initializing / invalid while it boots;
+        # drivers without built-in occupancy sensors report status=None and are ready as soon as online)
+        has_occ = Cap.OCCUPANCY in getattr(self.driver, "capabilities", ())
+        ready = online and (any(z.sensor.status not in (None, 1, 255) for z in frame.zones.values())
+                            if has_occ else not any(z.sensor.status in (1, 255) for z in frame.zones.values()))
         if ready and not self.__dict__.get("_was_ready", True):
             # the bed is back (after a power cut, a reboot or the broker being down): whatever it ignored while away
             # goes out at once, not after the backed-off retry gap
@@ -857,9 +874,16 @@ class Controller:
         try:
             from .sleepsign import SleepSigns
             signs = self.__dict__.setdefault("_sleep_signs", SleepSigns())
-            e.sleep_sign = signs.sign(self, p, e, now, (self.context.get(p.id) or {}).get("lights_on"))
+            lit = (self.context.get(p.id) or {}).get("lights_on")
+            e.sleep_sign = signs.sign(self, p, e, now, lit)
+            pet = (self.fused.get(p.zone) or {}).get("pet") or {}
+            seen = self.__dict__.setdefault("_pet_seen", {})
+            if pet.get("suspected") or pet.get("with_person"):
+                seen[p.zone] = now
+            e.pet_here = 0 <= now - seen.get(p.zone, -1e18) <= PET_RECENT_S
+            e.awake = signs.awake(self, p, e, now, lit)
         except Exception:  # noqa: BLE001
-            e.sleep_sign = None                              # no sign: bedtime is still the backstop
+            e.sleep_sign = e.awake = None                              # no sign: bedtime is still the backstop
             log.exception("sleep signs failed for %s", p.id)
         e.personal = self._personal_signals(p.zone)
         # live evidence about the bed right now (the bed strip actually reporting, or their own watch or phone
@@ -918,8 +942,10 @@ class Controller:
             e.s.flash = None
             e.s.override = None
             e.s.target_c = None
-        for g in self.household.guest.values():
-            g.on = False
+        if any(g.on for g in self.household.guest.values()):
+            for g in self.household.guest.values():
+                g.on = False
+            self.reload_household(self.household)        # saved too, so a restart doesn't bring the guest side back on
         self._persist()
         return True
 
@@ -1316,7 +1342,7 @@ class Controller:
             cur = self.household.guest.get(z)
             self.household.guest[z] = GuestSide(
                 since=cur.since if cur else now, on=True,
-                temp_c=temp_c if temp_c is not None else (cur.temp_c if cur else 21.0),
+                temp_c=clamp_to_bed(temp_c) if temp_c is not None else (cur.temp_c if cur else 21.0),
                 morning_off_min=morning_off_min or (cur.morning_off_min if cur else 40), ends=ends)
             for p in self.household.people:
                 if p.zone == z:
@@ -1348,7 +1374,7 @@ class Controller:
             g.on = on
             self._guest_empty.pop(zone, None)
         if temp_c is not None:
-            g.temp_c = round(clamp(temp_c, self.household.bed_min_c, self.household.bed_max_c), 2)
+            g.temp_c = clamp_to_bed(temp_c)
         self.reload_household(self.household)
 
     @property
@@ -1388,11 +1414,12 @@ class Controller:
             target = None
             if z.on:
                 forced = True
-        hh = self.household
-        e = self.engines[(flash_of or p).id]                  # whole bed: the sleeper's flash widens both zones
         if target is not None:
-            lo, hi = (hh.bed_min_c, hh.bed_max_c) if (e.s.flash or p.zone in hh.guest) else (hh.user_min_c, hh.user_max_c)
+            # the bed's own range, for everything (rhythm, by hand, flashes, guest): nothing narrower is applied
+            # quietly here, so what the app and the dials show is what the bed runs
+            lo, hi = bed_range()
             target = round(clamp(target, lo, hi) * 10) / 10
+            target = min(hi, max(lo, target))           # rounding to 0.1 never steps past an edge like 12.78
         want_on = target is not None
         key = (want_on, target)
         pending_force = self.__dict__.setdefault("_pending_force", set())
@@ -1423,11 +1450,17 @@ class Controller:
                 pending_desired[p.zone] = (p, target, flash_of)
             return
         was_pending = p.zone in pending_force
-        if not (forced or was_pending) and t - self._last_cmd.get(p.zone, 0) < min(gap, 300):
+        if not (forced or was_pending) and t - self._last_cmd.get(p.zone, float("-inf")) < min(gap, 300):
             return
         pending_force.discard(p.zone)
         pending_desired.pop(p.zone, None)
         self._last_cmd[p.zone] = t
+
+        def not_taken() -> None:
+            prev_key, prev_n = fails.get(p.zone, (None, 0))
+            fails[p.zone] = (key, prev_n + 1 if prev_key == key else 1)
+            # since when this side's commands have gone unconfirmed (notify.py says so after a while)
+            self.__dict__.setdefault("unconfirmed_since", {}).setdefault(p.zone, self.clock.now_ts())
 
         async def send() -> None:
             try:
@@ -1436,14 +1469,13 @@ class Controller:
                     fails.pop(p.zone, None)
                     self.__dict__.setdefault("unconfirmed_since", {}).pop(p.zone, None)
                 else:
-                    prev_key, prev_n = fails.get(p.zone, (None, 0))
-                    fails[p.zone] = (key, prev_n + 1 if prev_key == key else 1)
-                    # since when this side's commands have gone unconfirmed (notify.py says so after a while)
-                    self.__dict__.setdefault("unconfirmed_since", {}).setdefault(p.zone, self.clock.now_ts())
+                    not_taken()
                     log.warning("%s: bed did not confirm %s", p.zone, target)
-            except CommandError as ex:
+            except CommandError as ex:                    # refused: the same as not confirmed, so it backs off and is told
+                not_taken()
                 log.warning("%s: %s", p.zone, ex)
             except Exception:  # noqa: BLE001
+                not_taken()
                 log.exception("set_zone failed")
             finally:
                 cur = asyncio.current_task()
@@ -1559,7 +1591,7 @@ class Controller:
                     "lie_in": e.s.lie_in, "running": e.running(),
                     "room_note": self.room_note(p.id), "lead_min": round(e.lead_s / 60) if e.lead_s else None,
                     "pause_until": e.s.pause_until, "home": e.s.home,
-                    # in bed early: waiting for a sign of sleep before the night moves on (engine/sleepsign.py)
+                    # waiting for a sign of sleep before the night moves on: in bed early, or late and still awake
                     "sleep": {"waiting": bool(settle_ids) or e.waiting_for_sleep(), "at": e.s.sleep_at, "why": e.s.sleep_why}, "away": self._away_view(p.id), "away_check": self._away_check_view(p.id),
                     "settle": (self.__dict__.get("_settle_info") or {}).get(p.id), "context": None if p.zone in self.household.guest else self.context.get(p.id),
                     "guest": self.household.guest[p.zone].model_dump() if p.zone in self.household.guest else None,
@@ -1575,9 +1607,9 @@ class Controller:
                              "since": s.since if s else None, "echo": s.echo if s else False, "stale": s.stale if s else False,
                              "hr": s.hr if s else None, "br": s.br if s else None, "status": s.status if s else None,
                              "status_text": STATUS_TEXT.get(s.status, None) if s and s.status is not None else None},
-                "schedule": None if not n else {"bedtime": n.bedtime, "precool": n.precool, "window_start": n.window_start,
-                                                "window_end": n.window_end, "wake": n.wake, "end": n.end, "rhythm_id": n.rhythm_id,
-                                                "wake_source": wake_source},
+                "schedule": None if not n else {"date": n.date.isoformat(), "bedtime": n.bedtime, "precool": n.precool,
+                                                "window_start": n.window_start, "window_end": n.window_end, "wake": n.wake,
+                                                "end": n.end, "rhythm_id": n.rhythm_id, "wake_source": wake_source},
                 "phases": phases,
                 "next": e.next_info(now),
                 "curve": e.curve(n, 600) if n else [],
@@ -1599,7 +1631,9 @@ class Controller:
                        "hub": self.hub_summary(frame),
                        # ticks in a row a person's update has failed (0 / absent = fine; notify.py says so after a while)
                        "tick_errors": dict(self._person_errors)},
-            "household": {"user_min_c": self.household.user_min_c, "user_max_c": self.household.user_max_c},
+            "household": {"min_c": bed_range()[0], "max_c": bed_range()[1],
+                          # older apps read these names: the same range
+                          "user_min_c": bed_range()[0], "user_max_c": bed_range()[1]},
             "guest": {z: g.model_dump() for z, g in self.household.guest.items()},
             "layout": self.household.layout.model_dump(),
             "layout_zones": self.layout_zones(),

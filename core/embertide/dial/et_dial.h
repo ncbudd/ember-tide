@@ -1,5 +1,6 @@
 // Ember & Tide dial helpers (LVGL 8/9 safe). Included by .embertide-dial-common.yaml.
 #pragma once
+#include <cmath>
 #include <string>
 #include <cstdio>
 #include <cstdlib>
@@ -68,14 +69,10 @@ inline long long iso_epoch(const std::string &v) {
   return days * 86400 + h * 3600 + mi * 60 + s - off;
 }
 
-// "2026-11-07T03:00:00-05:00" -> "3:00 AM" (the time is already local in Ember & Tide's timestamps)
-inline std::string clock12(const std::string &v) {
-  if (v.size() < 16) return "";
-  int h = atoi(v.substr(11, 2).c_str()), m = atoi(v.substr(14, 2).c_str());
-  const char *ap = h >= 12 ? "PM" : "AM";
-  int h12 = h % 12 == 0 ? 12 : h % 12;
+// The clock page: "23:05" on a 24-hour clock, else "11:05" (no AM/PM, as on a bedside clock).
+inline std::string clock_text(int h, int m, bool h24) {
   char b[16];
-  snprintf(b, sizeof(b), "%d:%02d %s", h12, m, ap);
+  snprintf(b, sizeof(b), h24 ? "%02d:%02d" : "%d:%02d", h24 ? h : (h % 12 == 0 ? 12 : h % 12), m);
   return b;
 }
 
@@ -105,6 +102,18 @@ inline std::string tonight_field(const std::string &s, int row, int field) {
   if (field == 1) return line.substr(a + 1, b == std::string::npos ? std::string::npos : b - a - 1);
   std::string t = b == std::string::npos ? "" : line.substr(b + 1);
   return t.empty() ? "" : t + "\xC2\xB0";
+}
+
+// The bed's temperature range for the dial: HA's min_temp/max_temp for the person's thermostat (Ember & Tide sets them
+// from the connected bed), in the person's unit. Returns whether that unit is Celsius. Without a usable range from HA
+// the fallback (fb_lo..fb_hi °F, or the same in °C) is used and the unit is guessed from the value (<= 48 = Celsius).
+inline bool bed_limits(float mn, float mx, float val, float fb_lo, float fb_hi, float *lo, float *hi) {
+  bool known = !std::isnan(mn) && !std::isnan(mx) && mx - mn >= 2.0f && mn >= 0.0f && mx <= 130.0f;
+  bool celsius = known ? mx <= 48.0f : (!std::isnan(val) && val <= 48.0f);
+  if (known) { *lo = mn; *hi = mx; }
+  else if (celsius) { *lo = (fb_lo - 32.0f) * 5.0f / 9.0f; *hi = (fb_hi - 32.0f) * 5.0f / 9.0f; }
+  else { *lo = fb_lo; *hi = fb_hi; }
+  return celsius;
 }
 
 }  // namespace et

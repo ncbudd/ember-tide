@@ -1,0 +1,43 @@
+name: "Ember & Tide"
+slug: embertide
+version: "0.1.48"
+description: "Local-first temperature controller for heated and cooled beds."
+url: https://github.com/ncbudd/ember-tide
+arch:
+  - aarch64
+  - amd64
+startup: application
+boot: auto
+init: false
+# No ingress: the web app and API assume they live at the root of their own address.
+ports:
+  8790/tcp: 8790
+ports_description:
+  8790/tcp: Web app, Studio and API
+webui: "http://[HOST]:[PORT:8790]"
+homeassistant_api: true
+hassio_api: false
+services:
+  - mqtt:want
+backup: hot
+backup_pre: "python /run.py --backup"
+backup_exclude:
+  - "*.db-wal"
+  - "*.db-shm"
+watchdog: "tcp://[HOST]:[PORT:8790]"
+options:
+  bed: sim
+  home_assistant_mqtt: true
+  extra_env: []
+schema:
+  bed: list(sim|orion-cloud|orion-mqtt|sleepme|ha-climate|free-sleep)
+  orion_api_key: password?
+  orion_serial: str?
+  sleepme_token: password?
+  bed_entities: str?
+  free_sleep_url: url?
+  mqtt_url: str?
+  home_assistant_mqtt: bool
+  public_url: url?
+  extra_env:
+    - "match(^ET_[A-Z0-9_]+=.*$)"

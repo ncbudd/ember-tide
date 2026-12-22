@@ -33,11 +33,13 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.Wearable
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -106,14 +108,19 @@ object PhoneSources {
     fun unschedule(c: Context) {
         prefs(c).edit().remove("plug_sent").remove("night_kick_at").apply()
         val wm = WorkManager.getInstance(c)
-        for (n in listOf(WORK, "$WORK-now", "$WORK-night", "$WORK-retry", "$WORK-oncharge")) wm.cancelUniqueWork(n)
+        for (n in listOf(WORK, "$WORK-now", "$WORK-night", "$WORK-alarm", "$WORK-retry", "$WORK-oncharge")) wm.cancelUniqueWork(n)
         c.getSystemService(AlarmManager::class.java)?.cancel(android.app.PendingIntent.getBroadcast(c, 41, Intent(c, NightAlarmReceiver::class.java),
             android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT))
     }
 
     fun schedule(c: Context) {
         val wm = WorkManager.getInstance(c)
-        if (enabled(c).isEmpty()) { wm.cancelUniqueWork(WORK); return }
+        if (enabled(c).isEmpty()) {
+            wm.cancelUniqueWork(WORK)
+            armOnCharge(c)
+            armNightAlarm(c)
+            return
+        }
         // NETWORK: while the phone dozes, Android gives a background job internet only if it asks for it (without it
         // the scan ran but the send failed with "unable to resolve host", 2026-11-08). UPDATE so phones that already
         // have the old job get the new constraint.
@@ -204,7 +211,18 @@ object PhoneSources {
         if (enabled(c).isEmpty()) return
         val b = OneTimeWorkRequestBuilder<PhoneContextWorker>().setConstraints(NET)
         if (delayMin > 0) b.setInitialDelay(delayMin, TimeUnit.MINUTES)
-        WorkManager.getInstance(c).enqueueUniqueWork("$WORK-now", if (delayMin > 0) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE, b.build())
+        if (delayMin > 0) enqueueNext(c, "$WORK-now", b.build())
+        else WorkManager.getInstance(c).enqueueUniqueWork("$WORK-now", ExistingWorkPolicy.REPLACE, b.build())
+    }
+
+    /** One more run under this name, unless one is already waiting. Works from inside the run itself: KEEP would drop
+     *  it there, because the run asking for the next one still counts as unfinished. */
+    private fun enqueueNext(c: Context, name: String, work: androidx.work.OneTimeWorkRequest) {
+        val wm = WorkManager.getInstance(c)
+        val waiting = runCatching {
+            kotlinx.coroutines.runBlocking { wm.getWorkInfosForUniqueWorkFlow(name).first() }.any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED }
+        }.getOrDefault(false)
+        if (!waiting) wm.enqueueUniqueWork(name, ExistingWorkPolicy.APPEND_OR_REPLACE, work)
     }
 
     /** Didn't get through: try again only once there's a network, backing off 1 → 2 → 4 → 8 → 15 min (then the
@@ -215,7 +233,7 @@ object PhoneSources {
         p.edit().putInt("retry_n", n + 1).apply()
         if (n >= 4) return
         val delay = minOf(15L, 1L shl n)
-        WorkManager.getInstance(c).enqueueUniqueWork("$WORK-retry", ExistingWorkPolicy.KEEP,
+        enqueueNext(c, "$WORK-retry",
             OneTimeWorkRequestBuilder<PhoneContextWorker>().setInitialDelay(delay, TimeUnit.MINUTES)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build()).build())
     }
@@ -362,12 +380,13 @@ object PhoneSources {
     private fun wifiHome(c: Context): Boolean? {
         if (!has(c, Manifest.permission.ACCESS_FINE_LOCATION)) return null
         val wm = c.applicationContext.getSystemService(WifiManager::class.java) ?: return null
-        @Suppress("DEPRECATION") val info = wm.connectionInfo ?: return false
+        @Suppress("DEPRECATION") val info = wm.connectionInfo ?: return null
         @Suppress("DEPRECATION") val ssid = info.ssid?.trim('"')
-        if (ssid.isNullOrBlank() || ssid == "<unknown ssid>") return false
+        @Suppress("DEPRECATION") val connected = info.supplicantState == android.net.wifi.SupplicantState.COMPLETED
         val saved = prefs(c).getString("home_ssid", null)
-        if (saved == null) { prefs(c).edit().putString("home_ssid", ssid).apply(); return true }   // first time: this is home
-        return ssid == saved
+        val home = HomeWifi.isHome(connected, ssid, saved)
+        if (home == true && saved == null) prefs(c).edit().putString("home_ssid", ssid).apply()   // first time: this is home
+        return home
     }
     fun homeSsid(c: Context): String? = prefs(c).getString("home_ssid", null)
     fun forgetSsid(c: Context) = prefs(c).edit().remove("home_ssid").apply()

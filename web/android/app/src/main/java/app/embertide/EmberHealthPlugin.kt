@@ -13,6 +13,7 @@ import com.getcapacitor.annotation.CapacitorPlugin
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -20,6 +21,11 @@ import org.json.JSONObject
 @CapacitorPlugin(name = "EmberHealth")
 class EmberHealthPlugin : Plugin() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override fun handleOnDestroy() {
+        scope.cancel()
+        super.handleOnDestroy()
+    }
 
     private fun reply(call: PluginCall, o: JSONObject) = call.resolve(JSObject(o.toString()))
 

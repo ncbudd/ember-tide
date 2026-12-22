@@ -7,6 +7,7 @@ import Tip from "../components/Tip";
 import { useApp } from "../ctx";
 import { hm12, stepC, tempNum } from "../format";
 import type { Phase, Rhythm, Schedule } from "../types";
+import { clampBed } from "../bedRange";
 
 
 function shiftHM(hm: string, min: number): string {
@@ -43,7 +44,7 @@ export default function RhythmScreen() {
   const [reload, setReload] = useState(0);
   const [sel, setSel] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const timer = useRef<number>();
+  const timers = useRef<Record<string, number>>({});      // one per rhythm: editing another one mustn't drop this one's save
   useEffect(() => {
     if (!me) return;
     let live = true;
@@ -81,8 +82,8 @@ export default function RhythmScreen() {
   // edits apply locally at once and save after a short pause, so rapid taps don't spam the server
   const save = (next: Rhythm) => {
     setRhythms(rs => rs!.map(x => (x.id === next.id ? next : x)));
-    clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
+    clearTimeout(timers.current[next.id]);
+    timers.current[next.id] = window.setTimeout(() => {
       api.put(`/api/people/${me.id}/rhythms/${next.id}`, next).then(() => say("Saved")).catch(e => say(`Couldn't save: ${e.message}`));
     }, 700);
   };
@@ -101,10 +102,10 @@ export default function RhythmScreen() {
       <div className="card list">
         <TimeStep label="Usually in bed" value={r.schedule.bedtime} onChange={v => setSched({ bedtime: v })} />
         <TimeStep label="Wake" value={r.schedule.wake} onChange={v => setSched({ wake: v })} />
-        <div className="row"><span>Start when I get into bed<br /><span className="mute" style={{ fontSize: 12.5 }}>Otherwise it starts at your usual bedtime</span></span>
-          <input type="checkbox" className="toggle" checked={r.schedule.start_on_presence} onChange={e => setSched({ start_on_presence: e.target.checked })} /></div>
-        {r.schedule.start_on_presence && <div className="row"><span>Wait until I'm settling to sleep<br /><span className="mute" style={{ fontSize: 12.5 }}>In bed early to read? Your side holds its getting-into-bed temperature until you settle, or until your usual bedtime</span></span>
-          <input type="checkbox" className="toggle" checked={r.schedule.wait_for_sleep ?? true} onChange={e => setSched({ wait_for_sleep: e.target.checked })} /></div>}
+        <label className="row"><span>Start when I get into bed<br /><span className="mute" style={{ fontSize: 12.5 }}>Otherwise it starts at your usual bedtime</span></span>
+          <input type="checkbox" className="toggle" checked={r.schedule.start_on_presence} onChange={e => setSched({ start_on_presence: e.target.checked })} /></label>
+        {r.schedule.start_on_presence && <label className="row"><span>Wait until I'm settling to sleep<br /><span className="mute" style={{ fontSize: 12.5 }}>In bed early to read? Your side holds its getting-into-bed temperature until you settle, or until your usual bedtime. Still awake later than that? It waits a little longer, 40 minutes at most</span></span>
+          <input type="checkbox" className="toggle" checked={r.schedule.wait_for_sleep ?? true} onChange={e => setSched({ wait_for_sleep: e.target.checked })} /></label>}
         <div style={{ display: "grid", gap: 8, padding: "11px 0", borderBottom: "1px solid var(--line)" }}><span>Start pre-conditioning before bedtime<Tip label="About pre-conditioning" text="Your side gets to its first temperature before bedtime, so the bed is ready when you get in. If your phone shows you're out, it waits." /></span>
           <span className="chips">{[30, 45, 60].map(m => <button key={m} className="chip" aria-pressed={r.schedule.precool_lead_min === m} onClick={() => setSched({ precool_lead_min: m })}>{m} min</button>)}</span></div>
         {r.schedule.start_on_presence && <>
@@ -128,7 +129,7 @@ export default function RhythmScreen() {
                 const t = e.target as HTMLElement;
                 if (t.tagName === "INPUT" || t.tagName === "SELECT") return;
                 e.preventDefault();
-                setPhase(i, { temp_c: Math.round((p.temp_c + (e.key === "ArrowRight" ? 1 : -1) * stepC(u)) * 100) / 100 });
+                setPhase(i, { temp_c: clampBed(p.temp_c + (e.key === "ArrowRight" ? 1 : -1) * stepC(u)) });
               }}>
               <button onClick={() => setOpen(isOpen ? null : p.id)} aria-expanded={isOpen}
                 style={{ all: "unset", cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", gap: 10 }}>
@@ -139,9 +140,9 @@ export default function RhythmScreen() {
               {isOpen && (
                 <div style={{ display: "grid", gap: 12, paddingTop: 12 }}>
                   <div className="row"><span className="mute">Temperature</span>
-                    <span className="stepper"><button aria-label="Cooler" onClick={() => setPhase(i, { temp_c: Math.round((p.temp_c - stepC(u)) * 100) / 100 })}>−</button>
+                    <span className="stepper"><button aria-label="Cooler" onClick={() => setPhase(i, { temp_c: clampBed(p.temp_c - stepC(u)) })}>−</button>
                       <span className="v num">{tempNum(p.temp_c, u)}°</span>
-                      <button aria-label="Warmer" onClick={() => setPhase(i, { temp_c: Math.round((p.temp_c + stepC(u)) * 100) / 100 })}>+</button></span></div>
+                      <button aria-label="Warmer" onClick={() => setPhase(i, { temp_c: clampBed(p.temp_c + stepC(u)) })}>+</button></span></div>
                   {p.start.kind === "clock" ? (
                     <TimeStep label="Starts at" value={p.start.time ?? "03:00"} onChange={v => setPhase(i, { start: { ...p.start, time: v } })} />
                   ) : (
