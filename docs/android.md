@@ -217,7 +217,7 @@ the rotary crown. The first page has everything you need in the night, with noth
    refresh after you get in bed, and back to the full page only after you have been out of bed for about half a minute, so a blip in
    the presence reading never flickers it. The other pages stay a swipe away.
 2. **Flashes.** **Hot flash** (snowflake: cooling relief) and **Cold flash** (sun: warming relief). While one runs you see the minutes left,
-   **+5 min** and **Stop**.
+   **+5 min** (or the extra minutes set in Settings) and **Stop**.
 3. **Your partner's side**, read-only, in their colour. This page is only there if the server shares the other side with you.
 4. **Settings.** **Heart rate at night** (shows whether the permission is allowed; tap it for the explanation and the permission steps;
    heart rate goes to the phone only while your night is on, and only if you switched it on in the phone app), who and which server the

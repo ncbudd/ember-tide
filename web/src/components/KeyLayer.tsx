@@ -121,7 +121,7 @@ export default function KeyLayer({ compact, easy, setSimpleOn, welcome = false }
         void act(`${base}/flash`, { kind: a, source: src }); say(a === "hot" ? "Hot flash" : "Cold flash"); return true;
       case "extend":
         if (!flashOn) return false;
-        void act(`${base}/flash/extend?source=${src}`); say("5 more minutes"); return true;
+        void act(`${base}/flash/extend?source=${src}`); { const m = p.settings[n.flash!.kind === "hot" ? "hot_flash" : "cold_flash"].extend_min; say(m === 1 ? "1 more minute" : `${m} more minutes`); } return true;
       case "stop":
         if (!n.flash) return false;
         void act(`${base}/flash/stop?source=${src}`); say("Flash stopped"); return true;
@@ -237,7 +237,7 @@ export default function KeyLayer({ compact, easy, setSimpleOn, welcome = false }
 }
 
 const GROUPS: [string, [string, string][]][] = [
-  ["Tonight", [["↑ or +", "A little warmer"], ["↓ or −", "A little cooler"], ["H", "Hot flash"], ["C", "Cold flash"], ["E", "5 more minutes of a flash"],
+  ["Tonight", [["↑ or +", "A little warmer"], ["↓ or −", "A little cooler"], ["H", "Hot flash"], ["C", "Cold flash"], ["E", "More time for a flash"],
     ["X", "Stop the flash"], ["O", "Off tonight, or back on"], ["N", "Turn on now (an hour)"], ["P", "Pause for an hour"], ["F then 1 2 3", "How does it feel: too cold, just right, too hot"],
     ["S", "More for tonight (pause, undo, off…)"], ["V", "Whose night: me, both, partner"]]],
   ["Moving around", [["1–4 or T R L M", "Tonight, Rhythm, Sleep, More"], ["J / K", "Next or previous item"], ["Enter", "Open or press"], ["← →", "Previous or next (nights, temperatures)"],

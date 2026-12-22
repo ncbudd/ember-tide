@@ -93,7 +93,7 @@ object WearApi {
     /** What the tile and the complication show. `flashLeftMs` is time left on a flash (0 if none), measured on the
      *  server's clock so a phone, watch and server that disagree about the time still count down correctly. */
     data class View(val name: String, val temp: String, val state: String, val short: String, val on: Boolean,
-                    val flashKind: String? = null, val flashLeftMs: Long = 0, val ok: Boolean = true)
+                    val flashKind: String? = null, val flashLeftMs: Long = 0, val ok: Boolean = true, val extendMin: Int? = null)
 
     fun view(c: Context): View {
         if (!ready(c)) return View("Ember & Tide", "–", "Open the app on your phone to sign in", "Sign in", false, ok = false)
@@ -121,7 +121,8 @@ object WearApi {
                     w to w
                 }
             }
-            View(me.optString("name"), if (on) temp(n.getDouble("target_c"), f) else "Off", state, short, on, kind, left)
+            View(me.optString("name"), if (on) temp(n.getDouble("target_c"), f) else "Off", state, short, on, kind, left,
+                extendMin = kind?.let { WatchLogic.extendMin(me.optJSONObject("settings"), it) })
         } catch (e: Exception) {
             // 401: the watch key was revoked or the phone signed out; opening the app on the phone hands over a new one
             if (e.message?.startsWith("HTTP 401") == true) View("Ember & Tide", "–", "Open the app on your phone to sign in again", "Sign in", false, ok = false)

@@ -49,7 +49,7 @@ public class EmberNativePlugin extends Plugin {
         // down the time that's actually left instead of comparing against the phone's clock.
         long serverNow = call.getLong("now", 0L);
         if (serverNow > 0 && end > 0) end = System.currentTimeMillis() + (end - serverNow);
-        FlashNotifier.show(getContext(), call.getString("kind", "hot"), end, call.getString("name", ""));
+        FlashNotifier.show(getContext(), call.getString("kind", "hot"), end, call.getString("name", ""), call.getInt("extend", 0));
         call.resolve();
     }
 

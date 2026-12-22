@@ -7,7 +7,7 @@ import type { Snapshot, UpdateArtifact } from "./types";
 interface EmberNative {
   configure(o: { server: string; token: string; person: string }): Promise<void>;
   signOut(): Promise<void>;
-  showFlash(o: { kind: string; end: number; name: string; now?: number }): Promise<void>;
+  showFlash(o: { kind: string; end: number; name: string; now?: number; extend?: number }): Promise<void>;
   clearFlash(): Promise<void>;
   refreshWidgets(): Promise<void>;
   requestNotifications(): Promise<{ granted: boolean }>;
@@ -83,7 +83,7 @@ export function nativeSnapshot(snap: Snapshot, person: string | null) {
   const end = f && snap.now < f.end ? f.end : 0;
   if (end !== lastFlashEnd) {
     lastFlashEnd = end;
-    (end ? Native.showFlash({ kind: f!.kind, end: Math.round(end * 1000), name: me.name, now: Math.round(snap.now * 1000) }) : Native.clearFlash()).catch(() => {});
+    (end ? Native.showFlash({ kind: f!.kind, end: Math.round(end * 1000), name: me.name, now: Math.round(snap.now * 1000), extend: me.settings[f!.kind === "hot" ? "hot_flash" : "cold_flash"]?.extend_min }) : Native.clearFlash()).catch(() => {});
   }
   if (Date.now() - lastWidget > 60_000) { lastWidget = Date.now(); Native.refreshWidgets().catch(() => {}); }
 }

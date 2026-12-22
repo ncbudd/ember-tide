@@ -172,7 +172,7 @@ class BedModel(app: Application) : AndroidViewModel(app) {
     fun flash(kind: String) = act({ "${if (kind == "hot") "Hot" else "Cold"} flash started" }) {
         WearApi.call(c, "POST", path("flash"), "{\"kind\":\"$kind\",\"source\":\"watch\"}"); null
     }
-    fun extendFlash() = act({ "5 more minutes" }) { WearApi.call(c, "POST", path("flash/extend?source=watch")); null }
+    fun extendFlash() = act({ WatchLogic.moreTime(snap?.me?.flash?.extendMin) }) { WearApi.call(c, "POST", path("flash/extend?source=watch")); null }
     fun stopFlash() = act({ "Flash stopped" }) { WearApi.call(c, "POST", path("flash/stop?source=watch")); null }
 
     // ---------- power (same rules as the tile; see WatchLogic.powerAction) ----------

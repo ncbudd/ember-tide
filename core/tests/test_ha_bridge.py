@@ -44,6 +44,21 @@ async def test_states_follow_the_night(tmp_path):
     assert st["embertide/p1/phase_temp/deep"] == "63"
 
 
+async def test_the_dial_hears_how_much_time_extending_adds(tmp_path):
+    n = Night(tmp_path, "2026-11-05T22:20")
+    n.present("left", True)
+    await n.until("2026-11-06T00:30")
+    n.p1.settings.hot_flash.extend_min, n.p1.settings.cold_flash.extend_min = 10, 3
+    b = HaBridge(n.c, "mqtt://x")
+    assert "sensor.embertide_left_flash_extend" in {c["default_entity_id"] for _, c in b.discovery()}
+    assert b.states(n.c.snapshot())["embertide/p1/flash_extend"] == "10"
+    await b.handle("embertide/p1/set/flash", "cold")
+    end = n.e(n.p1).s.flash.end
+    assert b.states(n.c.snapshot())["embertide/p1/flash_extend"] == "3"               # the running flash's own setting
+    await b.handle("embertide/p1/set/flash", "extend")
+    assert n.e(n.p1).s.flash.end - end == 3 * 60                                       # and that is what the button adds
+
+
 async def test_commands_from_home_assistant(tmp_path):
     n = Night(tmp_path, "2026-11-05T22:20")
     n.present("left", True)
