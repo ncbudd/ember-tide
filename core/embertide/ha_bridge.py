@@ -143,7 +143,7 @@ class HaBridge:
                 "temperature_unit": "F" if f else "C", "temp_step": 1 if f else 0.5, "precision": 1.0 if f else 0.5,
                 "min_temp": self._climate_limits(f)[0], "max_temp": self._climate_limits(f)[1], "icon": "mdi:bed-king-outline"}))
             for kind, label, icon in (("hot", "Hot flash", "mdi:snowflake"), ("cold", "Cold flash", "mdi:fire"), ("stop", "Stop flash", "mdi:stop-circle-outline"),
-                                      ("extend", "Flash +5 min", "mdi:timer-plus-outline")):
+                                      ("extend", "Extend flash", "mdi:timer-plus-outline")):
                 out.append((f"{self.prefix}/button/{o}_{kind}_flash/config", {
                     **common, "name": label, "unique_id": f"embertide_{p.id}_{kind}_flash", "object_id": f"{o}_{kind}_flash",
                     "command_topic": self.t(p, "set", "flash"), "payload_press": kind, "icon": icon}))
@@ -167,6 +167,10 @@ class HaBridge:
             out.append((f"{self.prefix}/sensor/{o}_flash_end/config", {
                 **common, "name": "Flash ends", "unique_id": f"embertide_{p.id}_flash_end", "object_id": f"{o}_flash_end",
                 "state_topic": self.t(p, "flash_end"), "device_class": "timestamp", "icon": "mdi:timer-sand"}))
+            out.append((f"{self.prefix}/sensor/{o}_flash_extend/config", {      # what "Extend flash" adds; the dial says it
+                **common, "name": "Extend flash adds", "unique_id": f"embertide_{p.id}_flash_extend", "object_id": f"{o}_flash_extend",
+                "state_topic": self.t(p, "flash_extend"), "unit_of_measurement": "min", "icon": "mdi:timer-plus-outline",
+                "entity_category": "diagnostic"}))
             out.append((f"{self.prefix}/sensor/{o}_plan/config", {
                 **common, "name": "Rhythm temperature now", "unique_id": f"embertide_{p.id}_plan", "object_id": f"{o}_plan",
                 "state_topic": self.t(p, "plan"), "unit_of_measurement": "°F" if f else "°C", "device_class": "temperature"}))
@@ -278,6 +282,8 @@ class HaBridge:
             fl = n.get("flash")
             out[self.t(p, "flash_end")] = (datetime.fromtimestamp(fl["end"], self.c.clock.tz).isoformat()
                                            if fl and snap["now"] < fl["end"] else "None")
+            cold = bool(fl) and fl["kind"] == "cold"
+            out[self.t(p, "flash_extend")] = str((src.settings.cold_flash if cold else src.settings.hot_flash).extend_min)
             base = n.get("base_c")
             out[self.t(p, "plan")] = str(conv(base)) if base is not None else "None"
             rows = []

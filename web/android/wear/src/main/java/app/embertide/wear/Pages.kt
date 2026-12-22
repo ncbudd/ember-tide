@@ -301,7 +301,7 @@ private fun FlashPage(m: BedModel, since: Long, flashOn: Boolean) {
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Button(onClick = { m.extendFlash() }, enabled = !m.busy, modifier = Modifier.weight(1f).height(48.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors()) { Text("+5 min", maxLines = 1) }
+                    colors = ButtonDefaults.filledTonalButtonColors()) { Text(f.extendMin?.let { "+$it min" } ?: "Longer", maxLines = 1) }
                 Button(onClick = { m.stopFlash() }, enabled = !m.busy, modifier = Modifier.weight(1f).height(48.dp),
                     colors = ButtonDefaults.filledTonalButtonColors()) { Text("Stop", maxLines = 1) }
             }

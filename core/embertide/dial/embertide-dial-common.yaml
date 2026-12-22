@@ -375,6 +375,8 @@ text_sensor:
   - {platform: homeassistant, id: p1_next, entity_id: "sensor.${p1}_next_change", internal: true, on_value: [{script.execute: refresh_home}]}
   - {platform: homeassistant, id: p0_flash_end, entity_id: "sensor.${p0}_flash_end", internal: true, on_value: [{script.execute: refresh_home}]}
   - {platform: homeassistant, id: p1_flash_end, entity_id: "sensor.${p1}_flash_end", internal: true, on_value: [{script.execute: refresh_home}]}
+  - {platform: homeassistant, id: p0_extend, entity_id: "sensor.${p0}_flash_extend", internal: true}
+  - {platform: homeassistant, id: p1_extend, entity_id: "sensor.${p1}_flash_extend", internal: true}
   - {platform: homeassistant, id: p0_tonight, entity_id: "sensor.${p0}_tonight", internal: true, on_value: [{script.execute: refresh_tonight}]}
   - {platform: homeassistant, id: p1_tonight, entity_id: "sensor.${p1}_tonight", internal: true, on_value: [{script.execute: refresh_tonight}]}
   - {platform: homeassistant, id: p0_sharing, entity_id: "sensor.${p0}_sharing", internal: true}
@@ -796,7 +798,7 @@ script:
           condition: {lambda: 'return id(power_action) == 1;'}
           then:
             - script.execute: {id: press_button, suffix: "extend_flash"}
-            - script.execute: {id: say, msg: "+5 minutes"}
+            - script.execute: {id: say, msg: !lambda 'return et::more_time(id(active_profile) == 0 ? id(p0_extend).state : id(p1_extend).state);'}
           else:
             - script.execute: {id: press_button, suffix: "cold_flash"}
             - script.execute: {id: say, msg: "Cold flash started"}

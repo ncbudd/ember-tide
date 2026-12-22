@@ -30,7 +30,7 @@ device, "Ember & Tide · Alex", with these entities (the IDs use the person's na
 | `climate.embertide_alex` | A thermostat with two modes, **off** and **heat/cool** | Current temperature = the pad. Setting a temperature = warmer or cooler **until the next phase** (like + / − in the app). **Off** = **Off tonight** (the side stays off until tomorrow evening). **Heat/cool** = turn the side back on: the night resumes, or, when nothing is planned right now, the side turns on by hand at the bed's last temperature until the next phase. |
 | `button.embertide_alex_hot_flash` | Hot flash | Cools the side for the flash time in Alex's settings, then eases back |
 | `button.embertide_alex_cold_flash` | Cold flash | Warms the side the same way |
-| `button.embertide_alex_stop_flash`, `button.embertide_alex_extend_flash` | Stop flash, Flash +5 min | |
+| `button.embertide_alex_stop_flash`, `button.embertide_alex_extend_flash` | Stop flash, Extend flash | Extending adds the minutes in Alex's flash settings (5 unless changed) |
 | `button.embertide_alex_pause_hour` | Pause for an hour | The side turns off, then back on by itself |
 | `button.embertide_alex_feel_too_hot`, `_feel_too_cold`, `_feel_just_right` | How it feels | Changes nothing now; Autopilot learns from it (in the morning it answers the check-in) |
 | `binary_sensor.embertide_alex_in_bed` | In bed | Occupancy |

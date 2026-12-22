@@ -11,7 +11,7 @@ import android.content.SharedPreferences;
 import android.os.Build;
 
 /**
- * The ongoing "Hot flash · 11:20 left" notification with +5 min and Stop. Public visibility, so the buttons work on
+ * The ongoing "Hot flash · 11:20 left" notification with "+N min" (the person's own setting) and Stop. Public visibility, so the buttons work on
  * the lock screen even when the phone hides other notifications' content.
  */
 public final class FlashNotifier {
@@ -23,7 +23,7 @@ public final class FlashNotifier {
     static void channel(Context c) {
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel ch = new NotificationChannel(CHANNEL, "Flash running", NotificationManager.IMPORTANCE_DEFAULT);
-            ch.setDescription("Shows a running hot or cold flash with +5 min and Stop");
+            ch.setDescription("Shows a running hot or cold flash with buttons for more time and Stop");
             ch.setSound(null, null);
             ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
             c.getSystemService(NotificationManager.class).createNotificationChannel(ch);
@@ -35,8 +35,10 @@ public final class FlashNotifier {
         return PendingIntent.getBroadcast(c, req, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
-    static void show(Context c, String kind, long endMillis, String name) {
-        Ember.prefs(c).edit().putString("flash_kind", kind).putLong("flash_end", endMillis).putString("flash_name", name).apply();
+    /** extendMin: what "more time" adds, from the person's settings; 0 = the caller doesn't know it. */
+    static void show(Context c, String kind, long endMillis, String name, int extendMin) {
+        Ember.prefs(c).edit().putString("flash_kind", kind).putLong("flash_end", endMillis).putString("flash_name", name)
+                .putInt("flash_extend", extendMin).apply();
         post(c, kind, endMillis, (name == null || name.isEmpty() ? "" : name + " · ") + "then back to the rhythm");
     }
 
@@ -54,6 +56,7 @@ public final class FlashNotifier {
         Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent tap = PendingIntent.getActivity(c, 1, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         boolean hot = "hot".equals(kind);
+        int extend = Ember.prefs(c).getInt("flash_extend", 0);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, CHANNEL) : new Notification.Builder(c);
         b.setSmallIcon(R.drawable.ic_stat_flash)
                 .setContentTitle(hot ? "Hot flash" : "Cold flash")
@@ -66,7 +69,7 @@ public final class FlashNotifier {
                 .setShowWhen(true)
                 .setUsesChronometer(true)
                 .setColor(hot ? 0xFF5FB8B0 : 0xFFEE8A55)
-                .addAction(new Notification.Action.Builder(null, "+5 min", action(c, "app.embertide.FLASH_EXTEND", 2)).build())
+                .addAction(new Notification.Action.Builder(null, extend > 0 ? "+" + extend + " min" : "More time", action(c, "app.embertide.FLASH_EXTEND", 2)).build())
                 .addAction(new Notification.Action.Builder(null, "Stop", action(c, "app.embertide.FLASH_STOP", 3)).build());
         if (Build.VERSION.SDK_INT >= 24) b.setChronometerCountDown(true);
         long left = endMillis - System.currentTimeMillis();

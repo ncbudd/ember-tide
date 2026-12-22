@@ -139,6 +139,15 @@ class WatchLogicTest {
     }
 
     // ---------- flash countdown ----------
+    @Test fun moreTimeFollowsTheSettings() {
+        val st = JSONObject("""{"hot_flash":{"extend_min":10},"cold_flash":{"extend_min":1}}""")
+        assertEquals(10, WatchLogic.extendMin(st, "hot"))
+        assertEquals("1 more minute", WatchLogic.moreTime(WatchLogic.extendMin(st, "cold")))
+        assertEquals("10 more minutes", WatchLogic.moreTime(10))
+        assertEquals(null, WatchLogic.extendMin(JSONObject("{}"), "hot"))
+        assertEquals("More time", WatchLogic.moreTime(null))
+    }
+
     @Test fun flashCountdown() {
         val f = FlashInfo("hot", NOW + 600, NOW + 900)
         val s = side(flash = f)

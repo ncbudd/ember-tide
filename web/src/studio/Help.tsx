@@ -35,7 +35,7 @@ const SECTIONS: Section[] = [
     id: "tonight", title: "Tonight controls",
     items: [
       { term: "Warmer / Cooler", text: "Nudges your side by 1° each press. By default it lasts until the next phase; tap “Changes last until the next phase ⇄” under the buttons to switch it to “Changes last the rest of the night ⇄”. To change every night, edit your rhythm on the Rhythm tab." },
-      { term: "Hot flash / Cold flash", text: "A quick blast of cold or warmth, 15 minutes by default, then it eases back to the plan. Press again for 5 more minutes, or stop it early. Change the defaults in Settings." },
+      { term: "Hot flash / Cold flash", text: "A quick blast of cold or warmth, 15 minutes by default, then it eases back to the plan. Press again for more time (5 minutes by default), or stop it early. Change the defaults in Settings." },
       { term: "Pause", text: "Turns your side off for an hour, then it carries on." },
       { term: "Off tonight", text: "Turns your side off until tomorrow evening. Pressing + or − brings it back." },
       { term: "Turn on now", text: "Outside the night (a nap, an early night) you can turn your side on by hand with a timer. It turns off at the timer or when your rhythm starts." },

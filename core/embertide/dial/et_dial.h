@@ -80,6 +80,13 @@ inline std::string clock12(const std::string &v) {
   return b;
 }
 
+// What "Extend flash" adds ("5", from the person's settings) -> "+5 minutes"; an older server doesn't send it.
+inline std::string more_time(const std::string &v) {
+  int m = atoi(v.c_str());
+  if (m <= 0) return "More time";
+  return "+" + std::to_string(m) + (m == 1 ? " minute" : " minutes");
+}
+
 inline std::string mmss(long secs) {
   if (secs < 0) secs = 0;
   char b[12];
