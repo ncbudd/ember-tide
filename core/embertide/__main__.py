@@ -85,18 +85,32 @@ def main() -> None:
     # with tokens in query strings), so keep them to warnings
     for noisy in ("httpx", "httpcore"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
-    cfg = Config()
     loop = "auto"
     if sys.platform == "win32":
         # MQTT (paho via aiomqtt) needs add_reader(), which Windows' default Proactor loop lacks
         import asyncio
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
         loop = "none"
+    while serve(loop):
+        logging.getLogger("embertide").info("starting again with the new bed")
+
+
+def serve(loop: str = "auto") -> bool:
+    """Run the server until it stops. True = it stopped to start again (a new bed was chosen in the app)."""
+    cfg = Config()
     app = create_app(cfg)
-    config = uvicorn.Config(app, host=cfg.host, port=cfg.port, log_level="info", loop=loop)
+    # open pages keep a live connection: after 5 s a stop no longer waits for them
+    config = uvicorn.Config(app, host=cfg.host, port=cfg.port, log_level="info", loop=loop, timeout_graceful_shutdown=5)
     server = uvicorn.Server(config)                              # (Config sets up uvicorn's loggers; filter after it)
     redact_uvicorn_logs()
+    again = False
+
+    def restart() -> None:
+        nonlocal again
+        again = server.should_exit = True
+    app.state.et_state.restart = restart
     server.run()
+    return again and server.started
 
 
 if __name__ == "__main__":

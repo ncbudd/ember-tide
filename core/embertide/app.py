@@ -27,6 +27,10 @@ for _noisy in ("httpx", "httpcore"):                  # request URLs can carry s
 
 class AppState:
     controller: Controller
+    cfg: Config                          # the settings in use, with the bed chosen in the app filled in
+    base_cfg: Config                     # the server's own settings, as given
+    restart = None                       # () -> None: start the server again (set by __main__.serve); None = can't
+    bed_try_s: float = 25.0              # how long a newly chosen bed gets to answer (bed_setup.try_bed)
 
 
 def _orion_mqtt(cfg: Config, clock: Clock):
@@ -175,13 +179,17 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     cfg = cfg or Config()
     from .demo import DemoMiddleware, apply_demo_config, demo_reset_loop, seed_demo_store
     apply_demo_config(cfg)
+    base_cfg = cfg
     state = AppState()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        app.state.et_state = state
-        clock = Clock(cfg.tz, speed=cfg.sim_speed if cfg.bed == "sim" else 1.0)
-        store = Store(cfg.db_path)
+        store = Store(base_cfg.db_path)
+        from .bed_setup import driver_at_start, leave_practice
+        clock = Clock(base_cfg.tz)
+        driver, cfg = driver_at_start(base_cfg, store, clock, make_driver)
+        if driver.id == "sim":
+            clock.set_speed(cfg.sim_speed)
         if cfg.demo:
             household = await seed_demo_store(store, cfg.tz, clock.now_ts())
         else:
@@ -189,15 +197,21 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             household = load_household(saved, log) if saved else default_household()
             if not saved:
                 store.put("household", household.model_dump())
-        driver = make_driver(cfg, clock)
         await driver.start()
         from .sources import SourceManager, default_sim_sources
-        if cfg.bed == "sim" and store.get("sources") is None:
+        if driver.id == "sim" and store.get("sources") is None:
             store.put("sources", [c.model_dump() for c in default_sim_sources()])
         sources = SourceManager(store, clock, lambda: driver, demo=cfg.demo)
+        if not cfg.demo and driver.id != "none":
+            kept, people_changed = leave_practice(store, household, sources.configs, driver.id, clock.now_ts())
+            if len(kept) != len(sources.configs):
+                sources.configs = kept
+                sources.save()
+            if people_changed:
+                store.put("household", household.model_dump())
         await sources.start()
         state.sources = sources
-        state.cfg = cfg
+        state.cfg, state.base_cfg = cfg, base_cfg
         state.controller = Controller(household, driver, store, clock, sources, demo=cfg.demo)
         if sources.migrate(household.people):              # older setups → "who is it for" (sources.migrate)
             sources.save()
@@ -325,6 +339,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
 
     app = FastAPI(title="Ember & Tide", version=__version__, lifespan=lifespan_with_mcp,
                   **({"openapi_url": None, "docs_url": None, "redoc_url": None} if cfg.demo else {}))
+    app.state.et_state = state
 
     from fastapi.exceptions import RequestValidationError
     from fastapi.responses import JSONResponse
@@ -378,6 +393,8 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     app.include_router(build_bed_router(state))
     from .layout_api import build_layout_router               # one person with the whole bed, or a side each
     app.include_router(build_layout_router(state))
+    from .bed_setup import build_bed_setup_router
+    app.include_router(build_bed_setup_router(state))
     from .hub_api import build_hub_router                 # the control unit: health and maintenance (owner)
     app.include_router(build_hub_router(state))
     from .care_api import build_care_router               # maintenance reminders: purification tablets, water, checks

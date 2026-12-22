@@ -153,8 +153,8 @@ a{color:var(--acc)}
 .side .t{font-size:42px}
 .side small{font-size:12px;color:var(--mute)}
 .persona{font-size:10px;letter-spacing:.08em;text-transform:uppercase;padding:2px 6px;border-radius:5px;margin-left:6px}
-.persona.tide{color:var(--p1);background:color-mix(in srgb,var(--p1) 14%,transparent)}
-.persona.ember{color:var(--p2);background:color-mix(in srgb,var(--p2) 14%,transparent)}
+.persona.tide{color:color-mix(in srgb,var(--p1) 70%,var(--text));background:color-mix(in srgb,var(--p1) 14%,transparent)}
+.persona.ember{color:color-mix(in srgb,var(--p2) 70%,var(--text));background:color-mix(in srgb,var(--p2) 14%,transparent)}
 .upcard{display:flex;justify-content:flex-end;padding:4px 0}
 .upcard .btn{min-height:56px;min-width:min(100%,280px);padding:14px 26px;border-radius:99px;font-size:17px;font-weight:600}
 .flashcard{border-radius:var(--r-md);padding:12px 16px;display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid}
@@ -1044,7 +1044,7 @@ button.bz-half{cursor:pointer}
 .bz-half.set{border-style:solid}
 .bz-half.on{border-color:var(--acc);box-shadow:0 0 0 2px color-mix(in srgb,var(--acc) 30%,transparent)}
 .bz-side{font-weight:600;font-size:13px}
-.bz-what{overflow-wrap:anywhere;color:var(--mute)}
+.bz-what{overflow-wrap:anywhere;color:var(--mute)}.bz-what.set,.bedpick-half.on .bz-what{color:var(--text)}
 .bz-read{color:var(--text);font-variant-numeric:tabular-nums}
 .bz-foot{text-align:center;font-size:11px}
 /* device list: a dot, what it is, a plain reading, who it is for, Edit */
@@ -1299,7 +1299,7 @@ button.bedpick-half:focus-visible,.bedpick-whole:focus-visible{outline:2px solid
 .care-card{display:grid;gap:8px;padding:14px;border-radius:var(--r-md,12px);background:var(--raise);border-left:3px solid var(--line2)}
 .care-card.soon{border-left-color:var(--warn)}
 .care-card.warn{border-left-color:var(--bad)}
-.care-card.off{opacity:.7}
+.care-card.off{background:transparent;border-left-color:var(--line)}
 .care-status{font-size:13.5px;font-weight:600;color:var(--mute);white-space:nowrap}
 .care-status.soon{color:var(--warn)}
 .care-status.warn{color:var(--bad)}
@@ -1464,7 +1464,7 @@ button.bedpick-half:focus-visible,.bedpick-whole:focus-visible{outline:2px solid
 .shist-mid{flex:1;display:grid;gap:5px;min-width:0;font-size:14.5px}
 .shist-tags{display:flex;gap:6px;flex-wrap:wrap}
 .shist-tag{font-size:12px;padding:2px 8px;border-radius:8px;background:var(--line);color:var(--mute)}
-.shist-tag.good{color:var(--good)}.shist-tag.tide{color:var(--cool)}.shist-tag.ember{color:var(--warm)}
+.shist-tag.good{color:color-mix(in srgb,var(--good) 70%,var(--text))}.shist-tag.tide{color:color-mix(in srgb,var(--cool) 70%,var(--text))}.shist-tag.ember{color:color-mix(in srgb,var(--warm) 70%,var(--text))}
 
 /* Tonight + Settings: two phones reporting for one person */
 .planrow.two-phones-note{display:grid;gap:6px;color:var(--text)}
@@ -1505,3 +1505,22 @@ button.bedpick-half:focus-visible,.bedpick-whole:focus-visible{outline:2px solid
 .bl-other{display:grid;gap:8px;padding:10px 14px 4px}
 .bl-other-opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-width:440px}
 .bl-other-opts .chip{min-height:44px;font-size:13px;white-space:normal;line-height:1.25}
+/* Studio · Bed hub: choosing the bed (never wider than its card on a phone) */
+.bedform{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-top:10px}
+.bedform .field{min-width:0}
+.bedform .field input,.bedform .field select{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+.bedform .row{flex-wrap:wrap}
+
+/* ---------- page check (2026-12) ---------- */
+/* read out by a screen reader, not drawn: the page's name where the design has no title */
+.only-read{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* a chip or pill that only says something (not a button): no 44 px tap height, text centred */
+.studio span.chip,.studio span.pill.still{min-height:0;cursor:default;display:inline-flex;align-items:center;gap:5px}
+/* numbers never break in the middle; a table that scrolls sideways keeps its words whole */
+table.t td.num{white-space:nowrap;overflow-wrap:normal}
+.tscroll table.t td{overflow-wrap:normal}
+/* wide charts on a phone: scroll sideways at a readable size instead of shrinking the text */
+@media (max-width:640px){.chart-scroll{overflow-x:auto;max-width:100%}.chart-wide{min-width:720px}}
+/* contrast: the smaller words on a picked half, and "Cold flash" on its tinted button in the light theme */
+.bedpick-half.on .bedpick-sub{color:var(--text)}
+.light .dockctl .flashes .cold{background:color-mix(in srgb,var(--warm) 6%,var(--surf))}

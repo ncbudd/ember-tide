@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "../api";
 import Sheet from "../components/Sheet";
 import { CareSection, LightGuide, useCare } from "../components/Care";
@@ -24,6 +24,9 @@ const RAW_NAMES: Record<string, string> = { reservoir: "reservoir", ctank_left: 
 
 export default function Hub() {
   const { snap, say } = useApp();
+  // no bed yet when this page opened: the connection card comes first, and stays put (with its message) once one is chosen
+  const first = useRef<boolean | null>(null);
+  if (first.current === null && snap) first.current = snap.system.driver === "sim";
   const { d, failed: hubFailed } = useHubState();
   const { care } = useCare();
   const [sheet, setSheet] = useState<null | "restart" | "fill">(null);
@@ -42,11 +45,14 @@ export default function Hub() {
     setBusy(false);
   };
   const water = d?.water_ok;
+  const practice = !!first.current;
   const waterRaw = Object.entries(d?.water_raw ?? {}).map(([k, v]) => `${RAW_NAMES[k] ?? k.replace(/_/g, " ")} ${v}`).join(", ");
   return (
     <>
       <div><div className="k">Bed</div><h1 style={{ fontSize: 34 }}>Bed hub</h1>
         <p className="mute" style={{ maxWidth: 560 }}>The unit that heats, cools and pumps water for the topper. Everything here is the owner's.</p></div>
+      {/* no bed yet: connecting one is why you're here */}
+      {practice && <BedConnection snap={snap} />}
 
       <div className="grid2">
         <div className="box"><span className="k">Status</span>
@@ -102,7 +108,7 @@ export default function Hub() {
         </div>
       </div>
 
-      <BedConnection snap={snap} />
+      {!practice && <BedConnection snap={snap} />}
 
       <CareSection owner />
 

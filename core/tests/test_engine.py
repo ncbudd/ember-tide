@@ -361,6 +361,24 @@ async def test_forced_off_not_dropped_while_command_inflight(tmp_path, monkeypat
     assert not bed.z["left"].on
 
 
+async def test_the_first_command_goes_out_on_a_computer_that_just_started(tmp_path, monkeypatch):
+    """The gap between commands is measured in uptime. With no command sent yet it counted from 0, so on a computer up
+    for less than the gap the first one was held back."""
+    import types
+
+    import embertide.engine.controller as ctlmod
+    monkeypatch.setattr(ctlmod, "time", types.SimpleNamespace(monotonic=lambda: 3.0, time=ctlmod.time.time))
+    clock = FixedClock(ts("2026-11-05T21:40"), "America/New_York")
+    bed = SimBed(clock)
+    bed.scripted = False
+    bed._tick()
+    c = Controller(default_household(), bed, Store(tmp_path / "boot.db"), clock)
+    await c.tick()
+    assert "left" in c._inflight
+    await c._inflight["left"]
+    assert bed.z["left"].on
+
+
 def test_summary_in_bed_after_zero_and_out_of_bed_blip(tmp_path):
     from datetime import date
     from embertide.engine.summary import summarize

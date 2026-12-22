@@ -101,10 +101,11 @@ export default function Explorer() {
   useVisibleInterval(() => setBump(b => b + 1), inProgress ? 30_000 : null, [person?.id, date, inProgress]);
 
   useEffect(() => { if (!wrap.current) return; const ro = new ResizeObserver(() => setW(Math.max(600, wrap.current!.clientWidth))); ro.observe(wrap.current); return () => ro.disconnect(); }, []);
-  useEffect(() => { if (person) api.get<(typeof nights[number] & { in_bed_min?: number })[]>(`/api/people/${person.id}/nights?count=14`).then(n => { setNights(n);
+  useEffect(() => { setData(null); setNights([]); }, [person?.id]);      // never one person's night under the other's name
+  useEffect(() => { let live = true; if (person) api.get<(typeof nights[number] & { in_bed_min?: number })[]>(`/api/people/${person.id}/nights?count=14`).then(n => { if (!live) return; setNights(n);
         const pick = n[0] && (!n[0].in_progress || (n[0].in_bed_min ?? 0) >= 60) ? n[0] : n.find(x => x.has_data && !x.in_progress) ?? n[0];
-        setDate(d => d ?? pick?.date ?? null); }).catch(() => {}); }, [person?.id]);
-  useEffect(() => { if (person && date) api.get<Explore>(`/api/explore?person_id=${person.id}&date=${date}`).then(d => { setDenied(null); setData(d); }).catch(e => { setData(null); setDenied(e instanceof Error ? e.message : "Couldn't load this night."); }); }, [person?.id, date, bump]);
+        setDate(d => d ?? pick?.date ?? null); }).catch(e => { if (live) setDenied((e as Error).message); }); return () => { live = false; }; }, [person?.id]);
+  useEffect(() => { let live = true; if (person && date) api.get<Explore>(`/api/explore?person_id=${person.id}&date=${date}`).then(d => { if (!live) return; setDenied(null); setData(d); }).catch(e => { if (!live) return; setData(null); setDenied(e instanceof Error ? e.message : "Couldn't load this night."); }); return () => { live = false; }; }, [person?.id, date, bump]);
   const [ring, setRing] = useState<Ring | null>(null);         // the ring's own numbers for the night (engine/ring.py)
   const [naps, setNaps] = useState<{ list: Nap[]; night: number | null }>({ list: [], night: null });   // naps that day (engine/sleeps.py)
   useEffect(() => { setRing(null); setNaps({ list: [], night: null }); if (person && date) api.get<{ ring?: Ring | null; naps?: Nap[]; night_asleep_min?: number | null }>(`/api/people/${person.id}/night?date=${date}`)
@@ -276,7 +277,7 @@ export default function Explorer() {
           <p className="mute" style={{ fontSize: 13 }}>Hover anywhere for values and their source · drag to zoom · double-click to reset</p></div>
         <div className="pills">
           {snap.people.map(p => <button key={p.id} className="pill" aria-pressed={p.id === person.id} onClick={() => { setPid(p.id); setDate(null); setZoom(null); }}>{p.name}</button>)}
-          <select value={date ?? ""} onChange={e => { setDate(e.target.value); setZoom(null); }}>{nights.map(n => <option key={n.date} value={n.date}>{n.in_progress ? "Tonight" : n.label}{n.has_data ? "" : " (no data)"}</option>)}</select>
+          <select aria-label="Which night" value={date ?? ""} onChange={e => { setDate(e.target.value); setZoom(null); }}>{nights.map(n => <option key={n.date} value={n.date}>{n.in_progress ? "Tonight" : n.label}{n.has_data ? "" : " (no data)"}</option>)}</select>
           <select value={cmpDate} onChange={e => setCmpDate(e.target.value)} aria-label="Compare with"><option value="">Compare with…</option>{nights.filter(n => n.date !== date && n.has_data).map(n => <option key={n.date} value={n.date}>{n.label}</option>)}</select>
         </div>
       </div>
@@ -292,10 +293,10 @@ export default function Explorer() {
               <button className="pill" onClick={() => setZoom(null)} disabled={!zoom}>Whole night</button>
             </span>
           </div>
-          <div ref={wrap} style={{ position: "relative" }}>
+          <div className="chart-scroll"><div ref={wrap} className="chart-wide" style={{ position: "relative" }}>
             <svg viewBox={`0 0 ${w} ${H}`} width="100%" style={{ display: "block", cursor: "crosshair", userSelect: "none" }}
               onPointerMove={onMove} onPointerLeave={() => { setHover(null); }}
-              onPointerDown={e => { const r = e.currentTarget.getBoundingClientRect(); const px = ((e.clientX - r.left) / r.width) * w; if (px >= L) { e.preventDefault(); setDrag({ x0: px, x1: px }); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ } } }}
+              onPointerDown={e => { if (e.pointerType === "touch") return; /* a finger scrolls the chart; the buttons above zoom */ const r = e.currentTarget.getBoundingClientRect(); const px = ((e.clientX - r.left) / r.width) * w; if (px >= L) { e.preventDefault(); setDrag({ x0: px, x1: px }); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ } } }}
               onPointerUp={onUp} onDoubleClick={() => setZoom(null)}>
               {/* phases as faint bands */}
               {data.phases.map((p, i) => { const nx = data.phases[i + 1]; const a = Math.max(p.start, x0), b = Math.min(nx?.start ?? data.end, x1); if (b <= a) return null;
@@ -353,7 +354,7 @@ export default function Explorer() {
                 {!tipRows.length && !nearMoments.length && !stageSrcs.some(src => src.segments.some(x => x.start <= hover.t && x.end > hover.t)) && <span className="mute">No data at this moment.</span>}
               </div>
             )}
-          </div>
+          </div></div>
         </div>
 
         <div style={{ display: "grid", gap: 12, alignContent: "start" }}>
@@ -391,7 +392,7 @@ export default function Explorer() {
               <tbody>{stageSrcs.map(src => { const tt: Record<string, number> = { deep: 0, light: 0, rem: 0, awake: 0 };
                 src.segments.forEach(g => { const a2 = Math.max(g.start, x0), b2 = Math.min(g.end, x1); if (b2 > a2) tt[g.stage] += (b2 - a2) / 60; });
                 return <tr key={src.id}><td>{src.kind === "estimate" ? "Bed estimate" : src.label.split(" · ")[0]}</td>{["deep", "light", "rem", "awake"].map(k => <td key={k} className="num">{Math.round(tt[k])}m</td>)}</tr>; })}</tbody></table>}
-            <span className="faint" style={{ fontSize: 11 }}>Temperatures in °{units}{cmp ? `. Dashed lines are ${cmp.date}, aligned by clock time.` : ""}</span>
+            <span className="faint" style={{ fontSize: 11 }}>Temperatures in °{units}{cmp ? `. Dashed lines are ${new Date(`${cmp.date}T12:00:00`).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}, aligned by clock time.` : ""}</span>
           </div>
         </div>
       </div>

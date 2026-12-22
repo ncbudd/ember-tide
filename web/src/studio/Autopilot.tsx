@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, useVisibleInterval } from "../api";
+import { api, SLOW_MS, useVisibleInterval } from "../api";
 import Fold from "../components/Fold";
 import ShowMore from "../components/ShowMore";
 import Tip from "../components/Tip";
@@ -99,10 +99,18 @@ function trustText(v: number): string {
 const MOVING = new Set([4, 6, 7]);
 
 export default function Autopilot() {
-  const { snap, say } = useApp();
-  const auth = useAuth();
+  const { snap } = useApp();
   const mine = useOwnPerson();
   const [pid, setPid] = useState<string | null>(null);
+  const id = snap?.people.find(p => p.id === (pid ?? mine ?? snap.people[0]?.id))?.id;
+  // one page per person: nothing of one person's page (settings waiting to save, answers on their way) reaches the other's
+  return id ? <PersonAutopilot key={id} pid={id} setPid={setPid} /> : null;
+}
+
+function PersonAutopilot({ pid, setPid }: { pid: string; setPid: (id: string) => void }) {
+  const { snap, say } = useApp();
+  const auth = useAuth();
+  const [denied, setDenied] = useState<string | null>(null);
   const [recal, setRecal] = useState<"idle" | "confirm" | "busy">("idle");
   const [rechecking, setRechecking] = useState(false);
   const [meta, setMeta] = useState<Meta | null>(null);
@@ -127,14 +135,14 @@ export default function Autopilot() {
   const [review, setReview] = useState<{ answer: string; proposal: Suggestion["proposal"] | null; model: string | null; ts: number } | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const [sel, setSel] = useState<Decision | null>(null);
-  const person = snap?.people.find(p => p.id === (pid ?? mine ?? snap.people[0]?.id));
+  const person = snap?.people.find(p => p.id === pid);
   const u = person?.settings.units ?? "F";
   const deg = (c: number | null | undefined, d = 0) => c == null ? "–" : `${(u === "F" ? cToF(c) : c).toFixed(d)}°`;
   const dd = (c: number) => `${c > 0 ? "+" : "−"}${Math.abs(u === "F" ? c * 9 / 5 : c).toFixed(u === "F" ? 0 : 1)}°`;
 
   const loadAll = () => {
     if (!person) return;
-    api.get<Status>(`/api/people/${person.id}/autopilot`).then(s => { setSt(s); if (!dirtyRef.current) { setPol(s.policy); setRpSens(s.policy.sensitivity); } }).catch(() => {});
+    api.get<Status>(`/api/people/${person.id}/autopilot`).then(s => { setDenied(null); setSt(s); if (!dirtyRef.current) { setPol(s.policy); setRpSens(s.policy.sensitivity); } }).catch(e => setDenied((e as Error).message));
     api.get<Suggestions>(`/api/people/${person.id}/autopilot/suggestions?all=true`).then(setSugs).catch(() => {});
     api.get<Trend[]>(`/api/people/${person.id}/autopilot/trends`).then(setTrends).catch(() => {});
     api.get<ImportRow[]>(`/api/people/${person.id}/imports`).then(r => setImports([...r].reverse())).catch(() => {});
@@ -167,6 +175,10 @@ export default function Autopilot() {
     api.get<typeof review>(`/api/people/${person.id}/autopilot/ai-review?date=${date}`).then(r => live && setReview(r && (r as { answer?: string }).answer ? r : null)).catch(() => live && setReview(null));
     return () => { live = false; };
   }, [person?.id, date]);
+  const pills = snap && <div className="pills">{snap.people.map(p => <button key={p.id} className="pill" aria-pressed={p.id === pid} onClick={() => setPid(p.id)}>{p.name}</button>)}</div>;
+  if (snap && person && !pol && denied) return (
+    <div className="box"><h1 style={{ fontSize: 32 }}>Autopilot</h1><p style={{ margin: "0 0 10px" }}>{denied.charAt(0).toUpperCase() + denied.slice(1)}</p>{pills}</div>
+  );
   if (!snap || !person || !pol || !meta) return null;
   const floorNote = limitPhaseNote(person.phases, pol.floor_c, "below", u);
   const ceilingNote = limitPhaseNote(person.phases, pol.ceiling_c, "above", u);
@@ -175,7 +187,7 @@ export default function Autopilot() {
   const save = async (p: AutopilotPolicy = polRef.current ?? pol) => {
     window.clearTimeout(saveTimer.current);
     setSaving("Saving…");
-    try { await api.put(`/api/people/${person.id}/settings`, { ...person.settings, autopilot: p }); setDirty(false); setSaving("Saved"); window.setTimeout(() => setSaving(x => x === "Saved" ? null : x), 1500); loadAll(); }
+    try { await api.patch(`/api/people/${person.id}/settings`, { autopilot: p }); setDirty(false); setSaving("Saved"); window.setTimeout(() => setSaving(x => x === "Saved" ? null : x), 1500); loadAll(); }
     catch (e) { setSaving(null); say(`Couldn't save: ${(e as Error).message}`); }
   };
   const upd = (patch: Partial<AutopilotPolicy>, delay = 600) => {
@@ -192,12 +204,12 @@ export default function Autopilot() {
     catch (e) { say(`Couldn't apply: ${(e as Error).message}`); }
   };
   const runReplay = async () => {
-    try { setReplay(await api.post(`/api/people/${person.id}/autopilot/replay`, { date, policy: { sensitivity: rpSens, signals: rpSignals ?? pol.signals } })); }
+    try { setReplay(await api.post(`/api/people/${person.id}/autopilot/replay`, { date, policy: { sensitivity: rpSens, signals: rpSignals ?? pol.signals } }, SLOW_MS)); }
     catch (e) { say((e as Error).message); }
   };
   const runReview = async () => {
     setReviewing(true);
-    try { setReview(await api.post(`/api/people/${person.id}/autopilot/ai-review`, { date })); } catch (e) { say((e as Error).message); }
+    try { setReview(await api.post(`/api/people/${person.id}/autopilot/ai-review`, { date }, SLOW_MS)); } catch (e) { say((e as Error).message); }
     setReviewing(false);
   };
   const live = st?.live;
@@ -212,7 +224,7 @@ export default function Autopilot() {
   const recheck = async () => {
     if (!date) return;
     setRechecking(true);
-    try { await api.post(`/api/people/${person.id}/autopilot/recheck`, { date }); setNight(await api.get<NightData>(`/api/people/${person.id}/autopilot/night?date=${date}`)); }
+    try { await api.post(`/api/people/${person.id}/autopilot/recheck`, { date }, SLOW_MS); setNight(await api.get<NightData>(`/api/people/${person.id}/autopilot/night?date=${date}`)); }
     catch (e) { say(`Couldn't re-check: ${(e as Error).message}`); }
     setRechecking(false);
   };
@@ -229,7 +241,7 @@ export default function Autopilot() {
       <div className="row" style={{ alignItems: "flex-end" }}>
         <div><div className="k">Analyze</div><h1 style={{ fontSize: 32 }}>Autopilot</h1>
           <p className="mute" style={{ fontSize: 13, maxWidth: 680 }}>Notices when you look too warm or too cold, from your own taps, a watch or ring, restlessness, heart rate, the bed and the room. Every decision shows what it saw and why. <HelpLink to="autopilot" label="How Autopilot works" /></p></div>
-        <div className="pills">{snap.people.map(p => <button key={p.id} className="pill" aria-pressed={p.id === person.id} onClick={() => { setPid(p.id); setDate(null); setSel(null); }}>{p.name}</button>)}</div>
+        {pills}
       </div>
 
       <div className="grid2">
@@ -295,7 +307,7 @@ export default function Autopilot() {
 
           <div className="box">
             <div className="row"><span className="k">The night</span>
-              <span className="pills"><Tip text="The night before"><button className="pill" aria-label="Previous night" onClick={() => shiftDate(-1)}>‹</button></Tip><span className="num" style={{ fontSize: 13, padding: "5px 4px" }}>{date}</span><Tip text="The night after"><button className="pill" aria-label="Next night" onClick={() => shiftDate(1)}>›</button></Tip></span></div>
+              <span className="pills"><Tip text="The night before"><button className="pill" aria-label="Previous night" onClick={() => shiftDate(-1)}>‹</button></Tip><span className="num" style={{ fontSize: 13, padding: "5px 4px", alignSelf: "center" }}>{date ? new Date(`${date}T12:00:00`).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }) : ""}</span><Tip text="The night after"><button className="pill" aria-label="Next night" onClick={() => shiftDate(1)}>›</button></Tip></span></div>
             {night && night.rows.length > 1 ? <NightChart n={night} u={u} tz={snap.tz} replay={replay?.decisions ?? null} onPick={setSel} /> : <span className="mute" style={{ padding: "30px 0", textAlign: "center" }}>{night && night.start > snap.now - 600 ? "This night hasn't started yet. Pick an earlier night with ‹." : "No bed data for this night."}</span>}
             <div className="chips" style={{ fontSize: 11.5 }}>
               <span className="chip" style={{ cursor: "default" }}><i style={{ display: "inline-block", width: 10, height: 2, background: "var(--acc)", verticalAlign: "middle" }} /> plan</span>
@@ -328,7 +340,7 @@ export default function Autopilot() {
             <div className="row"><span>Sensitivity<Tip label="What does sensitivity do?" text={TIPS.sensitivity} /></span><div className="seg" style={{ flex: "0 1 240px", minWidth: 0 }}>{(["low", "medium", "high"] as const).map(s => <button key={s} aria-pressed={pol.sensitivity === s} onClick={() => upd({ sensitivity: s })}>{s}</button>)}</div></div>
             <span className="k" style={{ marginTop: 6 }}>Signals it may use</span>
             {meta.signals.map(s => <div className="row" key={s.id}><span style={{ fontSize: 13.5 }}>{s.label}{s.id === "skin_temp" && !st?.has_skin ? <small className="mute"> · no skin temperature yet</small> : null}</span>
-              <input type="checkbox" className="toggle" checked={pol.signals.includes(s.id)} onChange={e => upd({ signals: e.target.checked ? [...pol.signals, s.id] : pol.signals.filter(x => x !== s.id) })} /></div>)}
+              <input type="checkbox" className="toggle" aria-label={s.label} checked={pol.signals.includes(s.id)} onChange={e => upd({ signals: e.target.checked ? [...pol.signals, s.id] : pol.signals.filter(x => x !== s.id) })} /></div>)}
             <div style={{ borderTop: "1px solid var(--line)", marginTop: 4 }}>
             <Fold id="studio.ap.trust" className="fold-sub" title="How much each source counts (trust)"
               summary={TRUST.every(([k]) => (pol.trust?.[k] ?? 1) === 1) ? "all normal" : TRUST.filter(([k]) => (pol.trust?.[k] ?? 1) !== 1).map(([k, label]) => `${label.replace("The bed's own sensors", "bed").toLowerCase()} ${trustText(pol.trust?.[k] ?? 1)}`).join(" · ")}>
@@ -370,7 +382,7 @@ export default function Autopilot() {
             <div className="seg" style={{ maxWidth: 420 }}>{([["morning", "Every morning"], ["weekly", "Weekly"], ["monthly", "Monthly"], ["off", "Off"]] as const).map(([k, l]) => <button key={k} aria-pressed={pol.suggest_cadence === k} onClick={() => upd({ suggest_cadence: k }, 0)}>{l}</button>)}</div>
             {(pol.suggest_cadence === "weekly" || pol.suggest_cadence === "monthly") && <div className="chips">{["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d, i) => <button key={d} className="chip" aria-pressed={pol.suggest_weekday === i} onClick={() => upd({ suggest_weekday: i }, 0)}>{d}</button>)}</div>}
             {(() => { const d = nextShow(pol.suggest_cadence, pol.suggest_weekday, snap.now); return d ? <span className="faint" style={{ fontSize: 12 }}>Next ones show on {d.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric", timeZone: snap.tz })}.</span> : null; })()}
-            <div className="row"><span style={{ fontSize: 13.5 }}>Suggest adding my own night-time changes to the rhythm</span><input type="checkbox" className="toggle" checked={pol.suggest_manual} onChange={e => upd({ suggest_manual: e.target.checked }, 0)} /></div>
+            <div className="row"><span style={{ fontSize: 13.5 }}>Suggest adding my own night-time changes to the rhythm</span><input type="checkbox" className="toggle" aria-label="Suggest adding my own night-time changes to the rhythm" checked={pol.suggest_manual} onChange={e => upd({ suggest_manual: e.target.checked }, 0)} /></div>
           </div>
 
           <div className="box">
@@ -512,8 +524,8 @@ function NightChart({ n, u, tz, replay, onPick }: { n: NightData; u: string; tz:
   const boxW = box.current?.clientWidth ?? W;
   const px = hx != null ? (hx / W) * boxW : 0;
   return (
-    <div ref={box} style={{ position: "relative" }}>
-      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", display: "block", cursor: "crosshair", touchAction: "pan-y" }}
+    <div className="chart-scroll"><div ref={box} className="chart-wide" style={{ position: "relative" }}>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", display: "block", cursor: "crosshair" }}
         onPointerMove={e => { const r = box.current!.getBoundingClientRect(); setHx(((e.clientX - r.left) / r.width) * W); }} onPointerLeave={() => setHx(null)}
         onClick={() => hDec && onPick(hDec)}>
         {n.phases.filter(p => p.start >= t0 && p.start <= t1).map((p, i, arr) => <g key={p.id}><line x1={X(p.start)} x2={X(p.start)} y1={8} y2={H - 4} stroke="var(--line2)" strokeDasharray="2 3" />{X(arr[i + 1]?.start ?? t1) - X(p.start) > p.name.length * 5 + 6 && <text x={X(p.start) + 3} y={10} fontSize="9" fill="var(--mute)">{p.name}</text>}</g>)}
@@ -550,7 +562,7 @@ function NightChart({ n, u, tz, replay, onPick }: { n: NightData; u: string; tz:
           {hDec && <div className="srow" style={{ color: STATUS_COLOR[hDec.status] }}>{STATUS_TEXT[hDec.status]}: {hDec.reasons.map(r => r.label.toLowerCase()).join(", ")} · click for why</div>}
         </div>
       )}
-    </div>
+    </div></div>
   );
 }
 

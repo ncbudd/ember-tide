@@ -144,19 +144,20 @@ class AskBody(BaseModel):
 def thin(pts: list, kind: str, budget: int, keep_every_s: float = 300) -> list:
     """Fewer points, same picture. Step series keep every change plus one point at least every `keep_every_s` (so the
     explorer still sees how often the device reports, and real gaps stay gaps). Line series drop the inside of flat
-    runs, then, if still over `budget`, keep the first, lowest and highest point of each time bucket (peaks survive)."""
+    runs the same way, then, if still over `budget`, keep the first, lowest and highest point of each time bucket
+    (peaks survive). The explorer breaks a line after 5 min without a point: never leave a longer hole than that."""
     if len(pts) <= 2:
         return pts
     if kind == "step":
         out = [pts[0]]
         for i in range(1, len(pts) - 1):
-            if pts[i][1] != out[-1][1] or pts[i][0] - out[-1][0] >= keep_every_s or pts[i + 1][0] - pts[i][0] > keep_every_s:
+            if pts[i][1] != out[-1][1] or pts[i + 1][0] - out[-1][0] > keep_every_s:
                 out.append(pts[i])
         out.append(pts[-1])
         return out
     flat = [pts[0]]
     for i in range(1, len(pts) - 1):
-        if not (pts[i][1] == pts[i - 1][1] == pts[i + 1][1] and pts[i + 1][0] - pts[i - 1][0] <= keep_every_s * 2):
+        if not (pts[i][1] == pts[i - 1][1] == pts[i + 1][1] and pts[i + 1][0] - flat[-1][0] <= keep_every_s):
             flat.append(pts[i])
     flat.append(pts[-1])
     if len(flat) <= budget:

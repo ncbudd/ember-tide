@@ -390,7 +390,7 @@ export default function Devices() {
                 <input type="range" min={0} max={1} step={0.05} value={cal.weights.bed ?? 0.5} onChange={e => setCal({ ...cal, weights: { ...cal.weights, bed: Number(e.target.value) } })} onMouseUp={() => saveCal(cal)} onTouchEnd={() => saveCal(cal)} onKeyUp={() => saveCal(cal)} />
                 <span className="num">{(cal.weights.bed ?? 0.5).toFixed(2)}</span></label>
               {voters.map(s => <label key={s.id} className="voterow"><span>{s.name} <small className="faint">{s.kind_label}</small> <button type="button" className="link" onClick={e => { e.preventDefault(); openEdit(s, true); }}>Edit</button></span>
-                <input type="range" min={0} max={1} step={0.05} value={s.vote_weight ?? 0.3}
+                <input type="range" aria-label={`How much ${s.name} counts`} min={0} max={1} step={0.05} value={s.vote_weight ?? 0.3}
                   onChange={e => setSources(xs => xs.map(x => x.id === s.id ? { ...x, vote_weight: Number(e.target.value) } : x))}
                   onMouseUp={e => saveDevice(s, { ...s.tuning, weight: Number((e.target as HTMLInputElement).value) })}
                   onTouchEnd={e => saveDevice(s, { ...s.tuning, weight: Number((e.target as HTMLInputElement).value) })}
@@ -403,7 +403,7 @@ export default function Devices() {
           {people.map(p => <label key={p.id} className="voterow" style={{ gridTemplateColumns: "1fr auto" }}>
             <span>{p.name}</span><span><input type="number" style={{ width: 80 }} aria-label={`${p.name}'s body weight in ${wu}`}
               value={cal.person_kg[p.id] == null ? "" : wu === "kg" ? cal.person_kg[p.id] : Math.round(kgTo(cal.person_kg[p.id], "lb"))} placeholder="—"
-              onChange={e => setCal({ ...cal, person_kg: { ...cal.person_kg, [p.id]: Math.round(toKg(Number(e.target.value), wu) * 100) / 100 } })} onBlur={() => saveCal(cal)} /> {wu}</span></label>)}
+              onChange={e => { const { [p.id]: _, ...rest } = cal.person_kg; setCal({ ...cal, person_kg: e.target.value.trim() ? { ...rest, [p.id]: Math.round(toKg(Number(e.target.value), wu) * 100) / 100 } : rest }); }} onBlur={() => saveCal(cal)} /> {wu}</span></label>)}
         </Fold>
         <Fold id="devices.agree" className="box" title="Agreement with the combined answer · this night" keepSummary summary={people.map(p => `${p.name}: ${(agree[p.id] ?? []).length ? `${(agree[p.id] ?? []).length} signals` : "needs a night"}`).join(" · ")}>
           <p className="faint" style={{ fontSize: 12 }}>How often each device matched the side's final in-bed answer.<Tip label="What to do about a low score" text="A device that often disagrees is either placed badly or needs tuning. For a radar, a longer hold usually fixes it." /></p>

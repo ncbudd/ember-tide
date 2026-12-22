@@ -112,7 +112,14 @@ function lanIsOurs(lan: string): Promise<boolean> {
   return check;
 }
 
-async function req<T>(method: string, path: string, body?: unknown, text = false): Promise<T> {
+/** A request that didn't work. `write` = it was meant to change something, so the person must hear about it. */
+export class ApiError extends Error {
+  constructor(message: string, readonly write: boolean) { super(message); }
+}
+/** For answers that take a while (an AI model, working through a whole night again): longer than the usual limit. */
+export const SLOW_MS = 270_000;
+
+async function req<T>(method: string, path: string, body?: unknown, text = false, limitMs = 12_000): Promise<T> {
   const headers: Record<string, string> = { "X-Embertide": "1" };     // proves the request came from this app, not another site
   if (body) headers["content-type"] = "application/json";
   if (isApp()) {
@@ -121,7 +128,7 @@ async function req<T>(method: string, path: string, body?: unknown, text = false
   }
   // never leave a tap hanging: after 12 s it fails with a clear message instead of doing nothing
   const ctl = new AbortController();
-  const timer = window.setTimeout(() => ctl.abort(), 12_000);
+  const timer = window.setTimeout(() => ctl.abort(), limitMs);
   let r: Response;
   try {
     const init: RequestInit = { method, headers, body: body ? JSON.stringify(body) : undefined, credentials: isApp() ? "omit" : "same-origin", signal: ctl.signal };
@@ -137,7 +144,7 @@ async function req<T>(method: string, path: string, body?: unknown, text = false
       try { r = await fetch(lan + path, init); activeBase = lan; } catch (e2) { forgetLan(); throw e2; }
     }
   } catch {
-    throw new Error("can't reach your server right now");
+    throw new ApiError(ctl.signal.aborted && limitMs > 12_000 ? "it took too long to answer" : "can't reach your server right now", method !== "GET");
   } finally {
     window.clearTimeout(timer);
   }
@@ -153,7 +160,7 @@ async function req<T>(method: string, path: string, body?: unknown, text = false
         msg = `${field ? String(field).replace(/_/g, " ") + ": " : ""}${first.msg ?? "not allowed"}`;
       }
     } catch { /* not json */ }
-    throw new Error(msg);
+    throw new ApiError(msg, method !== "GET");
   }
   return (text ? r.text() : r.json()) as Promise<T>;
 }
@@ -161,8 +168,8 @@ export const api = {
   /** A plain text file from the server (goes to the right server with the sign-in, also in the app). */
   text: (p: string) => req<string>("GET", p, undefined, true),
   get: <T,>(p: string) => req<T>("GET", p),
-  post: <T,>(p: string, b?: unknown) => req<T>("POST", p, b ?? {}),
-  put: <T,>(p: string, b: unknown) => req<T>("PUT", p, b),
+  post: <T,>(p: string, b?: unknown, limitMs?: number) => req<T>("POST", p, b ?? {}, false, limitMs),
+  put: <T,>(p: string, b: unknown, limitMs?: number) => req<T>("PUT", p, b, false, limitMs),
   patch: <T,>(p: string, b: unknown) => req<T>("PATCH", p, b),
   del: <T,>(p: string) => req<T>("DELETE", p),
 };

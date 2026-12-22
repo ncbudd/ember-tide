@@ -48,7 +48,8 @@ services:
       # America/Denver, America/Los_Angeles, Europe/London, Australia/Sydney. Studio -> Your settings shows the zone in use.
       TZ: Etc/UTC
 
-      # --- Which bed? Pick ONE of A, B, C or D. ---
+      # --- Which bed? Easiest: leave this as it is and pick your bed in the app (Studio, Bed hub). ---
+      # Or set it here, which then wins over the app. Pick ONE of A, B, C or D.
       # A line that starts with "#" is switched off. To switch to another choice:
       #   1. Put "# " (a hash and a space) in front of the lines you are using now.
       #   2. Remove the "# " (just those two characters, keep the spaces before them) from the lines you want.

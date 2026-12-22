@@ -76,7 +76,7 @@ def env_from_options(
         "ET_DATA_DIR": "/data",
         "ET_PORT": "8790",
         "ET_UPDATE_CHECK": "off",
-        "ET_LOG_HINT": "Open Ember & Tide in Home Assistant (Settings, Add-ons) and look in its Log tab.",
+        "ET_LOG_HINT": "Open Ember & Tide in Home Assistant (Settings, Apps) and look in its Log tab.",
     }
     notes: list[str] = []
 
@@ -88,9 +88,10 @@ def env_from_options(
         if val:
             env[env_key] = val
 
-    if bed == "ha-climate":
+    # Home Assistant is right here: with its address and token given, a bed it controls can also be picked in the app
+    token = _clean(supervisor_token)
+    if token or bed == "ha-climate":
         env["ET_HA_URL"] = SUPERVISOR_CORE_URL
-        token = _clean(supervisor_token)
         if token:
             env["ET_HA_TOKEN"] = token
         else:
