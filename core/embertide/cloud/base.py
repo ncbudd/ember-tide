@@ -160,9 +160,10 @@ class CloudConnector:
         """Some providers need a registration call once connected (Polar)."""
 
     async def disconnect(self, pid: str) -> None:
-        t = self.token(pid)
-        self.store.put(self.k("token", pid), None)
-        self.store.put(self.k("status", pid), {})
+        async with self._locks.setdefault(pid, asyncio.Lock()):   # waits for a running sync, so it can't write back
+            t = self.token(pid)
+            self.store.put(self.k("token", pid), None)
+            self.store.put(self.k("status", pid), {})
         if t and t.get("access_token") and self.revoke_url:
             try:
                 async with self._http() as c:
@@ -283,6 +284,13 @@ class CloudConnector:
                 back = max(back, self.backfill_days)   # one-time catch-up for a new metric; a new connection stays at first_days
         try:
             data = await self.fetch(pid, today - timedelta(days=back), today + timedelta(days=1), now)
+            # the watch or ring reached its maker late (several nights at once): new data, but nothing for a while before
+            # it. Those nights are older than the usual look back, so ask once more from the last data we have
+            had, got = st.get("newest"), newest(data, now)
+            if not days and fresh and had and got and got > had:
+                gap = (today - datetime.fromtimestamp(had, c.clock.tz).date()).days
+                if min(self.first_days, gap + 1) > back:
+                    data = await self.fetch(pid, today - timedelta(days=min(self.first_days, gap + 1)), today + timedelta(days=1), now)
         except CloudError as e:
             if e.status == 429:
                 self._status(pid, last_error=f"{self.name} is busy; trying again later.", backoff_until=now + (e.retry_after or 900))
@@ -294,10 +302,28 @@ class CloudConnector:
         except httpx.HTTPError:
             self._status(pid, last_error=f"Couldn't reach {self.name}.")
             raise CloudError(f"Couldn't reach {self.name}.")
-        stored = store_data(c, p, self.device, data, f"{self.id}", f"{self.name} · cloud", now)
+        stored = await self._store_all(p, data, now)
+        if got:
+            self._status(pid, newest=max(got, had or 0))
         self._status(pid, last_sync=now, last_error=None, needs_reconnect=False, backoff_until=None, last_stored=stored,
                      data_version=self.data_version)
         return {"ok": True, "stored": {k: v for k, v in stored.items() if k != "nights"}, "nights": stored.get("nights", 0)}
+
+    async def _store_all(self, p, data: CloudData, now: float) -> dict:
+        """The import and its hindsight replays are long, blocking work: off the event loop, one import at a time, like
+        the phone's (autopilot_api.wearable). A weight also updates the calibration the controller reads: on the loop."""
+        from ..autopilot_api import IMPORT_LOCK
+        c, label = self.c, f"{self.name} · cloud"
+        kg = {m: v for m, v in data.series.items() if m == "weight_kg"}
+        rest = CloudData({m: v for m, v in data.series.items() if m not in kg}, data.stages, data.periods)
+
+        def work() -> dict:
+            with IMPORT_LOCK:
+                return store_data(c, p, self.device, rest, self.id, label, now)
+        stored = await asyncio.to_thread(work)
+        if kg:
+            stored = {**store_data(c, p, self.device, CloudData(kg), self.id, label, now), **stored}
+        return stored
 
     # ---------- polling ----------
     def due(self, pid: str, now: float) -> bool:
@@ -335,6 +361,12 @@ def after_wake_due(c, pid: str, now: float, last: float, every_s: float = HOURLY
         if woke <= now and last < woke:
             return True                                        # the morning's first look
     return now - last >= every_s
+
+
+def newest(data: CloudData, now: float) -> float | None:
+    """When the newest sleep (or, without sleeps, the newest heart rate) in this data ended."""
+    ends = [t1 for _, t1, _ in data.stages] + [x["end"] for x in data.periods] or [t for t, _ in data.series.get("hr", [])]
+    return min(now, max(ends)) if ends else None
 
 
 def store_data(c, p, device: str, data: CloudData, stage_source: str, stage_label: str, now: float, platform: str = "server") -> dict:

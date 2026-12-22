@@ -276,3 +276,20 @@ async def test_empty_side_cutoff_leaves_a_chosen_timer_alone(tmp_path):
     e.adjust(n.clock.now_ts(), temp_c=27.0, minutes=240)
     await n.until("2026-11-05T16:30")
     assert e.s.target_c == 27.0 and not n.events("empty_side_off")
+
+
+async def test_a_flash_after_the_night_is_done_runs(tmp_path):
+    """Back in bed after "I'm up": Hot flash answered OK, but the bed stayed off."""
+    n = Night(tmp_path, "2026-11-05T22:20")
+    n.present("left", True)
+    await n.until("2026-11-06T06:20")
+    e = n.e(n.p1)
+    e.end_night(n.clock.now_ts())
+    await n.step(2)
+    assert e.s.state == "done" and e.s.target_c is None
+    f = e.flash("hot", n.clock.now_ts(), minutes=15)
+    await n.step(4)
+    assert e.s.flash is not None and e.s.target_c == f.target_c and n.side("left").on
+    n.clock.advance(20 * 60)
+    await n.step(30)
+    assert e.s.state == "done" and e.s.flash is None and not n.side("left").on        # and off again afterwards

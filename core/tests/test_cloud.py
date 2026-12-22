@@ -3,6 +3,7 @@ all against fake services."""
 
 import asyncio
 import json
+import time
 from datetime import datetime
 from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
@@ -63,7 +64,20 @@ def connect(c, prov: str, fake: Fake, pid="p2"):
     assert q["redirect_uri"] == [f"https://bed.example.org/api/cloud/{prov}/callback"]
     ok = c.get(f"/api/cloud/{prov}/callback?code=good&state={q['state'][0]}")
     assert ok.status_code == 200 and "connected" in ok.text, ok.text
+    first_sync_done(p, pid)
     return p, q
+
+
+def first_sync_done(p, pid: str) -> None:
+    """Connecting starts the first import in the background (partly on a thread): let it finish, so it can't write its
+    result over what a test sets up next."""
+    until = time.monotonic() + 10
+    while time.monotonic() < until:
+        lock = p._locks.get(pid)
+        if (p.store.get(p.k("status", pid)) or {}).get("last_attempt") and lock and not lock.locked():
+            return
+        time.sleep(0.01)
+    raise AssertionError("the first import after connecting never finished")
 
 
 def test_providers_list_and_owner_only_credentials(tmp_path):

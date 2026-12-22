@@ -2,6 +2,7 @@
 prompt injection through household data. No real model is called: a scripted fake stands in for it (and fakes for the
 OpenAI-compatible endpoint and the Anthropic SDK check the request/response mapping)."""
 
+import asyncio
 import json
 
 import httpx
@@ -541,3 +542,60 @@ def test_tone_follows_the_person_but_the_cards_stay_plain(tmp_path):
         assert "cooler" in r["proposals"][0]["summary"] and "Behold" not in r["proposals"][0]["summary"]
         a = c.post(f"/api/assistant/proposals/{r['proposals'][0]['id']}/apply", json={"person_id": "p1"}, headers=H).json()
         assert a["message"].startswith("Done: ")                           # confirmations stay plain
+
+
+# ───────── undo only what is still there; apply only once ─────────
+def applied(c, name, args, question):
+    card = ask(c, FakeModel((name, args)), question)["proposals"][0]
+    assert c.post(f"/api/assistant/proposals/{card['id']}/apply", json={"person_id": "p1"}, headers=H).status_code == 200
+    return card["id"]
+
+
+def undo(c, cid):
+    return c.post(f"/api/assistant/changes/{cid}/undo", json={"person_id": "p1"}, headers=H)
+
+
+def test_undo_leaves_a_temperature_set_by_hand_since(tmp_path):
+    with make(tmp_path) as c:
+        owner(c)
+        night_on(c)
+        cid = applied(c, "adjust_tonight", {"delta_c": -1.0, "until": "night"}, "Make it a bit cooler please")
+        c.post("/api/people/p1/adjust", json={"temp_c": 25.0, "until": "night"}, headers=H)
+        u = undo(c, cid)
+        assert u.status_code == 409 and "since" in u.json()["detail"]
+        assert override(c)["target_c"] == pytest.approx(25.0, abs=0.01)
+
+
+def test_undo_the_next_evening_does_not_touch_that_night(tmp_path):
+    with make(tmp_path) as c:
+        owner(c)
+        night_on(c)
+        c.post("/api/people/p1/adjust", json={"delta_c": 0.5, "until": "night"}, headers=H)      # so undo is "1 warmer"
+        cool = applied(c, "adjust_tonight", {"delta_c": -1.0, "until": "night"}, "Make it a bit cooler please")
+        off = applied(c, "turn_off_tonight", {}, "Turn my side off tonight")
+        c.post("/api/sim", json={"jump_to": "2026-11-07T23:30"}, headers=H)
+        c.post("/api/people/p1/tonight", json={"action": "skip"}, headers=H)                     # off again, by hand
+        assert undo(c, cool).status_code == 409 and undo(c, off).status_code == 409
+        n = override(c)
+        assert n["override"] is None and n["state"] == "skipped"
+
+
+def test_undo_of_off_tonight_still_works_the_same_night(tmp_path):
+    with make(tmp_path) as c:
+        owner(c)
+        night_on(c)
+        cid = applied(c, "turn_off_tonight", {}, "Turn my side off tonight")
+        assert override(c)["state"] == "skipped"
+        assert undo(c, cid).status_code == 200 and override(c)["state"] != "skipped"
+
+
+async def test_a_double_tap_on_apply_changes_it_once(tmp_path):
+    with make(tmp_path, auth=False) as c:
+        night_on(c)
+        before = override(c)["target_c"]
+        card = ask(c, FakeModel(("adjust_tonight", {"delta_c": -1.0, "until": "night"})), "Make it a bit cooler please")["proposals"][0]
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=c.app), base_url="http://testserver") as a:
+            rs = await asyncio.gather(*(a.post(f"/api/assistant/proposals/{card['id']}/apply", json={"person_id": "p1"}, headers=H)
+                                        for _ in range(3)))
+        assert sorted(r.status_code for r in rs) == [200, 409, 409]
+        assert override(c)["target_c"] == pytest.approx(before - 1.0, abs=0.01)
