@@ -102,10 +102,10 @@ export default function RhythmScreen() {
       <div className="card list">
         <TimeStep label="Usually in bed" value={r.schedule.bedtime} onChange={v => setSched({ bedtime: v })} />
         <TimeStep label="Wake" value={r.schedule.wake} onChange={v => setSched({ wake: v })} />
-        <div className="row"><span>Start when I get into bed<br /><span className="mute" style={{ fontSize: 12.5 }}>Otherwise it starts at your usual bedtime</span></span>
-          <input type="checkbox" className="toggle" checked={r.schedule.start_on_presence} onChange={e => setSched({ start_on_presence: e.target.checked })} /></div>
-        {r.schedule.start_on_presence && <div className="row"><span>Wait until I'm settling to sleep<br /><span className="mute" style={{ fontSize: 12.5 }}>In bed early to read? Your side holds its getting-into-bed temperature until you settle, or until your usual bedtime. Still awake later than that? It waits a little longer, 40 minutes at most</span></span>
-          <input type="checkbox" className="toggle" checked={r.schedule.wait_for_sleep ?? true} onChange={e => setSched({ wait_for_sleep: e.target.checked })} /></div>}
+        <label className="row"><span>Start when I get into bed<br /><span className="mute" style={{ fontSize: 12.5 }}>Otherwise it starts at your usual bedtime</span></span>
+          <input type="checkbox" className="toggle" checked={r.schedule.start_on_presence} onChange={e => setSched({ start_on_presence: e.target.checked })} /></label>
+        {r.schedule.start_on_presence && <label className="row"><span>Wait until I'm settling to sleep<br /><span className="mute" style={{ fontSize: 12.5 }}>In bed early to read? Your side holds its getting-into-bed temperature until you settle, or until your usual bedtime. Still awake later than that? It waits a little longer, 40 minutes at most</span></span>
+          <input type="checkbox" className="toggle" checked={r.schedule.wait_for_sleep ?? true} onChange={e => setSched({ wait_for_sleep: e.target.checked })} /></label>}
         <div style={{ display: "grid", gap: 8, padding: "11px 0", borderBottom: "1px solid var(--line)" }}><span>Start pre-conditioning before bedtime<Tip label="About pre-conditioning" text="Your side gets to its first temperature before bedtime, so the bed is ready when you get in. If your phone shows you're out, it waits." /></span>
           <span className="chips">{[30, 45, 60].map(m => <button key={m} className="chip" aria-pressed={r.schedule.precool_lead_min === m} onClick={() => setSched({ precool_lead_min: m })}>{m} min</button>)}</span></div>
         {r.schedule.start_on_presence && <>

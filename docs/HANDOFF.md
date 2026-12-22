@@ -145,6 +145,14 @@ cd web && npm run dev
 - A jump skips presence confirmation; use `POST /api/people/<id>/tonight {"action":"start_now"}` to start a night.
 - A second instance with sign-in on (different data dir/port) is handy for app testing.
 
+### Choosing the bed in the app
+`bed_setup.py` (`/api/bed-setup`, owner only, blocked in the demo), web `studio/BedConnection.tsx`. Only while `ET_BED` is
+`sim`; any other value wins and the app says so. A choice is tried first (`try_bed`: a driver is started, only reads, and
+has to hear from the bed), saved sealed in the kv row `bed_setup`, then the server starts itself again inside the same
+process (`__main__.serve`, `state.restart`), so the container never restarts. `state.base_cfg` = the settings as given,
+`state.cfg` = with the choice filled in. A choice that can't be used gives `OfflineBed`, never the simulator. The first
+start with a real bed drops the pretend devices and stops the practice nights from counting (`leave_practice`).
+
 ### Settings (environment)
 `ET_BED` (sim | orion-mqtt | orion-cloud), `ET_MQTT_URL`, `ET_ORION_SERIAL`, `ET_DATA_DIR`, `ET_PORT`, `ET_HOST`,
 `ET_TZ`, `ET_AUTH` (on|off), `ET_TRUST_PROXY` (behind Cloudflare), `ET_PUBLIC_URL`, `ET_WEB_DIR`, `ET_SIM_SPEED`,

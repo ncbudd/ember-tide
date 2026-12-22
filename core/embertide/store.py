@@ -47,7 +47,7 @@ def cant_write_message(folder) -> str:
 # (cloud/sealed.py, row name as associated data), so a copied database or export holds no usable secret. get()/put()
 # do it transparently; rows written plain by older versions still read and are resealed at startup.
 SEALED_KEYS = frozenset({"ai_settings", "ha_connection", "ha_bridge", "notify", "notify_settings", "cloud_polls",
-                         "cloud_hooks", "push_relay", "sources"})
+                         "cloud_hooks", "push_relay", "sources", "bed_setup"})
 SEALED_PATTERN = re.compile(r"^[a-z]+_(?:token|app)(?::[A-Za-z0-9_-]+)?$")      # cloud providers: <id>_app, <id>_token:<person>
 
 
@@ -128,6 +128,12 @@ class Store:
             return default
         value = json.loads(row[0])
         return self._unseal(key, value, default) if is_sealed_key(key) else value
+
+    def has(self, key: str) -> bool:
+        """Whether something is stored here, even a sealed row that can no longer be opened (get() treats that as unset)."""
+        with self._lock:
+            row = self._db.execute("SELECT value FROM kv WHERE key=?", (key,)).fetchone()
+        return row is not None and json.loads(row[0]) is not None
 
     def put(self, key: str, value: Any) -> None:
         raw = self._seal(key, value) if is_sealed_key(key) else json.dumps(value)

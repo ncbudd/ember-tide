@@ -12,8 +12,8 @@ The examples use two made-up sleepers, Alex (left side) and Sam (right side), an
 | I use... | Use this | What you get |
 |---|---|---|
 | **Home Assistant** and **Apple Home / Siri** | [Home Assistant → HomeKit Bridge](#apple-home-and-siri-through-home-assistant) | Each side as a thermostat in the Home app; flashes as switches |
-| **Home Assistant** and **Google Home / Google Assistant** | [Home Assistant Cloud or the manual Google Assistant integration](#google-assistant-through-home-assistant) | Each side as a thermostat; flashes as scenes |
-| **Home Assistant** and **Alexa** | [Home Assistant Cloud or the manual Alexa integration](#alexa-through-home-assistant) | Each side as a thermostat; flashes as scenes |
+| **Home Assistant** and **Google Home / Google Assistant** | [Home Assistant Link or the manual Google Assistant integration](#google-assistant-through-home-assistant) | Each side as a thermostat; flashes as scenes |
+| **Home Assistant** and **Alexa** | [Home Assistant Link or the manual Alexa integration](#alexa-through-home-assistant) | Each side as a thermostat; flashes as scenes |
 | **Home Assistant** and its own voice (**Assist**, a Voice PE, the HA app) | [Assist](#assist-home-assistants-own-voice) | The same entities, by voice, fully local |
 | An **iPhone**, no Home Assistant | [Siri with Apple Shortcuts](#siri-with-apple-shortcuts-no-home-assistant) | "Hey Siri, bed hot flash", "Hey Siri, bed warmer", "How's my bed?" |
 | An **Android phone**, no Home Assistant | [Android](#android) | Open the app by voice; one tap from the widget, the tile or the watch |
@@ -44,7 +44,7 @@ A side lent to a guest is a plain on/off thermostat with a temperature, and its 
 
 Voice assistants use the entity's name. "Ember & Tide · Alex Hot flash" is hard to say, so give each one a short name or an alias first:
 in Home Assistant open **Settings → Voice assistants → Expose**, pick the entity, and add an **alias** such as "Alex's side",
-"Alex's hot flash", "Alex's cold flash". Assist uses aliases, and so does Google Assistant through Home Assistant Cloud. If Alexa or the
+"Alex's hot flash", "Alex's cold flash". Assist uses aliases, and so does Google Assistant through Home Assistant Link. If Alexa or the
 Home app shows a long name, rename the device in the Alexa app or the Home app (or change the entity's name in Home Assistant).
 
 Expose only what you will use by voice: the thermostat and the two flash buttons per person are usually enough. Fewer entities means fewer
@@ -76,8 +76,8 @@ Say:
 
 Two ways, both through Home Assistant:
 
-- **Home Assistant Cloud** (Nabu Casa; a paid subscription with a free trial, and it supports Home Assistant's development). The easy way:
-  1. **Settings → Home Assistant Cloud**, sign in, turn on **Google Assistant**.
+- **Home Assistant Link** (formerly Home Assistant Cloud; from Nabu Casa, a paid subscription with a free trial, and it supports Home Assistant's development). The easy way:
+  1. **Settings → Home Assistant Link**, sign in, turn on **Google Assistant**.
   2. **Settings → Voice assistants → Expose**: expose the thermostat and flash buttons, with aliases.
   3. In the **Google Home** app: **+ → Device → Works with Google Home**, search for **Home Assistant Cloud by Nabu Casa** and sign in.
 - **Manual Google Assistant integration** (free, more work). It needs a project in the Google Home Developer Console, a service account
@@ -96,7 +96,7 @@ Say:
 
 ### Alexa through Home Assistant
 
-- **Home Assistant Cloud**: **Settings → Home Assistant Cloud**, turn on **Alexa**, expose the entities (with aliases), then in the Alexa
+- **Home Assistant Link**: **Settings → Home Assistant Link**, turn on **Alexa**, expose the entities (with aliases), then in the Alexa
   app enable the **Home Assistant** skill and sign in. Ask Alexa to discover devices.
 - **Manual Alexa Smart Home integration**: free, but it needs an Amazon developer account, an AWS account, a Lambda function and your
   own Smart Home skill, and Home Assistant reachable from the internet over HTTPS. See Home Assistant's
@@ -131,7 +131,7 @@ entities to Assist (**Settings → Voice assistants → Expose**) with aliases, 
 - **Partner sharing.** Home Assistant talks to Ember & Tide as the bridge, not as a person, so anyone who can talk to your assistant can change
   either side. Expose only the sides you want, or keep a person's entities out of shared speakers.
 - **Over the internet.** HomeKit Bridge and Assist stay at home. Google Assistant and Alexa go through Google's or Amazon's cloud to your Home
-  Assistant (directly with the manual setups, or through Home Assistant Cloud). Ember & Tide itself still only talks to Home Assistant.
+  Assistant (directly with the manual setups, or through Home Assistant Link). Ember & Tide itself still only talks to Home Assistant.
 
 ## Siri with Apple Shortcuts (no Home Assistant)
 

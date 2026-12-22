@@ -206,7 +206,9 @@ function Login({ done }: { done: () => void }) {
 }
 
 function Setup({ people, done }: { people: { id: string; name: string }[]; done: () => void }) {
-  const [code, setCode] = useState(""), [u, setU] = useState(""), [p, setP] = useState(""), [p2, setP2] = useState("");
+  // the installer prints a link with the setup code in it (after the #, so it never reaches a server log)
+  const [fromLink] = useState(() => { try { return decodeURIComponent(location.hash.match(/^#setup=([^&]{4,40})$/)?.[1] ?? ""); } catch { return ""; } });
+  const [code, setCode] = useState(fromLink), [u, setU] = useState(""), [p, setP] = useState(""), [p2, setP2] = useState("");
   // two short screens: hello, then the owner account. The account belongs to the first sleeper; the welcome that
   // follows asks which side is theirs ("This is you") and moves them there, so it isn't asked twice. An owner who
   // doesn't sleep in the bed can unlink their account later in Studio → Settings → People and access.
@@ -219,6 +221,7 @@ function Setup({ people, done }: { people: { id: string; name: string }[]; done:
     if (p !== p2) throw new Error("The two passwords don't match.");
     const r = await api.post<{ token?: string }>("/api/auth/setup", { username: u.trim(), password: p, person, setup_code: code.trim() });
     if (r.token) setAppSession(null, r.token);
+    if (fromLink) history.replaceState(null, "", location.pathname + location.search);
     done();
   });
   if (step === 0) return (
@@ -226,7 +229,7 @@ function Setup({ people, done }: { people: { id: string; name: string }[]; done:
       <div className="au-step" data-dir={dir} key="hello">
         <p className="au-tag">Two sides of the bed.<br />One calm night.</p>
         <p className="mute au-lead">Each of you gets your own temperature through the night, starting when you get into bed.</p>
-        <p className="au-desk">Setting up takes a few minutes: make your account, then answer six quick questions. You can change any of it later.</p>
+        <p className="au-desk">Setting up takes a few minutes: make your account, then answer a few quick questions. You can change any of it later.</p>
         <button type="button" className="btn pri big au-go" onClick={() => go(1)}>Get started</button>
         <p className="faint au-foot">Runs on your own server at home.</p>
       </div>
@@ -240,7 +243,7 @@ function Setup({ people, done }: { people: { id: string; name: string }[]; done:
         <p className="mute">You'll be the owner: you can add devices and invite the other sleeper.</p>
         <form className="authform" onSubmit={submit} onKeyDown={nextField}>
           <Field label="Setup code" value={code} set={setCode} auto="one-time-code"
-            hint="Find it in the server log (docker compose logs embertide) or run: docker compose exec embertide python -m embertide setup-code" enter="next" />
+            hint={fromLink ? "Filled in from your link." : "The installer showed it at the end. It is also in the server's log: in Home Assistant, the app's Log tab; with Docker, docker compose logs embertide."} enter="next" />
           <Field label="Username" value={u} set={setU} auto="username" hint="Letters, numbers, dots or dashes." enter="next" />
           <Field label="Password" type="password" value={p} set={setP} auto="new-password" hint="At least 8 characters. A short sentence works well." enter="next" />
           <Field label="Password again" type="password" value={p2} set={setP2} auto="new-password" enter="go" />

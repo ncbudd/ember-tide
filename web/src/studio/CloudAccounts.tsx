@@ -34,7 +34,7 @@ export default function CloudAccounts() {
   if (!list) return null;
   const avail = list.filter(p => p.available), not = list.filter(p => !p.available);
   return (
-    <div id="cloud" className="cloud-accounts" style={{ display: "grid", gap: 12, scrollMarginTop: 16 }}>
+    <div className="cloud-accounts" style={{ display: "grid", gap: 12 }}>
       <Fold id="studio.integrations.cloud" className="box" title="Cloud accounts" keepSummary defaultOpen={!avail.some(p => p.configured && p.connect !== "key")}
         summary={`${avail.filter(p => p.configured).length} of ${avail.length} set up`}>
         <span className="mute" style={{ fontSize: 13 }}>Data straight from a wearable maker's cloud, for what the phone can't pass on. Set each one up once here; then each person connects their own account from the phone. Garmin needs nothing here: each person pastes their own Garmin key.

@@ -2,20 +2,22 @@
 
 Ember & Tide is a local-first temperature controller for heated and cooled beds. Each side of the bed follows its own temperature rhythm through the night, starting when you get into bed, with hot and cold flashes, Autopilot, sleep history and Home Assistant entities.
 
-This add-on runs the Ember & Tide server, web app and Studio directly on your Home Assistant OS box, so you do not need a separate always-on computer.
+This app (Home Assistant called these add-ons until 2026) runs the Ember & Tide server, web app and Studio directly on your Home Assistant OS box, so you do not need a separate always-on computer.
 
 ## Install and first start
 
-1. In Home Assistant, open **Settings, Add-ons, Add-on Store**.
-2. Open the three-dot menu (top right), choose **Repositories**, paste `https://github.com/ncbudd/ember-tide` and click **Add**.
-3. Close the dialog (refresh the store if needed), find **Ember & Tide**, and click **Install**.
+1. In Home Assistant, open **Settings, Apps, Install app** (older versions: **Settings, Add-ons, Add-on Store**).
+2. Open the three-dot menu (top right), choose **Repositories**, then **Add**, and paste `https://github.com/ncbudd/ember-tide`.
+3. Close the dialog (refresh the page if needed), find **Ember & Tide**, and click **Install**.
 4. Click **Start**. It starts with the built-in simulator so you can look around before connecting a real bed.
 5. Open the **Log** tab and find the one-time **setup code**.
 6. Go back to the **Info** tab, click **Open Web UI**, and enter the setup code to create the owner account.
 
 ## Choosing your bed
 
-Open the **Configuration** tab, pick **Bed**, fill in the matching option below, click **Save** and restart the add-on. Your household, rhythms and settings stay when you switch beds.
+**In Ember & Tide itself (easiest):** leave **Bed** on `sim` here, then in Ember & Tide open **Studio, Bed hub, Bed connection**, pick your bed and paste its key. It checks the bed before it switches. (Needs a version after 0.1.47.)
+
+**Or here:** open the **Configuration** tab, pick **Bed**, fill in the matching option below, click **Save** and restart. A bed set here wins over the choice in the app. Your household, rhythms and settings stay when you switch beds.
 
 - **`sim` (default):** Built-in simulator, a pretend bed to try everything on. Nothing extra to fill in.
 - **`orion-cloud`:** Orion Sleep topper through Orion's official cloud API. No broker or network changes needed. Sign in at https://docs.orionsleep.com/api-keys with your Orion app account, create an API key (starts with `os_`), and paste it into **`orion_api_key`**.
@@ -30,7 +32,7 @@ For advanced `ET_*` settings (such as `ET_BED_KIND=thermostat` or `ET_TRUST_PROX
 
 Leave **`home_assistant_mqtt`** turned on (the default) to publish each side as a thermostat, flash buttons, phase and in-bed sensors, and per-phase temperature controls.
 
-Install the **Mosquitto broker** add-on and the **MQTT** integration in Home Assistant, then restart Ember & Tide. The add-on gets the broker address and login from Supervisor automatically, so entities such as `climate.embertide_alex` appear within seconds without manual MQTT setup.
+Install the **Mosquitto broker** app and the **MQTT** integration in Home Assistant, then restart Ember & Tide. The add-on gets the broker address and login from Supervisor automatically, so entities such as `climate.embertide_alex` appear within seconds without manual MQTT setup.
 
 ## Phone app and remote access
 
@@ -44,7 +46,7 @@ For away-from-home access and iPhone Home Screen notifications, put HTTPS in fro
 
 ## Forgot your password?
 
-On the sign-in screen (from your home network), tap **Forgot password?**, enter your username, and request a reset code. Open Ember & Tide in Home Assistant (**Settings, Add-ons**) and look in its **Log** tab for the one-time code, then enter it on the sign-in screen within 30 minutes to set a new password.
+On the sign-in screen (from your home network), tap **Forgot password?**, enter your username, and request a reset code. Open Ember & Tide in Home Assistant (**Settings, Apps**) and look in its **Log** tab for the one-time code, then enter it on the sign-in screen within 30 minutes to set a new password.
 
 ## Backups and restore
 

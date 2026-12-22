@@ -224,9 +224,9 @@ export default function DialSetup({ people, onClose, onBack, embedded = false }:
     {mode === "yaml" && <>
       <h2 className="addflow-q">Put it on the dial</h2>
       <ol className="guide-steps">
-        <li>In Home Assistant: <b>Settings → Add-ons → ESPHome Device Builder</b> (install it from the Add-on store if it isn't there).</li>
+        <li>In Home Assistant: <b>Settings → Apps → ESPHome Device Builder</b> (not there? <b>Install app</b>; older versions call this Add-ons).</li>
         <li><b>Once</b>: in the Builder, open <b>Secrets</b> and add <code>wifi_ssid</code>, <code>wifi_password</code> and, for each dial, the two lines named in its file below (any long random text works for both).</li>
-        <li><b>Once</b>: save the two shared files below into the ESPHome folder (<code>/config/esphome/</code>) with the File editor or Studio Code Server add-on, named exactly <code>.embertide-dial-common.yaml</code> and <code>et_dial.h</code>.</li>
+        <li><b>Once</b>: save the two shared files below into the ESPHome folder (<code>/config/esphome/</code>) with the File editor or Studio Code Server app, named exactly <code>.embertide-dial-common.yaml</code> and <code>et_dial.h</code>.</li>
         <li>For each dial: <b>+ New device</b> → give it the name below → <b>Skip</b> → <b>Edit</b> → replace everything with the dial's file → <b>Save</b>.</li>
         <li><b>Install</b>: the first time plug the dial into this computer by USB and choose "Plug into this computer" (ESPHome Web); after that updates go over Wi-Fi.</li>
       </ol>
