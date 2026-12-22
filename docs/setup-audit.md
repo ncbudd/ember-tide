@@ -22,7 +22,6 @@ Written while making the app locale-neutral. What a new household meets, what wa
 
 | What | Where | Suggested fix |
 |---|---|---|
-| The dial's clock page always uses the 12-hour clock (its °F / °C label now follows the person) | `core/embertide/dial/embertide-dial-common.yaml`, `refresh_clock` | Publish each person's clock style from `ha_bridge.py` and have the dial read it. Needs a dial firmware update. |
 | The watch app shows °F when the server sends no unit | `web/android/wear/src/main/java/app/embertide/wear/WatchLogic.kt` | Default to the synced `units`. (Its times follow the `clock` setting.) |
 | Android widget/tile default to °F when settings are absent; they format numbers with `Locale.US` | `Ember.java` ~170, `EmberWidget.java` | Default to the synced `units`; keep `Locale.US` only for JSON bodies. |
 | Weeks and work days assume Monday to Friday | `PersonSettings.work_days`, `seed.py` (weeknights Mon-Thu + Sun, weekends Fri-Sat) | Offer "which days do you get up early" in first-time setup with the locale's week start; seed from it. |

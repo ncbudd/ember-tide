@@ -362,3 +362,14 @@ async def test_turning_on_late_starts_the_night(tmp_path, home):
     assert await b.handle("embertide/p1/set/mode", "heat_cool") == "night started"
     await n.step(2)
     assert n.side("left").on
+
+
+async def test_the_dial_clock_follows_the_person(tmp_path):
+    n = Night(tmp_path, "2026-11-05T23:30")
+    b = HaBridge(n.c, "mqtt://x")
+    assert "sensor.embertide_left_clock" in {c["default_entity_id"] for _, c in b.discovery()}
+    said = {}
+    for units, clock in (("F", "auto"), ("C", "auto"), ("F", "24"), ("C", "12")):
+        n.p1.settings.units, n.p1.settings.clock = units, clock
+        said[units, clock] = b.states(n.c.snapshot())["embertide/p1/clock"]
+    assert said == {("F", "auto"): "12", ("C", "auto"): "24", ("F", "24"): "24", ("C", "12"): "12"}

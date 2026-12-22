@@ -389,6 +389,9 @@ text_sensor:
   - {platform: homeassistant, id: p1_color, entity_id: "sensor.${p1}_color", internal: true, on_value: [{script.execute: refresh_chrome}, {script.execute: refresh_home}, {script.execute: refresh_tonight}]}
   - {platform: homeassistant, id: p0_name, entity_id: "sensor.${p0}_name", internal: true, on_value: [{script.execute: refresh_chrome}]}
   - {platform: homeassistant, id: p1_name, entity_id: "sensor.${p1}_name", internal: true, on_value: [{script.execute: refresh_chrome}]}
+  # "12" or "24": each person's clock setting, for the clock page
+  - {platform: homeassistant, id: p0_clock, entity_id: "sensor.${p0}_clock", internal: true, on_value: [{script.execute: refresh_clock}]}
+  - {platform: homeassistant, id: p1_clock, entity_id: "sensor.${p1}_clock", internal: true, on_value: [{script.execute: refresh_clock}]}
   - {platform: homeassistant, id: p0_checkin, entity_id: "sensor.${p0}_checkin", internal: true}
   - {platform: homeassistant, id: p1_checkin, entity_id: "sensor.${p1}_checkin", internal: true}
   # Tells Ember & Tide whose dial this is (the person it starts on), so Studio shows it by the right side of the bed
@@ -480,11 +483,9 @@ script:
     then:
       - lambda: |-
           auto t = id(ha_time).now();
-          char b[16];
-          if (t.is_valid()) { int h = t.hour % 12 == 0 ? 12 : t.hour % 12; snprintf(b, sizeof(b), "%d:%02d", h, t.minute); }
-          else snprintf(b, sizeof(b), "--:--");
-          et::text(id(lbl_clock), b);
           int p = id(active_profile);
+          bool h24 = (p == 0 ? id(p0_clock).state : id(p1_clock).state) == "24";
+          et::text(id(lbl_clock), t.is_valid() ? et::clock_text(t.hour, t.minute, h24) : "--:--");
           std::string nm = p == 0 ? id(p0_name).state : id(p1_name).state;
           if (!et::usable(nm)) nm = p == 0 ? "${p0_name}" : "${p1_name}";
           if ((p == 0 ? id(p0_guest).state : id(p1_guest).state) == "on") nm = "Guest";
