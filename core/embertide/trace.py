@@ -66,7 +66,8 @@ def frame(ctl) -> dict:
             if waiting or getattr(st, "sleep_at", None) is not None:
                 sg = getattr(e, "sleep_sign", None)
                 row["night"]["sleep"] = {"waiting": waiting, "at": _r(getattr(st, "sleep_at", None), 0),
-                                         "why": getattr(st, "sleep_why", None), "sign": list(sg) if sg else None}
+                                         "why": getattr(st, "sleep_why", None), "sign": list(sg) if sg else None,
+                                         "awake": getattr(e, "awake", None)}
         cur = PC.latest(ctl.store, p.id) or {}
         data = cur.get("data") or {}
         if data:

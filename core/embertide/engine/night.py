@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, field
 from zoneinfo import ZoneInfo
 
 from ..models import FlashSettings, Person, bed_range, clamp_to_bed
-from .rhythm import ResolvedNight, fitted_late, next_phase, night_date, pick_rhythm, resolve, target_at
+from .rhythm import LATE_WAIT_S, ResolvedNight, fitted_late, late_wait_room, next_phase, night_date, pick_rhythm, resolve, target_at
 
 
 class NightNotRunning(ValueError):
@@ -70,6 +70,8 @@ class NightState:
     # in bed before the usual bedtime: when the night moved on from "Fall asleep" (a sign of sleep, or bedtime), and why
     sleep_at: float | None = None
     sleep_why: str | None = None
+    # in bed at or after bedtime: None until "Deep" is due, "held" while it waits because they're still awake, "done"
+    late_wait: str | None = None
     # lying in past the night's end: still in bed when the night ended, the wake target keeps running until they get up
     lie_in: bool = False
     lie_in_over: bool = False            # it ended (got up / cap): getting back in doesn't start another
@@ -111,6 +113,9 @@ class NightEngine:
         self.lead_s = 0.0                          # how early the coming change started (for the snapshot)
         # a sign that they are going to sleep, set by the controller each tick: (when, why) or None (engine/sleepsign.py)
         self.sleep_sign: tuple[float, str] | None = None
+        self.awake: str | None = None              # what shows they're still awake: "moving", "light" or None
+        self.quiet_since: float | None = None      # since when nothing has (a late night, _late_tick)
+        self.pet_here = False                      # a pet on this side now or lately (PET_RECENT_S): movement may be the pet's
         # the person's own devices this tick, set by the controller: {"voting": the phone by the bed or the watch says
         # they are in bed, "disagree": the watch and the pad clearly don't match}; None = no information
         self.personal: dict | None = None
@@ -513,7 +518,7 @@ class NightEngine:
                     # got in well after a start by hand: the night counts from getting in, not from the button
                     self.s.in_bed = self.s.presence_since
                     self.s.absent_since = self.s.out_since = None
-                    self.s.sleep_at = self.s.sleep_why = None
+                    self.s.sleep_at = self.s.sleep_why = self.s.late_wait = None
                     self._ev(now, "rhythm_started", in_bed=self.s.in_bed, after_hand=True)
                     n = self._resolve(rhythm, d)
                     self.night = n
@@ -528,7 +533,7 @@ class NightEngine:
             # earliest start = window_start; after window_end the empty side stops pre-conditioning, but getting in still
             # starts the night (a 2:40 AM arrival should get a working bed), up to an hour before wake
             self.s.started, self.s.in_bed = True, max(self.s.presence_since, n.window_start)
-            self.s.sleep_at = self.s.sleep_why = None
+            self.s.sleep_at = self.s.sleep_why = self.s.late_wait = None
             late = fitted_late(rhythm, d, self.tz, self.s.in_bed, self.s.wake_override)
             self._ev(now, "rhythm_started", in_bed=self.s.in_bed, **({"fitted": True} if late else {}),
                      **({"restarted": True} if self.s.reanchor else {}))
@@ -730,41 +735,114 @@ class NightEngine:
             self._ev(now, "adjust_ended", reason="night started again")
         s.started, s.in_bed, s.started_by = False, None, None
         s.absent_since = s.out_since = s.presence_since = None
-        s.sleep_at = s.sleep_why = None
+        s.sleep_at = s.sleep_why = s.late_wait = None
 
     # ---------- in bed early: wait for a sign of sleep before the night moves on ----------
     # Getting in before the usual bedtime (to read, to watch something) starts the night as always, but the bed holds
     # the getting-in ("Fall asleep") temperature: the in-bed phases after it (e.g. "Deep" at in-bed + 40 min) count
     # from the first sign that they are going to sleep (engine/sleepsign.py, set by the controller as `sleep_sign`),
     # or from the usual bedtime at the latest. With no sign at all the night runs exactly as if they had got in at
-    # bedtime. Getting in at or after bedtime is unchanged. Setting: Schedule.wait_for_sleep (on by default).
+    # bedtime. Setting: Schedule.wait_for_sleep (on by default).
+    # Getting in at or after bedtime: see _late_tick.
+
+    def _waits(self, rhythm) -> bool:
+        s = self.s
+        return bool(s.started and s.started_by == "presence" and s.in_bed is not None
+                    and getattr(rhythm.schedule, "wait_for_sleep", True) and getattr(rhythm.schedule, "start_on_presence", True))
 
     def waiting_bedtime(self, rhythm, d) -> float | None:
         """The usual bedtime this night waits for (in bed early, started by getting in, setting on), else None."""
-        s = self.s
-        if not (s.started and s.started_by == "presence" and s.in_bed is not None
-                and getattr(rhythm.schedule, "wait_for_sleep", True) and getattr(rhythm.schedule, "start_on_presence", True)):
+        if not self._waits(rhythm):
             return None
         from .rhythm import local_ts
         bedtime = local_ts(d, rhythm.schedule.bedtime, self.tz)
-        return bedtime if s.in_bed < bedtime else None
+        return bedtime if self.s.in_bed < bedtime else None
 
     def _resolve(self, rhythm, d) -> ResolvedNight:
         bt = self.waiting_bedtime(rhythm, d)
-        sleep = None if bt is None else (self.s.sleep_at if self.s.sleep_at is not None else bt)
+        if bt is not None:
+            sleep = self.s.sleep_at if self.s.sleep_at is not None else bt
+        elif self._waits(rhythm):                         # late: a sign, or held (as long as it may, until something ends it)
+            sleep = self.s.sleep_at if self.s.sleep_at is not None else (
+                self.s.in_bed + LATE_WAIT_S if self.s.late_wait == "held" else None)
+        else:
+            sleep = None
         return resolve(rhythm, d, self.tz, in_bed=self.s.in_bed, wake=self.s.wake_override, sleep_at=sleep)
 
     def waiting_for_sleep(self) -> bool:
-        """In bed early and no sign of sleep yet: the later in-bed phases start "when you settle"."""
+        """In bed early and no sign of sleep yet, or a late night held because they're still awake: the later in-bed
+        phases start "when you settle"."""
+        rhythm = self._sign_rhythm()
+        return rhythm is not None and (self.s.late_wait == "held" or self.waiting_bedtime(rhythm, self.night.date) is not None)
+
+    def _sign_rhythm(self):
+        """Tonight's rhythm while a sign of sleep could still move the night on, else None."""
         n = self.night
         if n is None or self.s.sleep_at is not None:
-            return False
+            return None
         rhythm = next((r for r in self.person.rhythms if r.id == n.rhythm_id), None)
-        return rhythm is not None and self.waiting_bedtime(rhythm, n.date) is not None
+        return rhythm if rhythm is not None and self._waits(rhythm) else None
+
+    def wants_sign(self) -> bool:
+        """Would a sign of sleep still change tonight? (early: until bedtime; late: until "Deep" starts)"""
+        rhythm = self._sign_rhythm()
+        return rhythm is not None and (self.s.late_wait != "done" or self.waiting_bedtime(rhythm, self.night.date) is not None)
+
+    def wants_awake(self) -> bool:
+        """On a late night whose "Deep" hasn't started: is it worth knowing whether they're still awake?"""
+        return self.wants_sign() and self.waiting_bedtime(self._sign_rhythm(), self.night.date) is None
+
+    # In bed at or after the usual bedtime: "Deep" is due at in-bed + 40 min as always (rhythm.late_wait_room).
+    # - a sign of sleep before it starts: it counts from the sign;
+    # - no sign, and movement or a bedroom light shows they're still awake when it is due: it waits until a sign, until
+    #   nothing shows that any more, or for as long as it may (40 more minutes, less on a short night);
+    # - nothing either way: it starts when it is due. Once started it is never pulled back.
+    # With a pet on this side now or in the last 2 hours, movement says nothing (it may be the pet's); a light still does.
+    LATE_QUIET_S = 3 * 60              # nothing shows it for this long (a light's state is unknown right after a restart)
+    LATE_DUE_S = 10 * 60               # due longer ago than this (the server was off): it has started, don't hold it now
+
+    def _late_tick(self, now: float, rhythm, d, n: ResolvedNight, present: bool | None, active: float | None) -> ResolvedNight:
+        s = self.s
+        if s.late_wait == "done" or not self._waits(rhythm):
+            return n
+        late = late_wait_room(rhythm, d, self.tz, s.in_bed, s.wake_override)
+        if late is None:
+            return n
+        due, room = late
+        if self.pet_here:
+            active = None                      # the movement may be the pet's: it says nothing about them
+        held = s.late_wait == "held"
+        up = s.absent_since is not None
+        self.quiet_since = None if (self.awake or active is not None or up) else (self.quiet_since or now)
+        if s.sleep_at is None:
+            sign = self.sleep_sign
+            at = extra = why = None
+            if sign and present and active is None and not up and s.in_bed <= sign[0] <= now and (now < due or held):
+                (at, why), extra = sign, max(sign[0] - s.in_bed, now - due)
+            elif held and now >= due + room:
+                at, why, extra = due + room, "held_long", room
+            elif held and self.quiet_since is not None and now - self.quiet_since >= self.LATE_QUIET_S:
+                at, why, extra = now, "quiet", now - due
+            if why is not None:
+                extra = min(max(0.0, extra), room)
+                s.sleep_at, s.sleep_why = s.in_bed + extra, why
+                self._ev(now, "sleep_anchor", at=at, why=why, in_bed=s.in_bed, late_min=round(extra / 60), held=held)
+            elif not held and now >= due:
+                still_up = (self.awake or active is not None) and room >= 60 and now - due <= self.LATE_DUE_S
+                s.late_wait = "held" if still_up else "done"
+        if s.sleep_at is not None:
+            extra = min(max(0.0, s.sleep_at - s.in_bed), room)
+            if now >= due + extra:                       # "Deep" has started: a wake that moves later doesn't move it
+                s.sleep_at, s.late_wait = s.in_bed + extra, "done"
+        n = self._resolve(rhythm, d)
+        self.night = n
+        return n
 
     def _sleep_tick(self, now: float, rhythm, d, n: ResolvedNight, present: bool | None, active: float | None) -> ResolvedNight:
         bt = self.waiting_bedtime(rhythm, d)
-        if bt is None or self.s.sleep_at is not None:
+        if bt is None:
+            return self._late_tick(now, rhythm, d, n, present, active)
+        if self.s.sleep_at is not None:
             return n
         cands = []
         if now >= bt:
@@ -813,6 +891,8 @@ class NightEngine:
             warming = p.temp_c > prev.temp_c
             if warming and self.hold_warm:
                 continue
+            if self.wants_awake() and (self.awake or self.s.late_wait == "held") and p.id in self._in_bed_later():
+                continue                                  # still awake: this phase is about to wait
             lead = lead_s(self.pad_model, self.room_c, prev.temp_c, p.temp_c, p.ramp_s, p.start - now, p.start - prev.start)
             if lead and p.start - lead <= now < p.start + p.ramp_s:
                 v, _ = target_at(n, min(now + lead, p.start + p.ramp_s))
@@ -922,8 +1002,9 @@ class NightEngine:
 
     def settle_phase_ids(self) -> set[str]:
         """While waiting for a sign of sleep: the phases that start "when you settle" (none otherwise)."""
-        if not self.waiting_for_sleep():
-            return set()
+        return self._in_bed_later() if self.waiting_for_sleep() else set()
+
+    def _in_bed_later(self) -> set[str]:
         from .rhythm import sleep_phase_ids
         rhythm = next((r for r in self.person.rhythms if r.id == self.night.rhythm_id), None)
         return sleep_phase_ids(rhythm) if rhythm else set()

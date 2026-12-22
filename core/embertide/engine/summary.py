@@ -74,13 +74,15 @@ def pet_moments(events: list[dict], zone: str, pets: list[dict], until: float) -
 
 
 def sleep_text(why: str | None, at: float, tz: ZoneInfo, clock: str = "24") -> str:
-    """The story line for when an early night moved on from "Fall asleep"."""
+    """The story line for when a night moved on from "Fall asleep" (in bed early, or late and still awake)."""
     clk = fmt_clock(at, clock, tz)
     return {"settled": f"You settled around {clk}, so the night moved on",
             "bedtime_mode": f"Your phone's bedtime mode came on around {clk}, so the night moved on",
             "charger": f"Your phone went on the charger by the bed around {clk}, so the night moved on",
             "watch": f"Your watch said you were asleep around {clk}, so the night moved on",
             "lights_off": f"The lights went off around {clk}, so the night moved on",
+            "quiet": f"You were still awake, so the night waited until {clk} to move on",
+            "held_long": f"You were still awake, so the night waited until {clk} to move on",
             }.get(why or "", f"In bed early: the night moved on at your usual bedtime, {clk}")
 
 
@@ -165,6 +167,8 @@ def _moments(events: list[dict], tz: ZoneInfo, phase_names: dict[str, str] | Non
             # in bed early: when (and why) the night moved on from "Fall asleep" (engine/night.py, engine/sleepsign.py)
             if restart is not None and e["ts"] < restart["ts"]:
                 continue                                  # belonged to the start that was given up
+            if e.get("late_min") is not None and e["late_min"] < 10:
+                continue                                  # a normal bedtime: it hardly changed anything
             out.append({"kind": "sleep", "ts": e["at"], "why": e.get("why"), "source": "system",
                         "text": sleep_text(e.get("why"), e["at"], tz, clock)})
         elif k == "room_cold":
