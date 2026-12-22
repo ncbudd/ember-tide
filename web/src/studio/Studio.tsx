@@ -36,7 +36,7 @@ function PageBoundary({ children }: { children: React.ReactNode }) {
 function OwnerOnly() {
   return (
     <div className="box">
-      <span className="mute">Only the owner can open this page.</span>
+      <h1 style={{ fontSize: 22, margin: 0 }}>Only the owner can open this page</h1>
       <div><NavLink to="/studio" className="btn">Back to Overview</NavLink></div>
     </div>
   );
