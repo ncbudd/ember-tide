@@ -155,6 +155,8 @@ def test_saved_mqtt_password_is_kept_not_echoed(tmp_path):
         assert r["password_saved"] and "p@ss" not in str(r)
         c.put("/api/integrations/ha", json={"host": "127.0.0.1", "port": 9, "username": "embertide", "password": "", "keep_password": True}, headers=H)
         assert c.app.state.ha.url == "mqtt://embertide:p%40ss%20w0rd%21@127.0.0.1:9"     # kept, special characters intact  (publish-check: ok, fake)
+        for junk in ("   ", "/", "a#b", "home assistant"):         # would announce outside Home Assistant's discovery topic
+            assert c.put("/api/integrations/ha", json={"host": "", "prefix": junk}, headers=H).status_code == 422
         c.put("/api/integrations/ha", json={"host": "", "port": 1883}, headers=H)
 
 
@@ -255,3 +257,93 @@ def test_broker_error_uses_plain_words():
     assert broker_error("Connection Refused: bad user name or password") == "the broker turned down the user name or password"
     assert broker_error("Not authorized (5)") == "the broker turned down the user name or password"
     assert broker_error(OSError("[Errno 101] Network is unreachable")) == "retrying"
+
+
+class FakeClient:
+    """Keeps what the bridge publishes: topic → last payload, and every topic in order."""
+    def __init__(self):
+        self.kept, self.sent = {}, []
+
+    async def publish(self, topic, payload, retain=False):
+        self.kept[topic] = payload
+        self.sent.append(topic)
+
+
+CLIMATE = "homeassistant/climate/embertide_left/config"
+
+
+async def _announced(tmp_path):
+    import json
+    n = Night(tmp_path, "2026-11-05T23:30")
+    await n.step(1)
+    b = HaBridge(n.c, "mqtt://x")
+    b._client = FakeClient()
+    await b.announce()
+    await b.publish_state(n.c.snapshot())
+    return n, b, lambda topic: json.loads(b._client.kept[topic])
+
+
+async def test_switching_units_tells_home_assistant(tmp_path):
+    n, b, cfg = await _announced(tmp_path)
+    assert cfg(CLIMATE)["temperature_unit"] == "F"
+    n.p1.settings.units = "C"
+    b.status()                                            # Studio polling the status page must not swallow the change
+    await b.publish_state(n.c.snapshot())
+    assert cfg(CLIMATE)["temperature_unit"] == "C" and cfg(CLIMATE)["max_temp"] < 50
+
+
+async def test_a_removed_phase_leaves_home_assistant(tmp_path):
+    n, b, _ = await _announced(tmp_path)
+    topic = "homeassistant/number/embertide_left_late_temp/config"
+    assert b._client.kept[topic]
+    for r in n.p1.rhythms:
+        r.phases = [p for p in r.phases if p.id != "late"]
+    await b.publish_state(n.c.snapshot())
+    assert b._client.kept[topic] == b""
+
+
+async def test_nothing_is_announced_again_when_nothing_changed(tmp_path):
+    n, b, _ = await _announced(tmp_path)
+    b._client.sent.clear()
+    await b.publish_state(n.c.snapshot())
+    assert not [t for t in b._client.sent if t.endswith("/config")]
+
+
+async def test_removed_entities_stay_removed(tmp_path):
+    n, b, _ = await _announced(tmp_path)
+    await b.unannounce()
+    n.p1.settings.units = "C"
+    await b.publish_state(n.c.snapshot())
+    assert b._client.kept[CLIMATE] == b""
+
+
+async def test_an_old_connections_offline_is_corrected(tmp_path):
+    """After a dropped connection the broker sends the old session's "offline" once it times out, after we said online."""
+    _, b, _ = await _announced(tmp_path)
+    await b.on_message("embertide/status", "offline")
+    assert b._client.kept["embertide/status"] == b"online"
+    b._client.sent.clear()
+    await b.on_message("embertide/status", "online")      # our own message coming back is not answered
+    b._stopping = True
+    await b.on_message("embertide/status", "offline")     # nor is the goodbye when the bridge is turned off
+    assert not b._client.sent
+
+
+@pytest.mark.parametrize("home", [None, False])
+async def test_turning_on_late_starts_the_night(tmp_path, home):
+    """Home hours after the rhythm gave up waiting (missed), or still marked away: the dial's power button turns the side on."""
+    n = Night(tmp_path, "2026-11-05T22:20")
+    n.present("left", False)
+    if home is not None:
+        n.c.home["p1"] = home
+    e = n.e(n.p1)
+    want = "missed" if home is None else "away"
+    for _ in range(12 * 60):
+        await n.step(1)
+        if e.s.state == want:
+            break
+    assert e.s.state == want
+    b = HaBridge(n.c, "mqtt://x")
+    assert await b.handle("embertide/p1/set/mode", "heat_cool") == "night started"
+    await n.step(2)
+    assert n.side("left").on
