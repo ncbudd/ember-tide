@@ -3,7 +3,7 @@
  * phone isn't just a mystery. Small and polite: the same message is sent once a minute at most, ten per session,
  * and nothing personal goes along (no query strings, no names or values from the screen).
  */
-import { appServer, appToken, isApp } from "./api";
+import { ApiError, appServer, appToken, isApp } from "./api";
 
 let sent = 0;
 const lastSent = new Map<string, number>();
@@ -48,6 +48,9 @@ export function installGlobalErrorReporting(): void {
   });
   window.addEventListener("unhandledrejection", e => {
     const r = (e as PromiseRejectionEvent).reason as { message?: string; stack?: string } | string | undefined;
+    // a button whose request failed without its own message (sign out a device, remove, revoke): never say nothing.
+    // The server's own refusal is an answer, not a bug in the app
+    if (r instanceof ApiError && r.write) { window.dispatchEvent(new CustomEvent("et-failed", { detail: r.message })); return; }
     const msg = typeof r === "string" ? r : r?.message ?? "";
     if (!msg || /can't reach your server|abort/i.test(msg)) return;   // network trouble isn't a bug
     reportError("rejection", msg, typeof r === "object" ? r?.stack ?? "" : "");

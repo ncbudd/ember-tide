@@ -30,6 +30,7 @@ export default function PetsEditor({ weightUnit, showIgnore = false, compact = f
   const lb = weightUnit === "lb";
   const [pets, setPets] = useState<Pet[] | null>(null);
   const [ignore, setIgnore] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [form, setForm] = useState<{ index: number | null; d: Draft } | null>(null);   // index null = a new pet
   const [tried, setTried] = useState(false);                                           // show problems after a Save attempt
   const [confirmRm, setConfirmRm] = useState<number | null>(null);
@@ -40,12 +41,15 @@ export default function PetsEditor({ weightUnit, showIgnore = false, compact = f
     if (learned) api.get<{ pets: PetReport[] }>("/api/pets/learned").then(r => setReports(Object.fromEntries(r.pets.map(x => [x.id, x])))).catch(() => {});
   };
 
-  useEffect(() => {
+  // saving sends the whole list, so nothing can be added until the saved one is here
+  const load = () => {
+    setFailed(false);
     api.get<{ pets: Pet[]; ignore: boolean }>("/api/pets")
       .then(r => { setPets(r.pets); setIgnore(r.ignore); onCount?.(r.pets.length); })
-      .catch(() => setPets([]));
+      .catch(() => setFailed(true));
     loadReports();
-  }, []);
+  };
+  useEffect(load, []);
 
   const weightText = (kg: number) => lb ? `${Math.round(kgTo(kg, "lb"))} lb` : `${Math.round(kg * 10) / 10} kg`;
   const toDraft = (p: Pet): Draft => ({ ...p, sizeSet: !!p.size && p.size !== sizeOf(p.weight_kg),
@@ -98,7 +102,9 @@ export default function PetsEditor({ weightUnit, showIgnore = false, compact = f
   const open = (index: number | null) => { setForm({ index, d: index == null ? blank() : toDraft(pets![index]) }); setTried(false); setConfirmRm(null); };
   const edit = (patch: Partial<Draft>) => setForm(f => (f ? { ...f, d: { ...f.d, ...patch } } : f));
 
-  if (pets === null) return <p className="mute">Loading…</p>;
+  if (pets === null) return failed
+    ? <div className="row"><span className="mute" role="alert">Couldn't load your pets.</span><button type="button" className="btn" onClick={load}>Try again</button></div>
+    : <p className="mute">Loading…</p>;
   const d = form?.d;
   const kg = d ? kgOf(d) : NaN;
   const size = d ? (d.sizeSet && d.size ? d.size : Number.isFinite(kg) ? sizeOf(kg) : null) : null;
