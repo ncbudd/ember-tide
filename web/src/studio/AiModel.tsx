@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "../api";
+import { api, SLOW_MS } from "../api";
 import { useAuth } from "../auth";
 import { useApp } from "../ctx";
 import type { AiModelList, AiPreset, AiSettings, AiTestResult } from "../types";
@@ -47,7 +47,7 @@ export default function AiModel() {
   const test = async () => {
     setBusy(true); setMsg(null);
     try {
-      const t = await api.post<AiTestResult>("/api/ai/settings/test", body());
+      const t = await api.post<AiTestResult>("/api/ai/settings/test", body(), SLOW_MS);
       setMsg({ ok: t.ok, text: t.ok ? `Works. ${t.model} answered in ${((t.ms ?? 0) / 1000).toFixed(1)} s${t.reply ? `: “${t.reply}”` : ""}.` : t.error ?? "That didn't work." });
     } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
     setBusy(false);
@@ -55,7 +55,7 @@ export default function AiModel() {
   const loadModels = async () => {
     setBusy(true); setMsg(null);
     try {
-      const m = await api.post<AiModelList>("/api/ai/settings/models", body());
+      const m = await api.post<AiModelList>("/api/ai/settings/models", body(), SLOW_MS);
       if (m.ok) { const uniq = Array.from(new Set(m.models)); setModels(uniq); if (!uniq.length) setMsg({ ok: false, text: "The server didn't list any models." }); }
       else setMsg({ ok: false, text: m.error ?? "Couldn't load the models." });
     } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }

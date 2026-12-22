@@ -141,9 +141,9 @@ export default function Access({ embedded = false }: { embedded?: boolean }) {
               {users.map(u => (
                 <tr key={u.id}>
                   <td>{u.username}{u.id === auth.me?.id && <span className="mute"> · you</span>}</td>
-                  <td><select value={u.person ?? ""} onChange={async e => { try { await api.patch(`/api/auth/users/${u.id}`, { person: e.target.value || null, set_person: true }); load(); } catch (x) { say((x as Error).message); } }}>
+                  <td><select aria-label={`Which side ${u.username} has`} value={u.person ?? ""} onChange={async e => { try { await api.patch(`/api/auth/users/${u.id}`, { person: e.target.value || null, set_person: true }); load(); } catch (x) { say((x as Error).message); } }}>
                     <option value="">No side</option>{snap.people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></td>
-                  <td><select value={u.role} onChange={async e => { try { await api.patch(`/api/auth/users/${u.id}`, { role: e.target.value }); load(); } catch (x) { say((x as Error).message); } }}>
+                  <td><select aria-label={`What ${u.username} may do`} value={u.role} onChange={async e => { try { await api.patch(`/api/auth/users/${u.id}`, { role: e.target.value }); load(); } catch (x) { say((x as Error).message); } }}>
                     <option value="owner">Owner</option><option value="sleeper">Sleeper</option><option value="viewer">Viewer</option></select></td>
                   <td style={{ textAlign: "right", whiteSpace: "nowrap" }}><button className="pill" onClick={guard("make a reset link", async () => { const r = await api.post<{ path: string }>(`/api/auth/users/${u.id}/reset`); setReset({ user: u.username, link: `${publicOrigin()}${r.path}` }); })}>Reset password</button>{" "}
                     {u.id !== auth.me?.id && (confirm === u.id
