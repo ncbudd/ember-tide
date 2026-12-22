@@ -5,6 +5,48 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.48
+
+Easier to set up, and many fixes. Update the server and the phone app. The watch app gets a small update. Dials: save the
+shared file from Studio again and reinstall the dial to get its fixes.
+
+**Setting up**
+- **Connect your bed in the app:** Studio, Bed hub, Bed connection. Pick your bed, paste its key or address, press Connect.
+  It is tried first, and you're told in plain words what is wrong if it doesn't answer. No settings file, no restart by
+  hand. A bed set with `ET_BED` still wins, so nothing changes for servers set up that way.
+- **Install with one command** on a Raspberry Pi, Linux machine or Mac, or without a terminal at all through Home
+  Assistant. `sh install.sh doctor` says what is wrong and how to fix it. The guide lists every password you'll need.
+- **New guide:** Using Ember & Tide, and an index of all the documentation.
+
+**Nights**
+- On late nights, Deep waits as long after you get in as you set, and nights that start after 3 AM are planned from when
+  you really got in. Still awake when it is due (moving about, or a bedroom light on)? It waits up to 40 minutes more.
+- Hot flash and Cold flash work again when you go back to bed after your night has ended.
+- Autopilot no longer cancels a change you made for the rest of the night, and its own changes aren't counted as yours.
+- The morning card, morning notification, AI review and connected AI apps show the same night as Sleep.
+- Nights explorer: a steady temperature is a line instead of a gap, and "Whole night" averages are right.
+- Watches and rings that upload several nights at once now get every night.
+
+**Alerts and safety**
+- A second water leak on the same day, a bed that refuses changes, and overnight trouble in homes with one shared channel
+  are now all reported. A guest side stays off after a leak, also after a restart.
+- Removing an account, signing it out or changing its role also applies to pages that are already open, within 30 seconds.
+
+**App and Studio**
+- When something can't be saved or loaded, the app always tells you. Slow AI answers are no longer cut off.
+- Easier to read on a phone: charts and tables scroll instead of shrinking, and tapping the words beside a switch flips it.
+- Assistant: Undo no longer overrides something you changed since, and a double tap on Apply counts once.
+- Fixes a crash with the "How does it feel?" keyboard shortcut, guest mode saying it started when it didn't, and a lost
+  change when editing two rhythms quickly.
+- Android: stopping a flash without a connection says so, a hidden Wi-Fi name no longer counts as being away, and "on the
+  way home" is noticed sooner. The watch follows your 24-hour clock setting.
+- Saving is much faster, which helps most on a Raspberry Pi.
+
+**Home Assistant and dials**
+- Home Assistant follows a change of units, phases or names right away, recovers after a dropped connection, and can turn
+  your side on when you get home late. `homeassistant.local` is no longer refused on some networks.
+- Dial: says when it isn't connected, and several small fixes.
+
 ## 0.1.47
 
 Forgot password without a command, and a Home Assistant add-on. Update the server; the phone app and dials are unchanged.
