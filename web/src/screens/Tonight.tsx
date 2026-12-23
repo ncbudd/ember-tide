@@ -248,7 +248,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
   const heroNext = flashOn ? (n.state === "rhythm" && n.phase_name ? `Then back to ${n.phase_name}` : (n.base_c ?? n.override?.temp_c) != null ? `Then back to ${tempNum((n.base_c ?? n.override?.temp_c)!, u)}°` : "Then off")
     : n.flash ? "Easing back after the flash"
     : manualOn ? (n.override?.end_ts ? `Until ${clock(n.override.end_ts, snap.tz)}, then off` : "Until your night starts")
-    : n.override && !n.override.manual && n.override.delta_c != null ? `${deltaText(n.override.delta_c, u)} from your rhythm · ${n.override.until === "night" ? "rest of the night" : "until the next phase"}`
+    : n.override && !n.override.manual && n.override.delta_c != null && n.target_c != null ? `${deltaText(n.override.delta_c, u)} from your rhythm · ${n.override.until === "night" ? "rest of the night" : "until the next phase"}`
     : ph && n.target_c != null && Math.abs(ph.temp_c - n.target_c) > 0.25 ? `Easing to ${tempNum(ph.temp_c, u)}°`
     : n.state === "paused" ? "Then back to your rhythm"
     : n.state === "not_set_up" ? "It stays as it is until someone sets it up or uses it"
@@ -481,7 +481,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
             <div className="chips">{([["too_cold", "Too cold"], ["just_right", "Just right"], ["too_hot", "Too hot"]] as const).map(([k, l]) =>
               <button key={k} className="chip" onClick={async () => { setSheet(false); try { await api.post(`/api/people/${me.id}/feel`, { feel: k }); say(k === "just_right" ? "Noted" : `Noted. ${k === "too_hot" ? "Cooler" : "Warmer"} is one tap away if you want it now.`); } catch { say("Couldn't save that"); } }}>{l}</button>)}</div>
           </div>}
-          {canAdjust && n.override && <button className="item" onClick={() => run(`${base}/adjust/clear`)}>Undo the change<small>back to the rhythm</small></button>}
+          {canAdjust && n.override && n.target_c != null && <button className="item" onClick={() => run(`${base}/adjust/clear`)}>Undo the change<small>back to the rhythm</small></button>}
           {canEnd && !morning && (confirmEnd ? (
             <div role="alertdialog" aria-label="End the night" style={{ display: "grid", gap: 8, padding: "11px 2px", borderBottom: "1px solid var(--line)" }}>
               <span style={{ fontSize: 15 }}>End the night now?</span>

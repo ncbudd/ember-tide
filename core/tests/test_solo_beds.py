@@ -88,6 +88,7 @@ async def test_set_up_in_the_morning(tmp_path, monkeypatch, which):
     v = w.k.view(w.now())
     assert v["now_c"] is None and w.hm(v["tonight"][0]["at"]) == "21:30" and v["tonight"][-1]["temp_c"] is None
     assert v["tonight"][-1]["at"] - v["tonight"][0]["at"] < 12 * 3600       # one night only
+    assert not w.e.s.started                                          # nor is last night one that this phone ran
     assert not left(w)[0]
     await w.run("22:00")
     assert left(w)[0]
@@ -540,6 +541,20 @@ async def test_autopilot_goes_by_what_was_pressed(tmp_path, monkeypatch):
 async def test_autopilot_learns_from_a_tracker(tmp_path, monkeypatch):
     w = await sleepme(tmp_path, monkeypatch, make=lambda c, s: PretendSleepme(c, s, tracker="left"), start_by="in_bed", tracker="tracker")
     assert not w.k.person().settings.autopilot.learn_skip
+
+
+async def test_the_morning_after_off_tonight(tmp_path, monkeypatch):
+    """A change and then Off tonight, both for a night that is over by now: the phone may rest, and says what comes next."""
+    w = await bedjet(tmp_path, monkeypatch)
+    await w.run("23:30")
+    await w.press(lambda e, now: e.adjust(now, delta_c=1.0))
+    assert w.k.phone_view(w.now())["awake"]
+    await w.press(lambda e, now: e.tonight(now, "skip"))
+    v = w.k.phone_view(w.now())
+    assert v["line"] == "Your side is off tonight"
+    await w.run("08:00")
+    v = w.k.phone_view(w.now())
+    assert v["line"] == "All set for the next night" and not v["awake"]
 
 
 async def test_opening_the_app_asks_the_bed_at_once():

@@ -560,7 +560,7 @@ class NightEngine:
                 # a change made while settling in is meant for the night you're starting, not the phase that just ended
                 _, ph = target_at(n, now)
                 o.phase_id = ph.id if ph else o.phase_id
-        if not self.s.started and not away and not sched.start_on_presence and now >= n.bedtime:
+        if not self.s.started and not away and not sched.start_on_presence and n.bedtime <= now < n.end:      # (one that is over never starts)
             self.s.started, self.s.in_bed = True, n.bedtime
             self._began(now, "schedule")
         if present is None and active is None:
