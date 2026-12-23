@@ -2,6 +2,7 @@
 also nights in which the phone isn't there. What isn't covered by a bed's own abilities (a dead phone on a Sleepme) is
 checked for what it is, so nothing is promised that doesn't happen."""
 
+import asyncio
 import json
 import random
 
@@ -539,3 +540,35 @@ async def test_autopilot_goes_by_what_was_pressed(tmp_path, monkeypatch):
 async def test_autopilot_learns_from_a_tracker(tmp_path, monkeypatch):
     w = await sleepme(tmp_path, monkeypatch, make=lambda c, s: PretendSleepme(c, s, tracker="left"), start_by="in_bed", tracker="tracker")
     assert not w.k.person().settings.autopilot.learn_skip
+
+
+async def test_opening_the_app_asks_the_bed_at_once():
+    """Set up, put away, opened again: the first look doesn't wait out the long daytime pause, and a bed that only wasn't
+    asked for a while is never called unreachable."""
+    from types import SimpleNamespace
+    from embertide.solo.live import CALM_S, PhoneBed
+
+    class Bed:
+        poll_s, looks, slow = 10.0, 0, 0.0
+        def latest(self): return SimpleNamespace(online=True)
+        async def stop(self): pass
+        async def _poll_once(self): await asyncio.sleep(self.slow); self.looks += 1
+    inner = Bed()
+    b = PhoneBed(inner)
+    await b.start()                                       # set up a moment ago, so it was read just now
+    b.set_calm(True)                                      # and the app was put away before anything else happened
+    await asyncio.sleep(.02)
+    assert inner.looks == 0 and inner.poll_s == CALM_S
+    inner.slow = .05
+    b.set_calm(False)
+    await asyncio.sleep(.02)
+    assert inner.looks == 0 and inner.poll_s == CALM_S    # being asked: the last reading isn't out of date yet
+    await asyncio.sleep(.08)
+    assert inner.looks == 1 and inner.poll_s == 10.0
+    b.set_calm(True); b.set_calm(False); b.set_calm(True)
+    await asyncio.sleep(.08)
+    assert inner.poll_s == CALM_S
+    b.set_calm(False)
+    await asyncio.sleep(.08)
+    assert inner.poll_s == 10.0
+    await b.stop()

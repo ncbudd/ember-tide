@@ -39,7 +39,7 @@ class PhoneBed:
         self.running = False
         self.parked = False                              # a server moves this bed now (leave.py)
         self.calm = False                                # nothing goes on and nobody looks: ask the bed only now and then
-        self.hurry = False
+        self.hurry = False                               # just opened: the last reading holds until the bed has been asked again
         self._normal: float | None = None
         self._nap = asyncio.Event()
         self._task: asyncio.Task | None = None
@@ -70,18 +70,23 @@ class PhoneBed:
     async def _run(self) -> None:
         f = self.inner.latest()
         if f is not None and f.online:                   # read a moment ago, while it was set up
-            await asyncio.sleep(self.inner.poll_s)
+            await self._wait()
         while True:
             await self.look_once()
-            try:
-                await asyncio.wait_for(self._nap.wait(), self.inner.poll_s)
-            except asyncio.TimeoutError:
-                pass
-            self._nap.clear()
+            await self._wait()
+
+    async def _wait(self) -> None:
+        """Until the next look, or until someone opens the app."""
+        try:
+            await asyncio.wait_for(self._nap.wait(), self.inner.poll_s)
+        except asyncio.TimeoutError:
+            pass
+        self._nap.clear()
 
     async def look_once(self) -> None:
-        self.hurry = False
         await self.inner._poll_once()
+        if self.hurry:
+            self.hurry, self.inner.poll_s = False, self._normal
         if self.calm and hasattr(self.inner, "let_be"):
             await self.inner.let_be()                    # by day its own app may want to talk to it
 
@@ -90,9 +95,9 @@ class PhoneBed:
             return
         self.calm = calm
         if calm:
-            self._normal, self.inner.poll_s = self.inner.poll_s, max(self.inner.poll_s, CALM_S)
+            self._normal = self._normal if self.hurry else self.inner.poll_s
+            self.hurry, self.inner.poll_s = False, max(self._normal, CALM_S)
         else:
-            self.inner.poll_s = self._normal
             self.hurry = True
             self._nap.set()
 
