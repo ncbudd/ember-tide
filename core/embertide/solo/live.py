@@ -108,6 +108,7 @@ class LiveKeeper(Planner):
             if not self.on():
                 return
             self.plan(now)
+            self.timer(now)
             if self.shelf is not None and now >= self.retry_at:
                 f = self.bed.latest()
                 if f is not None and f.online:
@@ -122,6 +123,11 @@ class LiveKeeper(Planner):
                         self.retry_at = now + min(600, 15 * 2 ** min(self.fails, 6))
                         log.warning("the plan was not saved on the bed: %s", type(ex).__name__)
             self.persist()
+
+    def timer(self, now: float) -> None:
+        """When the bed may turn itself off, for one with a timer of its own (BedJet)."""
+        if hasattr(self.bed.inner, "off_at"):
+            self.bed.inner.off_at = next((float(s.at) for s in self.steps if s.at > now and s.temp is None), None)
 
     def charger(self, on: bool, now: float) -> bool:
         """The phone went on or off its charger. Around bedtime, going on starts the night (when chosen in the setup), once

@@ -13,7 +13,7 @@ import re
 
 import httpx
 
-from ..bed_setup import explain
+from ..drivers import bedjet_ble, ooler_ble
 from ..drivers.base import CommandError
 from ..drivers.free_sleep import FreeSleepBed
 from ..drivers.ha_climate import HaClimateBed
@@ -39,11 +39,9 @@ def make(choice: dict, phone):
     if bed == "ha-climate":
         return HaClimateBed(choice["url"], "", sides, transport=phone.ha_link())
     if bed == "bedjet":
-        from ..drivers.bedjet_ble import BedJetBle
-        return BedJetBle(sides, phone.radio())
+        return bedjet_ble.BedJetBle(sides, phone.radio())
     if bed == "ooler":
-        from ..drivers.ooler_ble import OolerBle
-        return OolerBle(sides, phone.radio())
+        return ooler_ble.OolerBle(sides, phone.radio())
     raise CommandError("Pick one of the beds.")
 
 
@@ -55,6 +53,47 @@ def keeper_for(choice: dict, controller, bed, phone) -> LiveKeeper:
         from .ooler import OolerPlan
         shelf = OolerPlan(bed)
     return LiveKeeper(controller, bed, shelf)
+
+
+def say(bed: str, detail: str) -> str:
+    """What went wrong while connecting, as something to do next."""
+    d = detail or ""
+    if re.search(r"\b(401|403)\b", d) or "refused" in d:
+        return {"sleepme": "Sleepme didn't accept that token. Copy the whole token, or make a new one.",
+                "ha-climate": "Home Assistant signed this phone out. Sign in again."}.get(bed, "It didn't let this phone in.")
+    if "429" in d or "too many" in d:
+        return "Sleepme asks for a short break. Wait a minute and try again."
+    return {"sleepme": "Can't reach Sleepme. Check the internet on this phone.",
+            "free-sleep": "Can't find the Pod there. Check the address, and that this phone is on your home Wi-Fi.",
+            "ha-climate": "Can't reach Home Assistant. Check that this phone is on your home Wi-Fi.",
+            "bedjet": "Can't reach the BedJet. Stand close to it, and close its own app: it talks to one phone at a time.",
+            "ooler": HOLD}.get(bed, "No answer from the bed. Try again in a minute.")
+
+
+HOLD = ("Can't connect to the OOLER. Hold its power button for about 5 seconds until the Bluetooth sign blinks, close its own app, "
+        "and look again.")
+
+
+async def _nearby(bed: str, radio) -> list[dict]:
+    """The units of this kind that this phone can talk to."""
+    m = bedjet_ble if bed == "bedjet" else ooler_ble
+    found = await radio.scan(["BEDJET"] if bed == "bedjet" else ["OOLER"], [m.SERVICE] if bed == "bedjet" else [], 8.0)
+    if not found:
+        raise CommandError(HOLD if bed == "ooler" else "No BedJet found. Check that it has power, stand close to it, and close its own app: it talks to one phone at a time.")
+    out = []
+    for x in found[:4]:
+        name = x["name"] or NAMES[bed]
+        try:
+            if bed == "bedjet":
+                name = (await radio.read(x["address"], bedjet_ble.NAME)).split(b"\0")[0].decode("utf-8", "replace").strip() or name
+            else:
+                await radio.read(x["address"], ooler_ble.POWER)          # the first contact, while it lets a new phone in
+        except CommandError:
+            continue
+        out.append({"id": x["address"], "name": name[:40], "sides": []})
+    if not out:
+        raise CommandError(say(bed, ""))
+    return out
 
 
 async def look(choice: dict, phone) -> dict:
@@ -94,16 +133,13 @@ async def look(choice: dict, phone) -> dict:
                 x["likely"] = bool(BEDLIKE.search(x["name"] + " " + x["id"].replace("_", " ")))
             return {"beds": found, "trackers": []}
         if bed in ("bedjet", "ooler"):
-            found = await phone.radio().scan(bed)
-            if not found:
-                raise CommandError(f"No {NAMES[bed]} found nearby. Check that it has power, stand close to it, and close its own app: it talks to one phone at a time.")
-            return {"beds": [{"id": x["address"], "name": x["name"], "sides": []} for x in found], "trackers": []}
+            return {"beds": await _nearby(bed, phone.radio()), "trackers": []}
     except httpx.HTTPStatusError as e:
-        raise CommandError(explain(bed, f"HTTP {e.response.status_code}")) from None
+        raise CommandError(say(bed, f"HTTP {e.response.status_code}")) from None
     except httpx.HTTPError as e:
-        raise CommandError(explain(bed, f"can't reach ({type(e).__name__})")) from None
+        raise CommandError(say(bed, type(e).__name__)) from None
     except (ValueError, TypeError, KeyError, AttributeError):
-        raise CommandError(explain(bed, "")) from None
+        raise CommandError(say(bed, "")) from None
     except CommandError as e:
-        raise CommandError(explain(bed, str(e)) if "refused" in str(e) else str(e)) from None
+        raise CommandError(say(bed, str(e)) if "refused" in str(e) else str(e)) from None
     raise CommandError("Pick one of the beds.")

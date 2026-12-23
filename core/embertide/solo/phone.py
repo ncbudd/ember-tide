@@ -17,6 +17,7 @@ from urllib.parse import parse_qs
 import httpx
 
 from ..drivers.base import CommandError
+from ..drivers.ble import BleError
 from ..drivers.orion_cloud import API
 from . import beds
 from .bed import SoloBed
@@ -101,9 +102,7 @@ class SoloPhone:
         return HaLink(self.ha, self.out())
 
     def radio(self):
-        if self.ble is None:
-            raise CommandError("This needs the phone's Bluetooth, and this device doesn't offer it.")
-        return self.ble
+        return _Radio(self)
 
     async def use(self, choice: dict | None) -> None:
         """Look after this bed from now on (None = Orion)."""
@@ -233,6 +232,19 @@ class _Out(httpx.AsyncBaseTransport):
         own, self._own = self._own, None
         if own is not None:
             await own.aclose()
+
+
+class _Radio:
+    """The phone's Bluetooth, which the app may hand in after the bed was loaded."""
+
+    def __init__(self, phone: SoloPhone) -> None:
+        self.phone = phone
+
+    def __getattr__(self, name: str):
+        ble = self.phone.ble
+        if ble is None:
+            raise BleError("This phone's Bluetooth isn't ready")
+        return getattr(ble, name)
 
 
 class SoloGuard:

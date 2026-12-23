@@ -23,8 +23,18 @@ PERSONA_TEMPS_F = {
 }
 
 
-def default_rhythms(persona: str) -> list[Rhythm]:
-    t = PERSONA_TEMPS_F.get(persona, PERSONA_TEMPS_F["neutral"])
+# A bed that blows air (BedJet) warms with air of 30 °C and more and has only the room's air to cool with: the temperatures
+# of a water bed would leave someone who gets cold under a fan.
+PERSONA_AIR_F = {
+    "tide": (68, 66, 63, 65, 74),
+    "ember": (95, 90, 86, 86, 93),
+    "neutral": (84, 77, 73, 75, 84),
+}
+
+
+def default_rhythms(persona: str, air: bool = False) -> list[Rhythm]:
+    temps = PERSONA_AIR_F if air else PERSONA_TEMPS_F
+    t = temps.get(persona, temps["neutral"])
     return [
         Rhythm(id="weeknights", name="Weeknights", days=[0, 1, 2, 3, 6], nights="work", schedule=Schedule(), phases=_phases(*t)),
         Rhythm(id="weekends", name="Weekends", days=[4, 5], nights="off", schedule=Schedule(bedtime="23:00", wake="08:00", window_end="02:30"), phases=_phases(*t)),

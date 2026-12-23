@@ -12,8 +12,11 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+import embertide.drivers.bedjet_ble as bedjet_ble
+import embertide.drivers.ble as ble
 import embertide.drivers.free_sleep as free_sleep
 import embertide.drivers.ha_climate as ha_climate
+import embertide.drivers.ooler_ble as ooler_ble
 import embertide.drivers.sleepme as sleepme
 import embertide.engine.controller as ctlmod
 from embertide.clock import FixedClock
@@ -232,7 +235,7 @@ class LiveWorld:
         self.sim.scripted, self.sim.blips = False, False
         self.sim.presence = {}
         self.maker = make(self.clock, self.sim)
-        for m in (free_sleep, ha_climate, sleepme):
+        for m in (free_sleep, ha_climate, sleepme, ble, bedjet_ble, ooler_ble):
             monkeypatch.setattr(m, "_now", self.clock.now_ts)
         self.path, self.trace, self.asked = tmp_path, [], []
         self.alive, self.net = False, True
@@ -251,6 +254,8 @@ class LiveWorld:
         clock = _PhoneClock(self, self.tz)
         self.phone = SoloPhone(cfg, self.store, clock)
         self.phone.net = self
+        if isinstance(self.maker, PretendRadio):
+            self.phone.ble = self.maker
         saved = self.store.get("household")
         self.c = Controller(load_household(saved) if saved else default_household(), self.phone.driver, self.store, clock)
         self.c.min_cmd_gap_s = 0.0
@@ -332,3 +337,153 @@ class _Tick:
     async def tick(self) -> None:
         if self.w.alive:
             await self.w._tick()
+
+
+# ---------- Bluetooth ----------
+class PretendRadio:
+    """This phone's Bluetooth, with one BedJet or OOLER per side near it."""
+
+    def __init__(self, clock, sim, kind: str, sides=("left",)) -> None:
+        self.clock, self.sim, self.kind = clock, sim, kind
+        make = BedJetBox if kind == "bedjet" else OolerBox
+        self.units = {f"AA:00:00:00:00:0{i}": make(clock, sim, s) for i, s in enumerate(sides)}
+        self.online, self.net, self.log, self.linked = True, True, [], set()
+
+    def run(self) -> None:
+        for u in self.units.values():
+            u.run()
+
+    def _unit(self, address):
+        from embertide.drivers.ble import BleError
+        if not self.online or address not in self.units:
+            raise BleError("Not in reach")
+        self.linked.add(address)
+        return self.units[address]
+
+    async def scan(self, prefixes, services, seconds):
+        await asyncio.sleep(0)
+        return [{"address": a, "name": u.name} for a, u in self.units.items() if self.online and u.name.startswith(tuple(prefixes))]
+
+    async def read(self, address, char):
+        await asyncio.sleep(0)
+        return self._unit(address).read(char)
+
+    async def write(self, address, char, data):
+        await asyncio.sleep(0)
+        assert isinstance(data, bytes) and 0 < len(data) <= 512
+        self._unit(address).write(char, data)
+        self.log.append((self.clock.now_ts(), "WRITE", char, data, 200))
+
+    async def heard(self, address, char):
+        await asyncio.sleep(0)
+        return self._unit(address).status(), 0.2
+
+    async def release(self, address):
+        self.linked.discard(address)
+
+
+class BedJetBox:
+    """A BedJet 3 as its protocol notes describe it, moving one side of the simulated bed. Its fan is shown as a temperature."""
+    name = "BEDJET_V3"
+    LONG = {1: 4 * 3600, 3: 10 * 3600, 2: 600, 4: 12 * 3600, 5: 12 * 3600}
+
+    def __init__(self, clock, sim, side) -> None:
+        self.clock, self.sim, self.side = clock, sim, side
+        self.mode, self.target, self.fan, self.until = 0, 60, 9, 0.0
+
+    def run(self) -> None:
+        if self.mode and self.clock.now_ts() >= self.until:
+            self.mode = 0
+        self._show()
+
+    def _show(self) -> None:
+        z = self.sim.z[self.side]
+        z.on = self.mode != 0
+        if z.on:
+            z.setpoint = self.target / 2 if self.mode in (1, 2, 3) else 26 - max(0, ((self.fan + 1) / 20 - 0.3) / 0.7) * 10
+
+    def write(self, char, d) -> None:
+        assert char.startswith("00002004"), char
+        if d[0] == 1:
+            mode = {1: 0, 2: 4, 3: 1, 4: 2, 5: 5, 6: 3}[d[1]]
+            if mode and mode != self.mode:
+                self.target, self.fan = {1: 68, 3: 60}.get(mode, 60), 9          # each mode begins with its own settings
+                self.until = self.clock.now_ts() + self.LONG[mode]
+            self.mode = mode
+        elif self.mode and d[0] == 2:
+            self.until = self.clock.now_ts() + min(self.LONG[self.mode], d[1] * 3600 + d[2] * 60)
+        elif self.mode and d[0] == 3:
+            assert 38 <= d[1] <= 86
+            self.target = min(d[1], 66 if self.mode == 3 else 86)
+        elif self.mode and d[0] == 7:
+            assert 0 <= d[1] <= 19
+            self.fan = d[1]
+        self._show()
+
+    def read(self, char) -> bytes:
+        assert char.startswith("00002001"), char
+        return b"Bedroom\0\0\0"
+
+    def status(self) -> bytes:
+        left = int(max(0, self.until - self.clock.now_ts())) if self.mode else 0
+        t = int(self.sim.z[self.side].measured * 2)
+        return bytes([1, 0x56, 31, 1, left // 3600, left % 3600 // 60, left % 60, t, self.target, self.mode, self.fan, 4, 0, 38, 86, 0, 0, 42, 0, 1])
+
+
+class OolerBox:
+    """An OOLER: whole °F, deaf for a new temperature while off, and a week's schedule it follows with its own clock."""
+    name = "OOLER-1234"
+
+    def __init__(self, clock, sim, side) -> None:
+        from embertide.drivers import ooler_ble as o
+        self.o, self.clock, self.sim, self.side = o, clock, sim, side
+        self.v = {o.POWER: b"\0", o.SET_F: bytes([70]), o.UNIT: b"\0", o.WATER_LEVEL: bytes([100]), o.PLAN_NO: b"\x05\0",
+                  o.PLAN_TIMES: bytes(140), o.PLAN_TEMPS: bytes([255] * 70)}
+        self.off_by: float | None = None                    # its clock, as a difference to the real local time; None = never set
+        self.last = clock.now_ts()
+        self.plans = 0
+
+    def run(self) -> None:
+        now = self.clock.now_ts()
+        if self.off_by is not None:
+            ev = dict(self.o.unpack(self.v[self.o.PLAN_TIMES], self.v[self.o.PLAN_TEMPS]))
+            t = self.last // 60 * 60 + 60
+            while t <= now:
+                f = ev.get(int((t + self.off_by) // 60) % 10080)
+                if f == 0:
+                    self.v[self.o.POWER] = b"\0"
+                elif f is not None:
+                    self.v[self.o.POWER], self.v[self.o.SET_F] = b"\1", bytes([f])
+                t += 60
+        self.last = now
+        self._show()
+
+    def _show(self) -> None:
+        z = self.sim.z[self.side]
+        z.on, z.setpoint = self.v[self.o.POWER] == b"\1", self.o.to_c(self.v[self.o.SET_F][0])
+
+    def write(self, char, d) -> None:
+        o = self.o
+        if char == o.CLOCK:
+            import struct
+            y, mo, day, h, mi, s, dow, _, _ = struct.unpack("<HBBBBBBBB", d)
+            assert datetime(y, mo, day).isoweekday() == dow
+            self.off_by = ((dow - 1) * 86400 + h * 3600 + mi * 60 + s - self.clock.now_ts()) % 604800
+        elif char == o.ZONE:
+            pass
+        elif char in (o.PLAN_TIMES, o.PLAN_NO):
+            assert len(d) == (140 if char == o.PLAN_TIMES else 2)
+            self.v[char] = o.swapped(d)
+            self.plans += char == o.PLAN_NO
+        elif char == o.PLAN_TEMPS:
+            assert len(d) == 70
+            self.v[char] = d
+        elif char == o.POWER or self.v[o.POWER] == b"\1":
+            assert char != o.SET_F or 55 <= d[0] <= 115
+            self.v[char] = d
+        self._show()
+
+    def read(self, char) -> bytes:
+        if char == self.o.WATER_TEMP:
+            return bytes([round(c2f(self.sim.z[self.side].measured))])
+        return self.v[char]

@@ -8,10 +8,11 @@ import random
 import pytest
 
 from embertide.solo import setup as S
-from otherbeds import LiveWorld, PretendHome, PretendPod, PretendSleepme
+from otherbeds import LiveWorld, PretendHome, PretendPod, PretendRadio, PretendSleepme
 from solokit import ts
 
 D = "2026-12-22"
+ble_command = "00002004-bed0-0080-aa55-4265644a6574"
 KEY = {"bed": "sleepme", "key": PretendSleepme.TOKEN}
 POD = {"bed": "free-sleep", "url": "http://192.168.1.60:3000"}
 
@@ -39,13 +40,28 @@ async def home(tmp_path, mp, start=f"{D}T19:00", unit="°F", **kw):
     return w
 
 
+async def bedjet(tmp_path, mp, start=f"{D}T19:00", **kw):
+    w = LiveWorld(tmp_path, mp, start, lambda c, s: PretendRadio(c, s, "bedjet"))
+    await w.connect({"bed": "bedjet"}, units={"left": "AA:00:00:00:00:00"}, **kw)
+    return w
+
+
+async def ooler(tmp_path, mp, start=f"{D}T19:00", **kw):
+    w = LiveWorld(tmp_path, mp, start, lambda c, s: PretendRadio(c, s, "ooler"))
+    await w.connect({"bed": "ooler"}, units={"left": "AA:00:00:00:00:00"}, **kw)
+    return w
+
+
+ALL = [sleepme, pod, home, bedjet, ooler]
+
+
 def left(w):
     z = w.sim.z["left"]
     return bool(z.on), round(z.setpoint, 1)
 
 
 # ---------- ordinary nights ----------
-@pytest.mark.parametrize("which", [sleepme, pod, home])
+@pytest.mark.parametrize("which", ALL)
 @pytest.mark.parametrize("feel", ["hot", "cold", "between"])
 async def test_a_normal_night(tmp_path, monkeypatch, which, feel):
     w = await which(tmp_path, monkeypatch, feel=feel)
@@ -86,7 +102,7 @@ async def test_never_more_than_sleepme_allows(tmp_path, monkeypatch):
     assert w.sim.z["left"].on and w.sim.z["right"].on and w.sim.z["left"].setpoint == w.sim.z["right"].setpoint
 
 
-@pytest.mark.parametrize("which", [sleepme, pod, home])
+@pytest.mark.parametrize("which", ALL)
 async def test_flash_off_and_back(tmp_path, monkeypatch, which):
     w = await which(tmp_path, monkeypatch)
     await w.run("23:30")
@@ -105,7 +121,7 @@ async def test_flash_off_and_back(tmp_path, monkeypatch, which):
     assert left(w)[0] is False and not w.misses(ts(f"{D}T23:40"), w.now())
 
 
-@pytest.mark.parametrize("which", [sleepme, pod, home])
+@pytest.mark.parametrize("which", ALL)
 async def test_the_phone_restarts_or_loses_wifi_in_the_night(tmp_path, monkeypatch, which):
     w = await which(tmp_path, monkeypatch)
     await w.run("23:50")
@@ -115,9 +131,13 @@ async def test_the_phone_restarts_or_loses_wifi_in_the_night(tmp_path, monkeypat
     await w.run("00:25")
     assert not w.misses(ts("2026-12-23T00:23"), w.now()) and w.e.s.started
     w.net = False
+    if which in (bedjet, ooler):                                    # Bluetooth needs no Wi-Fi: walk out of its reach instead
+        await w.run("01:00")
+        assert "reach" not in w.k.phone_view(w.now())["line"] and not w.misses(ts("2026-12-23T00:23"), w.now())
+        w.maker.online = False
     await w.run("03:30")
     assert "reach" in w.k.phone_view(w.now())["line"]
-    w.net = True
+    w.net = w.maker.online = True
     await w.run("03:36")
     assert not w.misses(ts("2026-12-23T03:33"), w.now())
     await w.run("07:30")
@@ -234,6 +254,148 @@ async def test_a_pod_in_another_time_zone(tmp_path, monkeypatch):
     assert left(w)[0] is False
 
 
+# ---------- Bluetooth ----------
+def box(w):
+    return next(iter(w.maker.units.values()))
+
+
+async def test_the_ooler_carries_on_without_the_phone(tmp_path, monkeypatch):
+    w = await ooler(tmp_path, monkeypatch, late_bed="23:45", late_wake="08:30")
+    await w.run("19:05")
+    w.crash()                                                       # Tuesday; the phone is off for more than a week
+    for night in range(9):
+        await w.run("22:30")
+        late = (1 + night) % 7 in (4, 5)
+        assert left(w)[0] is True or late, night
+        await w.run("23:50")
+        assert left(w)[0], night
+        await w.run("03:00")
+        deep = left(w)[1]
+        await w.run("06:29")
+        assert left(w)[0], night
+        if not late:
+            assert left(w)[1] > deep
+        await w.run("09:30")
+        assert left(w)[0] is False, night
+
+
+async def test_the_ooler_is_not_written_all_the_time(tmp_path, monkeypatch):
+    w = await ooler(tmp_path, monkeypatch)
+    await w.run("19:05")
+    n = box(w).plans
+    await w.run("08:00")
+    assert box(w).plans - n <= 6
+
+
+async def test_the_ooler_off_tonight_and_given_back(tmp_path, monkeypatch):
+    w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", lambda c, s: PretendRadio(c, s, "ooler"))
+    o = box(w).o
+    box(w).v[o.PLAN_TIMES], box(w).v[o.PLAN_TEMPS] = o.pack([(1320, 66), (1320 + 480, 0), (2 * 1440 + 1320, 68), (3 * 1440 + 400, 0)])
+    own = [box(w).v[o.PLAN_TIMES], box(w).v[o.PLAN_TEMPS]]
+    await w.connect({"bed": "ooler"}, units={"left": "AA:00:00:00:00:00"})
+    await w.run("19:30")
+    assert [box(w).v[o.PLAN_TIMES], box(w).v[o.PLAN_TEMPS]] != own
+    await w.press(lambda e, now: e.tonight(now, "skip"))
+    w.crash()
+    await w.run("08:00")
+    assert not [d for _, d in w.trace if d["left"][0]]              # off tonight, also without the phone
+    w.boot()
+    await w.run("08:10")
+    async with w.k.turn:
+        await w.phone.turn_off()
+        await w.k.let_go()
+    assert [box(w).v[o.PLAN_TIMES], box(w).v[o.PLAN_TEMPS]] == own
+
+
+async def test_an_ooler_that_drops_the_schedule_is_moved_by_the_phone(tmp_path, monkeypatch):
+    """Some say an OOLER ignores what is written while it is off: nothing is called saved unless it can be read back."""
+    w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", lambda c, s: PretendRadio(c, s, "ooler"))
+    b = box(w)
+    took = b.write
+    b.write = lambda char, d: None if char in (b.o.PLAN_TIMES, b.o.PLAN_TEMPS, b.o.PLAN_NO) and b.v[b.o.POWER] == b"\0" else took(char, d)
+    await w.connect({"bed": "ooler"}, units={"left": "AA:00:00:00:00:00"})
+    await w.run("21:00")
+    assert not w.k.kept_ok and w.k.view(w.now())["error"] and w.k.view(w.now())["missing"]
+    await w.run("22:15")
+    assert left(w)[0] and w.k.kept_ok and not w.k.view(w.now())["error"]      # on now: it took the plan
+    w.crash()
+    await w.run("08:00")
+    assert left(w)[0] is False
+
+
+async def test_the_bedjet_ends_the_night_by_itself(tmp_path, monkeypatch):
+    """The phone dies at 2 AM: the BedJet can't follow the plan, but its timer still turns it off after the night."""
+    w = await bedjet(tmp_path, monkeypatch)
+    await w.run("02:00")
+    w.crash()
+    await w.run("06:00")
+    assert left(w)[0]
+    await w.run("07:15")
+    assert left(w)[0] is False
+
+
+async def test_a_bedjet_warms_someone_who_gets_cold(tmp_path, monkeypatch):
+    """It blows air: the temperatures of a water bed would leave them under a fan all night."""
+    w = await bedjet(tmp_path, monkeypatch, feel="cold")
+    await w.run("22:30")
+    seen = set()
+    for t in ("23:30", "01:00", "03:00", "05:00", "06:20"):
+        await w.run(t)
+        seen.add(box(w).mode)
+        assert 29 <= left(w)[1] <= 36
+    assert seen <= {1, 3}
+    await w.press(lambda e, now: e.flash("cold", now))
+    assert left(w)[1] >= 38 and box(w).mode == 1
+
+
+async def test_a_bedjet_that_ends_its_heat_is_started_again(tmp_path, monkeypatch):
+    w = await bedjet(tmp_path, monkeypatch, feel="cold", bed="20:30", wake="07:30")
+    await w.run("22:00")
+    assert box(w).mode in (1, 3)
+    box(w).mode = 0                                                 # its own limit, or someone leaning on the remote
+    await w.run(4)
+    assert box(w).mode in (1, 3) and not w.misses(w.now() - 30, w.now())
+
+
+@pytest.mark.parametrize("which", [bedjet, ooler])
+async def test_a_change_on_the_remote_is_noticed(tmp_path, monkeypatch, which):
+    w = await which(tmp_path, monkeypatch)
+    await w.run("23:30")
+    want = left(w)[1]
+    b = box(w)
+    if which is bedjet:
+        b.write(ble_command, bytes([7, 2]))
+    else:
+        b.write(b.o.SET_F, bytes([90]))
+    assert abs(left(w)[1] - want) > 3
+    await w.run(3)
+    assert abs(left(w)[1] - want) < 0.7
+
+
+async def test_two_bedjets_for_the_whole_bed(tmp_path, monkeypatch):
+    w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", lambda c, s: PretendRadio(c, s, "bedjet", ("left", "right")))
+    await w.connect({"bed": "bedjet"}, units={"left": "AA:00:00:00:00:00", "right": "AA:00:00:00:00:01"}, sides=["left", "right"])
+    assert [x["name"] for x in w.seen["beds"]] == ["Bedroom", "Bedroom"]
+    await w.run("23:00")
+    assert w.sim.z["left"].on and w.sim.z["right"].on and abs(w.sim.z["left"].setpoint - w.sim.z["right"].setpoint) < 0.6
+    await w.run("08:00")
+    assert not w.sim.z["left"].on and not w.sim.z["right"].on
+
+
+async def test_bluetooth_that_comes_later(tmp_path, monkeypatch):
+    """After a restart the app hands its Bluetooth in a moment later: the setup stays, and the night goes on then."""
+    w = await bedjet(tmp_path, monkeypatch)
+    await w.run("23:00")
+    w.crash()
+    w.boot()
+    w.phone.ble = None
+    await w.run(10)
+    assert w.phone.kind == "bedjet" and w.k.on()
+    w.phone.ble = w.maker
+    await w.run(3)
+    assert not w.misses(w.now() - 30, w.now())
+
+
 # ---------- Home Assistant ----------
 async def test_home_assistant_signs_the_phone_out(tmp_path, monkeypatch):
     w = await home(tmp_path, monkeypatch, unit="°C")
@@ -248,14 +410,14 @@ async def test_home_assistant_signs_the_phone_out(tmp_path, monkeypatch):
 async def test_setup_says_what_is_wrong(tmp_path, monkeypatch):
     w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", PretendPod)
     w.maker.online = False
-    with pytest.raises(Exception, match="Can't reach the Pod"):
+    with pytest.raises(Exception, match="Can't find the Pod there"):
         await w.connect(POD)
     w.maker.online = True
     with pytest.raises(S.SetupError, match="during the day"):
         await w.connect(POD, bed="09:00", wake="17:00")
     assert not w.phone.setup.get("on") and w.phone.kind == "orion"
     w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", PretendSleepme)
-    with pytest.raises(Exception, match="refused that token"):
+    with pytest.raises(Exception, match="accept that token"):
         await w.connect({"bed": "sleepme", "key": "wrong-token"}, units={"left": "dock-left"})
 
 
@@ -268,10 +430,10 @@ async def test_other_hours_at_the_weekend(tmp_path, monkeypatch):
 
 
 # ---------- anything can happen ----------
-@pytest.mark.parametrize("seed", range(18))
+@pytest.mark.parametrize("seed", range(25))
 async def test_random_nights(tmp_path, monkeypatch, seed):
     r = random.Random(seed)
-    which = [sleepme, pod, home][seed % 3]
+    which = ALL[seed % 5]
     w = await which(tmp_path, monkeypatch, feel=r.choice(["hot", "cold", "between"]), start_by=r.choice(["bedtime", "charger"]))
     calm, end = w.now() + 300, w.now() + 40 * 3600
     w.phone.charger(False)

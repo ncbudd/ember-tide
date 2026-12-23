@@ -83,13 +83,13 @@ def _after(a: str, b: str) -> int:
     return (_min(b) - _min(a)) % 1440
 
 
-def rhythms_from(week: list[dict], feel: str) -> list[Rhythm]:
+def rhythms_from(week: list[dict], feel: str, air: bool = False) -> list[Rhythm]:
     """Rhythms with Orion's own bedtimes and wake times. `feel` "keep" also takes Orion's temperatures; "hot", "cold" and
     "between" start from the usual temperatures for that."""
     nights = {DAYS.index(w["day"]): _night(w) for w in week if w.get("day") in DAYS}
     good = {d: n for d, n in nights.items() if n}
     if not good:
-        return default_rhythms(FEEL.get(feel, "neutral"))
+        return default_rhythms(FEEL.get(feel, "neutral"), air)
     seen = Counter(repr(sorted(n.items())) for n in good.values())
     usual = next(n for n in good.values() if repr(sorted(n.items())) == seen.most_common(1)[0][0])
     groups: dict[str, tuple[dict, list[int]]] = {}
@@ -99,7 +99,7 @@ def rhythms_from(week: list[dict], feel: str) -> list[Rhythm]:
     out = []
     for i, (n, days) in enumerate(sorted(groups.values(), key=lambda g: -len(g[1]))):
         if 6 * 60 <= _min(n["bed"]) < 17 * 60:
-            raise SetupError("Your Orion schedule has you asleep during the day. Ember & Tide only follows nights so far.")
+            raise SetupError("That schedule has you asleep during the day. Ember & Tide only follows nights so far.")
         if 12 * 60 <= _min(n["wake"]) < 15 * 60:
             n = {**n, "wake": "11:55"}                              # a night belongs to one evening and ends before noon
         length = _after(n["bed"], n["wake"])
@@ -109,7 +109,7 @@ def rhythms_from(week: list[dict], feel: str) -> list[Rhythm]:
         b = _min(n["bed"])
         sched = Schedule(bedtime=n["bed"], wake=n["wake"], window_start=_hm(b - 75), window_end=_hm(b + max(30, min(195, length - 60))))
         name = "Every night" if len(groups) == 1 else {(0, 1, 2, 3, 6): "Weeknights", (4, 5): "Weekends"}.get(tuple(days), _names(days))
-        base = default_rhythms(FEEL.get(feel, "neutral"))[0].phases
+        base = default_rhythms(FEEL.get(feel, "neutral"), air)[0].phases
         phases = _keep(n, base) if feel == "keep" and n.get("fall") is not None else base
         out.append(Rhythm(id=f"r{i + 1}", name=name, days=days, nights="", schedule=sched, phases=phases))
     return out
@@ -162,14 +162,16 @@ async def start(state_controller, keeper, bed: SoloBed, *, feel: str = "keep", s
     return {**seen, "sides": sides, "tz": tz}
 
 
-def move_in(c, week: list[dict], feel: str, sides: list[str], *, units: str | None, name: str, start_on_presence: bool, tz: str | None) -> str:
+def move_in(c, week: list[dict], feel: str, sides: list[str], *, units: str | None, name: str, start_on_presence: bool, tz: str | None, air: bool = False) -> str:
     """The household of this phone: one person with their side, or the whole bed. Returns the time zone it follows."""
-    rh = rhythms_from(week, feel)
+    rh = rhythms_from(week, feel, air)
     for r in rh:
         r.schedule.start_on_presence = start_on_presence
     me = Person(id="p1", name=name.strip()[:40] or "Me", persona=FEEL.get(feel, "neutral"), zone=sides[0], rhythms=rh)
     me.settings.units = units or me.settings.units
     me.settings.welcomed = True
+    if air:
+        me.settings.cold_flash.target_c = 40.0
     people, layout = [me], BedLayout()
     if len(sides) == 2:
         other = default_household().people[1]
@@ -209,12 +211,13 @@ async def start_live(phone, *, units: dict[str, str], sides: list[str], feel: st
     trial = beds.make(choice, phone)
     try:
         if not await _answers(trial, sides):
-            raise SetupError(beds.explain(choice["bed"], trial.status().get("detail") or ""))
+            raise SetupError(beds.say(choice["bed"], trial.status().get("detail") or ""))
         feels = "occupancy" in {c.value for c in trial.capabilities}
+        air = choice["bed"] == "bedjet" or choice["bed"] == "ha-climate" and trial._kind_for(sides[0]) == "bedjet"
     finally:
         await trial.stop()
     phone.store.put(beds.CHOICE, choice)
-    tz = move_in(phone.controller, week, feel, sides, units=degrees, name=name, start_on_presence=feels and start_by == "in_bed", tz=None)
+    tz = move_in(phone.controller, week, feel, sides, units=degrees, name=name, start_on_presence=feels and start_by == "in_bed", tz=None, air=air)
     phone.store.put(SETUP, {"on": True, "bed": choice["bed"], "person": "p1", "sides": sides, "tz": tz, "feel": feel, "feels_you": feels,
                             "start_by": start_by if feels or start_by != "in_bed" else "bedtime"})
     await phone.use(choice)
