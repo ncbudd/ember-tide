@@ -25,7 +25,7 @@ from .ha_signin import HaLink, HaSignIn
 from .keeper import SETUP, Keeper
 from .live import LiveKeeper, PhoneBed
 from .practice import PracticeOrion
-from .setup import restore
+from .setup import clean, restore
 from .signin import AUTH, AUTHORIZE, OrionSignIn, SignInNeeded
 
 log = logging.getLogger("embertide.solo")
@@ -75,7 +75,7 @@ class SoloPhone:
         self._task: asyncio.Task | None = None
         self.on_signed_in = None                       # the app brings itself back to the front
         if store.get(PRACTICE):
-            self.practice(True)
+            self._practice_bed()
         if self.kind != "orion":
             try:
                 self.driver = PhoneBed(beds.make(self.choice, self))
@@ -200,16 +200,20 @@ class SoloPhone:
     def ha_redirect(self) -> str:
         return f"http://localhost:{self.cfg.port}{HA_CALLBACK}"
 
-    def practice(self, on: bool) -> None:
-        """The pretend bed: nothing leaves this phone."""
-        if on:
-            p = PracticeOrion(self.clock, tz=self.clock.tz.key)
-            p.keys[PRACTICE_KEY] = "user-a"
-            self.link.practice = p
-            self.auth.use_key(PRACTICE_KEY)
-        else:
-            self.link.practice = None
-        self.store.put(PRACTICE, on or None)
+    def practice(self) -> None:
+        """The pretend bed: nothing leaves this phone, and nothing of it stays (`leave_practice`)."""
+        if self.link.practice is None:
+            self.store.put(PRACTICE, self.store.mark(self.clock.now_ts()))
+        self._practice_bed()
+
+    def _practice_bed(self) -> None:
+        p = PracticeOrion(self.clock, tz=self.clock.tz.key)
+        p.keys[PRACTICE_KEY] = "user-a"
+        self.link.practice = p
+        self.auth.use_key(PRACTICE_KEY)
+        self._other_bed()
+
+    def _other_bed(self) -> None:
         self.bed._device_id = self.bed._frame = None
         self.bed.serial = None
 
@@ -219,7 +223,13 @@ class SoloPhone:
             return
         async with self.keeper.turn:
             self.keeper.forget()
-            self.practice(False)
+            self.link.practice = None
+            self._other_bed()
+            mark = self.store.get(PRACTICE)
+            self.store.put(PRACTICE, None)
+            clean(self.controller)
+            if isinstance(mark, dict):
+                self.store.back_to(mark)
 
     def seen(self) -> None:
         """Someone is using the app right now."""

@@ -8,6 +8,7 @@ import logging
 from collections import Counter
 from zoneinfo import ZoneInfo
 
+from ..engine.night import NightState
 from ..models import Anchor, BedLayout, Household, Person, Phase, Rhythm, Schedule
 from ..seed import default_household, default_rhythms
 from .bed import ZONE_ID, SoloBed
@@ -185,9 +186,25 @@ def move_in(c, week: list[dict], feel: str, sides: list[str], *, units: str | No
     except Exception:  # noqa: BLE001
         tz = c.clock.tz.key
     use_tz(c, tz)
+    clean(c)
     c.engines.clear()
     c.reload_household(Household(people=people, layout=layout))
+    c._persist()                                       # Android may end the app any second: it must not start again with the last bed's flash
     return tz
+
+
+def clean(c) -> None:
+    """Nothing that was pressed or felt with one bed goes on with the next."""
+    for t in c._inflight.values():
+        t.cancel()
+    for x in (c._inflight, c._inflight_key, c._pending_force, c._pending_desired, c._last_cmd, c.presence.sides, c.fused,
+              vars(c).get("_unconfirmed", {}), vars(c).get("unconfirmed_since", {})):
+        x.clear()
+    for e in c.engines.values():
+        e.s = NightState()
+    for o in (c, c.autopilot):                         # what was worked out from the nights so far
+        for k in [k for k in vars(o) if k.endswith("_cache")]:
+            delattr(o, k)
 
 
 def feels(air: bool = False) -> dict[str, dict[str, float]]:
