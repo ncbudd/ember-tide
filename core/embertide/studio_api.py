@@ -649,7 +649,7 @@ def build_studio_router(state) -> APIRouter:
         returned stages; an empty or failed fetch (the night is still being scored) is tried again after a while."""
         drv = ctl().driver
         key = f"{p.id}:{d.isoformat()}"
-        if getattr(drv, "id", "") != "orion-cloud" or key in _orion_done:
+        if getattr(drv, "id", "") not in ("orion-cloud", "orion-solo") or key in _orion_done:
             return
         mono = time.monotonic()
         if mono - _orion_last.get(key, -1e9) < ORION_RETRY_S:

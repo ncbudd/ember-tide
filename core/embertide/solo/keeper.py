@@ -37,7 +37,9 @@ PACE_WAITING_S = 5             # pads within seconds: only the order tells whose
 PACE_NIGHT_S = 20              # this side waits, during the night, by day, and with the app open
 PACE_DAY_S = 60
 PACE_OPEN_S = 5
-PER_SYNC = 8                   # new events per round (Orion: 120 requests a minute for the whole account)
+PER_SYNC = 8                   # new events per round
+BUSY = 60                      # Orion takes 120 requests a minute for the whole account: the coming nights are added only
+                               # below this many, so tonight, the bed's own readings and the Orion app always have room
 OFF_STATES = ("done", "missed", "away", "no_rhythm", "whole_bed")
 
 
@@ -342,7 +344,10 @@ class Keeper:
             await self.bed.cancel_events(list(old.values()))
             for k in old:
                 self.events.pop(k, None)
+        tonight = set(self.steps)
         for s in new[:PER_SYNC]:
+            if s not in tonight and self.bed.busy() >= BUSY:
+                break
             await self._add(s, now)
         if old or new:
             self.uploads += 1

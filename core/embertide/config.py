@@ -112,12 +112,18 @@ class Config:
     log_hint: str = field(default_factory=lambda: _env("ET_LOG_HINT", DEFAULT_LOG_HINT) or DEFAULT_LOG_HINT)
 
     def __post_init__(self) -> None:
+        if self.solo:                                     # inside the phone app: this phone only, no accounts, no updates of its own
+            self.host, self.auth, self.trust_proxy, self.update_check = "127.0.0.1", False, False, False
         if self.demo:
             self.bed = "sim"
             self.push_relay = False
             self.ha_mqtt_url = None
             self.llm_url = None
             self.update_check = False
+
+    @property
+    def solo(self) -> bool:
+        return self.bed == "orion-solo"
 
     @property
     def db_path(self) -> Path:

@@ -48,6 +48,7 @@ class Controller:
         # Real-time gap between automatic commands (MIN_CMD_GAP_S unless set). The demo's seeding runs a week of virtual
         # nights in a few real seconds and sets 0, or nearly every plan change would be dropped.
         self.min_cmd_gap_s: float | None = None
+        self.tick_s: float | None = None                  # the phone app without a server ticks slower while nobody looks
         self._inflight: dict[str, asyncio.Task] = {}
         self._inflight_key: dict[str, tuple[bool, float | None]] = {}
         self._pending_force: set[str] = set()
@@ -700,7 +701,7 @@ class Controller:
                 raise
             except Exception:  # noqa: BLE001
                 log.exception("tick failed")
-            await asyncio.sleep(TICK_S)
+            await asyncio.sleep(self.tick_s or TICK_S)
 
     def refresh_bed_range(self) -> tuple[float, float]:
         """Take the connected bed's own temperature range from its driver (every tick: some only learn it once they

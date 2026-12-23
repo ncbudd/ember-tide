@@ -25,6 +25,7 @@ class SoloBed(OrionCloud):
         super().__init__("", serial, poll_s=poll_s, token=token, api=api, transport=transport, now=now, mono=mono)
         self.sides = sides or []                    # empty until set up: nothing is ever set
         self.keeper = None
+        self._asked: list[float] = []
         self.sent: list[tuple[float, str, bool, float | None]] = []      # what was set by hand (newest 200)
         self.seen: dict[str, tuple[bool, float | None]] = {}             # side -> what it should be at, by our doing
         self.pace = 0.0                                                  # seconds between readings right now (keeper.pace)
@@ -80,6 +81,17 @@ class SoloBed(OrionCloud):
             self.seen[zone] = want
             self.sent = [*self.sent[-199:], (now, zone, want[0], want[1])]
         return ok
+
+    async def _req(self, method: str, path: str, **kw) -> dict:
+        now = self._now()
+        self._asked = [t for t in self._asked if 0 <= now - t < 60]
+        self._asked.append(now)
+        return await super()._req(method, path, **kw)
+
+    def busy(self) -> int:
+        """Requests made in the last minute."""
+        now = self._now()
+        return sum(1 for t in self._asked if 0 <= now - t < 60)
 
     # ---------- Orion's schedule and timeline ----------
     async def call(self, method: str, path: str, **kw) -> dict:
