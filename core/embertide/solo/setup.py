@@ -178,7 +178,7 @@ async def start(state_controller, keeper, bed: SoloBed, *, feel: str = "keep", s
     keeper.store.put(SETUP, {"on": True, "person": "p1", "serial": bed.serial, "sides": sides, "tz": tz, "feel": feel,
                              # the person's own Orion week is kept from before our first change, never from after it
                              "orion_week": old.get("orion_week") or seen["week"], "intelligence": seen["intelligence"]})
-    keeper.sig, keeper.week_sig, keeper.audited, keeper.rival = None, None, 0.0, False
+    keeper.take_over()
     return {**seen, "sides": sides, "tz": tz}
 
 

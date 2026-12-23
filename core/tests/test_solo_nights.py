@@ -613,3 +613,22 @@ async def test_two_rounds_never_add_the_same_step_twice(tmp_path):
         await asyncio.gather(*(p.k.sync(w.now()) for _ in range(3)))
     posted = [json.dumps(x[3], sort_keys=True) for x in w.requests("POST", "/v1/timeline-events")]
     assert posted and len(posted) == len(set(posted))
+
+
+async def test_a_phone_used_before_can_take_the_side_back(tmp_path):
+    """Phone 1 had the side and gave it back; phone 2 took it; setting phone 1 up again puts phone 1 in charge."""
+    w = World(tmp_path, f"{D}T19:00", users=("user-a", "user-a"))
+    one, two = w.phones
+    await one.set_up("key", feel="hot")
+    await w.run("19:05")
+    await S.give_back(one.k, one.bed)
+    await two.set_up("key", feel="cold")
+    await w.run("19:10")
+    assert two.k.on() and not two.k.rival and {e["label"] for e in w.orion.events} == {two.k.label}
+    await one.set_up("key", feel="hot")
+    await w.run("19:50")
+    assert not one.k.rival and two.k.rival
+    assert {e["label"] for e in w.orion.events} == {one.k.label}
+    w.get_in()
+    await w.run("23:30")
+    assert not misses(w, one, ts(f"{D}T19:55"), w.now())

@@ -128,7 +128,8 @@ def build_solo_router(state) -> APIRouter:
     @r.post("/take-over")
     async def take_over():
         p = solo()
-        p.keeper.rival, p.keeper.fresh, p.keeper.audited = False, True, 0.0
+        async with p.keeper.turn:
+            p.keeper.take_over()
         await p.keeper.sync(p.clock.now_ts())
         return view(p)
     return r

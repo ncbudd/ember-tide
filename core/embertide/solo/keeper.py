@@ -48,6 +48,18 @@ def _sig(*parts) -> str:
     return hashlib.sha256(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
+def new_label(now: float) -> str:
+    """The name on this phone's steps at Orion. It says when this phone took the side over: the latest one is in charge."""
+    return f"ember_tide_{int(now):x}_{secrets.token_hex(2)}"
+
+
+def since(label: str) -> float:
+    try:
+        return float(int(label.split("_")[2], 16)) if label.count("_") == 3 else 0.0
+    except ValueError:
+        return 0.0
+
+
 class Keeper:
     def __init__(self, controller, bed: SoloBed) -> None:
         self.c, self.bed = controller, bed
@@ -62,7 +74,7 @@ class Keeper:
         self.events: dict[str, str] = d.get("events", {})                    # step key -> Orion's event id
         self.night_sent: dict | None = d.get("night_sent")                   # tonight's own values in Orion's schedule
         self.week_sig: str | None = d.get("week_sig")
-        self.label: str = d.get("label") or f"ember_tide_{secrets.token_hex(2)}"
+        self.label: str = d.get("label") or new_label(self.clock.now_ts())
         self.fresh = "label" not in d                                        # the first time on this phone
         self.rival = bool(d.get("rival"))
         self.audited = 0.0
@@ -315,17 +327,24 @@ class Keeper:
     async def _audit(self, now: float) -> None:
         conf = (await self.bed.call("GET", "/v1/sleep-configuration")).get("configuration") or {}
         self.orion_away = bool((conf.get("away") or {}).get("is_away"))
-        listed = {}
+        listed, other, newest = {}, [], 0.0
         for ev in await self.bed.events():
             lab = str(ev.get("label") or "")
             if lab == self.label:
                 listed[str(ev["id"])] = ev
             elif lab.startswith("ember_tide"):
-                if not self.fresh:
-                    self.rival = True                               # another phone has taken over this side
-                    log.warning("another phone now looks after this side of the bed")
-                    return
-                await self.bed.cancel_events([str(ev["id"])])       # left behind by an earlier install
+                other.append(str(ev["id"]))
+                newest = max(newest, since(lab))
+        if newest >= since(self.label):
+            if not self.fresh:
+                self.rival = True                                   # another phone took over this side after this one did
+                log.warning("another phone now looks after this side of the bed")
+                return
+            self.label = new_label(newest + 1)                      # just set up here (and the other phone's clock is ahead)
+            other += list(listed)
+            listed = {}
+        if other:
+            await self.bed.cancel_events(other)                     # from an earlier install, or the phone before this one
         known = {i: k for k, i in self.events.items()}
         lost = [i for i in listed if i not in known]
         if lost:
@@ -413,6 +432,12 @@ class Keeper:
             return
         await self.bed.call("PUT", "/v1/schedules", json={"week": week})
         self.week_sig = sig
+
+    def take_over(self) -> None:
+        """This phone looks after the side from now on, whichever did before."""
+        self.label, self.fresh, self.rival = new_label(self.clock.now_ts()), True, False
+        self.sig = self.week_sig = None
+        self.audited = self.retry_at = 0.0
 
     async def let_go(self) -> None:
         """Take everything of ours away from Orion (giving the bed back). Raises when Orion can't be reached.

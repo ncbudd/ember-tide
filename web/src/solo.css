@@ -17,3 +17,5 @@
 .solo-ask .btn{flex:none;min-height:48px}
 .solo-set small{display:block;font-size:13px}
 .solo-set .row>span:last-child:not(:first-child){white-space:nowrap}
+/* short phones: the button without scrolling matters more than the logo */
+@media (max-height:780px){.authcard:has(.solo-picks)>.bm,.authcard:has(.solo-picks)>.brand,.authcard:has(.solo-ask)>.bm,.authcard:has(.solo-ask)>.brand{display:none}}
