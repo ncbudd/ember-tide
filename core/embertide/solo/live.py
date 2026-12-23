@@ -1,0 +1,171 @@
+"""Beds this phone moves itself: every change goes straight to the bed (a dock's own service, the home Wi-Fi, Bluetooth),
+so the phone has to be on through the night.
+
+Some of them can also keep a plan themselves (`shelf`: an Eight Sleep Pod with free-sleep, an OOLER). Then the rest of the
+night and the coming week are written there too, and the night goes on when the phone is off, away or broken."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from typing import Protocol
+
+import httpx
+
+from ..drivers.base import BedFrame, CommandError
+from .plan import TOL_C, Step, value_at
+from .planner import SETUP, Planner
+
+log = logging.getLogger("embertide.solo")
+KEY = "solo_live"
+CHARGER_EARLY_S, CHARGER_LATE_S = 5400, 3 * 3600      # the phone goes on the charger this near bedtime: getting into bed
+
+
+class Shelf(Protocol):
+    """Where a bed keeps the plan itself."""
+    async def put(self, keeper: "LiveKeeper", now: float) -> bool: ...      # True when something had to be written
+    async def give_back(self, keeper: "LiveKeeper") -> None: ...            # the person's own schedule, as it was
+
+
+class PhoneBed:
+    """The bed this phone looks after, whichever kind it is. The rest of the core only ever sees this one, so the kind can
+    change without starting again."""
+
+    def __init__(self, inner) -> None:
+        self.inner = inner
+        self.keeper: LiveKeeper | None = None            # only for beds the phone moves itself
+        self.running = False
+
+    def __getattr__(self, name: str):
+        return getattr(self.__dict__["inner"], name)
+
+    async def start(self) -> None:
+        self.running = True
+        await self.inner.start()
+
+    async def stop(self) -> None:
+        self.running = False
+        await self.inner.stop()
+
+    async def use(self, inner) -> None:
+        if inner is self.inner:
+            return
+        old, self.inner, self.keeper = self.inner, inner, None
+        if self.running:
+            await old.stop()
+            await inner.start()
+
+    def latest(self) -> BedFrame | None:
+        return self.inner.latest()
+
+    def status(self) -> dict:
+        return self.inner.status()
+
+    async def set_zone(self, zone: str, *, on: bool, temp_c: float | None = None) -> bool:
+        if self.keeper is None:
+            return await self.inner.set_zone(zone, on=on, temp_c=temp_c)
+        if not self.keeper.on() or zone not in self.keeper.setup.get("sides", []):
+            raise CommandError("that side isn't this phone's to set")
+        on, temp_c = self.keeper.want(on, temp_c)
+        f = self.inner.latest()
+        z = f.zones.get(zone) if f is not None and f.online else None
+        if self.keeper.shelf is not None and z is not None and z.on == on and (not on or temp_c is None or (
+                z.setpoint_c is not None and abs(z.setpoint_c - temp_c) < self.keeper.near_c)):
+            return True                                  # the bed's own plan has done it
+        return await self.inner.set_zone(zone, on=on, temp_c=temp_c)
+
+
+class LiveKeeper(Planner):
+    near_c = 0.35                                        # half a °F step: the bed can't be set any closer
+
+    def __init__(self, controller, bed: PhoneBed, shelf: Shelf | None = None) -> None:
+        super().__init__(controller, bed)
+        self.shelf = shelf
+        d = self.store.get(KEY) or {}
+        self.steps = [Step(int(a), t) for a, t in d.get("steps", [])]
+        self.key, self.sig, self.later = d.get("key"), d.get("sig"), d.get("later", {})
+        self.kept: dict = d.get("kept", {})              # what the bed keeps by our doing (the shelf's own form)
+        self.kept_ok = bool(d.get("kept_ok"))
+        self.saved: dict | None = None
+        self.retry_at, self.fails, self.uploads = 0.0, 0, 0
+        self.charging: bool | None = None
+        self.charged_night: str | None = d.get("charged_night")
+        bed.keeper = self
+
+    def on(self) -> bool:
+        return bool(self.setup.get("on"))
+
+    def want(self, on: bool, temp: float | None) -> tuple[bool, float | None]:
+        """The plan's own value when the bed keeps it and it is close enough, so the two never pull at each other."""
+        cur = value_at(self.steps, self.clock.now_ts()) if self.shelf is not None else None
+        if on and isinstance(cur, float) and temp is not None and abs(cur - temp) <= TOL_C + 0.15:
+            return True, cur
+        return on, temp
+
+    async def sync(self, now: float) -> None:
+        async with self.turn:
+            if not self.on():
+                return
+            self.plan(now)
+            if self.shelf is not None and now >= self.retry_at:
+                f = self.bed.latest()
+                if f is not None and f.online:
+                    try:
+                        if await self.shelf.put(self, now):
+                            self.uploads += 1
+                        self.kept_ok, self.error, self.fails, self.retry_at = True, None, 0, 0.0
+                    except (httpx.HTTPError, CommandError, ValueError, KeyError, TypeError, asyncio.TimeoutError) as ex:
+                        self.fails += 1
+                        self.kept_ok = False
+                        self.error = "Couldn't save tonight's plan on the bed"
+                        self.retry_at = now + min(600, 15 * 2 ** min(self.fails, 6))
+                        log.warning("the plan was not saved on the bed: %s", type(ex).__name__)
+            self.persist()
+
+    def charger(self, on: bool, now: float) -> bool:
+        """The phone went on or off its charger. Around bedtime, going on starts the night (when chosen in the setup), once
+        a night. True when it did."""
+        was, self.charging = self.charging, on
+        if not on or was is not False or not self.on() or self.setup.get("start_by") != "charger":
+            return False
+        e = self.c.engines[self.person().id]
+        n, s = e.night, e.s
+        if n is None or s.skip or s.ended or self.charged_night == s.key or not n.bedtime - CHARGER_EARLY_S <= now <= min(n.bedtime + CHARGER_LATE_S, n.wake - 7200):
+            return False
+        self.charged_night = s.key
+        e.tonight(now, "start_now", source="charger")
+        return True
+
+    def unsent(self, now: float) -> bool:
+        return self.shelf is not None and not self.kept_ok and self.fails < 6
+
+    def trouble(self, now: float) -> str | None:
+        f = self.bed.latest()
+        if f is None or not f.online:
+            return "Can't reach your bed. Trying again"
+        return None
+
+    def persist(self) -> None:
+        d = {"steps": [[s.at, s.temp] for s in self.steps], "key": self.key, "sig": self.sig, "later": self.later, "kept": self.kept,
+             "kept_ok": self.kept_ok, "charged_night": self.charged_night}
+        if d != self.saved:
+            self.store.put(KEY, d)
+            self.saved = json.loads(json.dumps(d))
+
+    async def let_go(self) -> None:
+        """Give the bed back: its own schedule as it was. Raises when the bed can't be reached. Called with `turn` held."""
+        if self.shelf is not None:
+            await self.shelf.give_back(self)
+        self.forget()
+
+    def forget(self) -> None:
+        self.steps, self.later, self.kept, self.kept_ok, self.sig = [], {}, {}, False, None
+        self.persist()
+        self.store.put(SETUP, {**self.setup, "on": False})
+
+    def view(self, now: float) -> dict:
+        ahead = [s for s in self.steps if s.at > now + 45]
+        return {"on": self.on(), "waiting": len(ahead), "missing": 0 if self.shelf is None or self.kept_ok else len(ahead),
+                "tonight": [{"at": s.at, "temp_c": s.temp, "sent": self.shelf is not None and self.kept_ok} for s in ahead],
+                "nights": sorted(self.later), "away_in_orion": False, "other_phone": False, "error": self.error}

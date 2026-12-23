@@ -123,7 +123,7 @@ class Config:
 
     @property
     def solo(self) -> bool:
-        return self.bed == "orion-solo"
+        return self.bed == "phone"
 
     @property
     def db_path(self) -> Path:

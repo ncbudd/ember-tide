@@ -26,7 +26,7 @@ def free_port() -> int:
 
 def run(files: str, port: int, secret: str, tz: str, listener, extra: str = "{}") -> None:
     global _server, _app
-    os.environ.update(ET_BED="orion-solo", ET_DATA_DIR=os.path.join(files, "embertide"), ET_PORT=str(port), ET_SOLO_SECRET=secret, ET_TZ=tz,
+    os.environ.update(ET_BED="phone", ET_DATA_DIR=os.path.join(files, "embertide"), ET_PORT=str(port), ET_SOLO_SECRET=secret, ET_TZ=tz,
                       ET_PUSH_RELAY="off", ET_TRACE="off", ET_LOG_HINT="This phone", **json.loads(extra))
     os.umask(0o077)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")

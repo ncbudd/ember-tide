@@ -140,7 +140,6 @@ def _keep(n: dict, base: list[Phase]) -> list[Phase]:
 async def start(state_controller, keeper, bed: SoloBed, *, feel: str = "keep", serial: str | None = None, sides: list[str] | None = None,
                 name: str = "", start_on_presence: bool = True, timezone: str | None = None) -> dict:
     """Set this phone up: the household, the side, and the first upload."""
-    c = state_controller
     seen = await look(bed)
     dev = next((b for b in seen["beds"] if serial in (None, b["serial"])), None)
     if dev is None:
@@ -150,28 +149,9 @@ async def start(state_controller, keeper, bed: SoloBed, *, feel: str = "keep", s
         raise SetupError("Choose your side of the bed.")
     if seen["away"]:
         raise SetupError("You're set to away in the Orion app. Come back from away there first, then try again.")
-    rh = rhythms_from(seen["week"], feel)
-    for r in rh:
-        r.schedule.start_on_presence = start_on_presence
-    me = Person(id="p1", name=name.strip()[:40] or "Me", persona=FEEL.get(feel, "neutral"), zone=sides[0], rhythms=rh)
-    me.settings.units = seen["units"] or me.settings.units
-    me.settings.welcomed = True
     old = keeper.setup
-    people = [me]
-    layout = BedLayout()
-    if len(sides) == 2:
-        other = default_household().people[1]
-        other.zone, other.name = sides[1], "Other side"
-        other.settings.welcomed = True
-        people, layout = [me, other], BedLayout(usual="whole", sleeper="p1")
-    tz = seen["timezone"] or timezone or c.clock.tz.key
-    try:
-        ZoneInfo(tz)
-    except Exception:  # noqa: BLE001
-        tz = c.clock.tz.key
-    use_tz(c, tz)
-    c.engines.clear()
-    c.reload_household(Household(people=people, layout=layout))
+    tz = move_in(state_controller, seen["week"], feel, sides, units=seen["units"], name=name, start_on_presence=start_on_presence,
+                 tz=seen["timezone"] or timezone)
     if bed.serial and dev["serial"] and bed.serial != dev["serial"]:
         bed._device_id = None                                          # the other bed on the account: look it up again
     bed.serial, bed.sides = dev["serial"] or bed.serial, sides
@@ -180,6 +160,73 @@ async def start(state_controller, keeper, bed: SoloBed, *, feel: str = "keep", s
                              "orion_week": old.get("orion_week") or seen["week"], "intelligence": seen["intelligence"]})
     keeper.take_over()
     return {**seen, "sides": sides, "tz": tz}
+
+
+def move_in(c, week: list[dict], feel: str, sides: list[str], *, units: str | None, name: str, start_on_presence: bool, tz: str | None) -> str:
+    """The household of this phone: one person with their side, or the whole bed. Returns the time zone it follows."""
+    rh = rhythms_from(week, feel)
+    for r in rh:
+        r.schedule.start_on_presence = start_on_presence
+    me = Person(id="p1", name=name.strip()[:40] or "Me", persona=FEEL.get(feel, "neutral"), zone=sides[0], rhythms=rh)
+    me.settings.units = units or me.settings.units
+    me.settings.welcomed = True
+    people, layout = [me], BedLayout()
+    if len(sides) == 2:
+        other = default_household().people[1]
+        other.zone, other.name = sides[1], "Other side"
+        other.settings.welcomed = True
+        people, layout = [me, other], BedLayout(usual="whole", sleeper="p1")
+    try:
+        ZoneInfo(tz or "")
+    except Exception:  # noqa: BLE001
+        tz = c.clock.tz.key
+    use_tz(c, tz)
+    c.engines.clear()
+    c.reload_household(Household(people=people, layout=layout))
+    return tz
+
+
+def week_from(bed: str, wake: str, late_bed: str | None = None, late_wake: str | None = None) -> list[dict]:
+    """A week in Orion's form from the two times the person gave, with other ones for Friday and Saturday night if they like."""
+    def night(b: str, w: str) -> list[dict]:
+        return [{"phase": "bedtime", "time": b}, {"phase": "alarm", "time": w}]
+    return [{"day": d, "phases": night(late_bed or bed, late_wake or wake) if i in (4, 5) and (late_bed or late_wake) else night(bed, wake)}
+            for i, d in enumerate(DAYS)]
+
+
+async def start_live(phone, *, units: dict[str, str], sides: list[str], feel: str, bed: str, wake: str, late_bed: str | None = None,
+                     late_wake: str | None = None, start_by: str = "bedtime", degrees: str | None = None, name: str = "", tracker: str | None = None) -> None:
+    """Set this phone up for a bed it moves itself. `units`: which dock, thermostat or address each side is (none for a
+    bed that is one unit). The bed has to answer before anything is kept."""
+    from . import beds
+    if not sides or any(s not in ("left", "right") for s in sides):
+        raise SetupError("Choose your side of the bed.")
+    if phone.keeper.on():
+        raise SetupError("This phone already looks after a bed. Give that one back first.")
+    choice = {**phone.choice, "units": units, "trackers": {sides[0]: tracker} if tracker else {}}
+    week = week_from(bed, wake, late_bed, late_wake)
+    rhythms_from(week, feel)                                          # (daytime hours are refused before anything changes)
+    trial = beds.make(choice, phone)
+    try:
+        if not await _answers(trial, sides):
+            raise SetupError(beds.explain(choice["bed"], trial.status().get("detail") or ""))
+        feels = "occupancy" in {c.value for c in trial.capabilities}
+    finally:
+        await trial.stop()
+    phone.store.put(beds.CHOICE, choice)
+    tz = move_in(phone.controller, week, feel, sides, units=degrees, name=name, start_on_presence=feels and start_by == "in_bed", tz=None)
+    phone.store.put(SETUP, {"on": True, "bed": choice["bed"], "person": "p1", "sides": sides, "tz": tz, "feel": feel, "feels_you": feels,
+                            "start_by": start_by if feels or start_by != "in_bed" else "bedtime"})
+    await phone.use(choice)
+
+
+async def _answers(driver, sides: list[str], tries: int = 3) -> bool:
+    for _ in range(tries):
+        await driver._poll_once()
+        f = driver.latest()
+        if f is not None and f.online and all(s in f.zones and f.zones[s].on is not None for s in sides):
+            return True
+    return False
 
 
 def use_tz(controller, tz: str) -> None:
@@ -219,6 +266,7 @@ def restore(controller, keeper, bed: SoloBed) -> None:
     """At start-up: the saved side, bed and time zone."""
     s = keeper.setup
     if s.get("on"):
-        bed.sides, bed.serial = list(s["sides"]), s.get("serial")
+        if s.get("bed", "orion") == "orion":
+            bed.sides, bed.serial = list(s["sides"]), s.get("serial")
         if s.get("tz") and s["tz"] != controller.clock.tz.key:
             use_tz(controller, s["tz"])

@@ -1,6 +1,6 @@
 """Ember & Tide running inside the phone app: the same core and the same screens, on this phone only.
 
-ET_BED=orion-solo starts it. It listens on this phone's own address (127.0.0.1) and nothing else. Any app on a phone
+ET_BED=phone starts it. It listens on this phone's own address (127.0.0.1) and nothing else. Any app on a phone
 can open that address, so every page and request needs the key the app made when it started (ET_SOLO_SECRET): the app
 opens /open?k=<key> once, which sets it as a cookie. Only the page Orion sends the person back to works without it."""
 
@@ -16,9 +16,13 @@ from urllib.parse import parse_qs
 
 import httpx
 
+from ..drivers.base import CommandError
 from ..drivers.orion_cloud import API
+from . import beds
 from .bed import SoloBed
+from .ha_signin import HaLink, HaSignIn
 from .keeper import SETUP, Keeper
+from .live import LiveKeeper, PhoneBed
 from .practice import PracticeOrion
 from .setup import restore
 from .signin import AUTH, AUTHORIZE, OrionSignIn, SignInNeeded
@@ -27,6 +31,7 @@ log = logging.getLogger("embertide.solo")
 PRACTICE = "solo_practice"
 PRACTICE_KEY = "os_practice"
 CALLBACK = "/orion/callback"
+HA_CALLBACK = "/ha/callback"
 COOKIE = "et_solo"
 
 
@@ -49,24 +54,85 @@ class SoloPhone:
         self.cfg, self.store, self.clock = cfg, store, clock
         self.link = Switch()
         # other addresses only for trying the app against a pretend Orion on a computer
-        api, auth = os.environ.get("ET_ORION_API") or API, os.environ.get("ET_ORION_AUTH") or AUTH
-        page = os.environ.get("ET_ORION_AUTHORIZE") or AUTHORIZE
+        self.env = env = os.environ
+        api, auth = env.get("ET_ORION_API") or API, env.get("ET_ORION_AUTH") or AUTH
+        page = env.get("ET_ORION_AUTHORIZE") or AUTHORIZE
         self.auth = OrionSignIn(store, now=clock.now_ts, transport=self.link, auth=auth, authorize=page, resource=api)
         self.bed = SoloBed(self.auth, api=api, transport=self.link, now=clock.now_ts)
-        self.keeper: Keeper | None = None
+        self.driver = PhoneBed(self.bed)               # what the rest of the core talks to: Orion until another bed is chosen
+        self.net: httpx.AsyncBaseTransport | None = None      # (tests: a pretend home network)
+        self.ble = None                                 # this phone's Bluetooth, given by the app (drivers/ble.py)
+        self.ha = HaSignIn(store, clock.now_ts, transport=_Out(self))
+        self.keeper: Keeper | LiveKeeper | None = None
         self.controller = None
         self.signed_in_at = 0.0
         self._task: asyncio.Task | None = None
         self.on_signed_in = None                       # the app brings itself back to the front
         if store.get(PRACTICE):
             self.practice(True)
+        if self.kind != "orion":
+            try:
+                self.driver = PhoneBed(beds.make(self.choice, self))
+            except (CommandError, KeyError, ValueError) as e:      # what was saved can't be used any more: set up again
+                log.warning("the saved bed can't be used: %s", type(e).__name__)
+                store.put(SETUP, {**self.setup, "on": False})
+
+    # ---------- which bed ----------
+    @property
+    def setup(self) -> dict:
+        return self.store.get(SETUP) or {}
+
+    @property
+    def choice(self) -> dict | None:
+        """The bed chosen last: in use once it is set up, before that only being connected. None = Orion."""
+        c = self.store.get(beds.CHOICE)
+        return c if isinstance(c, dict) and c.get("bed") in beds.LIVE else None
+
+    @property
+    def kind(self) -> str:
+        """The kind of bed in use."""
+        s, c = self.setup, self.choice
+        return c["bed"] if c and s.get("on") and s.get("bed") == c["bed"] else "orion"
+
+    def out(self) -> httpx.AsyncBaseTransport:
+        return _Out(self)
+
+    def ha_link(self) -> httpx.AsyncBaseTransport:
+        return HaLink(self.ha, self.out())
+
+    def radio(self):
+        if self.ble is None:
+            raise CommandError("This needs the phone's Bluetooth, and this device doesn't offer it.")
+        return self.ble
+
+    async def use(self, choice: dict | None) -> None:
+        """Look after this bed from now on (None = Orion)."""
+        p = self.controller.presence
+        p.stale_s, p.bin_min, p.own = self._presence
+        if choice is None:
+            await self.driver.use(self.bed)
+            self.keeper = Keeper(self.controller, self.bed)
+        else:
+            await self.driver.use(beds.make(choice, self))
+            self.keeper = beds.keeper_for(choice, self.controller, self.driver, self)
+        self.controller.refresh_bed_range()
+
+    async def turn_off(self) -> None:
+        """The sides this phone looked after, before it lets go of a bed it moved itself."""
+        f = self.driver.latest()
+        for s in self.setup.get("sides") or []:
+            if f is not None and s in f.zones and f.zones[s].on:
+                await self.driver.inner.set_zone(s, on=False)
 
     def attach(self, controller) -> None:
         self.controller = controller
-        self.keeper = Keeper(controller, self.bed)
+        p = controller.presence
+        self._presence = (p.stale_s, p.bin_min, p.own)
+        if self.kind == "orion":
+            self.keeper = Keeper(controller, self.bed)
+        else:
+            self.keeper = beds.keeper_for(self.choice, controller, self.driver, self)
         restore(controller, self.keeper, self.bed)
-        if self.keeper.on() and self.link.practice is not None:
-            self.link.practice.week = {**self.link.practice.week}
 
     async def start(self) -> None:
         self._task = asyncio.create_task(self._run())
@@ -75,6 +141,7 @@ class SoloPhone:
         if self._task:
             self._task.cancel()
         await self.auth.close()
+        await self.ha.close()
 
     async def _run(self) -> None:
         while True:
@@ -85,11 +152,14 @@ class SoloPhone:
             except asyncio.CancelledError:
                 raise
             except Exception:  # noqa: BLE001  (one bad round must never end the night)
-                log.exception("keeping the plan at Orion failed")
+                log.exception("looking after the plan failed")
             await asyncio.sleep(1.0 if self.keeper.open_until > self.clock.now_ts() else 4.0)
 
     def redirect_uri(self) -> str:
         return f"http://localhost:{self.cfg.port}{CALLBACK}"
+
+    def ha_redirect(self) -> str:
+        return f"http://localhost:{self.cfg.port}{HA_CALLBACK}"
 
     def practice(self, on: bool) -> None:
         """The pretend bed: nothing leaves this phone."""
@@ -117,6 +187,21 @@ class SoloPhone:
         if self.keeper is not None:
             self.keeper.open_until = max(self.keeper.open_until, self.clock.now_ts() + 45)
 
+    async def ha_finish(self, q: dict) -> str | None:
+        """Home Assistant sent the person back. Returns what went wrong, or None."""
+        try:
+            await self.ha.finish(q)
+        except SignInNeeded as e:
+            return str(e)
+        if self.on_signed_in:
+            self.on_signed_in()
+        return None
+
+    def charger(self, on: bool) -> None:
+        """The phone was put on its charger, or taken off."""
+        if isinstance(self.keeper, LiveKeeper):
+            self.keeper.charger(on, self.clock.now_ts())
+
     async def finish(self, q: dict) -> str | None:
         """Orion sent the person back. Returns what went wrong, or None."""
         try:
@@ -129,6 +214,25 @@ class SoloPhone:
         if self.on_signed_in:
             self.on_signed_in()
         return None
+
+
+class _Out(httpx.AsyncBaseTransport):
+    """The way to the home network and the internet, made when it is first used."""
+
+    def __init__(self, phone: SoloPhone) -> None:
+        self.phone, self._own = phone, None
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        if self.phone.net is not None:
+            return await self.phone.net.handle_async_request(request)
+        if self._own is None:
+            self._own = httpx.AsyncHTTPTransport(retries=1)
+        return await self._own.handle_async_request(request)
+
+    async def aclose(self) -> None:
+        own, self._own = self._own, None
+        if own is not None:
+            await own.aclose()
 
 
 class SoloGuard:
@@ -149,9 +253,10 @@ class SoloGuard:
         if path == "/healthz":
             return await self.app(scope, receive, send)
         q = {k: v[0] for k, v in parse_qs(scope.get("query_string", b"").decode("latin-1")).items()}
-        if scope["type"] == "http" and path == CALLBACK:
+        if scope["type"] == "http" and path in (CALLBACK, HA_CALLBACK):
             phone = getattr(self.state, "solo", None)
-            wrong = "Ember & Tide is still starting. Try again in a moment." if phone is None else await phone.finish(q)
+            wrong = "Ember & Tide is still starting. Try again in a moment." if phone is None else \
+                await (phone.finish(q) if path == CALLBACK else phone.ha_finish(q))
             return await _page(send, wrong)
         if scope["type"] == "http" and path == "/open" and secrets.compare_digest(q.get("k", ""), self.secret):
             cookie = f"{COOKIE}={self.secret}; Path=/; HttpOnly; SameSite=Strict"

@@ -68,7 +68,7 @@ class Planner:
         if not s.started and s.state in ("waiting", "day") and now >= n.bedtime - 300 and s.home is not False:
             r = next((x for x in e.person.rhythms if x.id == n.rhythm_id), None)
             start = self._hold("start", now, n.wake - 3600)
-            if r is not None and start > n.bedtime:
+            if r is not None and r.schedule.start_on_presence and start > n.bedtime:
                 n = resolve(r, n.date, e.tz, in_bed=start, wake=s.wake_override)
         elif s.started and not s.ended and s.state != "done" and now > n.end - 900 and e.last_present:
             end = past_end = max(n.end, self._hold("end", now, n.end + e.LIE_IN_MAX_S))      # still in bed: not off yet

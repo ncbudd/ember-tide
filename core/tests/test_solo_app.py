@@ -22,7 +22,7 @@ class App:
     def __init__(self, tmp_path, monkeypatch) -> None:
         monkeypatch.setenv("ET_SOLO_SECRET", "phone-secret")
         monkeypatch.setenv("ET_PUSH_RELAY", "off")
-        cfg = Config(bed="orion-solo", data_dir=tmp_path, tz="America/New_York", port=8790)
+        cfg = Config(bed="phone", data_dir=tmp_path, tz="America/New_York", port=8790)
         self.app = create_app(cfg)
         self.http = TestClient(self.app, base_url=BASE, follow_redirects=False)
 
@@ -83,7 +83,7 @@ def test_only_this_phones_app_gets_in(app):
 
 
 def test_it_listens_on_this_phone_only():
-    c = Config(bed="orion-solo", host="0.0.0.0", auth=True, trust_proxy=True, update_check=True)
+    c = Config(bed="phone", host="0.0.0.0", auth=True, trust_proxy=True, update_check=True)
     assert (c.host, c.auth, c.trust_proxy, c.update_check) == ("127.0.0.1", False, False, False)
 
 
@@ -201,7 +201,7 @@ class No:
     def find_spec(self, n, p=None, t=None):
         if n.split(".")[0] in BLOCK: raise ModuleNotFoundError("not on a phone: " + n, name=n)
 sys.meta_path.insert(0, No())
-os.environ.update(ET_BED="orion-solo", ET_DATA_DIR={str(tmp_path)!r}, ET_SOLO_SECRET="s", ET_PUSH_RELAY="off", ET_TZ="America/New_York")
+os.environ.update(ET_BED="phone", ET_DATA_DIR={str(tmp_path)!r}, ET_SOLO_SECRET="s", ET_PUSH_RELAY="off", ET_TZ="America/New_York")
 from fastapi.testclient import TestClient
 from embertide.app import create_app
 with TestClient(create_app(), base_url="http://127.0.0.1:8790") as c:

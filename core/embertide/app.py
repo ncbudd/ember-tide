@@ -192,7 +192,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         if base_cfg.solo:                                 # inside the phone app, without a server (solo/phone.py)
             from .solo.phone import SoloPhone
             solo = SoloPhone(base_cfg, store, clock)
-            driver, cfg = solo.bed, base_cfg
+            driver, cfg = solo.driver, base_cfg
         else:
             driver, cfg = driver_at_start(base_cfg, store, clock, make_driver)
         if driver.id == "sim":
