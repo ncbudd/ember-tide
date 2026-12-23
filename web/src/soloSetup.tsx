@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useNavigate } from "react-router-dom";
 import { api, SLOW_MS } from "./api";
 import { AuthSteps, Shell } from "./auth";
 import { pushBack } from "./components/back";
@@ -38,6 +39,7 @@ const uid = (b: Unit) => b.serial ?? b.id ?? "";
 const localUnits = (): "F" | "C" => (/^(en-(US|LR|KY|BS|BZ|PW)|es-(US|PR))/i.test(navigator.language) ? "F" : "C");
 
 export default function SoloSetup({ onDone, onStarted }: { onDone: () => void; onStarted: () => void }) {
+  const nav = useNavigate();
   const { s, set, load } = useSolo()!;
   const [step, setStep] = useState<Step>("hello");
   const [dir, setDir] = useState<"f" | "b">("f");
@@ -312,7 +314,7 @@ export default function SoloSetup({ onDone, onStarted }: { onDone: () => void; o
     </>);
   }
 
-  if (step === "ready") return <Ready at={at} count={order.length} onDone={() => { onDone(); void load(); }} />;
+  if (step === "ready") return <Ready at={at} count={order.length} onDone={() => { nav("/", { replace: true }); onDone(); void load(); }} />;
   return <Shell solo><p className="mute">{err ?? "Looking for your bed…"}</p>
     {err && <><button type="button" className="btn pri big" disabled={busy} onClick={() => void doing(() => lookNow(kind))}>Try again</button>
       <button type="button" className="link solo-alt" onClick={() => void startOver()}>Connect differently</button></>}

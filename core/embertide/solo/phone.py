@@ -24,8 +24,9 @@ from .bed import SoloBed
 from .ha_signin import HaLink, HaSignIn
 from .keeper import SETUP, Keeper
 from .live import LiveKeeper, PhoneBed
+from .planner import OWN
 from .practice import PracticeOrion
-from .setup import restore
+from .setup import clean, restore
 from .signin import AUTH, AUTHORIZE, OrionSignIn, SignInNeeded
 
 log = logging.getLogger("embertide.solo")
@@ -75,7 +76,7 @@ class SoloPhone:
         self._task: asyncio.Task | None = None
         self.on_signed_in = None                       # the app brings itself back to the front
         if store.get(PRACTICE):
-            self.practice(True)
+            self._practice_bed()
         if self.kind != "orion":
             try:
                 self.driver = PhoneBed(beds.make(self.choice, self))
@@ -133,8 +134,11 @@ class SoloPhone:
         self.controller.refresh_bed_range()
 
     def forget_choice(self) -> None:
+        s = {k: v for k, v in self.setup.items() if k not in ("bed", "start_by", "feels_you")}
+        if self.choice and any(k in s for k in OWN):           # let go of while out of reach: it still runs our plan, so its own is kept
+            s["own_of"] = beds.which(self.choice)
         self.store.put(beds.CHOICE, None)
-        self.store.put(SETUP, {k: v for k, v in self.setup.items() if k not in ("bed", "start_by", "feels_you")} or None)
+        self.store.put(SETUP, s or None)
 
     async def drop_bed(self) -> None:
         """This phone no longer looks after its bed (another kind than Orion's). Forgotten first: letting go of one that
@@ -197,16 +201,20 @@ class SoloPhone:
     def ha_redirect(self) -> str:
         return f"http://localhost:{self.cfg.port}{HA_CALLBACK}"
 
-    def practice(self, on: bool) -> None:
-        """The pretend bed: nothing leaves this phone."""
-        if on:
-            p = PracticeOrion(self.clock, tz=self.clock.tz.key)
-            p.keys[PRACTICE_KEY] = "user-a"
-            self.link.practice = p
-            self.auth.use_key(PRACTICE_KEY)
-        else:
-            self.link.practice = None
-        self.store.put(PRACTICE, on or None)
+    def practice(self) -> None:
+        """The pretend bed: nothing leaves this phone, and nothing of it stays (`leave_practice`)."""
+        if self.link.practice is None:
+            self.store.put(PRACTICE, {**self.store.mark(self.clock.now_ts()), "setup": self.setup})
+        self._practice_bed()
+
+    def _practice_bed(self) -> None:
+        p = PracticeOrion(self.clock, tz=self.clock.tz.key)
+        p.keys[PRACTICE_KEY] = "user-a"
+        self.link.practice = p
+        self.auth.use_key(PRACTICE_KEY)
+        self._other_bed()
+
+    def _other_bed(self) -> None:
         self.bed._device_id = self.bed._frame = None
         self.bed.serial = None
 
@@ -216,7 +224,15 @@ class SoloPhone:
             return
         async with self.keeper.turn:
             self.keeper.forget()
-            self.practice(False)
+            self.link.practice = None
+            self._other_bed()
+            mark = self.store.get(PRACTICE)
+            self.store.put(PRACTICE, None)
+            clean(self.controller)
+            self.store.put(SETUP, None)
+            if isinstance(mark, dict):
+                self.store.back_to(mark)
+                self.store.put(SETUP, mark.get("setup") or None)     # (what an own bed had before, when it still has to get it back)
 
     def seen(self) -> None:
         """Someone is using the app right now."""

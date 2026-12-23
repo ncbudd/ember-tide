@@ -343,6 +343,7 @@ class Keeper(Planner):
             return
         await self.bed.call("PUT", "/v1/schedules", json={"week": week})
         self.week_sig = sig
+        self.store.put(SETUP, {**self.setup, "orion_sent": week})
 
     def take_over(self) -> None:
         """This phone looks after the side from now on, whichever did before."""
@@ -365,12 +366,13 @@ class Keeper(Planner):
         self.persist()
 
     def forget(self) -> None:
-        """Stop here, without asking Orion for anything (the practice bed). Called with `turn` held."""
+        """Stop here, without asking Orion for anything (the practice bed, or Orion can't be reached). The person's own week
+        stays in the setup: Orion still has ours, and must not be taken for theirs next time. Called with `turn` held."""
         self.events.clear()
         self.night_sent = self.week_sig = self.sig = None
         self.steps, self.later = [], {}
         self.persist()
-        self.store.put(SETUP, {**self.setup, "on": False, "orion_week": None})
+        self.store.put(SETUP, {**self.setup, "on": False})
         self.bed.sides = []
 
     def persist(self) -> None:

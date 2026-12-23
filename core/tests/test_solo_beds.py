@@ -88,6 +88,7 @@ async def test_set_up_in_the_morning(tmp_path, monkeypatch, which):
     v = w.k.view(w.now())
     assert v["now_c"] is None and w.hm(v["tonight"][0]["at"]) == "21:30" and v["tonight"][-1]["temp_c"] is None
     assert v["tonight"][-1]["at"] - v["tonight"][0]["at"] < 12 * 3600       # one night only
+    assert not w.e.s.started                                          # nor is last night one that this phone ran
     assert not left(w)[0]
     await w.run("22:00")
     assert left(w)[0]
@@ -256,6 +257,45 @@ async def test_giving_the_pod_back(tmp_path, monkeypatch):
         await w.k.let_go()
     assert w.maker.week == own and left(w)[0] is False
     assert not w.phone.setup["on"] and "pod_schedule" not in w.phone.setup
+
+
+@pytest.mark.parametrize("since", ["untouched", "changed in its own app"])
+@pytest.mark.parametrize("kind", ["pod", "ooler"])
+async def test_let_go_of_while_away_and_set_up_again(tmp_path, monkeypatch, kind, since):
+    """"Stop anyway" can't change a bed out of reach, so it still holds our plan. That isn't what it gets back later,
+    unless the person made it their own since."""
+    if kind == "pod":
+        w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", PretendPod)
+        w.maker.week["left"]["monday"]["power"].update(enabled=True, on="21:30", off="07:15", onTemperature=70)
+        read, give = lambda: json.loads(json.dumps(w.maker.week)), (POD, {})
+    else:
+        w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", lambda c, s: PretendRadio(c, s, "ooler"))
+        o = box(w).o
+        box(w).v[o.PLAN_TIMES], box(w).v[o.PLAN_TEMPS] = o.pack([(1320, 66), (1320 + 480, 0)])
+        read, give = lambda: [box(w).v[o.PLAN_TIMES], box(w).v[o.PLAN_TEMPS]], ({"bed": "ooler"}, {"units": {"left": "AA:00:00:00:00:00"}})
+    own = read()
+    await w.connect(give[0], **give[1])
+    await w.run("19:30")
+    assert read() != own
+    async with w.k.turn:
+        w.k.forget()
+    await w.phone.drop_bed()
+    assert not w.phone.setup.get("on") and w.phone.choice is None and read() != own
+    if since != "untouched":
+        if kind == "pod":
+            w.maker.week["left"]["tuesday"]["temperatures"] = {"01:00": 71}
+        else:
+            box(w).v[o.PLAN_TIMES], box(w).v[o.PLAN_TEMPS] = o.pack([(1300, 70), (1300 + 480, 0)])
+        own = read()
+    await w.connect(give[0], **give[1])
+    await w.run("20:00")
+    assert "own_of" not in w.phone.setup and "ours" not in w.phone.setup and read() != own
+    async with w.k.turn:
+        await w.phone.turn_off()
+        await w.k.let_go()
+    assert read() == own
+    await w.phone.drop_bed()
+    assert not w.phone.setup.get("own_of")                                # it has everything back: nothing left to remember
 
 
 async def test_a_pod_in_another_time_zone(tmp_path, monkeypatch):
@@ -542,6 +582,20 @@ async def test_autopilot_learns_from_a_tracker(tmp_path, monkeypatch):
     assert not w.k.person().settings.autopilot.learn_skip
 
 
+async def test_the_morning_after_off_tonight(tmp_path, monkeypatch):
+    """A change and then Off tonight, both for a night that is over by now: the phone may rest, and says what comes next."""
+    w = await bedjet(tmp_path, monkeypatch)
+    await w.run("23:30")
+    await w.press(lambda e, now: e.adjust(now, delta_c=1.0))
+    assert w.k.phone_view(w.now())["awake"]
+    await w.press(lambda e, now: e.tonight(now, "skip"))
+    v = w.k.phone_view(w.now())
+    assert v["line"] == "Your side is off tonight"
+    await w.run("08:00")
+    v = w.k.phone_view(w.now())
+    assert v["line"] == "All set for the next night" and not v["awake"]
+
+
 async def test_opening_the_app_asks_the_bed_at_once():
     """Set up, put away, opened again: the first look doesn't wait out the long daytime pause, and a bed that only wasn't
     asked for a while is never called unreachable."""
@@ -572,3 +626,27 @@ async def test_opening_the_app_asks_the_bed_at_once():
     await asyncio.sleep(.08)
     assert inner.poll_s == 10.0
     await b.stop()
+
+
+def test_a_night_that_never_ran_is_no_night_to_look_back_at(tmp_path):
+    """Set up in the morning, or off for the night: the bed was seen, but there is nothing to show or to ask about."""
+    from datetime import date, datetime
+    from types import SimpleNamespace
+    from zoneinfo import ZoneInfo
+
+    from embertide.engine.morning import review_page
+    from embertide.engine.summary import summarize
+    from embertide.seed import default_household
+    from embertide.store import Store
+    st, p, tz = Store(tmp_path / "x.db"), default_household().people[0], ZoneInfo("America/New_York")
+    d = date(2026, 12, 22)
+    t0, now = datetime(2026, 12, 22, 22, 0, tzinfo=tz).timestamp(), datetime(2026, 12, 23, 9, 0, tzinfo=tz).timestamp()
+
+    def rows(on, target, occ=0, minutes=500):
+        st._db.execute("DELETE FROM telemetry")
+        st.telemetry([(t0 + i * 60, p.zone, on * (i < minutes), 21.0, 21.0, occ, None, None, 1, target if i < minutes else None, None, occ, p.id) for i in range(500)])
+        return summarize(st, p, d, tz, now, series=True)
+    assert rows(0, None)["idle"] and not review_page(SimpleNamespace(store=st, clock=SimpleNamespace(tz=tz)), p, d, now)["has_data"]
+    assert rows(1, 20.0, minutes=10)["idle"]                          # "off tonight" while it was getting ready
+    assert not rows(1, 20.0)["idle"]                                  # it ran, though this bed can't tell who was in it
+    assert not rows(0, None, occ=1)["idle"]                           # someone slept there with the bed off

@@ -255,8 +255,25 @@ class Store:
             out.setdefault(src, {"source": src, "label": label, "segments": []})["segments"].append({"start": a, "end": b, "stage": st})
         return out
 
+    def _mine(self) -> dict[str, str]:
+        """Every kv row about people and nights: no credentials, and nothing about which bed the phone app looks after."""
+        return {k: v for k, v in self._db.execute("SELECT key, value FROM kv").fetchall() if not is_sealed_key(k) and not k.startswith("solo_")}
+
+    def mark(self, ts: float) -> dict:
+        """How things are now, for `back_to`: before trying something that shouldn't leave anything behind."""
+        with self._lock:
+            return {"at": ts, "kv": self._mine()}
+
+    def back_to(self, mark: dict) -> None:
+        """As it was at `mark`: what was recorded since then goes, and what was changed is as before."""
+        self.drop_after(mark["at"])
+        with self._lock, self._db:
+            for k in self._mine().keys() - mark["kv"].keys():
+                self._db.execute("DELETE FROM kv WHERE key=?", (k,))
+            self._db.executemany("INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", list(mark["kv"].items()))
+
     def drop_after(self, ts: float) -> None:
-        """Simulator only: forget rows 'from the future' after jumping back in time."""
+        """Forget every row recorded after `ts` (the simulator jumping back in time; the end of practicing)."""
         with self._lock, self._db:
             self._db.execute("DELETE FROM telemetry WHERE ts>?", (ts,))
             self._db.execute("DELETE FROM events WHERE ts>?", (ts,))

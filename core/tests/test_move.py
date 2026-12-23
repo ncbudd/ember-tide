@@ -535,7 +535,7 @@ def test_the_other_side_is_left_alone_until_someone_sets_it_up(phone, home, how,
         r = s.http.get("/api/snapshot")
     assert r.status_code == 200, r.text
     assert state()["state"] != "not_set_up" and not c.hands_off(other.id)
-    if how == "warmer" and hour != 3:                             # (at 3 the night is over for a side nobody got into, on every side)
+    if how == "warmer":
         assert state()["target_c"] == 24.0
     if how == "flash":
         assert state()["flash"] and state()["target_c"] < 18

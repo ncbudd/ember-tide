@@ -183,7 +183,7 @@ def review_page(c, p, night, now: float) -> dict:
         if applied_night(c, a) == d:
             applied.append({"id": iid, "change": change_text(p, a), "ts": a.get("ts"),
                             "can_undo": a.get("before") is not None and now - float(a.get("ts") or 0) < UNDO_DAYS * 86400})
-    return {"date": d, "last": last, "has_data": bool(s.get("has_data")), "feel": fb.get("temp"),
+    return {"date": d, "last": last, "has_data": bool(s.get("has_data")) and not s.get("idle"), "feel": fb.get("temp"),
             "review": rv if rv and rv.get("answer") else None,
             "reviewing": bool(not rv and started and now - float(started) < REVIEW_WAIT_S),
             "review_on": bool(p.settings.autopilot.ai_review),

@@ -263,6 +263,48 @@ def test_from_the_practice_bed_to_the_real_one(app):
     app.post("/api/solo/practice", want=409)                         # never drops a real bed's plan by looking around
 
 
+def _row(app, ts):
+    app.phone.store.telemetry([(ts, "left", 1, 20.0, 20.5, 1, None, None, "", 20.0, "deep", 1, "p1")])
+
+
+@pytest.mark.parametrize("by", ["button", "key"])
+def test_nothing_from_the_practice_bed_stays(app, tmp_path, monkeypatch, by):
+    """What was pressed, recorded and answered while practicing is gone with the practice bed; nights from before stay."""
+    store = app.phone.store
+    now = time.time()
+    app.open()
+    _row(app, now - 40 * 3600)                                       # an own night, before looking around
+    store.put("feedback:p1:2026-12-20", {"temp": "warm"})
+    own = {"on": False, "serial": "X1", "orion_week": [{"day": "monday"}], "orion_sent": [{"day": "monday"}]}
+    store.put("solo_setup", own)                                     # an own bed that still has to get its week back
+    app.post("/api/solo/practice")
+    app.post("/api/solo/start", {"feel": "cold"})
+    app.post("/api/solo/practice")                                   # (again, or the app opened again: still the same practice)
+    app.post("/api/solo/start", {"feel": "cold"})
+    app.post("/api/people/p1/adjust", {"temp_c": 23.0, "minutes": 60})
+    app.post("/api/people/p1/flash", {"kind": "hot"})
+    _row(app, time.time())
+    store.put("feedback:p1:2026-12-20", {"temp": "cold"})
+    store.put("feedback:p1:2026-12-21", {"temp": "cold"})
+    app.phone.controller._persist()
+    assert app.phone.controller.engines["p1"].s.flash
+    if by == "button":
+        app.post("/api/solo/give-back")
+        app.post("/api/solo/sign-out")
+    app.post("/api/solo/key", {"key": "os_good_key_123"})
+    assert [r[0] for r in store._db.execute("SELECT ts FROM telemetry")] == [now - 40 * 3600]
+    assert not [e for e in store.events(limit=500) if e["kind"] in ("hot_flash", "adjust")]
+    assert app.phone.setup == own
+    assert store.get("feedback:p1:2026-12-20") == {"temp": "warm"} and store.get("feedback:p1:2026-12-21") is None
+    app.post("/api/solo/start", {"feel": "hot"})
+    s = app.phone.controller.engines["p1"].s
+    assert s.flash is None and s.override is None
+    kept = store.get("nights")["p1"]                                 # Android may end the app at any moment: what it would start with
+    assert not kept.get("flash") and not kept.get("override")
+    app.wait(lambda v: v["plan"]["waiting"] > 5)
+    assert not [x for x in app.orion.log if "thermal-relief" in x[2]]
+
+
 def test_a_phone_that_only_watches_changes_nothing(app):
     app.open()
     app.post("/api/solo/key", {"key": "os_good_key_123"})

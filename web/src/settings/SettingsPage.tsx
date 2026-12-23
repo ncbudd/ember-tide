@@ -194,7 +194,7 @@ export default function SettingsPage({ surface }: { surface: Surface }) {
         <Sect id="sleepdata" summary={sleepDataSummary(s)}>
           <div className="card list"><SleepDataRows s={s} upd={save} /></div>
         </Sect>
-        <Sect id="rhythm" summary={person.schedule ? `Bed ${clock(person.schedule.bedtime, snap.tz)} · wake ${clock(person.schedule.wake, snap.tz)}` : undefined}>
+        <Sect id="rhythm" summary={person.schedule ? `${clock(person.schedule.bedtime, snap.tz)} – ${clock(person.schedule.wake, snap.tz)}` : undefined}>
           <div className="card list">
             <LinkRow to={settingHref("bedtime", surface)} title="Bedtime, wake and temperatures" sub={studio ? "The Rhythm editor: every part of the night, for work nights and days off" : "The Rhythm tab: your times and the temperature for each part of the night"} />
           </div>

@@ -13,6 +13,7 @@ from datetime import date, datetime, timedelta
 from ..engine.rhythm import pick_rhythm, resolve
 from .plan import FLAT_C, TOL_C, Step, follows, night_curve, staircase, value_at
 
+OWN = ("pod_schedule", "ooler_schedule")        # in the setup: what such a bed had before our first change, for giving it back
 SETUP = "solo_setup"
 LEASE_S = 1500                 # not in bed yet / still in bed past the end: the next change is kept this far ahead
 LEASE_MIN_S = 480
@@ -175,10 +176,10 @@ class Planner:
         n, s = e.night, e.s
         evening = n is not None and n.precool - EVENING_S <= now < n.end
         awake = bool(evening and s.state not in ("missed", "done") and not s.skip) or (s.started and s.state != "done") \
-            or self.unsent(now) or bool(s.flash or s.override)
+            or self.unsent(now) or bool(s.flash or s.override and (s.override.manual or not s.skip and s.state not in ("missed", "done")))
         if line := self.trouble(now):
             pass
-        elif s.skip:
+        elif s.skip and (n is None or now < n.end):
             line = "Your side is off tonight"
         elif s.started and s.state != "done" and n is not None:
             line = f"Your night is running until {self._hm(n.wake)}" if now < n.wake else "Good morning"

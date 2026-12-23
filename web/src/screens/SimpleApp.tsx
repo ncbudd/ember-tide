@@ -126,7 +126,7 @@ function Home() {
       </div>
 
       <div className="sa-power">
-        {n.override && !n.override.manual && !f && <button className="btn" disabled={leakHold} onClick={() => act(`${base}/adjust/clear`)}>Back to my usual</button>}
+        {n.override && !n.override.manual && !f && n.target_c != null && <button className="btn" disabled={leakHold} onClick={() => act(`${base}/adjust/clear`)}>Back to my usual</button>}
         {!n.away && <button className="btn" onClick={() => { void act(`${base}/away`, { away: true }); say("You're marked away. Your side stays off until you're back."); }}>Away for a few days</button>}
         {resumable ? <button className="btn" disabled={leakHold} onClick={() => act(`${base}/tonight`, { action: "resume" })}>Turn back on</button>
           : n.override?.manual ? <button className="btn" onClick={() => act(`${base}/adjust/clear`)}>Turn off</button>

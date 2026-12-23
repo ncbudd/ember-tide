@@ -166,7 +166,7 @@ def build_solo_router(state) -> APIRouter:
         if p.keeper.on() and p.link.practice is None:
             raise HTTPException(409, "Give your bed back first.")
         p.store.put(beds.CHOICE, None)
-        p.practice(True)
+        p.practice()
         return view(p)
 
     # ---------- the other beds ----------

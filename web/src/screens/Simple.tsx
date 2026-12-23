@@ -89,7 +89,7 @@ export default function Simple({ person, partner, onExit, night }: { person: Per
         {n.state === "paused" ? <button className="link" onClick={() => act(`${base}/tonight`, { action: "resume" })}>Resume now</button>
           : n.skip ? <button className="link" onClick={() => act(`${base}/tonight`, { action: "resume" })}>Turn my side back on</button>
           : <button className="link" onClick={() => act(`${base}/tonight`, { action: "skip" })}>Off tonight</button>}
-        {n.override && <button className="link" onClick={() => act(`${base}/adjust/clear`)}>Undo change</button>}
+        {n.override && n.target_c != null && <button className="link" onClick={() => act(`${base}/adjust/clear`)}>Undo change</button>}
         <button className="link" onClick={onExit}>{night ? "Exit night screen" : "Show chart"}</button>
       </div>
     </div>
