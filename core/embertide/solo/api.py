@@ -129,6 +129,17 @@ def build_solo_router(state) -> APIRouter:
         p = getattr(state, "solo", None)
         return {"solo": False} if p is None or p.keeper is None else view(p)
 
+    @r.post("/check-version")
+    async def check_version():
+        """Is there a newer version of this app, now?"""
+        p = solo()
+        try:
+            await newer.look_now(p.store, p.clock.now_ts(), p.out())
+        except (httpx.HTTPError, ValueError) as e:
+            gone = isinstance(e, httpx.TransportError)
+            raise HTTPException(503, "Couldn't look for a new version. Check this phone's internet." if gone else "Couldn't look for a new version right now. Try again later.") from None
+        return view(p)
+
     # ---------- Orion ----------
     @r.post("/sign-in")
     async def sign_in():

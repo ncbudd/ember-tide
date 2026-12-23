@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the only thing another app (Android's installer) may read, and only when it is handed over: a downloaded update -->
+<paths><cache-path name="updates" path="updates/" /></paths>

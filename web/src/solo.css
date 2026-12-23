@@ -51,6 +51,10 @@
 .solo-line figcaption{display:flex;justify-content:space-between;margin-top:8px}
 .solo-line figcaption span{display:grid;gap:1px}.solo-line figcaption span:last-child{text-align:right}
 .solo-line b{font-weight:500;font-size:16px}.solo-line small{font-size:13px}
+.solo-newer{padding:10px 16px;text-align:left}
+.solo-version .link,.solo-newer .link{min-height:44px}
+.solo-load{height:6px;margin:4px 0 10px;border-radius:3px;overflow:hidden;background:color-mix(in srgb,var(--text) 14%,transparent)}
+.solo-load i{display:block;height:100%;border-radius:3px;background:var(--acc);transition:width .4s linear}
 .solo-by{display:grid;gap:10px;padding:12px 0}
 .solo-code{font-size:24px!important;letter-spacing:.1em;text-transform:uppercase}
 /* what works with this bed, and what doesn't */
