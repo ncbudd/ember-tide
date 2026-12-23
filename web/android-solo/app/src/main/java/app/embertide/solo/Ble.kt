@@ -55,7 +55,8 @@ class Ble(private val c: Context) {
             false
         }
         val out = JSONArray()
-        seen.values.sortedByDescending { it.second }.forEach { known[it.third.address] = it.third; out.put(JSONObject().put("address", it.third.address).put("name", it.first).put("paired", it.third.bondState == BluetoothDevice.BOND_BONDED)) }
+        val before = adapter?.bondedDevices.orEmpty()                     // by name too: one that was reset can come back with another address
+        seen.values.sortedByDescending { it.second }.forEach { known[it.third.address] = it.third; out.put(JSONObject().put("address", it.third.address).put("name", it.first).put("paired", before.any { b -> b.address == it.third.address || b.name == it.first })) }
         return out.toString()
     }
 
