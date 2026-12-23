@@ -83,6 +83,19 @@ def test_a_sleep_tracker_says_who_is_in_bed():
     assert len(fake.calls) == 7                                     # one list, then two readings a minute
 
 
+def test_the_dock_goes_on_when_its_tracker_cannot_be_read():
+    fake = FakeSleepme(["dev-a"])
+    fake.dev["tracker"] = {"status": {"is_connected": True, "user_detected": True}}
+    bed = SleepmeBed(TOKEN, transport=fake.transport)
+    run(bed._poll_once())
+    assert bed.latest().zones["left"].sensor.status == 0
+    del fake.dev["tracker"]                                         # Sleepme answers 404 for it now
+    fake.dev["dev-a"]["control"]["thermal_control_status"] = "active"
+    run(bed._poll_once())
+    z = bed.latest().zones["left"]
+    assert (z.sensor.status, z.on, bed.latest().online, bed.status()["detail"]) == (None, True, True, "connected")
+
+
 def test_two_docks_and_a_tracker_are_not_guessed():
     fake = FakeSleepme()
     bed = SleepmeBed(TOKEN, transport=fake.transport)
