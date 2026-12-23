@@ -634,10 +634,11 @@ def test_a_night_that_never_ran_is_no_night_to_look_back_at(tmp_path):
     d = date(2026, 12, 22)
     t0, now = datetime(2026, 12, 22, 22, 0, tzinfo=tz).timestamp(), datetime(2026, 12, 23, 9, 0, tzinfo=tz).timestamp()
 
-    def rows(on, target, occ=0):
+    def rows(on, target, occ=0, minutes=500):
         st._db.execute("DELETE FROM telemetry")
-        st.telemetry([(t0 + i * 60, p.zone, on, 21.0, 21.0, occ, None, None, 1, target, "deep" if target else None, occ, p.id) for i in range(500)])
+        st.telemetry([(t0 + i * 60, p.zone, on * (i < minutes), 21.0, 21.0, occ, None, None, 1, target if i < minutes else None, None, occ, p.id) for i in range(500)])
         return summarize(st, p, d, tz, now, series=True)
     assert rows(0, None)["idle"] and not review_page(SimpleNamespace(store=st, clock=SimpleNamespace(tz=tz)), p, d, now)["has_data"]
+    assert rows(1, 20.0, minutes=10)["idle"]                          # "off tonight" while it was getting ready
     assert not rows(1, 20.0)["idle"]                                  # it ran, though this bed can't tell who was in it
     assert not rows(0, None, occ=1)["idle"]                           # someone slept there with the bed off

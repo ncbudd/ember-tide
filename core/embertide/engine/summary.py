@@ -390,8 +390,8 @@ def _summarize(store: Store, person: Person, d: date, tz: ZoneInfo, now: float, 
         wear, rec = _wearable_sleep(store, person, start, end)
         if wear or rec:
             return _slept_away_summary(store, person, base, events, tz, end, rh, pets, wear, rec, series)
-    # nobody there and the bed never on (off for the night, or set up the morning after): there is no night to look back at
-    idle = not (base["in_progress"] or occ or side_started) and not any(r["on"] or r["target"] is not None for r in rows)
+    # nobody there and the bed not on since bedtime (off for the night, or set up the morning after): no night to look back at
+    idle = not (base["in_progress"] or occ or side_started) and not any((r["on"] or r["target"] is not None) and r["ts"] >= (usual_bed or 0) for r in rows)
     if not rows:
         return {**base, "has_data": False, "slept_away": False,
                 "moments": _moments(events, tz, zone=person.zone, pets=pets, until=end,
