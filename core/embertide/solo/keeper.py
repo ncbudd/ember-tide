@@ -378,6 +378,16 @@ class Keeper:
             self.uploads += 1
 
     async def _add(self, s: Step, now: float) -> None:
+        # one of ours that was due just now may still be waiting there (the bed was offline): the same step again would be
+        # refused, and a different one has to take its place
+        near = {k: i for k, i in self.events.items() if abs(int(k.split(":")[0]) - s.at) < 300 and k != s.key()}
+        if near and all(k.split(":")[1] == s.key().split(":")[1] for k in near):
+            self.refused[s.key()] = "already there"
+            return
+        if near:
+            await self.bed.cancel_events(list(near.values()))
+            for k in near:
+                self.events.pop(k, None)
         try:
             self.events[s.key()] = await self.bed.add_event(datetime.fromtimestamp(s.at, self.clock.tz).isoformat(), s.temp, self.label)
         except httpx.HTTPStatusError as ex:

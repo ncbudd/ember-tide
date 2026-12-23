@@ -12,11 +12,11 @@ import "./solo.css";
  * install has `solo` unset in /api/auth/state and never loads anything from here.
  */
 
-export interface SoloStep { at: number; temp: number | null; sent: boolean }
+export interface SoloStep { at: number; temp_c: number | null; sent: boolean }
 export interface SoloState {
   solo: boolean; set_up: boolean; how: "key" | "sign_in" | null; ended: boolean; practice: boolean; sides: string[]; timezone: string | null; feel: string | null;
   intelligence: boolean; bed: { online: boolean; detail: string | null };
-  plan: { tonight: SoloStep[]; waiting: number; missing: number; error: string | null; rival: boolean; orion_away: boolean; synced: number | null };
+  plan: { on: boolean; tonight: SoloStep[]; waiting: number; missing: number; nights: string[]; error: string | null; other_phone: boolean; away_in_orion: boolean };
 }
 interface Usual { bed: string; wake: string; fall?: number; deep?: number; late?: number; up?: number }
 interface Look { beds: { serial: string; name: string; sides: string[] }[]; timezone: string | null; units: "F" | "C" | null; away: boolean; intelligence: boolean; usual: Usual | null }
@@ -154,7 +154,7 @@ function Setup({ onDone, onStarted }: { onDone: () => void; onStarted: () => voi
         </div>
         {seen.away && <p className="err" role="alert">You're set to away in the Orion app. Come back from away there first.</p>}
         {err && <p className="err" role="alert">{err}</p>}
-        <button type="button" className="btn pri big" disabled={!side || seen.away} onClick={() => go("feel")}>Continue</button>
+        <button type="button" className="btn pri big solo-go" disabled={!side || seen.away} onClick={() => go("feel")}>Continue</button>
       </div>
     </Shell>;
   }
@@ -175,7 +175,7 @@ function Setup({ onDone, onStarted }: { onDone: () => void; onStarted: () => voi
           <span><b>Start when I get into bed</b><small className="mute">Late or early, your night moves with you.</small></span></label>
         {seen.intelligence && <p className="mute solo-note">Orion Intelligence is on. It may also change your nights, so turn it off in the Orion app if the two disagree.</p>}
         {err && <p className="err" role="alert">{err}</p>}
-        <button type="button" className="btn pri big" disabled={busy} onClick={() => void start()}>{busy ? "Setting up tonight…" : "Start tonight"}</button>
+        <button type="button" className="btn pri big solo-go" disabled={busy} onClick={() => void start()}>{busy ? "Setting up tonight…" : "Start tonight"}</button>
       </div>
     </Shell>;
   }
@@ -213,6 +213,9 @@ function Pick({ on, onClick, title, note }: { on: boolean; onClick: () => void; 
   return <button type="button" className="solo-pick" aria-pressed={on} onClick={onClick}><i aria-hidden /><span><b>{title}</b>{note && <small className="mute">{note}</small>}</span></button>;
 }
 
+/** Orion won't listen to this phone until the person does something: more useful to say than "the bed isn't answering". */
+export const soloNeedsYou = (s: SoloState | undefined): boolean => !!s && (s.ended || !s.how || s.plan.other_phone);
+
 /** On Tonight: only when the person can do something about it. */
 export function SoloNote() {
   const solo = useSolo();
@@ -225,8 +228,8 @@ export function SoloNote() {
   const signIn = () => act(async () => { const { url } = await api.post<{ url: string }>("/api/solo/sign-in", undefined, SLOW_MS); if (p) p.open(url); else window.open(url, "_blank", "noopener"); });
   const note = s.ended || !s.how
     ? { text: <><b>Sign in with Orion again.</b> {s.how === "key" ? "Your key stopped working." : "Your sign-in ended."} The bed follows the plan it already has.</>, button: "Sign in", go: signIn }
-    : s.plan.rival ? { text: <><b>Another phone looks after your side.</b> This one only watches.</>, button: "Use this phone", go: () => act(async () => set(await api.post<SoloState>("/api/solo/take-over", undefined, SLOW_MS))) }
-    : s.plan.orion_away ? { text: <><b>You're away in the Orion app.</b> Your nights start again when you come back from away there.</> }
+    : s.plan.other_phone ? { text: <><b>Another phone looks after your side.</b> This one only watches.</>, button: "Use this phone", go: () => act(async () => set(await api.post<SoloState>("/api/solo/take-over", undefined, SLOW_MS))) }
+    : s.plan.away_in_orion ? { text: <><b>You're away in the Orion app.</b> Your nights start again when you come back from away there.</> }
     : s.practice ? { text: <><b>This is a practice bed.</b> Nothing here moves a real one.</>, button: "Connect your bed", go: () => act(async () => { await api.post("/api/solo/give-back"); set(await api.post<SoloState>("/api/solo/sign-out")); }) }
     : p && !p.batteryOk() ? { text: <><b>Android may pause this app at night.</b> Then it can't notice when you get up.</>, button: "Allow", go: async () => p.askBattery() }
     : null;

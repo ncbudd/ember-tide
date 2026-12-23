@@ -361,6 +361,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
           bold line). Each piece fetches its own data, so the order is kept in CSS: only the first rendered child of
           .notes shows (theme.css). */}
       <div className="notes">
+        <SoloNote />
         {v === "me" && <TwoPhonesNote person={me.id} />}
         <AwayNote person={target} me={me} isOwner={isOwner} tz={snap.tz} />
         {v === "me" && !me.presence.present && <PetQuestion person={me.id} />}
@@ -389,7 +390,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
             </div>
           ) : showTurnOn ? (
             <div className="turnon-slot">
-              {target.id === me.id && <><PracticeBedNote snap={snap} /><SoloNote /></>}
+              {target.id === me.id && <PracticeBedNote snap={snap} />}
               {target.id === me.id && <TodayCard me={me} snap={snap} />}
               <TurnOn t={pendingT} units={u} len={onLen} setLen={setOnLen} endsAt={endsAt} onStart={turnOn} connected={connected} />
             </div>

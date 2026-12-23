@@ -19,3 +19,5 @@
 .solo-set .row>span:last-child:not(:first-child){white-space:nowrap}
 /* short phones: the button without scrolling matters more than the logo */
 @media (max-height:780px){.authcard:has(.solo-picks)>.bm,.authcard:has(.solo-picks)>.brand,.authcard:has(.solo-ask)>.bm,.authcard:has(.solo-ask)>.brand{display:none}}
+/* the way on is always in view, however long the choices are */
+.solo-go{position:sticky;bottom:12px;z-index:2;box-shadow:0 0 0 12px color-mix(in srgb,var(--bg) 55%,transparent),0 -18px 24px 6px color-mix(in srgb,var(--bg) 70%,transparent)}

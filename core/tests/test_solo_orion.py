@@ -2,6 +2,7 @@
 faults, two people, clock changes, first setup and giving the bed back."""
 
 import asyncio
+import os
 import random
 from urllib.parse import parse_qs, urlsplit
 
@@ -540,7 +541,7 @@ async def test_nothing_is_changed_before_setup(tmp_path):
 
 
 # ---------- anything at all ----------
-@pytest.mark.parametrize("seed", range(12))
+@pytest.mark.parametrize("seed", range(int(os.environ.get("ET_SOLO_NIGHTS", "12"))))      # ET_SOLO_NIGHTS=300 for a long run
 async def test_random_nights(tmp_path, seed):
     """People, phone, bed and internet doing random things for two nights. Whenever the phone has been back for a few
     minutes, the bed is where the engine wants it, the other side is untouched and nothing is left behind."""

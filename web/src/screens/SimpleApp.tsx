@@ -10,6 +10,7 @@ import { clock, colorKey, COLORS, fToC, mmss, personaColor, stepC, tempNum } fro
 import type { PersonSettings, PersonView, Rhythm, Snapshot } from "../types";
 import AwayNote from "../components/AwayNote";
 import LeakBanner from "../components/LeakBanner";
+import { SoloNote } from "../solo";
 import PhoneNotifications from "./PhoneNotifications";
 import PhoneSources from "./PhoneSources";
 import { clampBed } from "../bedRange";
@@ -87,6 +88,7 @@ function Home() {
     <div className="screen sa sa-home">
       <div className="sa-top"><span style={{ color: personaColor(me), fontWeight: 500 }}>{me.name}</span><span className="mute num">{clock(snap.now, snap.tz)}</span></div>
       <LeakBanner />
+      <SoloNote />
 
       <div className="sa-hero" aria-live="polite">
         <span className={`big sa-temp${d.on ? "" : " off"}`} style={{ color: f ? (f.kind === "hot" ? "var(--cool)" : "var(--warm)") : d.on ? "var(--text)" : "var(--mute)" }}>

@@ -110,6 +110,8 @@ def test_signing_in_through_the_browser_and_setting_up(app):
     assert not [x for x in app.orion.log if x[1] != "GET"]          # looking changes nothing
     v = app.post("/api/solo/start", {"feel": "hot", "name": "Sam"})
     assert v["set_up"] and v["sides"] == ["left"]
+    assert set(v["plan"]) == {"on", "waiting", "missing", "tonight", "nights", "away_in_orion", "other_phone", "error"}      # (web/src/solo.tsx)
+    assert all(set(x) == {"at", "temp_c", "sent"} for x in v["plan"]["tonight"])
     v = app.wait(lambda v: v["plan"]["waiting"] >= 40 and v["bed"]["online"])
     tonight = [s for s in v["plan"]["tonight"]]
     assert all(s["sent"] for s in tonight)                          # tonight first, the coming nights behind it

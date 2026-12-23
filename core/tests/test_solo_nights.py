@@ -632,3 +632,32 @@ async def test_a_phone_used_before_can_take_the_side_back(tmp_path):
     w.get_in()
     await w.run("23:30")
     assert not misses(w, one, ts(f"{D}T19:55"), w.now())
+
+
+async def test_a_step_that_waited_for_an_offline_bed_makes_room_for_the_next(tmp_path):
+    """A switch-off is due while the bed is offline, so it still waits at Orion. The new time for it is less than five
+    minutes later, which Orion refuses: the waiting one goes first, or stands for both."""
+    w = await world(tmp_path)
+    await w.run("23:30")
+    w.get_in()
+    await w.run("02:00")
+    w.orion.bed_online = False
+    p = w.phone
+    await p.press(lambda e, now: e.tonight(now, "skip"))
+    await w.run(12)
+    w.orion.bed_online = True
+    await w.run(12)
+    assert left(w)[0] is False
+    assert not [x for x in w.orion.log if x[4] == 400]
+    k = p.k
+    now = w.now()
+    k.events, w.orion.events[:] = {}, []
+    from embertide.solo.plan import Step
+    at = int(now) // 60 * 60 + 600
+    await k._add(Step(at, None), now)
+    await k._add(Step(at + 120, None), now)                         # off again two minutes later: the first is enough
+    assert [e["at"] for e in w.orion.events] == [at]
+    await k._add(Step(at + 180, 21.0), now)                         # something else: it takes the place
+    assert [(e["at"], e["zones"][0].get("temp")) for e in w.orion.events] == [(at + 180, 21.0)]
+    assert set(k.events) == {Step(at + 180, 21.0).key()}
+    assert not [x for x in w.orion.log if x[4] == 400]
