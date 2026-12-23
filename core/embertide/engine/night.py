@@ -924,8 +924,9 @@ class NightEngine:
         return precool_lead_s(self.pad_model, self.room_c, self.room_c, n.phases[0].temp_c)
 
     def _morning_manual(self, o: Override | None, n: ResolvedNight | None) -> bool:
-        """A by-hand session started after this night finished (state 'done', before the noon day change)."""
-        return bool(o and o.manual and n is not None and self.s.state == "done" and o.set_ts >= n.precool)
+        """A by-hand session started after this night finished (state 'done', before the noon day change), or after it was
+        given up because nobody came ('missed': home very late, and warming the bed first)."""
+        return bool(o and o.manual and n is not None and self.s.state in ("done", "missed") and o.set_ts >= n.precool)
 
     def override_end(self, n: ResolvedNight) -> float | None:
         """When tonight's change stops applying: the end of the phase it was made in, or the end of the night."""
