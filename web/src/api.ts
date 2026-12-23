@@ -144,7 +144,7 @@ async function req<T>(method: string, path: string, body?: unknown, text = false
       try { r = await fetch(lan + path, init); activeBase = lan; } catch (e2) { forgetLan(); throw e2; }
     }
   } catch {
-    throw new ApiError(ctl.signal.aborted && limitMs > 12_000 ? "it took too long to answer" : "can't reach your server right now", method !== "GET");
+    throw new ApiError(ctl.signal.aborted && limitMs > 12_000 ? "it took too long to answer" : "EtSolo" in window ? "the app isn't ready yet, try again in a moment" : "can't reach your server right now", method !== "GET");
   } finally {
     window.clearTimeout(timer);
   }

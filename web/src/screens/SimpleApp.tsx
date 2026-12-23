@@ -202,7 +202,7 @@ function ScheduleCard({ rh, units, onSave }: { rh: Rhythm; units: "F" | "C"; onS
 }
 
 function Schedule() {
-  const feels = useSolo()?.s.bed.feels_you !== false;
+  const solo = useSolo(), feels = solo?.s.bed.feels_you !== false;
   const { me, say } = useApp();
   const [rhythms, setRhythms] = useState<Rhythm[] | null>(null);
   useEffect(() => { if (me) api.get<Rhythm[]>(`/api/people/${me.id}/rhythms`).then(setRhythms).catch(() => setRhythms([])); }, [me?.id]);
@@ -218,7 +218,7 @@ function Schedule() {
       {rhythms === null ? <p className="mute">Loading…</p>
         : rhythms.length === 0 ? <p className="mute">No schedule yet. Ask the person who set up Ember &amp; Tide to add one in Studio.</p>
         : <div className="sa-sched-list">{rhythms.map(r => <ScheduleCard key={r.id} rh={r} units={me.settings.units} onSave={onSave} />)}</div>}
-      <p className="faint" style={{ fontSize: 12.5 }}>The exact temperatures through the night can be fine-tuned in Studio.</p>
+      <p className="faint" style={{ fontSize: 12.5 }}>The exact temperatures through the night can be fine-tuned in {solo ? "the full app" : "Studio"}.</p>
     </div>
   );
 }
@@ -226,7 +226,7 @@ function Schedule() {
 // ---------- Me ----------
 function Me() {
   const { me, snap, put, say } = useApp();
-  const auth = useAuth();
+  const auth = useAuth(), solo = !!useSolo();
   const [name, setName] = useState(me?.name ?? "");
   useEffect(() => setName(me?.name ?? ""), [me?.id]);
   if (!me || !snap) return null;
@@ -262,7 +262,8 @@ function Me() {
       {isApp() && <PhoneSources compact />}
       <div className="card" style={{ gap: 12 }}>
         <span>More options</span>
-        <span className="mute" style={{ fontSize: 13.5 }}>Charts, sleep details and fine-tuning are in Studio, set up by the person who installed Ember &amp; Tide. Ask them if something needs changing.</span>
+        <span className="mute" style={{ fontSize: 13.5 }}>{solo ? "Charts, sleep details, fine-tuning and how your bed is connected are in the full app."
+          : "Charts, sleep details and fine-tuning are in Studio, set up by the person who installed Ember & Tide. Ask them if something needs changing."}</span>
         <button className="btn" onClick={() => set({ app_mode: "full" })}>Switch to the full app</button>
         {auth.state.enabled && <button className="link" style={{ justifySelf: "start" }} onClick={() => void auth.signOut()}>Sign out</button>}
       </div>
