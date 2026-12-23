@@ -19,7 +19,7 @@ export const BED_NAMES: Record<Kind, string> = { orion: "Orion", sleepme: "Dock 
 
 export interface SoloStep { at: number; temp_c: number | null; sent: boolean }
 export interface SoloState {
-  solo: boolean; moved: { url: string; at: number; left: boolean; person: string | null; nights: number } | null; set_up: boolean; how: "key" | "sign_in" | "direct" | null; ended: boolean; practice: boolean; sides: string[]; timezone: string | null; feel: string | null;
+  solo: boolean; asleep: boolean; moved: { url: string; at: number; left: boolean; person: string | null; nights: number } | null; set_up: boolean; how: "key" | "sign_in" | "direct" | null; ended: boolean; practice: boolean; sides: string[]; timezone: string | null; feel: string | null;
   intelligence: boolean; connecting: { bed: Kind; ready: boolean } | null;
   bed: { online: boolean; detail: string | null; kind: Kind; name: string; keeps_plan: boolean; feels_you: boolean; start_by: "in_bed" | "charger" | "bedtime" };
   plan: { on: boolean; tonight: SoloStep[]; waiting: number; missing: number; nights: string[]; error: string | null; other_phone: boolean; away_in_orion: boolean; now_c: number | null };

@@ -198,7 +198,9 @@ def build_move_router(state) -> APIRouter:
             return {"state": "needs_ha", "name": name, "bluetooth": False}
         from .app import make_driver
         test = await bed_setup.try_bed(bed_setup.with_choice(state.base_cfg, choice, c().store), c().clock, make_driver, min(state.bed_try_s, 20.0))
-        return {"state": "ready", "name": name, "choice": choice} if test["ok"] else {"state": "silent", "name": name, "error": test["error"]}
+        if test["ok"]:
+            return {"state": "ready", "name": name, "choice": choice}
+        return {"state": "needs_key" if kind == "orion" and "refused that key" in (test["error"] or "") else "silent", "name": name, "error": test["error"]}
 
     async def take(invite: Invite, h: dict, plan: dict, spool, box: M.Box, move_id: bytes) -> str:
         store = c().store

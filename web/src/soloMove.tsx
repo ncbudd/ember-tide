@@ -11,7 +11,7 @@ import { BED_NAMES, Foot, openPage, useSolo, type SoloState } from "./solo";
 
 const DOCS = "https://github.com/ncbudd/ember-tide/blob/main/docs/";
 interface Answer {
-  person: string; nights: number; tz: string | null;
+  person: string; nights: number; tz: string | null; asleep: boolean;
   bed: { state: "ready" | "has" | "needs_key" | "needs_ha" | "silent" | "owner"; name: string; bluetooth?: boolean; error?: string };
 }
 type Step = "what" | "where" | "found";
@@ -68,6 +68,7 @@ export default function SoloMove({ onClose }: { onClose: () => void }) {
   if (step === "what") return screen("Move to a server", <>
     <p className="mute">A server is a small computer at home that is always on: a NAS, a Raspberry Pi, an old laptop, or the one that runs your Home Assistant. It moves your bed instead of this phone, for both sides, and works with watches, bedside dials and Home Assistant.</p>
     <p className="mute">Your plan, settings and nights come along.</p>
+    {s.asleep && <p className="solo-need">Your night is running. Get everything ready now, and move in the morning.</p>}
     <ol className="solo-steps">
       <li><span><b>Install Ember &amp; Tide</b> on it. <button type="button" className="link" onClick={() => openPage(DOCS + "install.md")}>Show me how</button></span></li>
       <li><span>Open it in a browser at home and make your account.</span></li>
@@ -98,7 +99,7 @@ export default function SoloMove({ onClose }: { onClose: () => void }) {
     <p className="mute">You signed in with Orion on this phone. A server uses a key instead: make one on Orion's site with the same account, copy it, and paste it here.</p>
     <button type="button" className="btn big" onClick={() => openPage("https://docs.orionsleep.com/api-keys")}>Get a key from Orion</button>
     <label className="field"><span>Orion key</span><input type="password" value={key} onChange={e => setKey(e.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} enterKeyHint="go" placeholder="os_…" /></label>
-    {wrong}
+    {wrong || (a!.bed.error && !busy && <p className="err" role="alert">{a!.bed.error}</p>)}
     <button className="btn pri big" disabled={busy || key.trim().length < 8}>{busy ? "Your server is trying it…" : "Continue"}</button>
   </form>);
   if (st === "needs_ha") return screen(`Connect your ${bed} there first`, <>
@@ -118,16 +119,17 @@ export default function SoloMove({ onClose }: { onClose: () => void }) {
     <p>{a!.bed.error}</p>
     {still}{wrong}{again}
   </>);
-  return screen("Ready to move", <>
+  return screen(a!.asleep ? "Ready for the morning" : "Ready to move", <>
     <div className="card list solo-set">
       <div className="row"><span>Your plan and settings<small className="mute">They replace {a!.person.match(/^(left|right)$/i) ? "the ones" : `${a!.person}'s`} on your server</small></span></div>
       <div className="row"><span>{a!.nights === 0 ? "No nights yet" : a!.nights === 1 ? "1 night" : `${a!.nights} nights`}<small className="mute">With everything it has learned about you</small></span></div>
       <div className="row"><span>Your {bed}<small className="mute">{st === "has" ? `Your server already has a bed: ${a!.bed.name}` : "Your server can reach it"}</small></span></div>
     </div>
     {a!.tz && <p className="err" role="alert">Your server's clock is set to {a!.tz.replace(/_/g, " ")}, so your nights would start at the wrong time. Set its time zone first (ET_TZ), restart it, and check again.</p>}
-    <p className="mute">As soon as your server has everything, this phone lets go of your bed.</p>
+    <p className="mute">{a!.asleep ? "Everything fits. Your night is running, so this phone keeps your bed until the morning. Come back here then, with a new code from your server's page."
+      : "As soon as your server has everything, this phone lets go of your bed."}</p>
     {wrong}
-    {a!.tz ? again : <Foot><button type="button" className="btn pri big" disabled={busy} onClick={() => void move()}>{busy ? "Moving…" : "Move now"}</button></Foot>}
+    {a!.tz ? again : a!.asleep ? <Foot><button type="button" className="btn pri big" onClick={onClose}>OK</button></Foot> : <Foot><button type="button" className="btn pri big" disabled={busy} onClick={() => void move()}>{busy ? "Moving…" : "Move now"}</button></Foot>}
   </>);
 }
 

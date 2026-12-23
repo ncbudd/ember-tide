@@ -35,6 +35,7 @@ class BleTrouble(message: String) : Exception(message)
 class Ble(private val c: Context) {
     private val adapter get() = c.getSystemService(BluetoothManager::class.java)?.adapter
     private val links = ConcurrentHashMap<String, Link>()
+    private val closed = ConcurrentHashMap<String, Long>()               // when a link was last closed
     private val known = ConcurrentHashMap<String, BluetoothDevice>()      // as a scan found them: also says what kind of address it is
 
     private fun able() {
@@ -133,13 +134,17 @@ class Ble(private val c: Context) {
         private var now: Session? = null
 
         private fun session(): Session {
-            now?.let { if (it.up) return it; it.close() }
-            now = null
+            now?.let { if (it.up) return it }
+            drop()
+            // Android drops the real link about a second after the last user of it is gone. Sooner than that a "new" one is the
+            // same one, with whatever got stuck in it.
+            val rest = (closed[address] ?: 0L) + 2500 - SystemClock.elapsedRealtime()
+            if (rest > 0) Thread.sleep(rest)
             var last: BleTrouble? = null
             for (round in 0..1) {
                 if (round == 1) find()                    // Android forgets what kind of address it was: look for it again
                 val s = Session(known[address] ?: adapter!!.getRemoteDevice(address))
-                try { s.open(); now = s; return s } catch (e: BleTrouble) { last = e; s.close(); Thread.sleep(400) }
+                try { s.open(); now = s; return s } catch (e: BleTrouble) { last = e; s.close(); Thread.sleep(2500) }
             }
             throw last!!
         }
@@ -151,7 +156,7 @@ class Ble(private val c: Context) {
         /** One question and its answer. A link that didn't answer is no good any more, even when Android still calls it
          *  connected: the next question gets a new one. */
         private fun ask(what: String, begin: (Session) -> Boolean): Answer = turn.withLock {
-            try { asked(what, begin) } catch (e: BleTrouble) { now?.close(); now = null; throw e }
+            try { asked(what, begin) } catch (e: BleTrouble) { drop(); throw e }
         }
 
         /** When the bed wants to be paired first, pair and ask again. */
@@ -207,7 +212,8 @@ class Ble(private val c: Context) {
             return null
         }
 
-        fun close() = turn.withLock { now?.close(); now = null }
+        private fun drop() { now?.let { it.close(); closed[address] = SystemClock.elapsedRealtime() }; now = null }
+        fun close() = turn.withLock { drop() }
     }
 
     companion object {

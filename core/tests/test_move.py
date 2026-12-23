@@ -266,7 +266,7 @@ def test_with_orions_sign_in_the_server_needs_a_key(phone, home):
     assert phone.post("/api/solo/move/check", give(phone, s))["bed"]["state"] == "needs_key"
     phone.post("/api/solo/move/check", give(phone, s, key="not-a-key"), want=422)
     v = phone.post("/api/solo/move/check", give(phone, s, key="os_wrong_key_999"))
-    assert v["bed"]["state"] == "silent" and v["bed"]["error"]
+    assert v["bed"]["state"] == "needs_key" and "refused that key" in v["bed"]["error"]      # so there is a place to paste another
     v = phone.post("/api/solo/move/check", give(phone, s, key=KEY))
     assert v["bed"]["state"] == "ready"
     assert phone.phone.auth.how() == "sign_in"                                             # the key was only for the server
@@ -409,7 +409,11 @@ def test_a_night_that_is_running_waits_for_the_morning(phone, home, monkeypatch)
     set_up(phone)
     s = home()
     e = phone.phone.controller.engines["p1"].s
+    assert not phone.get("/api/solo")["asleep"] and not phone.post("/api/solo/move/check", give(phone, s))["asleep"]
     e.started, e.state = True, "running"
+    assert phone.get("/api/solo")["asleep"]
+    v = phone.post("/api/solo/move/check", give(phone, s))                  # everything can be got ready in the evening
+    assert v["asleep"] and v["bed"]["state"] == "ready"
     assert "Move in the morning" in phone.post("/api/solo/move", give(phone, s), want=409)["detail"]
 
 

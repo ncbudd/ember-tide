@@ -113,7 +113,7 @@ def build_solo_router(state) -> APIRouter:
         draft = p.choice["bed"] if p.choice and not on else None
         m = p.moved
         gone = m and {"url": m["url"], "at": m["at"], "left": m["left"], "person": m["say"].get("person"), "nights": m["say"].get("nights") or 0}
-        return {"solo": True, "moved": gone, "set_up": on, "how": how, "ended": ended, "practice": p.link.practice is not None,
+        return {"solo": True, "moved": gone, "set_up": on, "asleep": on and leave.sleeping(p), "how": how, "ended": ended, "practice": p.link.practice is not None,
                 "sides": s.get("sides") or [], "timezone": s.get("tz"), "feel": s.get("feel"), "intelligence": bool(s.get("intelligence")),
                 "bed": {"online": st["online"], "detail": st["detail"], "kind": kind, "name": beds.NAMES[kind], "keeps_plan": kind in beds.KEEPS_PLAN,
                         "feels_you": kind == "orion" or bool(s.get("feels_you")), "start_by": s.get("start_by") or "in_bed"},
@@ -321,8 +321,6 @@ def build_solo_router(state) -> APIRouter:
             raise HTTPException(422, "The code has 8 letters and numbers. It's on your server's page.")
         if b.key.strip() and not b.key.strip().startswith("os_"):
             raise HTTPException(422, "Orion keys start with os_. Copy the whole key from docs.orionsleep.com/api-keys.")
-        if leave.sleeping(p):
-            raise HTTPException(409, "Your night is running. Move in the morning, when it is over.")
         return _address(b.url, 8790, "192.168.1.20")
 
     @r.post("/move/check")
@@ -331,7 +329,7 @@ def build_solo_router(state) -> APIRouter:
         p = solo()
         url = can_move(p, b)
         try:
-            return {**await leave.send(p, url, b.code, b.key.strip(), check=True), "nights": leave.nights(p)}
+            return {**await leave.send(p, url, b.code, b.key.strip(), check=True), "nights": leave.nights(p), "asleep": leave.sleeping(p)}
         except M.MoveError as e:
             raise HTTPException(409, str(e)) from None
 
@@ -339,6 +337,8 @@ def build_solo_router(state) -> APIRouter:
     async def move(b: MoveBody):
         p = solo()
         url = can_move(p, b)
+        if leave.sleeping(p):
+            raise HTTPException(409, "Your night is running. Move in the morning, when it is over.")
         try:
             await leave.move(p, url, b.code, b.key.strip())
         except M.MoveError as e:
