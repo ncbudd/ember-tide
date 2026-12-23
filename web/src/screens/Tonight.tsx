@@ -234,6 +234,8 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
     : target.next && target.next.at > snap.now
     ? target.next.temp_c != null ? `Next: ${target.next.name} at ${clock(target.next.at, snap.tz)} · ${tempNum(target.next.temp_c, u)}°` : `Turns off at ${clock(target.next.at, snap.tz)}`
     : "";
+  // "Off tonight" was for the night that is over now: the next one runs as usual
+  const skipOver = n.skip && (n.state === "done" || (!!phoneOnly && !!target.schedule && snap.now >= target.schedule.end));
   const heroMain = flashOn ? `${n.flash!.kind === "hot" ? "Hot" : "Cold"} flash`
     : manualOn ? `On by hand${verb}`
     : n.phase_name && n.state === "rhythm" ? `${n.phase_name}${verb}`
@@ -241,7 +243,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
     : n.state === "paused" && n.pause_until ? `Paused until ${clock(n.pause_until, snap.tz)}`
     : n.state === "away" && n.away ? (others ? `${target.name} is away` : "You're away")
     : phoneOnly && n.state === "waiting" ? "Getting your side ready"
-    : phoneOnly && (n.state === "day" || (n.state === "done" && !n.started)) ? "Off until tonight"          // set up this morning: no night has run yet
+    : phoneOnly && (n.state === "day" || (n.state === "done" && !n.started) || (n.state === "skipped" && skipOver)) ? "Off until tonight"          // set up this morning: no night has run yet
     : STATE_TEXT[n.state] ?? n.state;
   const heroNext = flashOn ? (n.state === "rhythm" && n.phase_name ? `Then back to ${n.phase_name}` : (n.base_c ?? n.override?.temp_c) != null ? `Then back to ${tempNum((n.base_c ?? n.override?.temp_c)!, u)}°` : "Then off")
     : n.flash ? "Easing back after the flash"
@@ -250,8 +252,8 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
     : ph && n.target_c != null && Math.abs(ph.temp_c - n.target_c) > 0.25 ? `Easing to ${tempNum(ph.temp_c, u)}°`
     : n.state === "paused" ? "Then back to your rhythm"
     : n.state === "not_set_up" ? "It stays as it is until someone sets it up or uses it"
-    : n.skip || n.away ? (others ? "Their side stays off" : "Your side stays off")
-    : coming && target.schedule && (n.state === "day" || n.state === "done") ? `Gets ready at ${clock(coming, snap.tz)}${n.state === "day" ? ` · bedtime ${clock(target.schedule.bedtime, snap.tz)}` : ""}`
+    : (n.skip && !skipOver) || n.away ? (others ? "Their side stays off" : "Your side stays off")
+    : coming && target.schedule && (n.state === "day" || n.state === "done" || skipOver) ? `Gets ready at ${clock(coming, snap.tz)}${n.state === "day" ? ` · bedtime ${clock(target.schedule.bedtime, snap.tz)}` : ""}`
     : n.state === "day" && target.schedule && snap.now < target.schedule.precool ? `Starts pre-conditioning at ${clock(target.schedule.precool, snap.tz)} · bedtime ${clock(target.schedule.bedtime, snap.tz)}`
     : nextText;
   // in bed, but the bed's radar hasn't yet backed it up (core: night.settle.gate === false): the start is held
