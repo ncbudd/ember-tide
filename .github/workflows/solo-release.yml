@@ -102,9 +102,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # the tests of everything this app is made of; the rest of the suite ran on main
+  # the tests of everything this app is made of, with the Python the app has inside; the rest of the suite ran on main
   test:
-    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -117,7 +116,7 @@ jobs:
         run: |
           pipx install "uv==$UV"
           uv venv --python 3.13 .venv
-          uv pip install --python .venv/bin/python -e ".[dev]"
+          uv pip install --python .venv/bin/python -e ".[dev]" "pytest-xdist==3.9.0"
           .venv/bin/python -m pytest -q -n auto tests/test_solo_*.py tests/test_move.py
 
   sign:
