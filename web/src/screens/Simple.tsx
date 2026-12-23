@@ -47,7 +47,7 @@ export default function Simple({ person, partner, onExit, night }: { person: Per
       <LeakBanner />
       <div className="top">
         <span className="num">{clock(snap.now, snap.tz)}</span>
-        <span>{person.name}{partner && partner.night.target_c != null ? <span className="faint"> · {partner.name} {tempNum(partner.night.target_c, u)}°</span> : null}</span>
+        <span>{person.name === "Me" ? "" : person.name}{partner && partner.night.target_c != null ? <span className="faint"> · {partner.name} {tempNum(partner.night.target_c, u)}°</span> : null}</span>
       </div>
 
       <div className="mid">

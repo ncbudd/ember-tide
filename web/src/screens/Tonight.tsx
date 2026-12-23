@@ -197,6 +197,9 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
     if (simpleDefault && simple === null) { byDefault.current = true; setSimple(true); }
     else if (!simpleDefault && byDefault.current) { byDefault.current = false; if (simple === true && !night) setSimple(null); }
   }, [simpleDefault, simple, night]);
+  // The phone without a server is the one you wake up with: once the night is over its night screen closes, and the morning's cards are there.
+  const over = onePhone && !simpleDefault && (me?.night.state === "done" || me?.night.state === "day");
+  useEffect(() => { if (over) setSimple(null); }, [over]);
   const isSimple = simple === true;
   useEffect(() => { setSimpleOn(isSimple); return () => setSimpleOn(false); }, [isSimple, setSimpleOn]);
   useEffect(() => { setConfirmEnd(false); }, [sheet, view, acting]);
@@ -223,6 +226,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
   const sideOff = n.state === "split_off";              // split, this side off: only "Turn this side on" works
   const others = target.id !== me.id;
   // the hero: one line for what the side is doing now, one quieter line for what happens next and when
+  const coming = phoneOnly && phoneOnly.s.plan.now_c === null ? phoneOnly.s.plan.tonight.find(x => x.temp_c !== null)?.at : undefined;   // no server: when the side turns on next
   const verb = n.target_c == null || m == null ? "" : n.target_c < m - 0.4 ? " · cooling" : n.target_c > m + 0.4 ? " · warming" : "";
   const ph = target.phases.find(p => p.id === n.phase_id);
   const nextText = target.next?.when_settled && n.state === "rhythm"
@@ -230,12 +234,16 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
     : target.next && target.next.at > snap.now
     ? target.next.temp_c != null ? `Next: ${target.next.name} at ${clock(target.next.at, snap.tz)} · ${tempNum(target.next.temp_c, u)}°` : `Turns off at ${clock(target.next.at, snap.tz)}`
     : "";
+  // "Off tonight" was for the night that is over now: the next one runs as usual
+  const skipOver = n.skip && (n.state === "done" || (!!phoneOnly && !!target.schedule && snap.now >= target.schedule.end));
   const heroMain = flashOn ? `${n.flash!.kind === "hot" ? "Hot" : "Cold"} flash`
     : manualOn ? `On by hand${verb}`
     : n.phase_name && n.state === "rhythm" ? `${n.phase_name}${verb}`
     : n.state === "waiting" && target.presence.starts_in_s != null ? "Settling in"
     : n.state === "paused" && n.pause_until ? `Paused until ${clock(n.pause_until, snap.tz)}`
     : n.state === "away" && n.away ? (others ? `${target.name} is away` : "You're away")
+    : phoneOnly && n.state === "waiting" ? "Getting your side ready"
+    : phoneOnly && (n.state === "day" || (n.state === "done" && !n.started) || (n.state === "skipped" && skipOver)) ? "Off until tonight"          // set up this morning: no night has run yet
     : STATE_TEXT[n.state] ?? n.state;
   const heroNext = flashOn ? (n.state === "rhythm" && n.phase_name ? `Then back to ${n.phase_name}` : (n.base_c ?? n.override?.temp_c) != null ? `Then back to ${tempNum((n.base_c ?? n.override?.temp_c)!, u)}°` : "Then off")
     : n.flash ? "Easing back after the flash"
@@ -244,7 +252,8 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
     : ph && n.target_c != null && Math.abs(ph.temp_c - n.target_c) > 0.25 ? `Easing to ${tempNum(ph.temp_c, u)}°`
     : n.state === "paused" ? "Then back to your rhythm"
     : n.state === "not_set_up" ? "It stays as it is until someone sets it up or uses it"
-    : n.skip || n.away ? (others ? "Their side stays off" : "Your side stays off")
+    : (n.skip && !skipOver) || n.away ? (others ? "Their side stays off" : "Your side stays off")
+    : coming && target.schedule && (n.state === "day" || n.state === "done" || skipOver) ? `Gets ready at ${clock(coming, snap.tz)}${n.state === "day" ? ` · bedtime ${clock(target.schedule.bedtime, snap.tz)}` : ""}`
     : n.state === "day" && target.schedule && snap.now < target.schedule.precool ? `Starts pre-conditioning at ${clock(target.schedule.precool, snap.tz)} · bedtime ${clock(target.schedule.bedtime, snap.tz)}`
     : nextText;
   // in bed, but the bed's radar hasn't yet backed it up (core: night.settle.gate === false): the start is held

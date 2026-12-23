@@ -132,6 +132,17 @@ class SoloPhone:
             self.keeper = beds.keeper_for(choice, self.controller, self.driver, self)
         self.controller.refresh_bed_range()
 
+    def forget_choice(self) -> None:
+        self.store.put(beds.CHOICE, None)
+        self.store.put(SETUP, {k: v for k, v in self.setup.items() if k not in ("bed", "start_by", "feels_you")} or None)
+
+    async def drop_bed(self) -> None:
+        """This phone no longer looks after its bed (another kind than Orion's). Forgotten first: letting go of one that
+        doesn't answer takes a while, and until then the setup would think it is still being connected."""
+        self.forget_choice()
+        await self.use(None)
+        await self.ha.sign_out()
+
     async def turn_off(self) -> None:
         """The sides this phone looked after, before it lets go of a bed it moved itself."""
         f = self.driver.latest()

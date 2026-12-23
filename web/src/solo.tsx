@@ -3,6 +3,8 @@ import { api, SLOW_MS } from "./api";
 import { Shell, useAuth } from "./auth";
 import Sheet from "./components/Sheet";
 import { NEEDS_FEELING, NOT_SOLO } from "./settings/registry";
+import { BED_NAMES, type Kind } from "./soloBeds";
+import { WorksSheet } from "./soloWorks";
 import "./solo.css";
 
 const Setup = lazy(() => import("./soloSetup"));
@@ -15,8 +17,6 @@ const Moved = lazy(() => import("./soloMove").then(m => ({ default: m.SoloMoved 
  * unset in /api/auth/state and shows nothing from here.
  */
 
-export type Kind = "orion" | "sleepme" | "free-sleep" | "ha-climate" | "bedjet" | "ooler";
-export const BED_NAMES: Record<Kind, string> = { orion: "Orion", sleepme: "Dock Pro", "free-sleep": "Pod", "ha-climate": "bed", bedjet: "BedJet", ooler: "OOLER" };
 
 export interface SoloStep { at: number; temp_c: number | null; sent: boolean }
 export interface SoloState {
@@ -177,22 +177,24 @@ export function SoloSettings() {
   const { s, set, move } = useSolo()!;
   const [sure, setSure] = useState(false);
   const [again, setAgain] = useState(false);
+  const [works, setWorks] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const b = s.bed, orion = b.kind === "orion";
   const give = async (anyway: boolean) => {
     setBusy(true); setErr(null);
-    try { await api.post("/api/solo/give-back", { anyway }, SLOW_MS); set(await api.post<SoloState>("/api/solo/sign-out")); } catch (e) { setErr((e as Error).message); }
+    try { const v = await api.post<SoloState>("/api/solo/give-back", { anyway }, SLOW_MS); set(orion || s.practice ? await api.post<SoloState>("/api/solo/sign-out") : v); } catch (e) { setErr((e as Error).message); }
     setBusy(false);
   };
   const startBy = async (v: string) => { setErr(null); try { set(await api.post<SoloState>("/api/solo/start-by", { start_by: v })); } catch (e) { setErr((e as Error).message); } };
-  const sent = s.plan.tonight.filter(x => x.sent).length;
+  const sent = s.plan.tonight.filter(x => x.sent).length, away = !b.online && !s.practice;
   return <>
-    <div className="row"><span>{s.practice ? "Practice bed" : b.name}<small className="mute">{s.practice ? "A pretend bed inside this phone" : orion && s.how === "key" ? "Connected with your Orion key" : `Connected with ${HOW[b.kind].replace("Your", "your")}`}</small></span>
+    <div className="row"><span>{s.practice ? "Practice bed" : b.name}<small className="mute">{s.practice ? "A pretend bed inside this phone" : `${b.online ? "Connected with" : "Uses"} ${orion && s.how === "key" ? "your Orion key" : HOW[b.kind].replace("Your", "your")}`}</small></span>
       <span className="mute">{b.online ? "Working" : "Not reachable"}</span></div>
     {b.keeps_plan ? <div className="row"><span>Tonight's plan<small className="mute">{orion ? "Orion moves the bed even when this phone is off." : `Your ${b.name} follows it even when this phone is off.`}</small></span>
       <span className="mute">{!s.plan.missing ? "Up to date" : orion ? `${sent} of ${s.plan.tonight.length} sent` : "Not saved yet"}</span></div>
-      : <div className="row"><span>At night<small className="mute">This phone moves your bed. Keep it on its charger{b.kind === "bedjet" ? " near your bed" : b.kind === "ha-climate" ? " on your home Wi-Fi" : ""}.</small></span></div>}
+      : <div className="row"><span>At night<small className="mute">This phone moves your bed in the background, also with its screen off. Keep it on its charger{b.kind === "bedjet" ? " near your bed" : b.kind === "ha-climate" ? " on your home Wi-Fi" : ""}.</small></span></div>}
+    <button type="button" className="row rowbtn" onClick={() => setWorks(true)}><span>What works with your bed<small className="mute">And what doesn't, without a server</small></span><span className="mute" aria-hidden>›</span></button>
     {!orion && <div className="solo-by"><span id="solo-by">Your night starts</span>
       <div className="solo-picks" role="group" aria-labelledby="solo-by">
         {b.feels_you && <Pick on={b.start_by === "in_bed"} onClick={() => void startBy("in_bed")} title="When I get into bed" note="" />}
@@ -207,17 +209,18 @@ export function SoloSettings() {
     <div className="row"><span>This app<small className="mute">Version {s.app.version} · experimental</small></span>
       {s.app.newer ? <button type="button" className="link" onClick={() => openPage(s.app.newer!.url)}>Get {s.app.newer.version}</button> : <button type="button" className="link" onClick={() => openPage(PROBLEMS)}>Report a problem</button>}</div>
     {again && <ReconnectSheet onClose={() => setAgain(false)} />}
+    {works && <WorksSheet kind={b.kind} feels={b.feels_you} onClose={() => setWorks(false)} />}
     {sure && <Sheet onClose={() => setSure(false)} role="alertdialog" aria-labelledby="give-title" aria-describedby="give-desc">
       <h2 id="give-title" style={{ fontSize: 20 }}>{s.practice ? "Stop practicing?" : orion ? "Give the bed back to Orion?" : `Stop using your ${b.name}?`}</h2>
       <p id="give-desc" className="mute" style={{ fontSize: 15 }}>{s.practice ? "This clears the practice nights and starts setup again."
         : orion ? "Your own Orion schedule comes back exactly as it was, and this phone signs out."
         : b.keeps_plan ? `Your side turns off, the ${b.name} gets its own schedule back as it was, and setup starts again.` : "Your side turns off and setup starts again. Your bed works as before with its own app or remote."}</p>
-      {err && <p className="err" role="alert">{err}</p>}
+      {err ? <p className="err" role="alert">{err}</p> : away && <p className="mute" style={{ fontSize: 15 }}>{orion ? "Orion" : `Your ${b.name}`} doesn't answer right now, so this can take a minute.</p>}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 6 }}>
         <button type="button" className="btn big" disabled={busy} onClick={() => setSure(false)}>Keep it</button>
         <button type="button" className="btn pri big" disabled={busy} onClick={() => void give(false)}>{busy ? "One moment…" : s.practice || !orion ? "Stop" : "Give it back"}</button>
       </div>
-      {err && <button type="button" className="link solo-alt" disabled={busy} onClick={() => void give(true)}>I don't have this bed any more: stop anyway</button>}
+      {(err || away) && <button type="button" className="link solo-alt" disabled={busy} onClick={() => void give(true)}>I don't have this bed any more: stop anyway</button>}
     </Sheet>}
   </>;
 }

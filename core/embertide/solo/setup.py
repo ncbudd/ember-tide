@@ -162,7 +162,8 @@ async def start(state_controller, keeper, bed: SoloBed, *, feel: str = "keep", s
     return {**seen, "sides": sides, "tz": tz}
 
 
-def move_in(c, week: list[dict], feel: str, sides: list[str], *, units: str | None, name: str, start_on_presence: bool, tz: str | None, air: bool = False) -> str:
+def move_in(c, week: list[dict], feel: str, sides: list[str], *, units: str | None, name: str, start_on_presence: bool, tz: str | None, air: bool = False,
+            feels: bool = True) -> str:
     """The household of this phone: one person with their side, or the whole bed. Returns the time zone it follows."""
     rh = rhythms_from(week, feel, air)
     for r in rh:
@@ -170,6 +171,7 @@ def move_in(c, week: list[dict], feel: str, sides: list[str], *, units: str | No
     me = Person(id="p1", name=name.strip()[:40] or "Me", persona=FEEL.get(feel, "neutral"), zone=sides[0], rhythms=rh)
     me.settings.units = units or me.settings.units
     me.settings.welcomed = True
+    me.settings.autopilot.learn_skip = not feels       # nothing to learn from a bed that can't tell who is in it: it goes by what they press
     if air:
         me.settings.cold_flash.target_c = 40.0
     people, layout = [me], BedLayout()
@@ -225,7 +227,8 @@ async def start_live(phone, *, units: dict[str, str], sides: list[str], feel: st
     feels = "occupancy" in {c.value for c in driver.capabilities}
     air = choice["bed"] == "bedjet" or choice["bed"] == "ha-climate" and driver._kind_for(sides[0]) == "bedjet"
     phone.store.put(beds.CHOICE, choice)
-    tz = move_in(phone.controller, week, feel, sides, units=degrees, name=name, start_on_presence=feels and start_by == "in_bed", tz=None, air=air)
+    tz = move_in(phone.controller, week, feel, sides, units=degrees, name=name, start_on_presence=feels and start_by == "in_bed", tz=None, air=air,
+                 feels=feels)
     phone.store.put(SETUP, {"on": True, "bed": choice["bed"], "person": "p1", "sides": sides, "tz": tz, "feel": feel, "feels_you": feels,
                             "start_by": start_by if feels or start_by != "in_bed" else "bedtime"})
     await phone.use(choice, driver)

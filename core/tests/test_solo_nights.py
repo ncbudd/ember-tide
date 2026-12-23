@@ -457,6 +457,15 @@ async def test_off_tonight_and_back_tomorrow(tmp_path):
     assert left(w)[0] is True
 
 
+async def test_set_up_in_the_morning(tmp_path):
+    """The coming night is shown, and is at Orion already."""
+    w = await world(tmp_path, start=f"{D}T09:10")
+    await w.run("09:40")
+    v = w.phone.k.view(w.now())
+    assert v["now_c"] is None and v["tonight"][0]["at"] > ts(f"{D}T20:00") and v["tonight"][-1]["temp_c"] is None
+    assert v["tonight"][-1]["at"] < ts(f"{D}T20:00") + 14 * 3600 and all(s["sent"] for s in v["tonight"])
+
+
 async def test_off_in_the_night_then_on_again(tmp_path):
     w = await world(tmp_path)
     p = w.phone

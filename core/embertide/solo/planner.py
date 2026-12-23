@@ -148,6 +148,12 @@ class Planner:
         self.later = out
         return changed
 
+    def coming(self, now: float) -> list[Step]:
+        """What is still to come of tonight, or all of the next night when nothing is (set up in the morning, or the night is over)."""
+        ahead = [s for s in self.steps if s.at > now + 45]
+        nights = [[Step(int(a), t) for a, t in self.later[d]["steps"]] for d in sorted(self.later)]
+        return ahead or next((x for x in nights if x and x[0].at > now), [])
+
     # ---------- for the phone itself ----------
     def _hm(self, t: float) -> str:
         d = datetime.fromtimestamp(t, self.clock.tz)

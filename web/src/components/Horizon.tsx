@@ -144,7 +144,7 @@ export default function Horizon({ people, now, tz, units, height = 150, gradient
               {p.night.in_bed && p.night.in_bed >= x0 && (
                 <g>
                   <line x1={X(p.night.in_bed)} x2={X(p.night.in_bed)} y1={T} y2={H - B} stroke={color(p)} strokeOpacity=".45" />
-                  {single && !compact && <text x={X(p.night.in_bed) + 3} y={T + fs} fontSize={fs} fill={color(p)}>{feels ? "in bed" : "start"}</text>}
+                  {single && !compact && H >= 80 && <text x={X(p.night.in_bed) + 3} y={T + fs} fontSize={fs} fill={color(p)}>{feels ? "in bed" : "start"}</text>}
                 </g>
               )}
               {p.night.flash && (

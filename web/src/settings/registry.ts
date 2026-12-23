@@ -37,7 +37,7 @@ export interface Section {
 export const NOT_SOLO = new Set(["notify", "devices", "people", "side", "notify-device", "notify-where", "phone", "watch", "sensors", "sharing", "layout",
   "guest", "connections", "account", "updates", "setup", "phone-owner", "language", "trust", "alarm", "calendar-wake", "open-on"]);
 /** What is about noticing someone in bed: left out in that app when the bed can't. */
-export const NEEDS_FEELING = new Set(["sleepdata", "pets", "pet-questions", "in-bed-after", "up-after", "weight-units", "night-screen-auto"]);
+export const NEEDS_FEELING = new Set(["sleepdata", "pets", "pet-questions", "in-bed-after", "up-after", "weight-units"]);
 
 export interface Setting {
   id: string;
