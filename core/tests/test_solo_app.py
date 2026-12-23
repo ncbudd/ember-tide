@@ -365,6 +365,8 @@ def test_a_bed_that_never_comes_back_can_be_let_go(app, monkeypatch, kind):
     async def gone(request):
         raise httpx.ConnectError("gone")
     app.open()
+    clock = app.phone.clock                                         # in the night: by day the side is off, and nothing is left to give back
+    clock.jump_to(clock.now().replace(hour=23, minute=0).timestamp())
     if kind == "orion":
         m = app.orion
         app.post("/api/solo/key", {"key": "os_good_key_123"})
