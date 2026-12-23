@@ -53,7 +53,7 @@ class PhoneBed:
             return
         old, self.inner, self.keeper = self.inner, inner, None
         if self.running:
-            await old.stop()
+            await (old.pause() if hasattr(old, "pause") else old.stop())
             await inner.start()
 
     def latest(self) -> BedFrame | None:

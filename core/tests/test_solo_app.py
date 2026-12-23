@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -273,3 +274,129 @@ def test_a_phone_that_only_watches_changes_nothing(app):
     assert len([x for x in app.orion.log if x[1] != "GET"]) == n
     assert app.post("/api/solo/take-over")["plan"]["other_phone"] is False
     app.post("/api/people/p1/flash", {"kind": "cold"})
+
+
+# ---------- the other beds ----------
+def _bed(app, kind):
+    """A pretend bed of this kind on the phone's network or near its Bluetooth, and what the person gives to connect."""
+    from otherbeds import PretendHome, PretendPod, PretendRadio, PretendSleepme
+    c = app.phone.clock
+    sim = SimBed(c)
+    sim.presence = {}
+    if kind in ("bedjet", "ooler"):
+        app.phone.ble = m = PretendRadio(c, sim, kind)
+        return m, {"bed": kind}
+    m = {"sleepme": PretendSleepme, "free-sleep": PretendPod, "ha-climate": PretendHome}[kind](c, sim)
+    app.phone.net = m
+    return m, {"bed": kind, "key": f" {PretendSleepme.TOKEN}\n" if kind == "sleepme" else "", "url": {"free-sleep": "192.168.1.60", "ha-climate": "homeassistant.local"}.get(kind, "")}
+
+
+@pytest.mark.parametrize("kind", ["sleepme", "free-sleep", "ha-climate", "bedjet", "ooler"])
+def test_every_other_bed_from_first_contact_to_giving_it_back(app, kind):
+    app.open()
+    m, give = _bed(app, kind)
+    v = app.post("/api/solo/connect", give)
+    assert not v["set_up"] and v["connecting"]["bed"] == kind
+    if kind == "ha-climate":
+        assert not v["connecting"]["ready"] and v["url"].startswith("http://homeassistant.local:8123/auth/authorize?")
+        back = m.allow(v["url"])
+        assert back.startswith("http://localhost:8790/ha/callback")
+        assert app.http.get(back.replace("http://localhost:8790", "") + "x").status_code == 400          # not our sign-in
+        v = app.post("/api/solo/connect", give)
+        r = app.http.get(m.allow(v["url"]).replace("http://localhost:8790", ""))
+        assert r.status_code == 200 and app.get()["connecting"]["ready"]
+    seen = app.get("/api/solo/look")
+    assert seen["beds"] and all(b["id"] and b["name"] for b in seen["beds"])
+    unit = {} if kind == "free-sleep" else {"unit": seen["beds"][0]["id"]}
+    v = app.post("/api/solo/start", {"feel": "hot", "sides": ["left"], "bed": "22:30", "wake": "06:45", "degrees": "F", **unit})
+    assert v["set_up"] and v["bed"]["kind"] == kind and v["bed"]["online"] and v["sides"] == ["left"]
+    assert v["bed"]["keeps_plan"] is (kind in ("free-sleep", "ooler")) and not v["bed"]["feels_you"]
+    p = app.get("/api/household")["people"][0]
+    assert p["rhythms"][0]["schedule"]["bedtime"] == "22:30" and p["settings"]["units"] == "F"
+    assert app.phone.kind == kind and app.phone.controller.driver.inner.id in (kind, "ha-climate")
+    # nothing else can be set up over it
+    assert "Give that one back" in app.post("/api/solo/connect", give, want=409)["detail"]
+    app.post("/api/solo/key", {"key": "os_good_key_123"}, want=409)
+    app.post("/api/people/p1/flash", {"kind": "hot"})
+    app.wait(lambda _: m.sim.z["left"].on)
+    v = app.post("/api/solo/give-back")
+    assert not v["set_up"] and v["bed"]["kind"] == "orion" and not m.sim.z["left"].on
+    app.post("/api/solo/sign-out")
+    assert not app.get()["connecting"] and not app.phone.ha.saved
+    # and Orion after that
+    app.post("/api/solo/key", {"key": "os_good_key_123"})
+    assert app.post("/api/solo/start", {"feel": "keep"})["bed"]["kind"] == "orion"
+
+
+@pytest.mark.parametrize(("give", "says"), [
+    ({"bed": "sleepme", "key": "wrong-token-1234"}, "didn't accept that token"), ({"bed": "sleepme", "key": " "}, "Paste the token"),
+    ({"bed": "free-sleep", "url": ""}, "for example 192.168.1.60"), ({"bed": "free-sleep", "url": "192.168.1.99"}, "Can't find the Pod"),
+    ({"bed": "ha-climate", "url": "192.168.1.99"}, "Can't find Home Assistant"), ({"bed": "bedjet"}, "No BedJet found"),
+    ({"bed": "ooler"}, "Hold its power button")])
+def test_what_goes_wrong_while_connecting_is_said_plainly(app, give, says):
+    app.open()
+    m, _ = _bed(app, "sleepme")
+    m.online = give["bed"] == "sleepme"
+    if give["bed"] in ("bedjet", "ooler"):
+        _bed(app, give["bed"])[0].online = False
+    r = app.http.post("/api/solo/connect", json=give)
+    assert r.status_code in (409, 422) and says in r.json()["detail"], r.text
+    v = app.get()
+    assert not v["set_up"] and v["connecting"] is None
+
+
+def test_a_bed_that_is_gone_can_not_be_given_back_unseen(app):
+    app.open()
+    m, give = _bed(app, "free-sleep")
+    app.post("/api/solo/connect", give)
+    app.post("/api/solo/start", {"feel": "hot", "sides": ["right"]})
+    m.online = False
+    assert "Can't reach your Eight Sleep Pod" in app.post("/api/solo/give-back", want=503)["detail"]
+    assert app.get()["set_up"]
+    m.online = True
+    v = app.post("/api/solo/give-back")
+    assert not v["set_up"] and app.phone.driver.inner is app.phone.bed
+
+
+@pytest.mark.parametrize("kind", ["ooler", "sleepme", "orion"])
+def test_a_bed_that_never_comes_back_can_be_let_go(app, monkeypatch, kind):
+    async def gone(request):
+        raise httpx.ConnectError("gone")
+    app.open()
+    if kind == "orion":
+        m = app.orion
+        app.post("/api/solo/key", {"key": "os_good_key_123"})
+        app.post("/api/solo/start", {"feel": "keep"})
+        monkeypatch.setattr(app.orion, "handle_async_request", gone)
+    else:
+        m, give = _bed(app, kind)
+        app.post("/api/solo/connect", give)
+        app.post("/api/solo/start", {"feel": "hot", "sides": ["left"], "unit": app.get("/api/solo/look")["beds"][0]["id"]})
+        m.online = False
+    app.post("/api/solo/give-back", want=503)
+    v = app.post("/api/solo/give-back", {"anyway": True})
+    assert not v["set_up"] and v["bed"]["kind"] == "orion" and app.phone.driver.inner is app.phone.bed
+
+
+def test_sleepme_setup_stays_under_its_limit(app):
+    """Two docks and a tracker, set up as fast as a person can tap: ten requests a minute is all Sleepme allows."""
+    from otherbeds import PretendSleepme
+    app.open()
+    sim = SimBed(app.phone.clock)
+    sim.presence = {}
+    app.phone.net = m = PretendSleepme(app.phone.clock, sim, docks=("left", "right"), tracker="left")
+    app.post("/api/solo/connect", {"bed": "sleepme", "key": m.TOKEN})
+    v = app.post("/api/solo/start", {"feel": "hot", "unit": "dock-left", "unit2": "dock-right", "tracker": "tracker", "start_by": "in_bed"})
+    assert v["bed"]["feels_you"] and v["bed"]["start_by"] == "in_bed" and v["sides"] == ["left", "right"]
+    time.sleep(1.5)
+    assert len(m.log) <= 6 and not [x for x in m.log if x[4] >= 400]
+
+
+def test_secrets_of_the_other_beds_are_sealed(app):
+    from otherbeds import PretendSleepme
+    app.open()
+    _, give = _bed(app, "sleepme")
+    app.post("/api/solo/connect", give)
+    app.phone.store._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    raw = b"".join(p.read_bytes() for p in Path(app.phone.cfg.data_dir).glob("*.db*"))
+    assert PretendSleepme.TOKEN.encode() not in raw and PretendSleepme.TOKEN not in app.http.get("/api/solo").text

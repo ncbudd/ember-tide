@@ -35,6 +35,12 @@ class SoloBed(OrionCloud):
     def device_id(self) -> str | None:
         return self._device_id
 
+    async def pause(self) -> None:
+        """Another bed is looked after for now. The way to Orion stays open for coming back."""
+        task, self._task, self._frame = self._task, None, None
+        if task:
+            task.cancel()
+
     async def poll_once(self) -> float:
         try:
             if self._token.how() is None:

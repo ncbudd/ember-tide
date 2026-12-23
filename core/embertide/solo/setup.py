@@ -208,19 +208,18 @@ async def start_live(phone, *, units: dict[str, str], sides: list[str], feel: st
     choice = {**phone.choice, "units": units, "trackers": {sides[0]: tracker} if tracker else {}}
     week = week_from(bed, wake, late_bed, late_wake)
     rhythms_from(week, feel)                                          # (daytime hours are refused before anything changes)
-    trial = beds.make(choice, phone)
-    try:
-        if not await _answers(trial, sides):
-            raise SetupError(beds.say(choice["bed"], trial.status().get("detail") or ""))
-        feels = "occupancy" in {c.value for c in trial.capabilities}
-        air = choice["bed"] == "bedjet" or choice["bed"] == "ha-climate" and trial._kind_for(sides[0]) == "bedjet"
-    finally:
-        await trial.stop()
+    driver = beds.make(choice, phone)
+    if not await _answers(driver, sides):
+        said = driver.status().get("detail") or ""
+        await driver.stop()
+        raise SetupError(beds.say(choice["bed"], said))
+    feels = "occupancy" in {c.value for c in driver.capabilities}
+    air = choice["bed"] == "bedjet" or choice["bed"] == "ha-climate" and driver._kind_for(sides[0]) == "bedjet"
     phone.store.put(beds.CHOICE, choice)
     tz = move_in(phone.controller, week, feel, sides, units=degrees, name=name, start_on_presence=feels and start_by == "in_bed", tz=None, air=air)
     phone.store.put(SETUP, {"on": True, "bed": choice["bed"], "person": "p1", "sides": sides, "tz": tz, "feel": feel, "feels_you": feels,
                             "start_by": start_by if feels or start_by != "in_bed" else "bedtime"})
-    await phone.use(choice)
+    await phone.use(choice, driver)
 
 
 async def _answers(driver, sides: list[str], tries: int = 3) -> bool:

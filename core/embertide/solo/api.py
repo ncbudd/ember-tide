@@ -26,6 +26,10 @@ class ConnectBody(BaseModel):
     url: str = Field("", max_length=300)
 
 
+class GiveBackBody(BaseModel):
+    anyway: bool = False               # the bed can't be reached any more: only stop looking after it here
+
+
 class StartBody(BaseModel):
     feel: str = Field("keep", pattern="^(keep|hot|cold|between)$")
     serial: str | None = Field(None, max_length=80)
@@ -209,8 +213,14 @@ def build_solo_router(state) -> APIRouter:
 
     # ---------- letting go ----------
     @r.post("/give-back")
-    async def give_back():
+    async def give_back(b: GiveBackBody | None = None):
         p = solo()
+        if b is not None and b.anyway:
+            async with p.keeper.turn:
+                p.keeper.forget()
+            if p.kind != "orion" or p.driver.inner is not p.bed:
+                await p.use(None)
+            return view(p)
         if p.kind == "orion":
             await ask(S.give_back(p.keeper, p.bed))
             return view(p)

@@ -104,15 +104,15 @@ class SoloPhone:
     def radio(self):
         return _Radio(self)
 
-    async def use(self, choice: dict | None) -> None:
-        """Look after this bed from now on (None = Orion)."""
+    async def use(self, choice: dict | None, driver=None) -> None:
+        """Look after this bed from now on (None = Orion). `driver`: the one it was tried with, which already knows the bed."""
         p = self.controller.presence
         p.stale_s, p.bin_min, p.own = self._presence
         if choice is None:
             await self.driver.use(self.bed)
             self.keeper = Keeper(self.controller, self.bed)
         else:
-            await self.driver.use(beds.make(choice, self))
+            await self.driver.use(driver or beds.make(choice, self))
             self.keeper = beds.keeper_for(choice, self.controller, self.driver, self)
         self.controller.refresh_bed_range()
 
@@ -139,6 +139,8 @@ class SoloPhone:
     async def stop(self) -> None:
         if self._task:
             self._task.cancel()
+        if self.driver.inner is not self.bed:
+            await self.bed.stop()
         await self.auth.close()
         await self.ha.close()
 
