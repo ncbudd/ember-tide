@@ -417,6 +417,8 @@ def test_a_night_that_is_running_waits_for_the_morning(phone, home, monkeypatch)
     e = phone.phone.controller.engines["p1"].s
     assert not phone.get("/api/solo")["asleep"] and not phone.post("/api/solo/move/check", give(phone, s))["asleep"]
     e.started, e.state = True, "running"
+    assert SLEEPING(phone.phone)
+    monkeypatch.setattr(leave, "sleeping", lambda p: True)                  # (by day the next look ends that night again)
     assert phone.get("/api/solo")["asleep"]
     v = phone.post("/api/solo/move/check", give(phone, s))                  # everything can be got ready in the evening
     assert v["asleep"] and v["bed"]["state"] == "ready"
