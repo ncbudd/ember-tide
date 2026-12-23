@@ -3,7 +3,8 @@ import { api, SLOW_MS } from "./api";
 import { AuthSteps, Shell } from "./auth";
 import { pushBack } from "./components/back";
 import { hm12, temp } from "./format";
-import { BED_NAMES, openPage, phone, Foot, Pick, useSolo, type Kind, type SoloState } from "./solo";
+import { openPage, phone, Foot, Pick, useSolo, type SoloState } from "./solo";
+import { BED_NAMES, type Kind } from "./soloBeds";
 import { WorksSheet } from "./soloWorks";
 
 /**

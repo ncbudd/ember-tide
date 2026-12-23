@@ -3,6 +3,7 @@ import { api, SLOW_MS } from "./api";
 import { Shell, useAuth } from "./auth";
 import Sheet from "./components/Sheet";
 import { NEEDS_FEELING, NOT_SOLO } from "./settings/registry";
+import { BED_NAMES, type Kind } from "./soloBeds";
 import { WorksSheet } from "./soloWorks";
 import "./solo.css";
 
@@ -16,8 +17,6 @@ const Moved = lazy(() => import("./soloMove").then(m => ({ default: m.SoloMoved 
  * unset in /api/auth/state and shows nothing from here.
  */
 
-export type Kind = "orion" | "sleepme" | "free-sleep" | "ha-climate" | "bedjet" | "ooler";
-export const BED_NAMES: Record<Kind, string> = { orion: "Orion", sleepme: "Dock Pro", "free-sleep": "Pod", "ha-climate": "bed", bedjet: "BedJet", ooler: "OOLER" };
 
 export interface SoloStep { at: number; temp_c: number | null; sent: boolean }
 export interface SoloState {

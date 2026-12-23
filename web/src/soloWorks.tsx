@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Sheet from "./components/Sheet";
-import { BED_NAMES, type Kind } from "./solo";
+import { BED_NAMES, type Kind } from "./soloBeds";
 
 /**
  * What this app can and can't do with each bed, in one list: before connecting it, and later in Settings → Your bed.

@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "starts": "node scripts/starts.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
