@@ -744,6 +744,8 @@ class Controller:
                 rl[z] = (now, any(v >= 0.5 for v in vs))
         self.presence.radar = {z: v for z, (t, v) in rl.items() if now - t <= 600}
         self.presence.away_sides = self._away_zones(now)
+        if (slow := getattr(self.driver, "sensor_stale_s", None)):     # a bed whose sensor is only read now and then
+            self.presence.stale_s = slow
         if frame:
             self.presence.update(now, {z: f.sensor for z, f in frame.zones.items()})
         guest_zones = set(self.household.guest)

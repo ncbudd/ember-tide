@@ -6,7 +6,7 @@ import json
 import httpx
 import pytest
 
-from embertide.drivers.base import CommandError
+from embertide.drivers.base import Cap, CommandError
 from embertide.drivers.sleepme import SleepmeBed, parse_devices
 
 TOKEN = "synthetic-sleepme-token"
@@ -30,7 +30,7 @@ class FakeSleepme:
         path = req.url.path.removeprefix("/v1")
         self.calls.append((req.method, path, body))
         if req.method == "GET" and path == "/devices":
-            return httpx.Response(200, json=[{"id": d, "name": d, "attachments": ["CHILIPAD_PRO"]} for d in self.dev]
+            return httpx.Response(200, json=[{"id": d, "name": d, "attachments": ["CHILIPAD_PRO"]} for d in self.dev if d != "tracker"]
                                   + [{"id": "tracker", "name": "Tracker", "attachments": []}])
         dev = path.removeprefix("/devices/")
         if dev not in self.dev:
@@ -64,6 +64,48 @@ def test_finds_docks_and_reads_them():
     assert bed.zones == ["left", "right"] and bed.status()["devices"] == {"left": "dev-a", "right": "dev-b"}
     assert f.zones["left"].on is False and f.zones["left"].measured_c == 24.5 and f.zones["left"].setpoint_c == 21.0
     assert f.hub.water_ok is True and f.online
+
+
+def test_a_sleep_tracker_says_who_is_in_bed():
+    fake = FakeSleepme(["dev-a"])
+    fake.dev["tracker"] = {"about": {"model": "ST501NA"}, "status": {"is_connected": True, "user_detected": False}}
+    bed = SleepmeBed(TOKEN, transport=fake.transport)
+    assert Cap.OCCUPANCY not in bed.capabilities
+    run(bed._poll_once())
+    assert Cap.OCCUPANCY in bed.capabilities and Cap.OCCUPANCY not in SleepmeBed.capabilities
+    assert bed.latest().zones["left"].sensor.status == 5
+    fake.dev["tracker"]["status"]["user_detected"] = True
+    run(bed._poll_once())
+    assert bed.latest().zones["left"].sensor.status == 0
+    fake.dev["tracker"]["status"]["is_connected"] = False           # unplugged: unknown, never "nobody there"
+    run(bed._poll_once())
+    assert bed.latest().zones["left"].sensor.status is None and bed.latest().online
+    assert len(fake.calls) == 7                                     # one list, then two readings a minute
+
+
+def test_the_dock_goes_on_when_its_tracker_cannot_be_read():
+    fake = FakeSleepme(["dev-a"])
+    fake.dev["tracker"] = {"status": {"is_connected": True, "user_detected": True}}
+    bed = SleepmeBed(TOKEN, transport=fake.transport)
+    run(bed._poll_once())
+    assert bed.latest().zones["left"].sensor.status == 0
+    del fake.dev["tracker"]                                         # Sleepme answers 404 for it now
+    fake.dev["dev-a"]["control"]["thermal_control_status"] = "active"
+    run(bed._poll_once())
+    z = bed.latest().zones["left"]
+    assert (z.sensor.status, z.on, bed.latest().online, bed.status()["detail"]) == (None, True, True, "connected")
+
+
+def test_two_docks_and_a_tracker_are_not_guessed():
+    fake = FakeSleepme()
+    bed = SleepmeBed(TOKEN, transport=fake.transport)
+    run(bed._poll_once())
+    assert bed._trackers == {} and Cap.OCCUPANCY not in bed.capabilities
+    assert [d["tracker"] for d in bed.account] == [False, False, True]
+    bed = SleepmeBed(TOKEN, {"left": "dev-b"}, trackers={"left": "tracker"}, transport=fake.transport)
+    fake.dev["tracker"] = {"status": {"is_connected": True, "user_detected": True}}
+    run(bed._poll_once())
+    assert bed.zones == ["left"] and bed.latest().zones["left"].sensor.status == 0
 
 
 def test_one_patch_per_change_and_confirmed_from_the_answer():
