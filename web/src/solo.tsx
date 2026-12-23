@@ -183,13 +183,13 @@ export function SoloSettings() {
   const b = s.bed, orion = b.kind === "orion";
   const give = async (anyway: boolean) => {
     setBusy(true); setErr(null);
-    try { await api.post("/api/solo/give-back", { anyway }, SLOW_MS); set(await api.post<SoloState>("/api/solo/sign-out")); } catch (e) { setErr((e as Error).message); }
+    try { const v = await api.post<SoloState>("/api/solo/give-back", { anyway }, SLOW_MS); set(orion || s.practice ? await api.post<SoloState>("/api/solo/sign-out") : v); } catch (e) { setErr((e as Error).message); }
     setBusy(false);
   };
   const startBy = async (v: string) => { setErr(null); try { set(await api.post<SoloState>("/api/solo/start-by", { start_by: v })); } catch (e) { setErr((e as Error).message); } };
-  const sent = s.plan.tonight.filter(x => x.sent).length;
+  const sent = s.plan.tonight.filter(x => x.sent).length, away = !b.online && !s.practice;
   return <>
-    <div className="row"><span>{s.practice ? "Practice bed" : b.name}<small className="mute">{s.practice ? "A pretend bed inside this phone" : orion && s.how === "key" ? "Connected with your Orion key" : `Connected with ${HOW[b.kind].replace("Your", "your")}`}</small></span>
+    <div className="row"><span>{s.practice ? "Practice bed" : b.name}<small className="mute">{s.practice ? "A pretend bed inside this phone" : `${b.online ? "Connected with" : "Uses"} ${orion && s.how === "key" ? "your Orion key" : HOW[b.kind].replace("Your", "your")}`}</small></span>
       <span className="mute">{b.online ? "Working" : "Not reachable"}</span></div>
     {b.keeps_plan ? <div className="row"><span>Tonight's plan<small className="mute">{orion ? "Orion moves the bed even when this phone is off." : `Your ${b.name} follows it even when this phone is off.`}</small></span>
       <span className="mute">{!s.plan.missing ? "Up to date" : orion ? `${sent} of ${s.plan.tonight.length} sent` : "Not saved yet"}</span></div>
@@ -215,12 +215,12 @@ export function SoloSettings() {
       <p id="give-desc" className="mute" style={{ fontSize: 15 }}>{s.practice ? "This clears the practice nights and starts setup again."
         : orion ? "Your own Orion schedule comes back exactly as it was, and this phone signs out."
         : b.keeps_plan ? `Your side turns off, the ${b.name} gets its own schedule back as it was, and setup starts again.` : "Your side turns off and setup starts again. Your bed works as before with its own app or remote."}</p>
-      {err && <p className="err" role="alert">{err}</p>}
+      {err ? <p className="err" role="alert">{err}</p> : away && <p className="mute" style={{ fontSize: 15 }}>{orion ? "Orion" : `Your ${b.name}`} doesn't answer right now, so this can take a minute.</p>}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 6 }}>
         <button type="button" className="btn big" disabled={busy} onClick={() => setSure(false)}>Keep it</button>
         <button type="button" className="btn pri big" disabled={busy} onClick={() => void give(false)}>{busy ? "One moment…" : s.practice || !orion ? "Stop" : "Give it back"}</button>
       </div>
-      {err && <button type="button" className="link solo-alt" disabled={busy} onClick={() => void give(true)}>I don't have this bed any more: stop anyway</button>}
+      {(err || away) && <button type="button" className="link solo-alt" disabled={busy} onClick={() => void give(true)}>I don't have this bed any more: stop anyway</button>}
     </Sheet>}
   </>;
 }

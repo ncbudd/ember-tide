@@ -1,6 +1,7 @@
 """The phone app without a server, through its own HTTP API: who gets in, signing in or pasting a key, the practice bed,
 setting up and giving the bed back. The pretend Orion answers in place of the internet."""
 
+import asyncio
 import subprocess
 import sys
 import time
@@ -380,6 +381,29 @@ def test_a_bed_that_never_comes_back_can_be_let_go(app, monkeypatch, kind):
     app.post("/api/solo/give-back", want=503)
     v = app.post("/api/solo/give-back", {"anyway": True})
     assert not v["set_up"] and v["bed"]["kind"] == "orion" and app.phone.driver.inner is app.phone.bed
+
+
+@pytest.mark.parametrize("anyway", [True, False])
+def test_letting_go_of_a_bed_is_one_step(app, monkeypatch, anyway):
+    """Over Bluetooth the last question to a bed out of reach can take most of a minute. Nobody waits for that, and the app never
+    looks half connected meanwhile (the setup would skip the first questions)."""
+    from embertide.solo import live
+    monkeypatch.setattr(live, "LET_GO_S", .1)
+    app.open()
+    _, give = _bed(app, "bedjet")
+    app.post("/api/solo/connect", give)
+    app.post("/api/solo/start", {"feel": "hot", "sides": ["left"], "unit": app.get("/api/solo/look")["beds"][0]["id"]})
+    p, seen = app.phone, []
+
+    async def slow():
+        seen.append((p.choice, p.setup.get("bed"), p.keeper.on(), p.kind))
+        await asyncio.sleep(20)
+    monkeypatch.setattr(p.driver.inner, "stop", slow)
+    t = time.monotonic()
+    v = app.post("/api/solo/give-back", {"anyway": anyway})
+    assert time.monotonic() - t < 5
+    assert seen == [(None, None, False, "orion")]
+    assert not v["set_up"] and v["connecting"] is None and v["how"] is None
 
 
 def test_sleepme_setup_stays_under_its_limit(app):

@@ -20,6 +20,7 @@ from .planner import SETUP, Planner
 log = logging.getLogger("embertide.solo")
 KEY = "solo_live"
 CALM_S = 300.0
+LET_GO_S = 3.0                                           # how long someone waits for the old bed's connection to end
 CHARGER_EARLY_S, CHARGER_LATE_S = 5400, 3 * 3600      # the phone goes on the charger this near bedtime: getting into bed
 
 
@@ -108,7 +109,10 @@ class PhoneBed:
         self.calm = self.hurry = False
         if self.running:
             self._end()
-            await (old.pause() if hasattr(old, "pause") else old.stop())
+            # a Bluetooth bed out of reach is let go of when its last question has run out; nobody has to wait for that
+            ending = asyncio.ensure_future(old.pause() if hasattr(old, "pause") else old.stop())
+            ending.add_done_callback(lambda t: t.cancelled() or t.exception())
+            await asyncio.wait({ending}, timeout=LET_GO_S)
             await self._begin()
 
     def latest(self) -> BedFrame | None:
