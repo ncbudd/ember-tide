@@ -2,6 +2,7 @@ import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useR
 import { api, SLOW_MS } from "./api";
 import { Shell, useAuth } from "./auth";
 import Sheet from "./components/Sheet";
+import { NEEDS_FEELING, NOT_SOLO } from "./settings/registry";
 import "./solo.css";
 
 const Setup = lazy(() => import("./soloSetup"));
@@ -35,6 +36,11 @@ interface Ctx { s: SoloState; load: () => Promise<void>; set: (s: SoloState) => 
 const C = createContext<Ctx | null>(null);
 /** null everywhere except in the app that runs without a server. */
 export const useSolo = () => useContext(C);
+/** Which settings to leave out: in this app what needs a server, and with a bed that can't feel someone what that is for. */
+export function useLeftOut(): (id: string) => boolean {
+  const solo = useSolo();
+  return id => !!solo && (NOT_SOLO.has(id) || (!solo.s.bed.feels_you && NEEDS_FEELING.has(id)));
+}
 let setUpAt = 0;
 /** Setup ended a moment ago: show the whole app first, not the night screen, however late it is. */
 export const justSetUp = () => Date.now() - setUpAt < 600_000;
@@ -57,8 +63,8 @@ function SoloApp({ children }: { children: ReactNode }) {
     const t = window.setInterval(on, 15_000);
     return () => { window.removeEventListener("et-solo-back", on); document.removeEventListener("visibilitychange", on); window.clearInterval(t); };
   }, [load]);
-  if (!s) return <Shell><p className="mute">Starting…</p></Shell>;
-  const wait = <Shell><p className="mute">Starting…</p></Shell>;
+  if (!s) return <Shell solo><p className="mute">Starting…</p></Shell>;
+  const wait = <Shell solo><p className="mute">Starting…</p></Shell>;
   return <C.Provider value={{ s, load, set, move: () => setMoving(true) }}>
     {s.moved ? <Suspense fallback={wait}><Moved /></Suspense>
       : !s.set_up || welcome ? <Suspense fallback={wait}><Setup onDone={() => { setUpAt = Date.now(); setWelcome(false); }} onStarted={() => setWelcome(true)} /></Suspense>
@@ -151,7 +157,7 @@ export function SoloNote() {
     : s.practice ? { text: <><b>This is a practice bed.</b> Nothing here moves a real one.</>, button: "Connect your bed", go: () => act(async () => { await api.post("/api/solo/give-back"); set(await api.post<SoloState>("/api/solo/sign-out")); }) }
     : (kind === "bedjet" || kind === "ooler") && p?.bluetoothOk && !p.bluetoothOk() ? { text: <><b>Bluetooth is off.</b> This phone needs it to reach your {BED_NAMES[kind]}.</>, button: "Turn on", go: async () => p.askBluetooth?.() }
     : !s.bed.online && (kind === "free-sleep" || kind === "ha-climate") ? { text: <>Did your {kind === "free-sleep" ? "Pod" : "Home Assistant"} get a new address?</>, button: "Find it", go: async () => setAgain(true) }
-    : p && !p.batteryOk() ? { text: <><b>Android may pause this app at night.</b> {kind === "orion" ? "Then it can't notice when you get up." : s.bed.keeps_plan ? "Your bed keeps to the plan, but Autopilot can't change it." : "Then nothing moves your bed."}</>, button: "Allow", go: async () => p.askBattery() }
+    : p && !p.batteryOk() ? { text: <><b>Android may pause this app at night.</b> {kind === "orion" ? "Then it can't notice when you get up." : s.bed.keeps_plan ? "Your bed keeps to the plan by itself, but this app can't check on it." : "Then nothing moves your bed."}</>, button: "Allow", go: async () => p.askBattery() }
     : s.app.newer && !s.asleep ? { text: <><b>Version {s.app.newer.version} is out.</b> This app doesn't update by itself.</>, button: "Get it", go: async () => openPage(s.app.newer!.url) }
     : null;
   if (!note) return null;

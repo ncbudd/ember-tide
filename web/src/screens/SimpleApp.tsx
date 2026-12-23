@@ -10,7 +10,7 @@ import { clock, colorKey, COLORS, fToC, mmss, personaColor, stepC, tempNum } fro
 import type { PersonSettings, PersonView, Rhythm, Snapshot } from "../types";
 import AwayNote from "../components/AwayNote";
 import LeakBanner from "../components/LeakBanner";
-import { SoloNote } from "../solo";
+import { SoloNote, useSolo } from "../solo";
 import PhoneNotifications from "./PhoneNotifications";
 import PhoneSources from "./PhoneSources";
 import { clampBed } from "../bedRange";
@@ -202,6 +202,7 @@ function ScheduleCard({ rh, units, onSave }: { rh: Rhythm; units: "F" | "C"; onS
 }
 
 function Schedule() {
+  const feels = useSolo()?.s.bed.feels_you !== false;
   const { me, say } = useApp();
   const [rhythms, setRhythms] = useState<Rhythm[] | null>(null);
   useEffect(() => { if (me) api.get<Rhythm[]>(`/api/people/${me.id}/rhythms`).then(setRhythms).catch(() => setRhythms([])); }, [me?.id]);
@@ -213,7 +214,7 @@ function Schedule() {
   return (
     <div className="screen sa">
       <h2 style={{ fontSize: 28 }}>Your schedule</h2>
-      <p className="mute">Your side cools down before bed and warms up gently before you wake. It starts when you get into bed.</p>
+      <p className="mute">Your side cools down before bed and warms up gently before you wake. It starts {feels ? "when you get into bed" : "at your bedtime"}.</p>
       {rhythms === null ? <p className="mute">Loading…</p>
         : rhythms.length === 0 ? <p className="mute">No schedule yet. Ask the person who set up Ember &amp; Tide to add one in Studio.</p>
         : <div className="sa-sched-list">{rhythms.map(r => <ScheduleCard key={r.id} rh={r} units={me.settings.units} onSave={onSave} />)}</div>}

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useLayout } from "./layout";
 import { api } from "../api";
 import { clock, mins, personaColor, STATE_TEXT, tempNum } from "../format";
+import { useSolo } from "../solo";
 import type { PersonView, Snapshot } from "../types";
 import SettingLink from "../settings/SettingLink";
 
@@ -38,6 +39,7 @@ const Stat = ({ k, v, sub }: { k: string; v: string; sub?: string }) =>
  */
 export default function Glance({ snap, me, partner }: { snap: Snapshot; me: PersonView; partner: PersonView | null }) {
   const wide = useWide();
+  const phoneOnly = useSolo(), solo = !!phoneOnly, blind = phoneOnly?.s.bed.feels_you === false;
   const [ap, setAp] = useState<ApStatus | null>(null);
   const [last, setLast] = useState<NightSum | null>(null);
   useEffect(() => {
@@ -64,10 +66,10 @@ export default function Glance({ snap, me, partner }: { snap: Snapshot; me: Pers
     <div className="card gl-grid">
       <Stat k="Bed" v={me.bed.measured_c != null ? `${tempNum(me.bed.measured_c, u)}°` : "–"}
         sub={bedVsPlan == null ? undefined : Math.abs(bedVsPlan) < 0.3 ? "on plan" : `${bedVsPlan > 0 ? "+" : "−"}${u === "F" ? Math.round(Math.abs(bedVsPlan) * 9 / 5) : Math.abs(bedVsPlan).toFixed(1)}° vs plan`} />
-      <Stat k="In bed" v={me.presence.present && n.in_bed ? mins(snap.now - n.in_bed) : me.presence.present ? "yes" : "no"} sub={n.phase_name ?? STATE_TEXT[n.state] ?? n.state} />
-      <Stat k="Heart rate" v={me.presence.hr ? `${me.presence.hr}` : "–"} sub={me.presence.hr ? "bpm" : "no reading"} />
-      <Stat k="Breathing" v={me.presence.br ? `${me.presence.br}` : "–"} sub={me.presence.br ? "per min" : "no reading"} />
-      <Stat k="Room" v={sig.room_c != null ? `${tempNum(sig.room_c as number, u)}°` : "–"} sub={sig.humidity != null ? `${sig.humidity}% humidity` : "no sensor"} />
+      {!blind && <Stat k="In bed" v={me.presence.present && n.in_bed ? mins(snap.now - n.in_bed) : me.presence.present ? "yes" : "no"} sub={n.phase_name ?? STATE_TEXT[n.state] ?? n.state} />}
+      {!blind && <><Stat k="Heart rate" v={me.presence.hr ? `${me.presence.hr}` : "–"} sub={me.presence.hr ? "bpm" : "no reading"} />
+      <Stat k="Breathing" v={me.presence.br ? `${me.presence.br}` : "–"} sub={me.presence.br ? "per min" : "no reading"} /></>}
+      {!solo && <Stat k="Room" v={sig.room_c != null ? `${tempNum(sig.room_c as number, u)}°` : "–"} sub={sig.humidity != null ? `${sig.humidity}% humidity` : "no sensor"} />}
       <Stat k="Next" v={me.next ? (me.next.temp_c != null ? `${tempNum(me.next.temp_c, u)}°` : "off") : "–"} sub={me.next ? `${me.next.name} · ${clock(me.next.at, snap.tz)}` : undefined} />
     </div>
 
@@ -104,7 +106,7 @@ export default function Glance({ snap, me, partner }: { snap: Snapshot; me: Pers
             <span>{r.label}<small className="mute" style={{ display: "block" }}>{r.detail}</small></span><span className="num mute">{inUnits(r.value, u)}</span></div>)}
           {!live.reasons.length && <span className="mute" style={{ fontSize: 13 }}>Nothing pushing either way.</span>}
         </>}
-        {!ap.has_skin && <small className="faint">No skin temperature yet. Connect a watch or ring for better calls.</small>}
+        {!ap.has_skin && !solo && <small className="faint">No skin temperature yet. Connect a watch or ring for better calls.</small>}
       </>}
     </div>
   </aside>;

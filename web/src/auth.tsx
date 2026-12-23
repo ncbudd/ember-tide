@@ -21,7 +21,7 @@ export function useAuth(): AuthCtx {
   return c;
 }
 
-export function Shell({ children, hero = false }: { children: ReactNode; hero?: boolean }) {
+export function Shell({ children, hero = false, solo = "EtSolo" in window }: { children: ReactNode; hero?: boolean; solo?: boolean }) {
   useEffect(() => { nativeBars("#100e12", false); }, []);       // the sign-in screens are always dark
   usePauseWhenHidden();
   useKeyboardRoom();
@@ -35,14 +35,16 @@ export function Shell({ children, hero = false }: { children: ReactNode; hero?: 
           <span className="authside-name">Ember &amp; Tide</span>
         </div>
         <div className="authside-copy">
-          <h2>Two sides of the bed.<br />One calm night.</h2>
-          <p>Each of you gets your own temperature through the night, starting when you get into bed.</p>
+          {solo ? <><h2>Your temperature,<br />all night long.</h2>
+            <p>For heated and cooled beds. You can move to a server later and keep everything.</p></>
+            : <><h2>Two sides of the bed.<br />One calm night.</h2>
+              <p>Each of you gets your own temperature through the night, starting when you get into bed.</p></>}
         </div>
         <svg className="authside-waves" viewBox="0 0 600 220" preserveAspectRatio="none">
           <path d="M0 70 C80 70 110 150 190 150 S320 120 380 128 S500 150 540 110 S590 40 600 36" fill="none" stroke="var(--cool)" strokeWidth="3" strokeLinecap="round" pathLength={1} />
           <path d="M0 110 C70 110 120 175 200 172 S330 150 390 160 S500 170 545 135 S590 80 600 74" fill="none" stroke="var(--warm)" strokeWidth="3" strokeLinecap="round" opacity=".85" pathLength={1} />
         </svg>
-        <p className="authside-foot">Runs on your own server at home.</p>
+        <p className="authside-foot">{solo ? "Runs on this device. No server needed." : "Runs on your own server at home."}</p>
       </aside>
       <div className="screen authscreen">
         <div className={`authcard${hero ? " hero" : ""}`}>

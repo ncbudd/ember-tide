@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, useVisibleInterval } from "../api";
 import { hm12, temp } from "../format";
+import { useSolo } from "../solo";
 
 interface Proposal { rhythm_id: string; phase_id?: string; field?: string; schedule?: string; from?: number | string; to: number | string }
 interface Sugg { id: string; source: "suggestion" | "guide"; kind?: string; title: string; detail: string; proposal: Proposal | null }
@@ -30,6 +31,7 @@ export default function SleepReview({ pid, date, label, older, newer, onDate, un
   pid: string; date: string | null; label: string; older: string | null; newer: string | null; onDate: (d: string) => void;
   units: "F" | "C"; say: (m: string) => void;
 }) {
+  const solo = !!useSolo();                                     // no AI and no Studio there: only how it felt and what to change
   const [page, setPage] = useState<Page | null>(null);
   const [loadErr, setLoadErr] = useState(false);
   const [why, setWhy] = useState(false);
@@ -60,7 +62,7 @@ export default function SleepReview({ pid, date, label, older, newer, onDate, un
     try {
       if (s.source === "guide") await api.post(`/api/people/${pid}/insights/dismiss`, { id: s.id, sig: String(s.proposal?.to ?? "") });
       else await api.post(`/api/people/${pid}/autopilot/suggestions/${s.id}/dismiss`, { forever });
-      setDone(d => ({ ...d, [s.id]: !forever ? "Okay, not tonight" : s.kind === "manual" ? "Won't suggest your own changes again. Turn it back on in Studio → Autopilot." : "Won't suggest this again" }));
+      setDone(d => ({ ...d, [s.id]: !forever ? "Okay, not tonight" : s.kind === "manual" ? `Won't suggest your own changes again.${solo ? "" : " Turn it back on in Studio → Autopilot."}` : "Won't suggest this again" }));
     } catch (e) { say(`Couldn't do that: ${(e as Error).message}`); }
   };
   const undo = async (a: Applied) => {
@@ -88,7 +90,7 @@ export default function SleepReview({ pid, date, label, older, newer, onDate, un
         <span className={page.feel ? "mc-ok" : "faint"} style={{ fontSize: 13 }}>{page.feel ? SAVED[page.feel] : "Tap how it felt. It tunes Autopilot."}</span>
       </div>}
 
-      <div className="card" id="review">
+      {(!solo || page.review) && <div className="card" id="review">
         <span className="k">Review</span>
         {page.review ? <>
           <p className="srev-text">{page.review.answer}</p>
@@ -100,7 +102,7 @@ export default function SleepReview({ pid, date, label, older, newer, onDate, un
         </> : page.reviewing ? <p className="mute">Reviewing your night… This fills in by itself in a minute or two.</p>
           : !page.review_on ? <p className="mute">Morning reviews are off. Turn them on in Studio → Autopilot ("Every morning").</p>
           : <p className="mute">No review for this night.</p>}
-      </div>
+      </div>}
 
       {page.last && <>
         <span className="k" style={{ marginTop: 4 }}>Suggestions for tonight</span>

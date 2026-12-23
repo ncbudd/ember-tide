@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { clock } from "../format";
 import Sheet from "./Sheet";
+import { useSolo } from "../solo";
 
 /** What GET /api/people/{pid}/compare returns (engine/compare.py). */
 export interface Compare {
@@ -48,6 +49,7 @@ const MORNING = new Set(["woke_at", "out_at"]);
 export default function NightFix({ person, date, tz, ups, pets, onChanged }: {
   person: string; date: string; tz: string; ups: { ts: number; minutes?: number }[]; pets: { id: string; name: string }[]; onChanged?: () => void;
 }) {
+  const solo = !!useSolo();
   const [cmp, setCmp] = useState<Compare | null>(null);
   const [open, setOpen] = useState(false);
   const load = () => api.get<Compare>(`/api/people/${person}/compare?date=${date}`).then(setCmp).catch(() => setCmp(null));
@@ -60,7 +62,7 @@ export default function NightFix({ person, date, tz, ups, pets, onChanged }: {
           <span className="k">{cmp.slept_away ? `Slept away · ${cmp.wearable_name ?? "Watch"}` : cmp.has_wearable ? `Bed and ${cmp.wearable_name?.toLowerCase() ?? "watch"}` : "Your night's times"}</span>
           {(cmp.lines ?? []).map(l => <span key={l} style={{ fontSize: 14 }}>{l}</span>)}
           {cmp.stage_agreement != null && <span style={{ fontSize: 14 }}>Asleep vs awake agree {cmp.stage_agreement}% of the time</span>}
-          {!cmp.has_wearable && <span className="mute" style={{ fontSize: 13 }}>No watch or ring data for this night.</span>}
+          {!cmp.has_wearable && !solo && <span className="mute" style={{ fontSize: 13 }}>No watch or ring data for this night.</span>}
           {(cmp.disagree ?? []).length > 0 && <span className="mute" style={{ fontSize: 13 }}>Where they differ: {cmp.disagree!.join(" · ")}</span>}
           {(cmp.using ?? []).length > 0 && <span className="faint" style={{ fontSize: 12.5 }}>{cmp.using!.join(" · ")}</span>}
           {cmp.corrected && <span style={{ fontSize: 12.5 }}>✎ You corrected this night</span>}

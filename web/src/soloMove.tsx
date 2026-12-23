@@ -66,7 +66,7 @@ export default function SoloMove({ onClose }: { onClose: () => void }) {
   };
 
   const wrong = err && <p className="err" role="alert">{err}</p>;
-  const screen = (title: string, inner: ReactNode) => <Shell>
+  const screen = (title: string, inner: ReactNode) => <Shell solo>
     <AuthSteps at={at} count={ORDER.length} onBack={busy ? undefined : back} />
     <div className="au-step solo-step" data-dir={dir} key={step + (a?.bed.state ?? "")}><h2 className="au-title">{title}</h2>{inner}</div>
   </Shell>;
@@ -149,7 +149,7 @@ export function SoloMoved() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const stay = async () => { setBusy(true); setErr(null); try { set(await api.post<SoloState>("/api/solo/move/stay")); } catch (e) { setErr((e as Error).message); setBusy(false); } };
-  return <Shell>
+  return <Shell solo>
     <div className="au-step solo-step" data-dir="f">
       <h2 className="au-title">{m.left ? "Your bed is on your server now" : "Almost there"}</h2>
       <p className="mute">{m.left ? `Your plan${m.nights ? ` and ${m.nights === 1 ? "1 night" : `${m.nights} nights`}` : ""} came along. This phone no longer moves your bed.`

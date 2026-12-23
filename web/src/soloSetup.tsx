@@ -136,12 +136,12 @@ export default function SoloSetup({ onDone, onStarted }: { onDone: () => void; o
     window.addEventListener("et-solo-back", on); return () => window.removeEventListener("et-solo-back", on); }, [kind]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const wrong = err && <p className="err" role="alert">{err}</p>;
-  const screen = (key: string, title: string, body: ReactNode) => <Shell>
+  const screen = (key: string, title: string, body: ReactNode) => <Shell solo>
     <AuthSteps at={at} count={seen ? order.length : 0} onBack={back} />{/* how many questions there are depends on the bed */}
     <div className="au-step solo-step" data-dir={dir} key={key}><h2 className="au-title">{title}</h2>{body}</div>
   </Shell>;
 
-  if (step === "hello") return <Shell hero>
+  if (step === "hello") return <Shell solo hero>
     <div className="au-step" data-dir={dir} key="hello">
       <p className="au-tag">Your temperature,<br />all night long.</p>
       <p className="mute au-lead">For heated and cooled beds. No server and nothing else to install: just this phone. You can move to a server later and keep everything.</p>
@@ -152,7 +152,7 @@ export default function SoloSetup({ onDone, onStarted }: { onDone: () => void; o
     </div>
   </Shell>;
 
-  if (step === "which") return <Shell>
+  if (step === "which") return <Shell solo>
     <div className="au-steps"><button type="button" className="au-back" onClick={back}><Chev />Back</button><span /></div>
     <div className="au-step solo-step" data-dir={dir} key="which">
       <h2 className="au-title">Which bed do you have?</h2>
@@ -303,7 +303,7 @@ export default function SoloSetup({ onDone, onStarted }: { onDone: () => void; o
   }
 
   if (step === "ready") return <Ready at={at} count={order.length} onDone={() => { onDone(); void load(); }} />;
-  return <Shell><p className="mute">{err ?? "Looking for your bed…"}</p>
+  return <Shell solo><p className="mute">{err ?? "Looking for your bed…"}</p>
     {err && <><button type="button" className="btn pri big" disabled={busy} onClick={() => void doing(() => lookNow(kind))}>Try again</button>
       <button type="button" className="link solo-alt" onClick={() => void startOver()}>Connect differently</button></>}
   </Shell>;
@@ -336,7 +336,7 @@ function Ready({ at, count, onDone }: { at: number; count: number; onDone: () =>
   useEffect(() => { const on = () => again(n => n + 1); window.addEventListener("et-solo-back", on); return () => window.removeEventListener("et-solo-back", on); }, []);
   const battery = !p || p.batteryOk(), notes = !p || p.notifyOk();
   const b = s.bed, near = b.kind === "bedjet" ? "near your bed" : "on your home Wi-Fi";
-  return <Shell>
+  return <Shell solo>
     <AuthSteps at={at} count={count} />
     <div className="au-step solo-step" data-dir="f" key="ready">
       <h2 className="au-title">Tonight is planned</h2>

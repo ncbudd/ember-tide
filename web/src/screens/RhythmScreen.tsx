@@ -16,12 +16,12 @@ function shiftHM(hm: string, min: number): string {
   const t = ((h * 60 + m + min) % 1440 + 1440) % 1440;
   return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
 }
-function startText(p: Phase): string {
+function startText(p: Phase, feels: boolean): string {
   const a = p.start, off = Math.abs(a.offset_min);
   const rel = (what: string) => (a.offset_min === 0 ? `at ${what}` : `${off} min ${a.offset_min < 0 ? "before" : "after"} ${what}`);
   if (a.kind === "clock") return `at ${hm12(a.time ?? "03:00")}`;
   if (a.kind === "bedtime") return rel("bedtime");
-  if (a.kind === "in_bed") return a.offset_min === 0 ? "when you get in bed" : rel("getting in bed");
+  if (a.kind === "in_bed") return a.offset_min === 0 ? (feels ? "when you get in bed" : "when your night starts") : rel(feels ? "getting in bed" : "your night starts");
   return rel("wake");
 }
 
@@ -40,7 +40,8 @@ function TimeStep({ label, value, onChange, tip }: { label: string; value: strin
 
 export default function RhythmScreen() {
   const { me, snap, say } = useApp();
-  const solo = !!useSolo();
+  const phoneOnly = useSolo(), solo = !!phoneOnly;
+  const feels = phoneOnly?.s.bed.feels_you !== false;           // a bed that can't notice someone starts at bedtime or on the charger (Settings, Your bed)
   const [rhythms, setRhythms] = useState<Rhythm[] | null>(null);
   const [loadErr, setLoadErr] = useState(false);
   const [reload, setReload] = useState(0);
@@ -104,13 +105,13 @@ export default function RhythmScreen() {
       <div className="card list">
         <TimeStep label="Usually in bed" value={r.schedule.bedtime} onChange={v => setSched({ bedtime: v })} />
         <TimeStep label="Wake" value={r.schedule.wake} onChange={v => setSched({ wake: v })} />
-        <label className="row"><span>Start when I get into bed<br /><span className="mute" style={{ fontSize: 12.5 }}>Otherwise it starts at your usual bedtime</span></span>
-          <input type="checkbox" className="toggle" checked={r.schedule.start_on_presence} onChange={e => setSched({ start_on_presence: e.target.checked })} /></label>
-        {r.schedule.start_on_presence && <label className="row"><span>Wait until I'm settling to sleep<br /><span className="mute" style={{ fontSize: 12.5 }}>In bed early to read? Your side holds its getting-into-bed temperature until you settle, or until your usual bedtime. Still awake later than that? It waits a little longer, 40 minutes at most</span></span>
+        {(!solo || phoneOnly!.s.bed.kind === "orion") && <label className="row"><span>Start when I get into bed<br /><span className="mute" style={{ fontSize: 12.5 }}>Otherwise it starts at your usual bedtime</span></span>
+          <input type="checkbox" className="toggle" checked={r.schedule.start_on_presence} onChange={e => setSched({ start_on_presence: e.target.checked })} /></label>}
+        {r.schedule.start_on_presence && feels && <label className="row"><span>Wait until I'm settling to sleep<br /><span className="mute" style={{ fontSize: 12.5 }}>In bed early to read? Your side holds its getting-into-bed temperature until you settle, or until your usual bedtime. Still awake later than that? It waits a little longer, 40 minutes at most</span></span>
           <input type="checkbox" className="toggle" checked={r.schedule.wait_for_sleep ?? true} onChange={e => setSched({ wait_for_sleep: e.target.checked })} /></label>}
-        <div style={{ display: "grid", gap: 8, padding: "11px 0", borderBottom: "1px solid var(--line)" }}><span>Start pre-conditioning before bedtime<Tip label="About pre-conditioning" text="Your side gets to its first temperature before bedtime, so the bed is ready when you get in. If your phone shows you're out, it waits." /></span>
+        <div style={{ display: "grid", gap: 8, padding: "11px 0", borderBottom: "1px solid var(--line)" }}><span>Start pre-conditioning before bedtime<Tip label="About pre-conditioning" text={`Your side gets to its first temperature before bedtime, so the bed is ready when you get in.${solo ? "" : " If your phone shows you're out, it waits."}`} /></span>
           <span className="chips">{[30, 45, 60].map(m => <button key={m} className="chip" aria-pressed={r.schedule.precool_lead_min === m} onClick={() => setSched({ precool_lead_min: m })}>{m} min</button>)}</span></div>
-        {r.schedule.start_on_presence && <>
+        {r.schedule.start_on_presence && feels && <>
           <TimeStep label="Earliest start" value={r.schedule.window_start} onChange={v => setSched({ window_start: v })}
             tip="Getting in bed before this doesn't start the night, so an evening nap or reading in bed won't." />
           <TimeStep label="Keep pre-conditioning until" value={r.schedule.window_end} onChange={v => setSched({ window_end: v })}
@@ -136,7 +137,7 @@ export default function RhythmScreen() {
               <button onClick={() => setOpen(isOpen ? null : p.id)} aria-expanded={isOpen}
                 style={{ all: "unset", cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", gap: 10 }}>
                 <span>{p.name}{me.night.phase_id === p.id && tonight ? <span className="mute" style={{ fontSize: 12 }}> · now</span> : null}<br />
-                  <span className="mute" style={{ fontSize: 12.5 }}>{startText(p)}</span></span>
+                  <span className="mute" style={{ fontSize: 12.5 }}>{startText(p, feels)}</span></span>
                 <span className="num" style={{ fontSize: 22, fontWeight: 300, color: p.id === "wake" ? "var(--warm)" : "var(--text)" }}>{tempNum(p.temp_c, u)}°</span>
               </button>
               {isOpen && (
@@ -150,7 +151,7 @@ export default function RhythmScreen() {
                   ) : (
                     <div className="row"><span className="mute">Starts</span>
                       <span className="stepper"><button aria-label="15 minutes earlier" onClick={() => setPhase(i, { start: { ...p.start, offset_min: p.start.offset_min - 15 } })}>−</button>
-                        <span className="v num" style={{ minWidth: 128, fontSize: 13 }}>{(() => { const m = Math.abs(p.start.offset_min); const what = p.start.kind === "in_bed" ? "in bed" : p.start.kind === "wake" ? "wake" : "bedtime";
+                        <span className="v num" style={{ minWidth: 128, fontSize: 13 }}>{(() => { const m = Math.abs(p.start.offset_min); const what = p.start.kind === "in_bed" ? (feels ? "in bed" : "the start") : p.start.kind === "wake" ? "wake" : "bedtime";
                           return p.start.offset_min === 0 ? `at ${what}` : `${m} min ${p.start.offset_min > 0 ? "after" : "before"} ${what}`; })()}</span>
                         <button aria-label="15 minutes later" onClick={() => setPhase(i, { start: { ...p.start, offset_min: p.start.offset_min + 15 } })}>+</button></span></div>
                   )}
