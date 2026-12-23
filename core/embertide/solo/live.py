@@ -37,6 +37,7 @@ class PhoneBed:
         self.inner = inner
         self.keeper: LiveKeeper | None = None            # only for beds the phone moves itself
         self.running = False
+        self.parked = False                              # a server moves this bed now (leave.py)
         self.calm = False                                # nothing goes on and nobody looks: ask the bed only now and then
         self.hurry = False
         self._normal: float | None = None
@@ -112,6 +113,8 @@ class PhoneBed:
         return self.inner.status()
 
     async def set_zone(self, zone: str, *, on: bool, temp_c: float | None = None) -> bool:
+        if self.parked:
+            raise CommandError("your server moves the bed now")
         if self.keeper is None:
             return await self.inner.set_zone(zone, on=on, temp_c=temp_c)
         if not self.keeper.on() or zone not in self.keeper.setup.get("sides", []):
@@ -212,10 +215,11 @@ class LiveKeeper(Planner):
             self.store.put(KEY, d)
             self.saved = json.loads(json.dumps(d))
 
-    async def let_go(self) -> None:
-        """Give the bed back: its own schedule as it was. Raises when the bed can't be reached. Called with `turn` held."""
+    async def let_go(self, for_server: bool = False) -> None:
+        """Give the bed back: its own schedule as it was. Raises when the bed can't be reached. Called with `turn` held.
+        `for_server`: a server moves the bed from now on, so its own schedule must not run next to that."""
         if self.shelf is not None:
-            await self.shelf.give_back(self)
+            await self.shelf.give_back(self, **({"off": True} if for_server and hasattr(self.shelf, "quiet") else {}))
         self.forget()
 
     def forget(self) -> None:

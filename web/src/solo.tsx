@@ -5,6 +5,8 @@ import Sheet from "./components/Sheet";
 import "./solo.css";
 
 const Setup = lazy(() => import("./soloSetup"));
+const Move = lazy(() => import("./soloMove"));
+const Moved = lazy(() => import("./soloMove").then(m => ({ default: m.SoloMoved })));
 
 /**
  * Ember & Tide without a server: the core runs inside this phone's app (core/embertide/solo). This is what that app says
@@ -17,7 +19,7 @@ export const BED_NAMES: Record<Kind, string> = { orion: "Orion", sleepme: "Dock 
 
 export interface SoloStep { at: number; temp_c: number | null; sent: boolean }
 export interface SoloState {
-  solo: boolean; set_up: boolean; how: "key" | "sign_in" | "direct" | null; ended: boolean; practice: boolean; sides: string[]; timezone: string | null; feel: string | null;
+  solo: boolean; moved: { url: string; at: number; left: boolean; person: string | null; nights: number } | null; set_up: boolean; how: "key" | "sign_in" | "direct" | null; ended: boolean; practice: boolean; sides: string[]; timezone: string | null; feel: string | null;
   intelligence: boolean; connecting: { bed: Kind; ready: boolean } | null;
   bed: { online: boolean; detail: string | null; kind: Kind; name: string; keeps_plan: boolean; feels_you: boolean; start_by: "in_bed" | "charger" | "bedtime" };
   plan: { on: boolean; tonight: SoloStep[]; waiting: number; missing: number; nights: string[]; error: string | null; other_phone: boolean; away_in_orion: boolean };
@@ -28,7 +30,7 @@ interface Phone { batteryOk(): boolean; askBattery(): void; notifyOk(): boolean;
 export const phone = (): Phone | null => (window as unknown as { EtSolo?: Phone }).EtSolo ?? null;
 export const openPage = (url: string) => { const p = phone(); if (p) p.open(url); else window.open(url, "_blank", "noopener"); };
 
-interface Ctx { s: SoloState; load: () => Promise<void>; set: (s: SoloState) => void }
+interface Ctx { s: SoloState; load: () => Promise<void>; set: (s: SoloState) => void; move: () => void }
 const C = createContext<Ctx | null>(null);
 /** null everywhere except in the app that runs without a server. */
 export const useSolo = () => useContext(C);
@@ -41,6 +43,7 @@ export function SoloGate({ children }: { children: ReactNode }) {
 function SoloApp({ children }: { children: ReactNode }) {
   const [s, set] = useState<SoloState | null>(null);
   const [welcome, setWelcome] = useState(false);              // stay in setup for its last screen
+  const [moving, setMoving] = useState(false);                // on the way to a server (soloMove.tsx)
   const load = useCallback(async () => { try { set(await api.get<SoloState>("/api/solo")); } catch { /* the next look finds it */ } }, []);
   useEffect(() => {
     void load();
@@ -51,8 +54,11 @@ function SoloApp({ children }: { children: ReactNode }) {
     return () => { window.removeEventListener("et-solo-back", on); document.removeEventListener("visibilitychange", on); window.clearInterval(t); };
   }, [load]);
   if (!s) return <Shell><p className="mute">Starting…</p></Shell>;
-  return <C.Provider value={{ s, load, set }}>
-    {!s.set_up || welcome ? <Suspense fallback={<Shell><p className="mute">Starting…</p></Shell>}><Setup onDone={() => setWelcome(false)} onStarted={() => setWelcome(true)} /></Suspense> : children}
+  const wait = <Shell><p className="mute">Starting…</p></Shell>;
+  return <C.Provider value={{ s, load, set, move: () => setMoving(true) }}>
+    {s.moved ? <Suspense fallback={wait}><Moved /></Suspense>
+      : !s.set_up || welcome ? <Suspense fallback={wait}><Setup onDone={() => setWelcome(false)} onStarted={() => setWelcome(true)} /></Suspense>
+      : moving ? <Suspense fallback={wait}><Move onClose={() => setMoving(false)} /></Suspense> : children}
   </C.Provider>;
 }
 
@@ -143,7 +149,7 @@ const HOW: Record<Kind, string> = { orion: "Your Orion account", sleepme: "Your 
 
 /** Settings → Your bed. */
 export function SoloSettings() {
-  const { s, set } = useSolo()!;
+  const { s, set, move } = useSolo()!;
   const [sure, setSure] = useState(false);
   const [again, setAgain] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -171,6 +177,7 @@ export function SoloSettings() {
     {err && !sure && <p className="err" role="alert">{err}</p>}
     {s.intelligence && <p className="mute" style={{ fontSize: 14 }}>Orion Intelligence was on when you set this up. If your nights change on their own, turn it off in the Orion app.</p>}
     {["sleepme", "free-sleep", "ha-climate"].includes(b.kind) && <button type="button" className="btn big" onClick={() => setAgain(true)}>{b.kind === "sleepme" ? "Use a new token" : "Change the address"}</button>}
+    {!s.practice && <button type="button" className="row rowbtn" onClick={move}><span>Move to a server<small className="mute">A computer at home moves the bed instead of this phone. Your plan and nights come along.</small></span><span className="mute" aria-hidden>›</span></button>}
     <button type="button" className="btn big" onClick={() => { setErr(null); setSure(true); }}>{s.practice ? "Stop practicing" : orion ? "Give the bed back to Orion" : "Stop using this bed"}</button>
     {again && <ReconnectSheet onClose={() => setAgain(false)} />}
     {sure && <Sheet onClose={() => setSure(false)} role="alertdialog" aria-labelledby="give-title" aria-describedby="give-desc">

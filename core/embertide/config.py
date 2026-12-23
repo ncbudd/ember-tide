@@ -80,6 +80,7 @@ class Config:
     ha_neutral_c: float = field(default_factory=lambda: float(_env("ET_HA_NEUTRAL_C", "26.0")))
     sleepme_token: str | None = field(default_factory=lambda: _env("ET_SLEEPME_TOKEN"))          # Sleepme developer API token
     sleepme_devices: str | None = field(default_factory=lambda: _env("ET_SLEEPME_DEVICES"))      # left=<id>,right=<id> (optional)
+    sleepme_trackers: str | None = None                                                      # the same for Sleep Trackers (bed_setup.with_choice)
     free_sleep_url: str | None = field(default_factory=lambda: _env("ET_FREE_SLEEP_URL"))        # http://<pod address>:3000
     sim_speed: float = field(default_factory=lambda: float(_env("ET_SIM_SPEED", "1")))
     host: str = field(default_factory=lambda: _env("ET_HOST", "0.0.0.0"))

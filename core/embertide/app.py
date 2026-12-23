@@ -17,6 +17,7 @@ from .clock import Clock
 from .config import Config
 from .engine.controller import Controller
 from .models import Household, load_household
+from .move import TOTAL_MAX as MOVE_MAX
 from .seed import default_household
 from .store import Store
 
@@ -30,6 +31,7 @@ class AppState:
     cfg: Config                          # the settings in use, with the bed chosen in the app filled in
     base_cfg: Config                     # the server's own settings, as given
     restart = None                       # () -> None: start the server again (set by __main__.serve); None = can't
+    move = None                          # move_api.Invite: the code for someone moving in from a phone
     solo = None                          # solo.phone.SoloPhone inside the phone app that runs without a server
     bed_try_s: float = 25.0              # how long a newly chosen bed gets to answer (bed_setup.try_bed)
 
@@ -71,7 +73,7 @@ def _sleepme(cfg: Config, clock: Clock):
         raise SystemExit("ET_SLEEPME_TOKEN is required for the sleepme driver (Sleepme account → Developer API → Create new token)")
     from .drivers.sleepme import SleepmeBed, parse_devices
     try:
-        return SleepmeBed(cfg.sleepme_token, parse_devices(cfg.sleepme_devices))
+        return SleepmeBed(cfg.sleepme_token, parse_devices(cfg.sleepme_devices), trackers=parse_devices(cfg.sleepme_trackers))
     except ValueError as e:
         raise SystemExit(str(e)) from None
 
@@ -127,7 +129,8 @@ def make_driver(cfg: Config, clock: Clock):
 
 class BodyLimit:
     """No request body over 512 KB (wearable imports: 8 MB), whether it says so up front or streams in chunks: a few
-    huge uploads through the tunnel can't fill the server's memory."""
+    huge uploads through the tunnel can't fill the server's memory. A phone moving in (move_api.py) sends more, but is
+    refused at its first part without the right code, and is never held in memory."""
     SMALL, BIG = 512 * 1024, 8 * 1024 * 1024
     BIG_PATHS = ("/wearable", "/watch-hr", "/import")
 
@@ -138,7 +141,7 @@ class BodyLimit:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         path = scope.get("path", "")
-        limit = self.BIG if any(path.endswith(x) for x in self.BIG_PATHS) else self.SMALL
+        limit = MOVE_MAX if path == "/api/move/in" else self.BIG if any(path.endswith(x) for x in self.BIG_PATHS) else self.SMALL
         for k, v in scope.get("headers", []):
             if k == b"content-length":
                 try:
@@ -418,6 +421,8 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     app.include_router(build_layout_router(state))
     from .bed_setup import build_bed_setup_router
     app.include_router(build_bed_setup_router(state))
+    from .move_api import build_move_router
+    app.include_router(build_move_router(state))
     from .solo.api import build_solo_router                   # the phone app without a server: signing in, setup, giving back
     app.include_router(build_solo_router(state))
     from .hub_api import build_hub_router                 # the control unit: health and maintenance (owner)

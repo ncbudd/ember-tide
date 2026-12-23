@@ -6,9 +6,10 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from .. import move as M
 from ..drivers.base import CommandError
 from ..drivers.orion_cloud import _RateLimited, _why
-from . import beds
+from . import beds, leave
 from . import setup as S
 from .find import find as find_beds
 from .live import LiveKeeper
@@ -39,6 +40,12 @@ class StartByBody(BaseModel):
 
 class GiveBackBody(BaseModel):
     anyway: bool = False               # the bed can't be reached any more: only stop looking after it here
+
+
+class MoveBody(BaseModel):
+    url: str = Field(max_length=300)
+    code: str = Field(max_length=40)
+    key: str = Field("", max_length=400)               # an Orion key for the server, when this phone uses Orion's sign-in
 
 
 class StartBody(BaseModel):
@@ -104,7 +111,9 @@ def build_solo_router(state) -> APIRouter:
         how = p.auth.how() if kind == "orion" else "sign_in" if kind == "ha-climate" else "key" if kind == "sleepme" else "direct"
         ended = p.auth.ended() if kind == "orion" else kind == "ha-climate" and not p.ha.saved or kind == "sleepme" and "refused" in (st["detail"] or "")
         draft = p.choice["bed"] if p.choice and not on else None
-        return {"solo": True, "set_up": on, "how": how, "ended": ended, "practice": p.link.practice is not None,
+        m = p.moved
+        gone = m and {"url": m["url"], "at": m["at"], "left": m["left"], "person": m["say"].get("person"), "nights": m["say"].get("nights") or 0}
+        return {"solo": True, "moved": gone, "set_up": on, "how": how, "ended": ended, "practice": p.link.practice is not None,
                 "sides": s.get("sides") or [], "timezone": s.get("tz"), "feel": s.get("feel"), "intelligence": bool(s.get("intelligence")),
                 "bed": {"online": st["online"], "detail": st["detail"], "kind": kind, "name": beds.NAMES[kind], "keeps_plan": kind in beds.KEEPS_PLAN,
                         "feels_you": kind == "orion" or bool(s.get("feels_you")), "start_by": s.get("start_by") or "in_bed"},
@@ -193,9 +202,9 @@ def build_solo_router(state) -> APIRouter:
 
     @r.get("/find")
     async def find(bed: str):
-        """Look for a Pod or Home Assistant on the Wi-Fi this phone is on."""
+        """Look for a Pod, Home Assistant or an Ember & Tide server on the Wi-Fi this phone is on."""
         p = solo()
-        if bed not in ("free-sleep", "ha-climate"):
+        if bed not in ("free-sleep", "ha-climate", "server"):
             raise HTTPException(422, "Pick one of the beds.")
         return {"found": await find_beds(bed, p.out(), p.hosts, *([p.reach] if p.reach else []))}
 
@@ -296,6 +305,49 @@ def build_solo_router(state) -> APIRouter:
             except (httpx.HTTPError, CommandError):
                 raise HTTPException(503, f"Can't reach your {beds.NAMES[p.kind]} right now. Try again when it answers.") from None
         await p.use(None)
+        return view(p)
+
+    # ---------- moving to a server ----------
+    def can_move(p, b: MoveBody) -> str:
+        if p.moved is not None:
+            raise HTTPException(409, "Your bed is on your server already.")
+        if not p.keeper.on() or p.link.practice is not None:
+            raise HTTPException(409, "Set up your bed here first. With the practice bed there is nothing to move.")
+        if len(M.clean_code(b.code)) != 8:
+            raise HTTPException(422, "The code has 8 letters and numbers. It's on your server's page.")
+        if b.key.strip() and not b.key.strip().startswith("os_"):
+            raise HTTPException(422, "Orion keys start with os_. Copy the whole key from docs.orionsleep.com/api-keys.")
+        if leave.sleeping(p):
+            raise HTTPException(409, "Your night is running. Move in the morning, when it is over.")
+        return _address(b.url, 8790, "192.168.1.20")
+
+    @r.post("/move/check")
+    async def move_check(b: MoveBody):
+        """Ask the server whether everything fits. Nothing changes."""
+        p = solo()
+        url = can_move(p, b)
+        try:
+            return {**await leave.send(p, url, b.code, b.key.strip(), check=True), "nights": leave.nights(p)}
+        except M.MoveError as e:
+            raise HTTPException(409, str(e)) from None
+
+    @r.post("/move")
+    async def move(b: MoveBody):
+        p = solo()
+        url = can_move(p, b)
+        try:
+            await leave.move(p, url, b.code, b.key.strip())
+        except M.MoveError as e:
+            raise HTTPException(409, str(e)) from None
+        return view(p)
+
+    @r.post("/move/stay")
+    async def move_stay():
+        """This phone looks after a bed again, from the start."""
+        p = solo()
+        if p.moved is None or not p.moved["left"]:
+            raise HTTPException(409, "Your bed isn't handed over yet. Try again in a minute.")
+        await leave.stay(p)
         return view(p)
 
     @r.post("/sign-out")

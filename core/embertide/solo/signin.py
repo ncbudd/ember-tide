@@ -137,6 +137,10 @@ class OrionSignIn:
         self.store.put(KEY, None)
         self._keep(r.json())
 
+    def key(self) -> str:
+        """The pasted key, for the person's own server when they move there (leave.py)."""
+        return (self.store.get(KEY) or {}).get("key") or ""
+
     def use_key(self, key: str) -> None:
         self.store.put(KEY, {"key": key.strip()})
 

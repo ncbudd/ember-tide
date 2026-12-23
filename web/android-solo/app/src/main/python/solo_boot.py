@@ -122,7 +122,7 @@ def status() -> str:
         return json.dumps({"ready": False})
     if p.on_signed_in is None:
         p.on_signed_in = _app.state.solo_signed_in
-    return json.dumps({"ready": True, **p.keeper.phone_view(p.clock.now_ts())})
+    return json.dumps({"ready": True, **p.phone_view(p.clock.now_ts())})
 
 
 def stop() -> None:

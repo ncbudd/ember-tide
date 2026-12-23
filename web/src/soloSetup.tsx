@@ -142,7 +142,7 @@ export default function SoloSetup({ onDone, onStarted }: { onDone: () => void; o
   if (step === "hello") return <Shell hero>
     <div className="au-step" data-dir={dir} key="hello">
       <p className="au-tag">Your temperature,<br />all night long.</p>
-      <p className="mute au-lead">For heated and cooled beds. No server and nothing else to install: just this phone.</p>
+      <p className="mute au-lead">For heated and cooled beds. No server and nothing else to install: just this phone. You can move to a server later and keep everything.</p>
       {wrong}
       <button type="button" className="btn pri big au-go" disabled={busy} onClick={() => go("which")}>Set up my bed</button>
       <button type="button" className="link solo-alt" disabled={busy} onClick={() => void practice()}>{busy ? "One moment…" : "Look around with a practice bed"}</button>

@@ -26,7 +26,7 @@ android {
     buildTypes {
         debug {                                                          // only ever talks to the pretend Orion on this computer
             applicationIdSuffix '.pretend'                               // (core/tests/orion_over_http.py, adb reverse tcp:8895)
-            buildConfigField 'String', 'PRETEND', '"{\\"ET_ORION_API\\":\\"http://127.0.0.1:8895\\",\\"ET_ORION_AUTH\\":\\"http://127.0.0.1:8895\\",\\"ET_ORION_AUTHORIZE\\":\\"http://127.0.0.1:8895/oauth/authorize\\"}"'
+            buildConfigField 'String', 'PRETEND', '"{\\"ET_ORION_API\\":\\"http://127.0.0.1:8895\\",\\"ET_ORION_AUTH\\":\\"http://127.0.0.1:8895\\",\\"ET_ORION_AUTHORIZE\\":\\"http://127.0.0.1:8895/oauth/authorize\\",\\"ET_SLEEPME_API\\":\\"http://127.0.0.1:8896/v1\\"}"'
         }
         release {                                                        // the real Orion; signed with this computer's debug key
             buildConfigField 'String', 'PRETEND', '"{}"'

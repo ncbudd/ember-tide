@@ -68,6 +68,9 @@ class CoreService : Service() {
 
     private fun show(s: JSONObject) {
         if (!s.optBoolean("ready")) return
+        if (!s.optBoolean("on") && !Core.front && System.currentTimeMillis() - Core.seen > 15 * 60_000L) {
+            stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return      // no bed to look after (not set up, or a server has it now): nothing to stay for
+        }
         val text = if (s.optBoolean("on")) s.optString("line") else getString(R.string.not_set_up)
         if (text != shown) { shown = text; getSystemService(NotificationManager::class.java).notify(ID, note(text)) }
         // awake from the evening until the night is over; by day the phone sleeps and is woken for the next look
@@ -160,5 +163,10 @@ object Core {
     fun ready(): Boolean = try { port != 0 && boot.callAttr("ready").toBoolean() } catch (e: Throwable) { false }
     fun status(): JSONObject = try { if (port == 0) JSONObject() else JSONObject(boot.callAttr("status").toString()) } catch (e: Throwable) { JSONObject() }
     fun charger(on: Boolean) { Thread { try { if (ready()) boot.callAttr("charger", on) } catch (e: Throwable) { Log.w(CoreService.TAG, "charger: ${e.message}") } }.start() }
-    fun opened(yes: Boolean) { Thread { try { if (ready()) boot.callAttr("opened", yes) } catch (e: Throwable) { Log.w(CoreService.TAG, "opened: ${e.message}") } }.start() }
+    /** The app is on the screen, and when it last was. A sign-in page in the browser counts for a while: the person comes back. */
+    @Volatile var front = false
+        private set
+    @Volatile var seen = 0L
+        private set
+    fun opened(yes: Boolean) { front = yes; seen = System.currentTimeMillis(); Thread { try { if (ready()) boot.callAttr("opened", yes) } catch (e: Throwable) { Log.w(CoreService.TAG, "opened: ${e.message}") } }.start() }
 }

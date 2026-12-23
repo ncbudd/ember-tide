@@ -1,4 +1,4 @@
-"""Looking for a Pod or Home Assistant on the Wi-Fi this phone is on, so nobody has to know an address. Only when the person
+"""Looking for a Pod, Home Assistant or an Ember & Tide server on the Wi-Fi this phone is on, so nobody has to know an address. Only when the person
 taps "Look for it": every address of the home network is asked once whether something answers there."""
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ import httpx
 
 AT_ONCE, WAIT_S = 64, 0.7
 WHAT = {"free-sleep": (3000, "/api/deviceStatus", lambda d: "waterLevel" in d or "left" in d and "right" in d),
+        "server": (8790, "/healthz", lambda d: d.get("ok") is True and "version" in d),
         "ha-climate": (8123, "/auth/providers", lambda d: isinstance(d, (list, dict)))}
 
 

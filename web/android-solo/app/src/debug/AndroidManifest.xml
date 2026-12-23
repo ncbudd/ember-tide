@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- only in the test build: a second emulator can play a BedJet or an OOLER over Bluetooth (PretendBt.kt) -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <application tools:ignore="MissingApplicationIcon">
+        <activity android:name=".PretendBt" android:exported="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+    </application>
+</manifest>

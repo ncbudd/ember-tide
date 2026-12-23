@@ -58,6 +58,39 @@ def app_for(m, sim):
     return app
 
 
+def bluetooth_for(boxes):
+    """What the pretend BedJet and OOLER say, for a second emulator that plays one over real Bluetooth (web/android-solo
+    PretendBt.kt): /<kind>/read|write|heard?char=<uuid>, and /<kind>/_test."""
+    async def app(scope, receive, send):
+        if scope["type"] != "http":
+            return
+        body = b""
+        while True:
+            x = await receive()
+            body += x.get("body", b"")
+            if not x.get("more_body"):
+                break
+        _, kind, what = scope["path"].split("/", 2)
+        r, char = boxes[kind], scope["query_string"].decode().removeprefix("char=")
+        at = next(iter(r.units))
+        status, out = 200, b"{}"
+        r.run()
+        try:
+            if what == "read":
+                out = await r.read(at, char)
+            elif what == "heard":
+                out = (await r.heard(at, char))[0]
+            elif what == "write":
+                await r.write(at, char, body)
+            else:
+                out = json.dumps({"sides": {s: [bool(z.on), round(z.setpoint, 1)] for s, z in r.sim.z.items()}, "log": [[x[2][:8], x[3].hex()[:60]] for x in r.log[-30:]]}).encode()
+        except Exception as e:  # noqa: BLE001
+            status, out = 500, repr(e).encode()
+        await send({"type": "http.response.start", "status": status, "headers": []})
+        await send({"type": "http.response.body", "body": out})
+    return app
+
+
 async def main() -> None:
     clock = Clock("America/New_York")
     made = {}
@@ -67,6 +100,8 @@ async def main() -> None:
         sim.presence = {}
         made[port] = make(clock, sim)
         servers.append(uvicorn.Server(uvicorn.Config(app_for(made[port], sim), host="127.0.0.1", port=port, log_level="warning")).serve())
+    boxes = {k: PretendRadio(clock, SimBed(clock), k) for k in ("bedjet", "ooler")}
+    servers.append(uvicorn.Server(uvicorn.Config(bluetooth_for(boxes), host="127.0.0.1", port=8899, log_level="warning")).serve())
     if "--phone" in sys.argv:
         from embertide.app import create_app
         from embertide.solo import find

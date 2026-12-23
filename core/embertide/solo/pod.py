@@ -125,9 +125,13 @@ class PodPlan:
         first = min(cur[-1].at, int(min(n.precool, n.phases[0].start))) if n is not None else cur[-1].at
         return [Step(first // 60 * 60, cur[-1].temp)]
 
-    async def give_back(self, keeper) -> None:
+    quiet = True                                          # the person's own schedule can come back switched off
+
+    async def give_back(self, keeper, off: bool = False) -> None:
         own = keeper.setup.get("pod_schedule")
         if own:
+            if off:
+                own = {s: {d: {**v, "power": {**(v.get("power") or {}), "enabled": False}} for d, v in week.items()} for s, week in own.items()}
             r = await self._http.post("/api/schedules", json=own)
             r.raise_for_status()
             keeper.store.put(SETUP, {k: v for k, v in keeper.setup.items() if k != "pod_schedule"})

@@ -19,7 +19,7 @@ import httpx
 from ..drivers.base import CommandError
 from ..drivers.ble import BleError
 from ..drivers.orion_cloud import API
-from . import beds
+from . import beds, leave
 from .bed import SoloBed
 from .ha_signin import HaLink, HaSignIn
 from .keeper import SETUP, Keeper
@@ -68,6 +68,7 @@ class SoloPhone:
         self.plugged: bool | None = None                      # on the charger? told by the app from another thread
         self.ble = RADIO                                 # this phone's Bluetooth, given by the app (drivers/ble.py)
         self.ha = HaSignIn(store, clock.now_ts, transport=_Out(self))
+        self.move_retry = 0.0
         self.keeper: Keeper | LiveKeeper | None = None
         self.controller = None
         self.signed_in_at = 0.0
@@ -98,6 +99,17 @@ class SoloPhone:
         """The kind of bed in use."""
         s, c = self.setup, self.choice
         return c["bed"] if c and s.get("on") and s.get("bed") == c["bed"] else "orion"
+
+    @property
+    def moved(self) -> dict | None:
+        """Where this phone's bed went, once a server looks after it (leave.py)."""
+        return self.store.get(leave.MOVED)
+
+    def phone_view(self, now: float) -> dict:
+        m = self.moved
+        if m is None:
+            return self.keeper.phone_view(now)
+        return {"on": not m["left"], "awake": not m["left"], "next_look_s": 60, "line": "Handing your bed to your server"}
 
     def out(self) -> httpx.AsyncBaseTransport:
         return _Out(self)
@@ -136,6 +148,7 @@ class SoloPhone:
         else:
             self.keeper = beds.keeper_for(self.choice, controller, self.driver, self)
         restore(controller, self.keeper, self.bed)
+        self.driver.parked = self.moved is not None
 
     async def start(self) -> None:
         self._task = asyncio.create_task(self._run())
@@ -155,7 +168,10 @@ class SoloPhone:
                 self.controller.tick_s = 1.0 if self.keeper.open_until > now or not self.keeper.on() else 4.0
                 if self.plugged is not None:
                     self.charger(self.plugged)
-                await self.keeper.sync(now)
+                if self.moved is None:
+                    await self.keeper.sync(now)
+                elif now >= self.move_retry:
+                    await leave.let_go(self)
             except asyncio.CancelledError:
                 raise
             except Exception:  # noqa: BLE001  (one bad round must never end the night)
