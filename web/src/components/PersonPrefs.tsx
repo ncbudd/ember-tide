@@ -107,12 +107,13 @@ export function AppearancePicker({ s, onChange }: { s: PersonSettings; onChange:
 
 /** The Simple (night) screen: when it opens, and red text. */
 export function SimpleScreenRows({ s, onChange }: { s: PersonSettings; onChange: (p: Partial<PersonSettings>) => void }) {
+  const blind = useSolo()?.s.bed.feels_you === false;
   const row = (k: "simple_default" | "simple_at_night" | "simple_red", label: string, sub: string) =>
     <div className="row" key={k}><span>{label}<br /><span className="mute" style={{ fontSize: 12 }}>{sub}</span></span>
       <input type="checkbox" className="toggle" aria-label={label} checked={!!s[k]} onChange={e => onChange({ [k]: e.target.checked })} /></div>;
   return <>
     {row("simple_default", "Night screen by default", "No chart, just the temperature and flashes")}
-    {row("simple_at_night", "Switch to the night screen once I'm in bed", "It stays until you tap Full app")}
+    {row("simple_at_night", blind ? "Switch to the night screen once my night starts" : "Switch to the night screen once I'm in bed", "It stays until you tap Exit night screen")}
     {row("simple_red", "Red text on the night screen", "The night screen is always black. This makes its text dim red too, easier on sleepy eyes")}
   </>;
 }

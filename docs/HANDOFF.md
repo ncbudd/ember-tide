@@ -164,7 +164,7 @@ defaults to claude-opus-5-5, key from ET_LLM_KEY or the SDK's own credentials), 
 
 ```bash
 cd core && .venv/Scripts/python.exe -m pytest -q            # everything; run only the files you touched while iterating
-cd web && npx tsc --noEmit -p . && npm run build
+cd web && npx tsc --noEmit -p . && npm run build && npm run starts
 cd web/android && ./gradlew.bat assembleFullDebug assembleMinimalDebug :wear:assembleDebug --no-daemon -q
 cd web/android && ./gradlew.bat lintMinimalDebug --no-daemon -q   # expect 0 errors
 cd web/android && ./gradlew.bat testFullDebugUnitTest testMinimalDebugUnitTest :wear:testDebugUnitTest   # the watch has no flavors: name its task
