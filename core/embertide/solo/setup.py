@@ -229,7 +229,9 @@ async def start_live(phone, *, units: dict[str, str], sides: list[str], feel: st
     phone.store.put(beds.CHOICE, choice)
     tz = move_in(phone.controller, week, feel, sides, units=degrees, name=name, start_on_presence=feels and start_by == "in_bed", tz=None, air=air,
                  feels=feels)
-    phone.store.put(SETUP, {"on": True, "bed": choice["bed"], "person": "p1", "sides": sides, "tz": tz, "feel": feel, "feels_you": feels,
+    old = phone.setup                                                 # (the same bed again: what it holds now is our own old plan)
+    own = {k: old[k] for k in beds.OWN if k in old and old.get("own_of") == beds.which(choice)}
+    phone.store.put(SETUP, {**own, "on": True, "bed": choice["bed"], "person": "p1", "sides": sides, "tz": tz, "feel": feel, "feels_you": feels,
                             "start_by": start_by if feels or start_by != "in_bed" else "bedtime"})
     await phone.use(choice, driver)
 

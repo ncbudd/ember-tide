@@ -216,6 +216,7 @@ export function SoloSettings() {
         : orion ? "Your own Orion schedule comes back exactly as it was, and this phone signs out."
         : b.keeps_plan ? `Your side turns off, the ${b.name} gets its own schedule back as it was, and setup starts again.` : "Your side turns off and setup starts again. Your bed works as before with its own app or remote."}</p>
       {err ? <p className="err" role="alert">{err}</p> : away && <p className="mute" style={{ fontSize: 15 }}>{orion ? "Orion" : `Your ${b.name}`} doesn't answer right now, so this can take a minute.</p>}
+      {(err || away) && b.keeps_plan && <p className="mute" style={{ fontSize: 15 }}>If you stop anyway, the bed keeps running your last plan until you change it in its own app.</p>}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 6 }}>
         <button type="button" className="btn big" disabled={busy} onClick={() => setSure(false)}>Keep it</button>
         <button type="button" className="btn pri big" disabled={busy} onClick={() => void give(false)}>{busy ? "One moment…" : s.practice || !orion ? "Stop" : "Give it back"}</button>

@@ -312,7 +312,7 @@ export default function SoloSetup({ onDone, onStarted }: { onDone: () => void; o
     </>);
   }
 
-  if (step === "ready") return <Ready at={at} count={order.length} onDone={() => { onDone(); void load(); }} />;
+  if (step === "ready") return <Ready at={at} count={order.length} onDone={() => { history.replaceState(null, "", "/"); onDone(); void load(); }} />;
   return <Shell solo><p className="mute">{err ?? "Looking for your bed…"}</p>
     {err && <><button type="button" className="btn pri big" disabled={busy} onClick={() => void doing(() => lookNow(kind))}>Try again</button>
       <button type="button" className="link solo-alt" onClick={() => void startOver()}>Connect differently</button></>}

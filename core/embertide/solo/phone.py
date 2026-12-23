@@ -133,8 +133,11 @@ class SoloPhone:
         self.controller.refresh_bed_range()
 
     def forget_choice(self) -> None:
+        s = {k: v for k, v in self.setup.items() if k not in ("bed", "start_by", "feels_you")}
+        if self.choice and any(k in s for k in beds.OWN):      # let go of while out of reach: it still runs our plan, so its own is kept
+            s["own_of"] = beds.which(self.choice)
         self.store.put(beds.CHOICE, None)
-        self.store.put(SETUP, {k: v for k, v in self.setup.items() if k not in ("bed", "start_by", "feels_you")} or None)
+        self.store.put(SETUP, s or None)
 
     async def drop_bed(self) -> None:
         """This phone no longer looks after its bed (another kind than Orion's). Forgotten first: letting go of one that

@@ -27,6 +27,12 @@ NAMES = {"orion": "Orion", "sleepme": "Sleepme Dock Pro", "free-sleep": "Eight S
          "bedjet": "BedJet", "ooler": "OOLER"}
 LIVE = tuple(k for k in NAMES if k != "orion")
 KEEPS_PLAN = ("orion", "free-sleep", "ooler")      # the night goes on without the phone
+OWN = ("pod_schedule", "ooler_schedule")           # in the setup: what such a bed had before our first change, for giving it back
+
+
+def which(choice: dict) -> list:
+    """The very same bed, when it is set up another time."""
+    return [choice["bed"], choice.get("units") or choice.get("url")]
 BEDLIKE = re.compile(r"bed\s?jet|ooler|chili|sleep|mattress|topper|\bpod\b|\bbed\b", re.I)
 
 

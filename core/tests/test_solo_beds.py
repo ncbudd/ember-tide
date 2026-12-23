@@ -259,6 +259,37 @@ async def test_giving_the_pod_back(tmp_path, monkeypatch):
     assert not w.phone.setup["on"] and "pod_schedule" not in w.phone.setup
 
 
+@pytest.mark.parametrize("kind", ["pod", "ooler"])
+async def test_let_go_of_while_away_and_set_up_again(tmp_path, monkeypatch, kind):
+    """"Stop anyway" can't change a bed out of reach, so it still holds our plan. That isn't what it gets back later."""
+    if kind == "pod":
+        w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", PretendPod)
+        w.maker.week["left"]["monday"]["power"].update(enabled=True, on="21:30", off="07:15", onTemperature=70)
+        read, give = lambda: json.loads(json.dumps(w.maker.week)), (POD, {})
+    else:
+        w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", lambda c, s: PretendRadio(c, s, "ooler"))
+        o = box(w).o
+        box(w).v[o.PLAN_TIMES], box(w).v[o.PLAN_TEMPS] = o.pack([(1320, 66), (1320 + 480, 0)])
+        read, give = lambda: [box(w).v[o.PLAN_TIMES], box(w).v[o.PLAN_TEMPS]], ({"bed": "ooler"}, {"units": {"left": "AA:00:00:00:00:00"}})
+    own = read()
+    await w.connect(give[0], **give[1])
+    await w.run("19:30")
+    assert read() != own
+    async with w.k.turn:
+        w.k.forget()
+    await w.phone.drop_bed()
+    assert not w.phone.setup.get("on") and w.phone.choice is None and read() != own
+    await w.connect(give[0], **give[1])
+    await w.run("20:00")
+    assert "own_of" not in w.phone.setup
+    async with w.k.turn:
+        await w.phone.turn_off()
+        await w.k.let_go()
+    assert read() == own
+    await w.phone.drop_bed()
+    assert not w.phone.setup.get("own_of")                                # it has everything back: nothing left to remember
+
+
 async def test_a_pod_in_another_time_zone(tmp_path, monkeypatch):
     """The Pod's clock is set to Chicago: the plan is written in the Pod's own time."""
     w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", lambda c, s: PretendPod(c, s, "America/Chicago"))
