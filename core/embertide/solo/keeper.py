@@ -311,7 +311,8 @@ class Keeper:
         if now < self.retry_at or not self.bed.device_id:
             return
         try:
-            if not self.audited or now - self.audited >= AUDIT_S:
+            # always right before sending something: another phone may have taken the side over since the last look
+            if not self.audited or now - self.audited >= AUDIT_S or now - self.audited > 60 and self._pending(now):
                 await self._audit(now)
             if self.orion_away or self.rival:
                 return
@@ -364,6 +365,13 @@ class Keeper:
         self.events = {k: i for k, i in self.events.items() if i in listed or int(k.split(":")[0]) <= now}
         self.refused.clear()
         self.fresh, self.audited = False, now
+
+    def _pending(self, now: float) -> bool:
+        """Is there anything to add at Orion, or to take away?"""
+        want = self.wanted(now)
+        soon = {s.key() for s in self.steps if s.at > now}
+        return any(k not in self.events and k not in self.refused for k in want) \
+            or any(k not in want and k not in soon and int(k.split(":")[0]) > now for k in self.events)
 
     async def _events(self, now: float) -> None:
         want = self.wanted(now)
