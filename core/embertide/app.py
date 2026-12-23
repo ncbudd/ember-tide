@@ -459,7 +459,14 @@ def create_app(cfg: Config | None = None) -> FastAPI:
 
     web = cfg.web_dir or Path(__file__).resolve().parents[2] / "web" / "dist"
     if web.exists():
-        app.mount("/assets", StaticFiles(directory=web / "assets"), name="assets")
+        class Assets(StaticFiles):
+            """Built files whose name changes with their content: kept for good, never asked for again."""
+            async def get_response(self, path, scope):
+                r = await super().get_response(path, scope)
+                if r.status_code in (200, 304):
+                    r.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+                return r
+        app.mount("/assets", Assets(directory=web / "assets"), name="assets")
 
         root = web.resolve()
         # Index the built static files once at startup: user-supplied paths never touch the filesystem.
@@ -480,5 +487,6 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             if path == "api" or path.startswith("api/"):
                 return JSONResponse({"detail": "Not Found"}, status_code=404)
             target = static_files.get(path.lstrip("/")) if path else None
-            return FileResponse(target if target is not None else index_html)
+            # always asked for again: a browser that keeps the page itself goes on showing the old app after an update
+            return FileResponse(target if target is not None else index_html, headers={"Cache-Control": "no-cache"})
     return app
