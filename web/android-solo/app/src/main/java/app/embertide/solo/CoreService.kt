@@ -34,6 +34,7 @@ class CoreService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        Update.tidy(this)
         registerReceiver(power, IntentFilter(Intent.ACTION_POWER_CONNECTED).apply { addAction(Intent.ACTION_POWER_DISCONNECTED) })
     }
 

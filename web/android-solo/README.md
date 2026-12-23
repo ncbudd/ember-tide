@@ -26,6 +26,9 @@ How it works:
   (the others), then `adb reverse tcp:8895 tcp:8895` and so on. The pretend Orion's test key is `os_synthetic_key_1`, and
   `POST /_test {"in_bed": {"left": true}}` puts someone in bed. A second phone or emulator can play a BedJet or an OOLER over real
   Bluetooth: `PretendBt` in the debug build.
+- **Updates** in the test build come from this computer: build it twice with other versions (`EMBERTIDE_SOLO_VERSION=0.1.2
+  EMBERTIDE_SOLO_VERSION_CODE=102 ./gradlew assembleDebug …`), install the older one, then
+  `python tests/releases_over_http.py 0.1.2 <the newer apk>` and `adb reverse tcp:8893 tcp:8893`.
 - `release` talks to real beds. Built here it is signed with this computer's debug key and calls itself version `dev`.
 
 ## Release
@@ -36,7 +39,8 @@ It has its own versions and its own [CHANGELOG](CHANGELOG.md). Add a section the
 
 `.github/workflows/solo-release.yml` builds it, runs its tests, signs it with the same key as the normal app (after the same approval as a
 normal release) and makes a **pre-release**. It never becomes the "latest" release, so servers and the normal app don't see it. The
-app finds newer `solo-v` versions by itself (`core/embertide/solo/newer.py`).
+app finds newer `solo-v` versions by itself (`core/embertide/solo/newer.py`), downloads the file from this repository's releases, checks its
+checksum, key and version, and hands it to Android's installer (`Update.kt`). So keep the file's name, and never change the signing key.
 
 ## Tests
 

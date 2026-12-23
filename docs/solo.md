@@ -16,8 +16,9 @@ both look after the same bed: if you already run a server, you don't need this o
 2. Download `ember-tide-solo-android.apk` and open it. Android asks once whether this source may install apps.
 3. Tap **Set up my bed**, or **Look around with a practice bed** first.
 
-It isn't in the Play Store and doesn't update by itself. When a newer version is out, it says so on the Tonight screen and in
-Settings → Your bed. Install the new one over the old one: your plan and nights stay.
+**Updates** come in the app. When a newer version is out, it says so on the Tonight screen and in Settings → Your bed. Tap **Update**:
+the app downloads and checks it, and Android asks you to confirm. The first time, Android also wants you to allow this app to install
+updates: tap **Settings** there and turn it on. Your plan and nights stay. (Version 0.1.0 can't do this yet: install the newest one over it once.)
 
 On iPhone, use [a server](install.md) for now.
 
@@ -80,5 +81,5 @@ before you uninstall the app: an Orion, a Pod or an OOLER goes on following the 
 ## Privacy
 
 Everything stays on the phone. It talks only to your bed (or its maker's service, or your Home Assistant). Besides that it loads its lettering
-from Google Fonts, and once a day it asks GitHub whether a newer version is out, without sending anything about you. Keys and sign-ins are stored encrypted on the phone and are not in its backups.
+from Google Fonts, and once a day, or when you tap **Check for update**, it asks GitHub whether a newer version is out, without sending anything about you. Keys and sign-ins are stored encrypted on the phone and are not in its backups.
 Nobody else can open it: the page inside the app answers only to the app itself.

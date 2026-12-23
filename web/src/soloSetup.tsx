@@ -6,6 +6,7 @@ import { pushBack } from "./components/back";
 import { hm12, temp } from "./format";
 import { openPage, phone, Foot, Pick, useSolo, type SoloState } from "./solo";
 import { BED_NAMES, type Kind } from "./soloBeds";
+import { NewerBox, useNewer } from "./soloUpdate";
 import { WorksSheet } from "./soloWorks";
 
 /**
@@ -41,6 +42,7 @@ const localUnits = (): "F" | "C" => (/^(en-(US|LR|KY|BS|BZ|PW)|es-(US|PR))/i.tes
 export default function SoloSetup({ onDone, onStarted }: { onDone: () => void; onStarted: () => void }) {
   const nav = useNavigate();
   const { s, set, load } = useSolo()!;
+  const newer = useNewer();
   const [step, setStep] = useState<Step>("hello");
   const [dir, setDir] = useState<"f" | "b">("f");
   const [kind, setKind] = useState<Kind>("orion");
@@ -157,6 +159,7 @@ export default function SoloSetup({ onDone, onStarted }: { onDone: () => void; o
       <button type="button" className="btn pri big au-go" disabled={busy} onClick={() => go("which")}>Set up my bed</button>
       <button type="button" className="link solo-alt" disabled={busy} onClick={() => void practice()}>{busy ? "One moment…" : "Look around with a practice bed"}</button>
       <p className="mute solo-exp"><b>Experimental.</b> Keep your bed's own app or remote at hand.</p>
+      {newer && <NewerBox n={newer} />}
     </div>
   </Shell>;
 

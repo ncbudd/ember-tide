@@ -4,6 +4,7 @@ import { Shell, useAuth } from "./auth";
 import Sheet from "./components/Sheet";
 import { NEEDS_FEELING, NOT_SOLO } from "./settings/registry";
 import { BED_NAMES, type Kind } from "./soloBeds";
+import { NewerBox, useNewer, VersionRow } from "./soloUpdate";
 import { WorksSheet } from "./soloWorks";
 import "./solo.css";
 
@@ -24,11 +25,11 @@ export interface SoloState {
   intelligence: boolean; connecting: { bed: Kind; ready: boolean } | null;
   bed: { online: boolean; detail: string | null; kind: Kind; name: string; keeps_plan: boolean; feels_you: boolean; start_by: "in_bed" | "charger" | "bedtime" };
   plan: { on: boolean; tonight: SoloStep[]; waiting: number; missing: number; nights: string[]; error: string | null; other_phone: boolean; away_in_orion: boolean; now_c: number | null };
-  app: { version: string; newer: { version: string; url: string } | null };
+  app: { version: string; newer: { version: string; url: string; file: { sha256: string; size: number } | null } | null };
 }
 
 /** What the Android app offers this page (web/android-solo MainActivity.kt); absent in a browser. */
-interface Phone { batteryOk(): boolean; askBattery(): void; notifyOk(): boolean; askNotify(): void; open(url: string): void; bluetoothOk?(): boolean; askBluetooth?(): void }
+interface Phone { batteryOk(): boolean; askBattery(): void; notifyOk(): boolean; askNotify(): void; open(url: string): void; bluetoothOk?(): boolean; askBluetooth?(): void; update?(version: string, sha256: string, size: number): void; updateState?(): string }
 export const phone = (): Phone | null => (window as unknown as { EtSolo?: Phone }).EtSolo ?? null;
 export const openPage = (url: string) => { const p = phone(); if (p) p.open(url); else window.open(url, "_blank", "noopener"); };
 
@@ -141,6 +142,7 @@ function ReconnectSheet({ onClose }: { onClose: () => void }) {
 /** On Tonight: only when the person can do something about it. */
 export function SoloNote() {
   const solo = useSolo();
+  const newer = useNewer();
   const [busy, setBusy] = useState(false);
   const [again, setAgain] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -157,10 +159,11 @@ export function SoloNote() {
     : s.practice ? { text: <><b>This is a practice bed.</b> Nothing here moves a real one.</>, button: "Connect your bed", go: () => act(async () => { await api.post("/api/solo/give-back"); set(await api.post<SoloState>("/api/solo/sign-out")); }) }
     : (kind === "bedjet" || kind === "ooler") && p?.bluetoothOk && !p.bluetoothOk() ? { text: <><b>Bluetooth is off.</b> This phone needs it to reach your {BED_NAMES[kind]}.</>, button: "Turn on", go: async () => p.askBluetooth?.() }
     : !s.bed.online && (kind === "free-sleep" || kind === "ha-climate") ? { text: <>Did your {kind === "free-sleep" ? "Pod" : "Home Assistant"} get a new address?</>, button: "Find it", go: async () => setAgain(true) }
+    : newer && !s.asleep ? "newer"                              // (before the battery: that one stays for whoever says no to it)
     : p && !p.batteryOk() ? { text: <><b>Android may pause this app at night.</b> {kind === "orion" ? "Then it can't notice when you get up." : s.bed.keeps_plan ? "Your bed keeps to the plan by itself, but this app can't check on it." : "Then nothing moves your bed."}</>, button: "Allow", go: async () => p.askBattery() }
-    : s.app.newer && !s.asleep ? { text: <><b>Version {s.app.newer.version} is out.</b> This app doesn't update by itself.</>, button: "Get it", go: async () => openPage(s.app.newer!.url) }
     : null;
   if (!note) return null;
+  if (note === "newer") return <NewerBox n={newer!} />;
   return <><div className="box" role="status" style={{ padding: "10px 16px" }}>
     <div className="row" style={{ flexWrap: "wrap", gap: 10, border: 0 }}>
       <span>{note.text}{err && <span className="err" role="alert"> {err}</span>}</span>
@@ -206,8 +209,8 @@ export function SoloSettings() {
     {["sleepme", "free-sleep", "ha-climate"].includes(b.kind) && <button type="button" className="btn big" onClick={() => setAgain(true)}>{b.kind === "sleepme" ? "Use a new token" : "Change the address"}</button>}
     {!s.practice && <button type="button" className="row rowbtn" onClick={move}><span>Move to a server<small className="mute">A computer at home moves the bed instead of this phone. Your plan and nights come along.</small></span><span className="mute" aria-hidden>›</span></button>}
     <button type="button" className="btn big" onClick={() => { setErr(null); setSure(true); }}>{s.practice ? "Stop practicing" : orion ? "Give the bed back to Orion" : "Stop using this bed"}</button>
-    <div className="row"><span>This app<small className="mute">Version {s.app.version} · experimental</small></span>
-      {s.app.newer ? <button type="button" className="link" onClick={() => openPage(s.app.newer!.url)}>Get {s.app.newer.version}</button> : <button type="button" className="link" onClick={() => openPage(PROBLEMS)}>Report a problem</button>}</div>
+    <VersionRow />
+    <button type="button" className="row rowbtn" onClick={() => openPage(PROBLEMS)}><span>Report a problem<small className="mute">Opens GitHub, where this app is made</small></span><span className="mute" aria-hidden>›</span></button>
     {again && <ReconnectSheet onClose={() => setAgain(false)} />}
     {works && <WorksSheet kind={b.kind} feels={b.feels_you} onClose={() => setWorks(false)} />}
     {sure && <Sheet onClose={() => setSure(false)} role="alertdialog" aria-labelledby="give-title" aria-describedby="give-desc">

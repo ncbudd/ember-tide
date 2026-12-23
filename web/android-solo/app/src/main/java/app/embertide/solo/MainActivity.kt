@@ -146,6 +146,9 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun askNotify() { main.post { if (Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) } }
         @JavascriptInterface fun bluetoothOk(): Boolean = Ble.ready(this@MainActivity)
         @JavascriptInterface fun askBluetooth() { main.post { if (Ble.allowed(this@MainActivity)) bluetoothOn() else askBle.launch(Ble.NEEDS) } }
+        /** A newer version of this app (Update.kt). The page asks for the state while it runs. */
+        @JavascriptInterface fun update(version: String, sha256: String, size: Double) = Update.start(this@MainActivity, version, sha256, size.toLong())
+        @JavascriptInterface fun updateState(): String = Update.state()
         /** A sign-in page or an account page. A Home Assistant at home usually has no https. */
         @JavascriptInterface fun open(url: String) { val u = Uri.parse(url); if (u.scheme == "https" || u.scheme == "http") main.post { outside(u) } }
     }
