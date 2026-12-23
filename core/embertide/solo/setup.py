@@ -14,6 +14,7 @@ from ..seed import default_household, default_rhythms
 from .bed import ZONE_ID, SoloBed
 from .keeper import SETUP
 from .plan import DAYS
+from .planner import OWN
 
 log = logging.getLogger("embertide.solo")
 SIDE = {v: k for k, v in ZONE_ID.items()}
@@ -156,11 +157,21 @@ async def start(state_controller, keeper, bed: SoloBed, *, feel: str = "keep", s
     if bed.serial and dev["serial"] and bed.serial != dev["serial"]:
         bed._device_id = None                                          # the other bed on the account: look it up again
     bed.serial, bed.sides = dev["serial"] or bed.serial, sides
+    # the person's own Orion week is kept from before our first change, never from after it
+    again = old.get("orion_week") and old.get("serial") == bed.serial and (old.get("on") or still_ours(seen["week"], old.get("orion_sent")))
     keeper.store.put(SETUP, {"on": True, "person": "p1", "serial": bed.serial, "sides": sides, "tz": tz, "feel": feel,
-                             # the person's own Orion week is kept from before our first change, never from after it
-                             "orion_week": old.get("orion_week") or seen["week"], "intelligence": seen["intelligence"]})
+                             "orion_week": old["orion_week"] if again else seen["week"], "orion_sent": old.get("orion_sent") if again else None,
+                             "intelligence": seen["intelligence"]})
     keeper.take_over()
     return {**seen, "sides": sides, "tz": tz}
+
+
+def still_ours(has: list[dict], ours: list[dict] | None) -> bool:
+    """Does Orion still have the week we last sent, or did the person change it since (in the Orion app)?"""
+    def times(week: list[dict]) -> dict:
+        return {(w["day"], p["phase"]): (p["time"], p.get("temp_c")) for w in week for p in w.get("phases") or [] if p.get("time")}
+    a, b = times(has), times(ours or [])
+    return bool(b) and all(k in a and a[k][0] == t and (c is None or a[k][1] is None or abs(a[k][1] - c) <= 0.6) for k, (t, c) in b.items())
 
 
 def move_in(c, week: list[dict], feel: str, sides: list[str], *, units: str | None, name: str, start_on_presence: bool, tz: str | None, air: bool = False,
@@ -247,7 +258,7 @@ async def start_live(phone, *, units: dict[str, str], sides: list[str], feel: st
     tz = move_in(phone.controller, week, feel, sides, units=degrees, name=name, start_on_presence=feels and start_by == "in_bed", tz=None, air=air,
                  feels=feels)
     old = phone.setup                                                 # (the same bed again: what it holds now is our own old plan)
-    own = {k: old[k] for k in beds.OWN if k in old and old.get("own_of") == beds.which(choice)}
+    own = {k: old[k] for k in (*OWN, "ours") if k in old and old.get("own_of") == beds.which(choice)}
     phone.store.put(SETUP, {**own, "on": True, "bed": choice["bed"], "person": "p1", "sides": sides, "tz": tz, "feel": feel, "feels_you": feels,
                             "start_by": start_by if feels or start_by != "in_bed" else "bedtime"})
     await phone.use(choice, driver)

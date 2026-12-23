@@ -259,9 +259,11 @@ async def test_giving_the_pod_back(tmp_path, monkeypatch):
     assert not w.phone.setup["on"] and "pod_schedule" not in w.phone.setup
 
 
+@pytest.mark.parametrize("since", ["untouched", "changed in its own app"])
 @pytest.mark.parametrize("kind", ["pod", "ooler"])
-async def test_let_go_of_while_away_and_set_up_again(tmp_path, monkeypatch, kind):
-    """"Stop anyway" can't change a bed out of reach, so it still holds our plan. That isn't what it gets back later."""
+async def test_let_go_of_while_away_and_set_up_again(tmp_path, monkeypatch, kind, since):
+    """"Stop anyway" can't change a bed out of reach, so it still holds our plan. That isn't what it gets back later,
+    unless the person made it their own since."""
     if kind == "pod":
         w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", PretendPod)
         w.maker.week["left"]["monday"]["power"].update(enabled=True, on="21:30", off="07:15", onTemperature=70)
@@ -279,9 +281,15 @@ async def test_let_go_of_while_away_and_set_up_again(tmp_path, monkeypatch, kind
         w.k.forget()
     await w.phone.drop_bed()
     assert not w.phone.setup.get("on") and w.phone.choice is None and read() != own
+    if since != "untouched":
+        if kind == "pod":
+            w.maker.week["left"]["tuesday"]["temperatures"] = {"01:00": 71}
+        else:
+            box(w).v[o.PLAN_TIMES], box(w).v[o.PLAN_TEMPS] = o.pack([(1300, 70), (1300 + 480, 0)])
+        own = read()
     await w.connect(give[0], **give[1])
     await w.run("20:00")
-    assert "own_of" not in w.phone.setup
+    assert "own_of" not in w.phone.setup and "ours" not in w.phone.setup and read() != own
     async with w.k.turn:
         await w.phone.turn_off()
         await w.k.let_go()

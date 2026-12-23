@@ -13,6 +13,7 @@ from datetime import date, datetime, timedelta
 from ..engine.rhythm import pick_rhythm, resolve
 from .plan import FLAT_C, TOL_C, Step, follows, night_curve, staircase, value_at
 
+OWN = ("pod_schedule", "ooler_schedule")        # in the setup: what such a bed had before our first change, for giving it back
 SETUP = "solo_setup"
 LEASE_S = 1500                 # not in bed yet / still in bed past the end: the next change is kept this far ahead
 LEASE_MIN_S = 480

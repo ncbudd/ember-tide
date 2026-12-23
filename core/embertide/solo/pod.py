@@ -65,6 +65,12 @@ def same_ahead(old: dict | None, new: dict, now: float, tz: ZoneInfo) -> bool:
     return ahead(old) == ahead(new)
 
 
+def still_ours(has: dict, ours: dict | None) -> bool:
+    """Does this side still follow what we last wrote, or did someone change it since (in free-sleep)?"""
+    return bool(ours) and all(v["power"].items() <= (has[d].get("power") or {}).items() and v.get("temperatures", {}) == (has[d].get("temperatures") or {})
+                              for d, v in ours.items())
+
+
 class PodPlan:
     def __init__(self, url: str, transport=None) -> None:
         self._http = httpx.AsyncClient(base_url=url.rstrip("/"), timeout=10.0, transport=transport)
@@ -91,9 +97,11 @@ class PodPlan:
                 self.tz = ZoneInfo(name)
             except Exception:  # noqa: BLE001
                 raise CommandError("The Pod has no time zone set, so it can't follow a schedule. Set it in free-sleep.") from None
-        if "pod_schedule" not in setup:                       # the person's own, from before our first change
-            own = await self._get("/api/schedules")
-            keeper.store.put(SETUP, {**setup, "pod_schedule": {s: own[s] for s in setup["sides"]}})
+        if "pod_schedule" not in setup or "ours" in setup:    # the person's own, from before our first change
+            has = await self._get("/api/schedules")
+            kept, ours = setup.get("pod_schedule") or {}, setup.pop("ours", None)
+            setup["pod_schedule"] = {s: kept[s] if s in kept and still_ours(has[s], ours) else has[s] for s in setup["sides"]}
+            keeper.store.put(SETUP, setup)
         week = self.week(keeper, now)
         change = {d: v for d, v in week.items() if not same_ahead(keeper.kept.get(d), v, now, self.tz)}
         if not change:

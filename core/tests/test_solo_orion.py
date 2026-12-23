@@ -457,6 +457,31 @@ async def test_giving_the_bed_back_restores_everything(tmp_path):
     assert left(w)[0] is True
 
 
+@pytest.mark.parametrize("since", ["untouched", "changed in the Orion app"])
+async def test_stopped_while_orion_was_away_and_set_up_again(tmp_path, since):
+    """"Stop anyway" leaves our week at Orion. Set up again, it isn't taken for the person's own, unless they changed it."""
+    w = World(tmp_path, f"{D}T19:00")
+    before, p = str(w.orion.week["user-a"]), w.phone
+    await p.set_up("sign_in", feel="cold")
+    await in_bed(w, "23:30")
+    p.net = False
+    async with p.k.turn:
+        p.k.forget()
+    p.net = True
+    assert not p.k.setup["on"] and str(w.orion.week["user-a"]) != before
+    if since != "untouched":
+        next(x for x in w.orion.week["user-a"][1]["phases"] if x["phase"] == "alarm")["time"] = "05:10"
+        before = str(w.orion.week["user-a"])
+    await p.set_up("sign_in", feel="hot")
+    await w.run(30)
+    assert str(w.orion.week["user-a"]) != before
+    await S.give_back(p.k, p.bed)
+    if since == "untouched":
+        assert str(w.orion.week["user-a"]) == before
+    else:
+        assert "05:10" in str(w.orion.week["user-a"][1])
+
+
 async def test_setting_up_twice_keeps_the_original_week(tmp_path):
     w = await world(tmp_path)
     await w.run(30)

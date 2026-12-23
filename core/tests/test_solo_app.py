@@ -275,6 +275,8 @@ def test_nothing_from_the_practice_bed_stays(app, tmp_path, monkeypatch, by):
     app.open()
     _row(app, now - 40 * 3600)                                       # an own night, before looking around
     store.put("feedback:p1:2026-12-20", {"temp": "warm"})
+    own = {"on": False, "serial": "X1", "orion_week": [{"day": "monday"}], "orion_sent": [{"day": "monday"}]}
+    store.put("solo_setup", own)                                     # an own bed that still has to get its week back
     app.post("/api/solo/practice")
     app.post("/api/solo/start", {"feel": "cold"})
     app.post("/api/solo/practice")                                   # (again, or the app opened again: still the same practice)
@@ -292,6 +294,7 @@ def test_nothing_from_the_practice_bed_stays(app, tmp_path, monkeypatch, by):
     app.post("/api/solo/key", {"key": "os_good_key_123"})
     assert [r[0] for r in store._db.execute("SELECT ts FROM telemetry")] == [now - 40 * 3600]
     assert not [e for e in store.events(limit=500) if e["kind"] in ("hot_flash", "adjust")]
+    assert app.phone.setup == own
     assert store.get("feedback:p1:2026-12-20") == {"temp": "warm"} and store.get("feedback:p1:2026-12-21") is None
     app.post("/api/solo/start", {"feel": "hot"})
     s = app.phone.controller.engines["p1"].s

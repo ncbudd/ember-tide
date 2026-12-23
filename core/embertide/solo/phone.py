@@ -24,6 +24,7 @@ from .bed import SoloBed
 from .ha_signin import HaLink, HaSignIn
 from .keeper import SETUP, Keeper
 from .live import LiveKeeper, PhoneBed
+from .planner import OWN
 from .practice import PracticeOrion
 from .setup import clean, restore
 from .signin import AUTH, AUTHORIZE, OrionSignIn, SignInNeeded
@@ -134,7 +135,7 @@ class SoloPhone:
 
     def forget_choice(self) -> None:
         s = {k: v for k, v in self.setup.items() if k not in ("bed", "start_by", "feels_you")}
-        if self.choice and any(k in s for k in beds.OWN):      # let go of while out of reach: it still runs our plan, so its own is kept
+        if self.choice and any(k in s for k in OWN):           # let go of while out of reach: it still runs our plan, so its own is kept
             s["own_of"] = beds.which(self.choice)
         self.store.put(beds.CHOICE, None)
         self.store.put(SETUP, s or None)
@@ -203,7 +204,7 @@ class SoloPhone:
     def practice(self) -> None:
         """The pretend bed: nothing leaves this phone, and nothing of it stays (`leave_practice`)."""
         if self.link.practice is None:
-            self.store.put(PRACTICE, self.store.mark(self.clock.now_ts()))
+            self.store.put(PRACTICE, {**self.store.mark(self.clock.now_ts()), "setup": self.setup})
         self._practice_bed()
 
     def _practice_bed(self) -> None:
@@ -228,8 +229,10 @@ class SoloPhone:
             mark = self.store.get(PRACTICE)
             self.store.put(PRACTICE, None)
             clean(self.controller)
+            self.store.put(SETUP, None)
             if isinstance(mark, dict):
                 self.store.back_to(mark)
+                self.store.put(SETUP, mark.get("setup") or None)     # (what an own bed had before, when it still has to get it back)
 
     def seen(self) -> None:
         """Someone is using the app right now."""

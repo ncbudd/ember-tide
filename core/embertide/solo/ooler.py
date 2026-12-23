@@ -28,9 +28,11 @@ class OolerPlan:
 
     async def put(self, keeper, now: float) -> bool:
         setup, driver = keeper.setup, self.bed.inner
-        if "ooler_schedule" not in setup:                     # the person's own, from before our first change
-            own = {s: await driver.read_plan(s) for s in setup["sides"]}
-            keeper.store.put(SETUP, {**setup, "ooler_schedule": {s: [list(e) for e in v] for s, v in own.items()}})
+        if "ooler_schedule" not in setup or "ours" in setup:   # the person's own, from before our first change
+            has = {s: [list(e) for e in await driver.read_plan(s)] for s in setup["sides"]}
+            kept, ours = setup.get("ooler_schedule") or {}, (setup.pop("ours", None) or {}).get("events")
+            setup["ooler_schedule"] = {s: kept[s] if s in kept and v == ours else v for s, v in has.items()}
+            keeper.store.put(SETUP, setup)
         tz = keeper.clock.tz
         ahead, since = self.week(keeper, now, tz)
         at = self._minute(now, tz)

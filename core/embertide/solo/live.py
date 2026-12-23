@@ -15,7 +15,7 @@ import httpx
 
 from ..drivers.base import BedFrame, CommandError
 from .plan import TOL_C, Step, value_at
-from .planner import SETUP, Planner
+from .planner import OWN, SETUP, Planner
 
 log = logging.getLogger("embertide.solo")
 KEY = "solo_live"
@@ -232,9 +232,12 @@ class LiveKeeper(Planner):
         self.forget()
 
     def forget(self) -> None:
+        s = {**self.setup, "on": False}
+        if self.kept and any(k in s for k in OWN):             # not given back: how to tell later that it still has our plan
+            s["ours"] = self.kept
         self.steps, self.later, self.kept, self.kept_ok, self.sig = [], {}, {}, False, None
         self.persist()
-        self.store.put(SETUP, {**self.setup, "on": False})
+        self.store.put(SETUP, s)
 
     def view(self, now: float) -> dict:
         ahead = [s for s in self.steps if s.at > now + 45]
