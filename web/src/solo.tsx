@@ -3,6 +3,7 @@ import { api, SLOW_MS } from "./api";
 import { Shell, useAuth } from "./auth";
 import Sheet from "./components/Sheet";
 import { NEEDS_FEELING, NOT_SOLO } from "./settings/registry";
+import { WorksSheet } from "./soloWorks";
 import "./solo.css";
 
 const Setup = lazy(() => import("./soloSetup"));
@@ -177,6 +178,7 @@ export function SoloSettings() {
   const { s, set, move } = useSolo()!;
   const [sure, setSure] = useState(false);
   const [again, setAgain] = useState(false);
+  const [works, setWorks] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const b = s.bed, orion = b.kind === "orion";
@@ -192,7 +194,8 @@ export function SoloSettings() {
       <span className="mute">{b.online ? "Working" : "Not reachable"}</span></div>
     {b.keeps_plan ? <div className="row"><span>Tonight's plan<small className="mute">{orion ? "Orion moves the bed even when this phone is off." : `Your ${b.name} follows it even when this phone is off.`}</small></span>
       <span className="mute">{!s.plan.missing ? "Up to date" : orion ? `${sent} of ${s.plan.tonight.length} sent` : "Not saved yet"}</span></div>
-      : <div className="row"><span>At night<small className="mute">This phone moves your bed. Keep it on its charger{b.kind === "bedjet" ? " near your bed" : b.kind === "ha-climate" ? " on your home Wi-Fi" : ""}.</small></span></div>}
+      : <div className="row"><span>At night<small className="mute">This phone moves your bed in the background, also with its screen off. Keep it on its charger{b.kind === "bedjet" ? " near your bed" : b.kind === "ha-climate" ? " on your home Wi-Fi" : ""}.</small></span></div>}
+    <button type="button" className="row rowbtn" onClick={() => setWorks(true)}><span>What works with your bed<small className="mute">And what doesn't, without a server</small></span><span className="mute" aria-hidden>›</span></button>
     {!orion && <div className="solo-by"><span id="solo-by">Your night starts</span>
       <div className="solo-picks" role="group" aria-labelledby="solo-by">
         {b.feels_you && <Pick on={b.start_by === "in_bed"} onClick={() => void startBy("in_bed")} title="When I get into bed" note="" />}
@@ -207,6 +210,7 @@ export function SoloSettings() {
     <div className="row"><span>This app<small className="mute">Version {s.app.version} · experimental</small></span>
       {s.app.newer ? <button type="button" className="link" onClick={() => openPage(s.app.newer!.url)}>Get {s.app.newer.version}</button> : <button type="button" className="link" onClick={() => openPage(PROBLEMS)}>Report a problem</button>}</div>
     {again && <ReconnectSheet onClose={() => setAgain(false)} />}
+    {works && <WorksSheet kind={b.kind} feels={b.feels_you} onClose={() => setWorks(false)} />}
     {sure && <Sheet onClose={() => setSure(false)} role="alertdialog" aria-labelledby="give-title" aria-describedby="give-desc">
       <h2 id="give-title" style={{ fontSize: 20 }}>{s.practice ? "Stop practicing?" : orion ? "Give the bed back to Orion?" : `Stop using your ${b.name}?`}</h2>
       <p id="give-desc" className="mute" style={{ fontSize: 15 }}>{s.practice ? "This clears the practice nights and starts setup again."

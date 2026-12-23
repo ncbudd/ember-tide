@@ -230,5 +230,5 @@ class LiveKeeper(Planner):
     def view(self, now: float) -> dict:
         ahead = [s for s in self.steps if s.at > now + 45]
         return {"on": self.on(), "waiting": len(ahead), "missing": 0 if self.shelf is None or self.kept_ok else len(ahead),
-                "tonight": [{"at": s.at, "temp_c": s.temp, "sent": self.shelf is not None and self.kept_ok} for s in ahead],
+                "tonight": [{"at": s.at, "temp_c": s.temp, "sent": self.shelf is not None and self.kept_ok} for s in self.coming(now)],
                 "nights": sorted(self.later), "away_in_orion": False, "other_phone": False, "error": self.error, "now_c": self.now_c(now)}

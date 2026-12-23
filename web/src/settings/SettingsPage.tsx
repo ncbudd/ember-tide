@@ -409,13 +409,14 @@ function AutopilotRows({ s, save, learning, setLearning, person, partner, studio
   person: PersonView; partner?: PersonView; studio: boolean; say: (m: string) => void;
 }) {
   const ap = s.autopilot, u = s.units;
-  const solo = !!useSolo();
+  const phoneOnly = useSolo(), solo = !!phoneOnly;
+  const blind = phoneOnly?.s.bed.feels_you === false;          // nothing to learn from this bed at night: only what the person presses and says
   const [recal, setRecal] = useState(false);
   const set = (patch: Partial<PersonSettings["autopilot"]>) => save({ autopilot: { ...ap, ...patch } });
   return (
     <div className="card list">
-      <div className="seg" role="group" aria-label="Autopilot">{(["off", "suggest", "act"] as const).map(m => <button key={m} type="button" aria-pressed={ap.mode === m} onClick={() => set({ mode: m })}>{m === "off" ? "Off" : m === "suggest" ? "Suggest" : "Act"}</button>)}</div>
-      <p className="mute" style={{ fontSize: 12.5, padding: "6px 0" }}>{ap.mode === "off" ? "Never changes or suggests anything." : ap.mode === "suggest" ? "Recommended. Ideas show up each morning; nothing changes overnight." : "Makes small changes overnight within the limits below, and tells you about them in the morning."}</p>
+      <div className="seg" role="group" aria-label="Autopilot">{(["off", "suggest", "act"] as const).filter(m => !(blind && m === "act")).map(m => <button key={m} type="button" aria-pressed={ap.mode === m} onClick={() => set({ mode: m })}>{m === "off" ? "Off" : m === "suggest" ? "Suggest" : "Act"}</button>)}</div>
+      <p className="mute" style={{ fontSize: 12.5, padding: "6px 0" }}>{ap.mode === "off" ? "Never changes or suggests anything." : blind ? "Your bed can't tell how you sleep, so ideas come from what you press at night and how you say it felt. Nothing changes by itself." : ap.mode === "suggest" ? "Recommended. Ideas show up each morning; nothing changes overnight." : "Makes small changes overnight within the limits below, and tells you about them in the morning."}</p>
       {ap.mode !== "off" && learning && !learning.done && <div className="row">
         <span>Learning your nights<Tip label="What are learning nights?" text="For the first nights Autopilot only watches, to learn what a normal night looks like for you. It changes and suggests nothing until then." /><br /><span className="mute" style={{ fontSize: 12 }}>{learning.have} of {learning.need} nights so far. Start now to skip the wait.</span></span>
         <button className="pill" onClick={() => set({ learn_skip: true })}>Start now</button></div>}
@@ -429,7 +430,7 @@ function AutopilotRows({ s, save, learning, setLearning, person, partner, studio
             {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d, i) => <button key={d} type="button" className="chip" style={{ minWidth: 44, minHeight: 44 }} aria-pressed={ap.suggest_weekday === i} onClick={() => set({ suggest_weekday: i })}>{d}</button>)}</div>}
           <span className="mute" style={{ fontSize: 12 }}>{ap.suggest_cadence === "morning" ? "Ideas wait for you each morning." : ap.suggest_cadence === "weekly" ? `Saved up and shown once a week, on ${DAY[ap.suggest_weekday]}.` : ap.suggest_cadence === "monthly" ? `Saved up and shown on the first ${DAY[ap.suggest_weekday]} of each month.` : "No suggestions on the phone. Studio still shows them."}</span>
         </div>
-        <Fold id="settings.autopilot.limits" className="fold-sub" title="Limits" summary={`±${u === "F" ? `${Math.round(ap.max_delta_c * 9 / 5)}°` : `${ap.max_delta_c.toFixed(1)}°`} · ${ap.max_actions} a night`}>
+        {!blind && <Fold id="settings.autopilot.limits" className="fold-sub" title="Limits" summary={`±${u === "F" ? `${Math.round(ap.max_delta_c * 9 / 5)}°` : `${ap.max_delta_c.toFixed(1)}°`} · ${ap.max_actions} a night`}>
           <div className="list">
             <div className="row"><span>Biggest change from your rhythm</span>{u === "F"
               ? <Steps label="change" value={Math.round(ap.max_delta_c * 9 / 5)} min={1} max={6} step={1} fmt={v => `±${v}°`} onChange={v => set({ max_delta_c: v * 5 / 9 })} />
@@ -449,13 +450,13 @@ function AutopilotRows({ s, save, learning, setLearning, person, partner, studio
                 <input type="checkbox" className="toggle" aria-label={`Autopilot may adjust ${name}`} checked={ap.phases.includes(id)} onChange={e => set({ phases: e.target.checked ? [...ap.phases, id] : ap.phases.filter(x => x !== id) })} /></div>
             ))}
           </div>
-        </Fold>
-        {!recal
+        </Fold>}
+        {blind ? null : !recal
           ? <div className="row"><span>Learn again from scratch<Tip label="What does this do?" text="Autopilot forgets what it has learned about your nights, and its past suggestions and changes, then watches for a week again. Your sleep history, rhythm and settings stay." /></span>
             <button type="button" className="pill" onClick={() => setRecal(true)}>Start over</button></div>
           : <div role="alertdialog" aria-label="Start over" style={{ display: "grid", gap: 8, padding: "11px 0" }}>
             <span style={{ fontSize: 14 }}>Start Autopilot over for {person.name}?</span>
-            <span className="mute" style={{ fontSize: 12.5 }}>It forgets what it has learned about these nights and its past suggestions and changes, then watches for {ap.learn_nights || 7} nights before suggesting anything. Sleep history, rhythm and other settings stay, and so does everything of {partner?.name ?? "the partner"}'s.</span>
+            <span className="mute" style={{ fontSize: 12.5 }}>It forgets what it has learned about these nights and its past suggestions and changes, then watches for {ap.learn_nights || 7} nights before suggesting anything. Sleep history, rhythm and other settings stay{solo ? "" : `, and so does everything of ${partner?.name ?? "the partner"}'s`}.</span>
             <div className="row" style={{ justifyContent: "flex-end", gap: 8, border: 0, padding: 0 }}>
               <button type="button" className="btn" onClick={() => setRecal(false)}>Cancel</button>
               <button type="button" className="btn pri" onClick={async () => {

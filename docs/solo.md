@@ -23,7 +23,7 @@ On iPhone, use [a server](install.md) for now.
 
 ## Which beds, and what each needs
 
-| Bed | You need | With the phone off |
+| Bed | You need | If the phone is off or empty |
 |---|---|---|
 | **Orion** topper | Your Orion account (sign in on Orion's own page) or an Orion key | The bed follows your plan: Orion has it |
 | **Sleepme Dock Pro** (ChiliPad) | A token from your Sleepme account | Nothing moves the bed |
@@ -32,8 +32,10 @@ On iPhone, use [a server](install.md) for now.
 | **OOLER** | Bluetooth, the phone near the bed | The OOLER follows your plan |
 | **Any other bed in your Home Assistant** | The phone on your home Wi-Fi | Nothing moves the bed |
 
-- **"Nothing moves the bed"** means it stays at the last temperature. Leave the phone on its charger at night, and tap **Allow**
-  when the app asks to keep working with the screen off.
+- **The app works in the background.** Lock the phone, turn its screen off or use other apps: your night goes on. Tap **Allow** when it
+  asks to keep working at night, or Android may pause it.
+- **"Nothing moves the bed"** means it stays at its last temperature until the phone is back. With those beds, leave the phone on its
+  charger at night.
 - **BedJet and OOLER talk to one phone at a time.** Close their own app. To let a new phone in, hold the OOLER's power button for
   about 5 seconds; it then has a minute.
 - **An Orion bed that you run locally** (with `orion-mqtt`) isn't on Orion's service, so this app can't reach it.
@@ -48,6 +50,10 @@ you get into bed. Other beds start at your bedtime, or when you put the phone on
 
 One person per phone: your side, or the whole bed if you sleep alone. Two people on one Orion bed can each use their own phone
 with their own Orion account.
+
+**Beds that can't tell when you're in them** (a Pod with free-sleep, BedJet, OOLER, Home Assistant, and a Sleepme dock without a Sleep Tracker)
+have no sleep history, and Autopilot goes only by what you press and how you say the night felt. In the app, **Settings → Your bed → What works with your bed** lists what
+yours can and can't do.
 
 **Only with a server:** both sides in one app, the watch app, widgets and messages, bedside dials, radar and scales, Home
 Assistant entities, the assistant, and using it away from home for beds that need your Wi-Fi.
@@ -73,6 +79,6 @@ before you uninstall the app: an Orion, a Pod or an OOLER goes on following the 
 
 ## Privacy
 
-Everything stays on the phone. It talks only to your bed (or its maker's service, or your Home Assistant), and once a day it asks GitHub
-whether a newer version is out, without sending anything about you. Keys and sign-ins are stored encrypted on the phone and are not in its backups.
+Everything stays on the phone. It talks only to your bed (or its maker's service, or your Home Assistant). Besides that it loads its lettering
+from Google Fonts, and once a day it asks GitHub whether a newer version is out, without sending anything about you. Keys and sign-ins are stored encrypted on the phone and are not in its backups.
 Nobody else can open it: the page inside the app answers only to the app itself.

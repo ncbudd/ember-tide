@@ -79,6 +79,19 @@ async def test_a_normal_night(tmp_path, monkeypatch, which, feel):
     assert not [x for x in w.maker.log if x[4] >= 400]
 
 
+@pytest.mark.parametrize("which", ALL)
+async def test_set_up_in_the_morning(tmp_path, monkeypatch, which):
+    """No night is due for hours: the app shows the coming one, not an empty plan, and nothing is moved."""
+    w = await which(tmp_path, monkeypatch, start=f"{D}T09:10")
+    await w.run("09:40")
+    v = w.k.view(w.now())
+    assert v["now_c"] is None and w.hm(v["tonight"][0]["at"]) == "21:30" and v["tonight"][-1]["temp_c"] is None
+    assert v["tonight"][-1]["at"] - v["tonight"][0]["at"] < 12 * 3600       # one night only
+    assert not left(w)[0]
+    await w.run("22:00")
+    assert left(w)[0]
+
+
 async def test_a_sleep_tracker_starts_the_night(tmp_path, monkeypatch):
     w = await sleepme(tmp_path, monkeypatch, make=lambda c, s: PretendSleepme(c, s, tracker="left"), start_by="in_bed", tracker="tracker")
     assert w.phone.setup["feels_you"] and w.seen["trackers"] == [{"id": "tracker", "name": "Tracker"}]
@@ -506,3 +519,23 @@ async def test_random_nights(tmp_path, monkeypatch, seed):
             assert not bad, (do, bad[:3])
     assert not [d for _, d in w.trace if d["right"][0]]
     assert not [x for x in w.maker.log if x[4] in (400, 429)]
+
+
+async def test_autopilot_goes_by_what_was_pressed(tmp_path, monkeypatch):
+    """A bed that can't tell who is in it has no nights to learn from: Autopilot doesn't wait for them forever."""
+    from embertide.autopilot_api import _release, _suggest
+    w = await pod(tmp_path, monkeypatch)
+    p = w.k.person()
+    assert p.settings.autopilot.learn_skip and w.c.autopilot.learning(p, w.now())["done"]
+    for _ in range(3):
+        await w.run("02:00")
+        await w.press(lambda e, now: e.flash("hot", now))
+        w.c.store.event(w.now(), "hot_flash", p.id, "app")            # (as the button in the app does)
+        await w.run("09:00")
+    out = _release(w.c, p, _suggest(w.c, p))["items"]
+    assert [x["direction"] for x in out] == ["cooler"]
+
+
+async def test_autopilot_learns_from_a_tracker(tmp_path, monkeypatch):
+    w = await sleepme(tmp_path, monkeypatch, make=lambda c, s: PretendSleepme(c, s, tracker="left"), start_by="in_bed", tracker="tracker")
+    assert not w.k.person().settings.autopilot.learn_skip

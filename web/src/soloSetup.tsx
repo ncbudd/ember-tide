@@ -4,6 +4,7 @@ import { AuthSteps, Shell } from "./auth";
 import { pushBack } from "./components/back";
 import { hm12, temp } from "./format";
 import { BED_NAMES, openPage, phone, Foot, Pick, useSolo, type Kind, type SoloState } from "./solo";
+import { WorksSheet } from "./soloWorks";
 
 /**
  * First-time setup of the app without a server. One question a screen: which bed, connect it, your side, your night, how
@@ -56,6 +57,7 @@ export default function SoloSetup({ onDone, onStarted }: { onDone: () => void; o
   const [busy, setBusy] = useState(false);
   const [waiting, setWaiting] = useState(false);            // the browser is open on a sign-in page
   const [err, setErr] = useState<string | null>(null);
+  const [works, setWorks] = useState(false);
   const live = kind !== "orion";
   const go = (to: Step, d: "f" | "b" = "f") => { setErr(null); setDir(d); setStep(to); };
   const doing = async (fn: () => Promise<void>) => { setBusy(true); setErr(null); try { await fn(); } catch (e) { setErr((e as Error).message); } setBusy(false); };
@@ -135,6 +137,9 @@ export default function SoloSetup({ onDone, onStarted }: { onDone: () => void; o
   useEffect(() => { const on = () => { if (wantsBt.current) { if (phone()?.bluetoothOk?.()) nearby(); else { wantsBt.current = false; setErr("Ember & Tide needs Bluetooth for this bed. Turn it on and allow it, then try again."); } } };
     window.addEventListener("et-solo-back", on); return () => window.removeEventListener("et-solo-back", on); }, [kind]);   // eslint-disable-line react-hooks/exhaustive-deps
 
+  const what = <>
+    <button type="button" className="link solo-alt" onClick={() => setWorks(true)}>{kind === "ha-climate" ? "What works this way?" : `What works with ${/^[AEIO]/.test(BED_NAMES[kind]) ? "an" : "a"} ${BED_NAMES[kind]}?`}</button>
+    {works && <WorksSheet kind={kind} feels={null} onClose={() => setWorks(false)} />}</>;
   const wrong = err && <p className="err" role="alert">{err}</p>;
   const screen = (key: string, title: string, body: ReactNode) => <Shell solo>
     <AuthSteps at={at} count={seen ? order.length : 0} onBack={back} />{/* how many questions there are depends on the bed */}
@@ -171,12 +176,14 @@ export default function SoloSetup({ onDone, onStarted }: { onDone: () => void; o
       <Foot><button type="button" className="btn pri big" disabled={busy} onClick={() => void signIn()}>{working ?? (waiting ? "Open Orion's page again" : "Sign in with Orion")}</button></Foot>
       {waiting && <p className="mute solo-mid">Finish on Orion's page, then come back here.</p>}
       <button type="button" className="link solo-alt" disabled={busy} onClick={() => go("key")}>Use an Orion key instead</button>
+      {what}
     </>);
     if (kind === "sleepme") return screen("c-sleepme", "Connect your Dock Pro", <>
       <Steps items={[<>Open the Sleepme app, or <button type="button" className="link" onClick={() => openPage("https://sleep.me")}>sleep.me</button>, and sign in.</>,
         <>Go to <b>Account details</b>, then <b>Developer API</b>.</>, <>Tap <b>Create new token</b> and copy it.</>, "Paste it here."]} />
       <Paste label="Sleepme token" value={text} onChange={setText} onSubmit={() => void connect({ key: text.trim() })} busy={busy} working="Checking with Sleepme…" secret err={wrong} />
       <p className="mute solo-note">The token stays on this phone.</p>
+      {what}
     </>);
     if (kind === "free-sleep" || kind === "ha-climate") {
       const pod = kind === "free-sleep", name = pod ? "Pod" : "Home Assistant";
@@ -194,6 +201,7 @@ export default function SoloSetup({ onDone, onStarted }: { onDone: () => void; o
           <Paste label="Or type its address" value={text} onChange={setText} onSubmit={() => void connect({ url: text.trim() })} busy={busy} working="Connecting…" hint={pod ? "192.168.1.60" : "homeassistant.local"} err={wrong} quiet />
         </>}
         {pod && <button type="button" className="link solo-alt" disabled={busy} onClick={() => choose("ha-climate")}>My Pod has Eight Sleep's own software</button>}
+        {what}
       </>);
     }
     const jet = kind === "bedjet";
@@ -203,6 +211,7 @@ export default function SoloSetup({ onDone, onStarted }: { onDone: () => void; o
       {busy && !jet && <p className="mute" role="status">This phone may ask to pair, also as a message at the top of the screen. Allow it there.</p>}
       {wrong}
       <Foot><button type="button" className="btn pri big" disabled={busy} onClick={nearby}>{busy ? "Looking for it…" : `Find my ${BED_NAMES[kind]}`}</button></Foot>
+      {what}
     </>);
   }
 
@@ -343,7 +352,7 @@ function Ready({ at, count, onDone }: { at: number; count: number; onDone: () =>
       <PlanLine s={s} />
       <p className="mute">{b.kind === "orion" ? "Orion has your plan, so the bed follows it even if this phone is off. While the phone is on, it also notices when you get in and out of bed."
         : b.keeps_plan ? `Your ${b.name} has the plan, so it follows it even if this phone is off. While the phone is ${b.kind === "ooler" ? "near your bed" : near}, your changes reach it right away.`
-        : <><b className="solo-need">Put this phone on its charger {b.kind === "sleepme" ? "" : `${near} `}at night.</b> It moves your bed, so it has to stay on until you wake up.</>}</p>
+        : <><b className="solo-need">Put this phone on its charger {b.kind === "sleepme" ? "" : `${near} `}at night.</b> It moves your bed in the background: lock it, or use other apps. If it's switched off or empty, your bed stays at its last temperature.</>}</p>
       {!notes && <Ask title="Show what it's doing" note="One quiet line in your notifications while it looks after your bed." button="Allow" onClick={() => p!.askNotify()} />}
       <Foot>{battery ? <button type="button" className="btn big pri" onClick={onDone}>Open Ember & Tide</button> : <>
         <small className="solo-why">Android pauses apps when the screen is off. Allow this one to keep going.</small>
