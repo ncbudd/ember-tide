@@ -332,7 +332,7 @@ export default function SleepScreen() {
         <div className="tcols">
         <section className="tcol">
         <p className="sleep-story">{blind ? `This bed can't tell when you're in it, so here is what it did.${flashes(n)}` : story(n, snap.tz, !!solo)}</p>
-        {!blind && !measured && !n.in_progress && <p className="mute" style={{ fontSize: 13 }}>This bed knows when you're in it, but doesn't measure sleep or heart rate.</p>}
+        {solo && solo.s.bed.kind !== "orion" && !blind && !measured && !n.in_progress && <p className="mute" style={{ fontSize: 13 }}>This bed knows when you're in it, but doesn't measure sleep or heart rate.</p>}
         {!blind && <div className="stats">
           {measured && <div className="stat"><span className="v">{hm(n.settled_min)}</span><span className="l">asleep, about<Tip label="How this is worked out" text={n.times_from === "watch" && n.stages?.kind === "wearable" && (n.stages.totals.light ?? 0) + (n.stages.totals.deep ?? 0) + (n.stages.totals.rem ?? 0) > 0 ? "From your watch or ring's sleep stages, not a medical measurement." : "An estimate from the bed's sensors (how still you were and your heart rate), not a medical measurement."} /></span></div>}
           {n.time_to_settle_min != null && <div className="stat"><span className="v">{hm(n.time_to_settle_min)}</span><span className="l">to drift off</span></div>}
