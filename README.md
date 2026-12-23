@@ -1,6 +1,25 @@
 # Ember & Tide
 
-Each side of your heated or cooled bed gets its own temperature plan through the night, starting when you actually get in bed. It runs on a computer at home (or Home Assistant) and works with the beds below, plus your phone, watch, and home sensors.
+Each side of your heated or cooled bed gets its own temperature plan through the night, starting when you actually get in bed. There are two versions: the full one on a small computer at home, and an experimental one that needs only an Android phone.
+
+## Which version?
+
+| | **Ember & Tide** | **Ember & Tide Solo** |
+|---|---|---|
+| **Runs on** | A computer at home that is always on, or Home Assistant | One Android phone, nothing else |
+| **Status** | Used every night by the maintainer | **Experimental:** tested on simulated beds only |
+| **For** | Everyone in the house, both sides of the bed | One person per phone |
+| **Use it from** | Android, iPhone, any browser, Wear OS watch, bedside dial | That Android phone |
+| **Temperature plan, hot and cold flashes, Autopilot** | Yes | Yes |
+| **Widgets, voice, extra sensors, Home Assistant entities** | Yes | No |
+| **Beds** | [All of these](#works-with) | Orion, Sleepme Dock Pro, Eight Sleep Pod with free-sleep, BedJet 3, OOLER, or a bed in your Home Assistant |
+| **Start here** | [Get started](#get-started) | [Solo guide](docs/solo.md) |
+
+- **No computer that is always on?** Take Solo. You can move to the full version later and keep your plan and nights.
+- **Use only one of them for a bed**, never both.
+- **Two Android apps, two jobs:** the *Ember & Tide* app (`ember-tide-…-android-….apk`) is the remote for your server and does nothing without one. *Ember & Tide Solo* (`ember-tide-solo-android.apk`) does everything itself.
+
+Everything below is about the full version, unless it says Solo.
 
 **Unofficial:** Independent community project, not affiliated with or endorsed by Orion Sleep, Sleepme, Eight Sleep, BedJet, OOLER, or any other maker.
 
@@ -111,10 +130,10 @@ Unraid, Synology, TrueNAS, Windows, Portainer and others: [docs/install.md](docs
 Wondering which passwords you'll need? [Every password you'll meet](docs/install.md#every-password-youll-meet).
 
 **Phone**
-- **Android & Wear OS:** Install the APK from the [latest release](https://github.com/Ncbudd/ember-tide/releases/latest) ([docs/android.md](docs/android.md#download-the-app)).
+- **Android & Wear OS:** Install the *Ember & Tide* app from the [latest release](https://github.com/Ncbudd/ember-tide/releases/latest) ([docs/android.md](docs/android.md#download-the-app)).
 - **iPhone:** Add the web app to your Home Screen (supports notifications on iOS 16.4+).
 
-**No server?** [Ember & Tide Solo](docs/solo.md) is an experimental Android app that looks after your bed with just your phone. You can move to a server later and keep everything.
+No always-on computer? See [Which version?](#which-version)
 
 Forgot your password? Tap **Forgot password?** on the sign-in screen at home. The code is in the server log.
 
@@ -124,7 +143,7 @@ Forgot your password? Tap **Forgot password?** on the sign-in screen at home. Th
 |---|---|
 | **[Using Ember & Tide](docs/using.md)** | Start here after installing: your first week, how to do each thing, the dial, watch and Autopilot |
 | [Install](docs/install.md) | NAS, PC, Pi, Windows, Mac, and Home Assistant setup, HTTPS, backups |
-| [Without a server](docs/solo.md) | Ember & Tide Solo, the experimental phone app that needs no server |
+| [Ember & Tide Solo](docs/solo.md) | The experimental phone app that needs no server |
 | [Bed drivers](docs/drivers.md) | Setup for each bed and adding new ones |
 | [Bed cutover](docs/bed-cutover.md) | Orion local setup, rollback, and firmware updates |
 | [Android](docs/android.md) | APK download, Health Connect, widget, tile, Wear OS |

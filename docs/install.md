@@ -37,6 +37,7 @@ does it all, and you never open a terminal.
 | **Portainer** | [Portainer](#portainer) |
 | **CasaOS**, **Umbrel**, **Cosmos**, **Runtipi** or similar | [CasaOS and similar](#casaos-umbrel-and-similar) |
 | **Home Assistant OS** (a Pi or a VM running only Home Assistant) | [Home Assistant app](#home-assistant-app) |
+| **Only an Android phone**, no computer | [Ember & Tide Solo](solo.md), a separate app that needs no server (experimental) |
 | Just curiosity, no bed | [Try it without a bed](#try-it-without-a-bed) |
 | I write code | [Advanced: plain Docker and running from source](#advanced-plain-docker-and-running-from-source) |
 
