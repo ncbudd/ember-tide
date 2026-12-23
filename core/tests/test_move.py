@@ -18,6 +18,7 @@ from embertide import move as M
 from embertide.app import create_app
 from embertide.config import Config
 from embertide.drivers import free_sleep, ha_climate, orion_cloud, sleepme
+from embertide.ha_bridge import HaBridge
 from embertide.solo import leave
 from test_solo_app import App, _bed
 
@@ -200,6 +201,11 @@ def test_everything_moves_and_only_the_server_moves_the_bed(phone, home, kind):
     assert s.rows("SELECT value FROM samples WHERE source=?", f"ap:{p['id']}:hr") == [(55.0,)] and s.rows("SELECT stage FROM stages WHERE person=?", p["id"]) == [("deep",)]
     assert s.st.controller.store.get(f"feedback:{p['id']}:2026-12-01") == {"feel": "good"} and not s.st.controller.store.get(f"push:{p['id']}")
     assert not [c for c in s.st.sources.configs if c.driver == "sim"]                      # the practice sensors are gone
+    # the other side is nobody's yet: the phone never touched it, and the server doesn't either
+    other = next(x for x in s.st.controller.household.people if x.id != p["id"])
+    snap = s.http.get("/api/snapshot").json()
+    o = next(x for x in snap["people"] if x["id"] == other.id)
+    assert o["night"]["state"] == "not_set_up" and o["night"]["target_c"] is None and not o["phases"]
     # the phone keeps its hands off from now on, also after it starts again
     r = phone.http.post("/api/people/p1/flash", json={"kind": "hot"})
     time.sleep(1.0)
@@ -477,6 +483,74 @@ def test_the_partner_moves_in_next_and_nobody_elses_nights_change(phone, home):
     phone.post("/api/solo/move", give(phone, s))
     assert s.rows("SELECT COUNT(*) FROM telemetry WHERE person='p2' AND hr=61") == [(500,)]
     assert s.st.controller.person("p2").model_dump() == theirs
+
+
+@pytest.mark.parametrize("how", ["warmer", "flash", "start", "welcome", "rhythm", "ha"])
+def test_the_other_side_is_left_alone_until_someone_sets_it_up(phone, home, how):
+    bed = set_up(phone, "sleepme")
+    s = home(pretend=bed)
+    s.st.controller.engines["p2"].s.started = True                                        # someone in the practice bed
+    phone.post("/api/solo/move", give(phone, s))
+    sent = []
+    s.start()                                                                            # (its real bed now)
+    c = s.st.controller
+    real_set = c.driver.set_zone
+
+    async def note(zone, **kw):
+        sent.append((zone, kw.get("on")))
+        return await real_set(zone, **kw)
+    c.driver.set_zone = note
+    me = next(p for p in c.household.people if p.name == "Sam")
+    other = next(p for p in c.household.people if p.id != me.id)
+
+    def state():
+        return next(x for x in s.http.get("/api/snapshot").json()["people"] if x["id"] == other.id)["night"]
+    h = {"X-Embertide": "1"}
+    for _ in range(3):
+        s.http.post(f"/api/people/{me.id}/flash", json={"kind": "hot"}, headers=h)
+    assert state()["state"] == "not_set_up" and not [x for x in sent if x[0] == other.zone]
+    s.start()                                                                            # also after another restart
+    c = s.st.controller
+    assert c.hands_off(other.id) and not c.engines[other.id].s.started
+    other, url = c.person(other.id), f"/api/people/{other.id}"
+    if how == "warmer":
+        r = s.http.post(f"{url}/adjust", json={"temp_c": 24.0, "until": "next_phase"}, headers=h)
+    elif how == "flash":
+        r = s.http.post(f"{url}/flash", json={"kind": "hot"}, headers=h)
+    elif how == "start":
+        r = s.http.post(f"{url}/tonight", json={"action": "start_now"}, headers=h)
+    elif how == "welcome":
+        r = s.http.patch(f"{url}/settings", json={"welcomed": True}, headers=h)
+    elif how == "rhythm":
+        rh = s.http.get(f"{url}/rhythms").json()[0]
+        r = s.http.put(f"{url}/rhythms/{rh['id']}", json=rh, headers=h)
+    else:
+        b = HaBridge(c, "mqtt://x")
+        assert s.http.portal.call(b.handle, f"embertide/{other.id}/set/mode", "heat_cool")
+        r = s.http.get("/api/snapshot")
+    assert r.status_code == 200, r.text
+    assert state()["state"] != "not_set_up" and not c.hands_off(other.id)
+    if how in ("warmer", "flash"):
+        assert state()["target_c"] is not None
+
+
+def test_water_in_the_bed_switches_off_a_side_nobody_set_up_too(home, phone):
+    s = home()
+    c = s.st.controller
+    c.leave_alone("p2")
+    c.leak_hold = {"since": 1.0, "sensor": "x", "sensor_id": "x", "wet": True}
+    c.driver.latest().zones[c.person("p2").zone].on = True
+    sent = []
+
+    async def note(zone, **kw):
+        sent.append((zone, kw.get("on")))
+        return True
+    c.driver.set_zone = note
+    s.http.post("/api/people/p1/tonight", json={"action": "resume"}, headers={"X-Embertide": "1"})
+    t = time.time()
+    while time.time() - t < 5 and (c.person("p2").zone, False) not in sent:
+        time.sleep(0.1)
+    assert (c.person("p2").zone, False) in sent
 
 
 def test_the_whole_bed_stays_the_whole_bed(phone, home):

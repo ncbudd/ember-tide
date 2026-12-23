@@ -276,7 +276,7 @@ class HaBridge:
                 phase = n.get("phase_name") or {"waiting": "Pre-conditioning", "away": "Away", "paused": "Paused", "skipped": "Off tonight",
                                                 "out_of_bed": "Out of bed", "out_of_bed_hold": "Out of bed", "done": "Off",
                                                 "day": "Off", "missed": "Off", "no_rhythm": "No rhythm",
-                                                "split_off": "Off (split)"}.get(n["state"], n["state"])
+                                                "split_off": "Off (split)", "not_set_up": "Not set up"}.get(n["state"], n["state"])
             out[self.t(p, "phase")] = phase
             nx = pv.get("next")
             out[self.t(p, "next")] = datetime.fromtimestamp(nx["at"], self.c.clock.tz).isoformat() if nx else "None"
@@ -413,6 +413,7 @@ class HaBridge:
                     e.tonight(now, "skip")
                     done = "side off tonight"
                 elif payload in ("heat_cool", "auto", "cool", "heat"):
+                    self.c.take_on(p.id)
                     e.tonight(now, "resume")
                     done = "side on"
                     if e.tick(now, self.c.fuse(p.zone), self.c.home.get(p.id)) is None:

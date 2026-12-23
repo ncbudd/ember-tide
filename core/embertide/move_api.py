@@ -224,6 +224,10 @@ def build_move_router(state) -> APIRouter:
         def pieces():
             while head := spool.read(4):
                 yield spool.read(int.from_bytes(head, "big"))
+        if plan["choice"]:                        # nobody is in the real bed because someone was in the practice one
+            c().fresh_nights(*(p for p in (here, beside) if p is not None))
+        if plan["practice"] and plan["theirs"].layout.usual != "whole" and beside is not None and not beside.settings.welcomed:
+            c().leave_alone(beside.id)            # the phone never touched the other side: neither does this server, until someone sets it up
         clear = [x.id for x in default_sim_sources()] if plan["practice"] and plan["choice"] else None
         done = await asyncio.to_thread(M.take_in, store, pieces(), box, who, clear=clear)
         rows = h.get("kept") if isinstance(h.get("kept"), dict) else {}

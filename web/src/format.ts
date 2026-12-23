@@ -76,7 +76,7 @@ export const agoText = (s: number) => s < 90 ? "just now" : s < 5400 ? `${Math.r
 export const STATE_TEXT: Record<string, string> = {
   day: "Off until wind-down", waiting: "Pre-conditioning · ready for bed", rhythm: "Following the rhythm",
   out_of_bed_hold: "Out of bed · side kept ready", out_of_bed: "Out of bed · side off", away: "Not home yet · pre-condition waits",
-  missed: "Pre-condition stopped · starts when you get in", guest: "Lent to a guest", whole_bed: "Whole bed in use", split_off: "Off for tonight", done: "Done for the night", skipped: "Off tonight", paused: "Paused", no_rhythm: "No rhythm set",
+  missed: "Pre-condition stopped · starts when you get in", guest: "Lent to a guest", whole_bed: "Whole bed in use", split_off: "Off for tonight", not_set_up: "Not set up yet", done: "Done for the night", skipped: "Off tonight", paused: "Paused", no_rhythm: "No rhythm set",
 };
 
 export const COLORS: { key: Exclude<ColorKey, "">; name: string }[] = [

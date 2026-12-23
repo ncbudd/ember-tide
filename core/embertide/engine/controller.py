@@ -840,6 +840,10 @@ class Controller:
                 forced = bool((force and p.id in force) or (self.leak_hold and z and z.on))
                 await self._apply(p, target, frame, forced=forced)
             return
+        if mirror is None and self._left_alone(p):
+            if self.leak_hold and frame:                     # water in the bed: off, whoever's side it is
+                await self._apply(p, None, frame, forced=True)
+            return
         # the extras (phone/calendar context, alarm, room) are optional: if one breaks, the night still runs on
         # what is left instead of the side being stuck at its last setting
         manual = self.home.get(p.id)
@@ -1197,6 +1201,33 @@ class Controller:
             return True
         return None if a is None and b is None else False
 
+    # ---------- a side nobody has set up ----------
+    # kv `not_set_up` = person ids. Someone moved here from a phone that only ever looked after their own side
+    # (move_api.py): the other side keeps doing whatever it did, untouched, until someone sets it up or uses it here.
+    def hands_off(self, pid: str) -> bool:
+        return pid in (self.store.get("not_set_up") or [])
+
+    def leave_alone(self, pid: str) -> None:
+        self.store.put("not_set_up", sorted({*(self.store.get("not_set_up") or []), pid}))
+
+    def take_on(self, pid: str) -> None:
+        """This side is in use from now on: its rhythm runs like anyone's."""
+        if self.hands_off(pid):
+            self.store.put("not_set_up", [x for x in self.store.get("not_set_up") if x != pid])
+            self.store.event(self.clock.now_ts(), "side_taken_on", pid, None)
+
+    def _left_alone(self, p: Person) -> bool:
+        """True while this side is still nobody's. Welcomed, a change, a flash or a night started by hand ends that."""
+        if not self.hands_off(p.id):
+            return False
+        s = self.engines[p.id].s
+        if p.settings.welcomed or s.override is not None or s.flash is not None or s.started:
+            self.take_on(p.id)
+            return False
+        s.state, s.phase_id, s.base_c, s.target_c = "not_set_up", None, None, None
+        s.events.clear()
+        return True
+
     def _whole_idle(self, p: Person) -> None:
         e = self.engines[p.id]
         e.s.state, e.s.phase_id, e.s.base_c = "whole_bed", None, None
@@ -1214,6 +1245,10 @@ class Controller:
         from .night import NightState
         for p in people:
             self.engines[p.id].s = NightState()
+
+    def fresh_nights(self, *people: Person) -> None:
+        self._layout_fresh(*people)
+        self._persist()
 
     def layout_set(self, source: str = "app", **fields) -> None:
         """Save the bed layout settings (PUT /api/layout). Raises ValueError with a plain message when they don't fit."""
@@ -1536,7 +1571,8 @@ class Controller:
         split_off = self.layout_split_off()
         for p in self.household.people:
             e = self.engines[p.id]
-            n = None if (whole is not None and p.id == whole[1].id) else e.projected(now)   # the whole bed has one night: no plan, reminders or morning summary for the other
+            # the whole bed has one night: no plan, reminders or morning summary for the other (nor for a side nobody has set up)
+            n = None if (whole is not None and p.id == whole[1].id) or e.s.state == "not_set_up" else e.projected(now)
             z = frame.zones.get(p.zone) if frame else None
             s = self.presence.sides.get(p.zone)
             o_end = e.override_end(n) if n else None

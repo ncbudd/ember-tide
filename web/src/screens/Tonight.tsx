@@ -218,7 +218,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
   const manualOn = !!(n.override?.manual && n.target_c != null);
   const m = target.bed.measured_c;
   const doing = n.target_c == null || m == null ? "On" : n.target_c < m - 0.4 ? "On · Cooling" : n.target_c > m + 0.4 ? "On · Warming" : "On · Holding";
-  const idle = n.target_c == null && !n.flash && ["day", "done", "missed", "out_of_bed", "away"].includes(n.state);
+  const idle = n.target_c == null && !n.flash && ["day", "done", "missed", "out_of_bed", "away", "not_set_up"].includes(n.state);
   const flashOn = !!(n.flash && snap.now < n.flash.end);
   const sideOff = n.state === "split_off";              // split, this side off: only "Turn this side on" works
   const others = target.id !== me.id;
@@ -243,6 +243,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
     : n.override && !n.override.manual && n.override.delta_c != null ? `${deltaText(n.override.delta_c, u)} from your rhythm · ${n.override.until === "night" ? "rest of the night" : "until the next phase"}`
     : ph && n.target_c != null && Math.abs(ph.temp_c - n.target_c) > 0.25 ? `Easing to ${tempNum(ph.temp_c, u)}°`
     : n.state === "paused" ? "Then back to your rhythm"
+    : n.state === "not_set_up" ? "It stays as it is until someone sets it up or uses it"
     : n.skip || n.away ? (others ? "Their side stays off" : "Your side stays off")
     : n.state === "day" && target.schedule && snap.now < target.schedule.precool ? `Starts pre-conditioning at ${clock(target.schedule.precool, snap.tz)} · bedtime ${clock(target.schedule.bedtime, snap.tz)}`
     : nextText;
