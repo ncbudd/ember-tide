@@ -8,6 +8,7 @@
 |---|---|
 | [Using Ember & Tide](using.md) | Everything it can do and where to find it |
 | [Install](install.md) | NAS, PC, Pi, Windows, Mac, Home Assistant, HTTPS, backups, iPhone |
+| [Without a server](solo.md) | Ember & Tide Solo, the experimental phone app that needs no server |
 | [Bed drivers](drivers.md) | Which beds work, and the settings for each |
 | [Bed cutover](bed-cutover.md) | Running an Orion bed fully locally, and going back |
 | [Android](android.md) | Phone app, Health Connect, widget, tile, Wear OS |

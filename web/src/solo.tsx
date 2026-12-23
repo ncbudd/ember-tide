@@ -23,6 +23,7 @@ export interface SoloState {
   intelligence: boolean; connecting: { bed: Kind; ready: boolean } | null;
   bed: { online: boolean; detail: string | null; kind: Kind; name: string; keeps_plan: boolean; feels_you: boolean; start_by: "in_bed" | "charger" | "bedtime" };
   plan: { on: boolean; tonight: SoloStep[]; waiting: number; missing: number; nights: string[]; error: string | null; other_phone: boolean; away_in_orion: boolean; now_c: number | null };
+  app: { version: string; newer: { version: string; url: string } | null };
 }
 
 /** What the Android app offers this page (web/android-solo MainActivity.kt); absent in a browser. */
@@ -150,7 +151,8 @@ export function SoloNote() {
     : s.practice ? { text: <><b>This is a practice bed.</b> Nothing here moves a real one.</>, button: "Connect your bed", go: () => act(async () => { await api.post("/api/solo/give-back"); set(await api.post<SoloState>("/api/solo/sign-out")); }) }
     : (kind === "bedjet" || kind === "ooler") && p?.bluetoothOk && !p.bluetoothOk() ? { text: <><b>Bluetooth is off.</b> This phone needs it to reach your {BED_NAMES[kind]}.</>, button: "Turn on", go: async () => p.askBluetooth?.() }
     : !s.bed.online && (kind === "free-sleep" || kind === "ha-climate") ? { text: <>Did your {kind === "free-sleep" ? "Pod" : "Home Assistant"} get a new address?</>, button: "Find it", go: async () => setAgain(true) }
-    : p && !p.batteryOk() ? { text: <><b>Android may pause this app at night.</b> {s.bed.keeps_plan ? "Then it can't notice when you get up." : "Then nothing moves your bed."}</>, button: "Allow", go: async () => p.askBattery() }
+    : p && !p.batteryOk() ? { text: <><b>Android may pause this app at night.</b> {kind === "orion" ? "Then it can't notice when you get up." : s.bed.keeps_plan ? "Your bed keeps to the plan, but Autopilot can't change it." : "Then nothing moves your bed."}</>, button: "Allow", go: async () => p.askBattery() }
+    : s.app.newer && !s.asleep ? { text: <><b>Version {s.app.newer.version} is out.</b> This app doesn't update by itself.</>, button: "Get it", go: async () => openPage(s.app.newer!.url) }
     : null;
   if (!note) return null;
   return <><div className="box" role="status" style={{ padding: "10px 16px" }}>
@@ -161,6 +163,7 @@ export function SoloNote() {
   </div>{again && <ReconnectSheet onClose={() => setAgain(false)} />}</>;
 }
 
+const PROBLEMS = "https://github.com/ncbudd/ember-tide/issues/new/choose";
 const HOW: Record<Kind, string> = { orion: "Your Orion account", sleepme: "Your Sleepme token", "free-sleep": "Your home Wi-Fi", "ha-climate": "Your Home Assistant", bedjet: "Bluetooth", ooler: "Bluetooth" };
 
 /** Settings → Your bed. */
@@ -195,6 +198,8 @@ export function SoloSettings() {
     {["sleepme", "free-sleep", "ha-climate"].includes(b.kind) && <button type="button" className="btn big" onClick={() => setAgain(true)}>{b.kind === "sleepme" ? "Use a new token" : "Change the address"}</button>}
     {!s.practice && <button type="button" className="row rowbtn" onClick={move}><span>Move to a server<small className="mute">A computer at home moves the bed instead of this phone. Your plan and nights come along.</small></span><span className="mute" aria-hidden>›</span></button>}
     <button type="button" className="btn big" onClick={() => { setErr(null); setSure(true); }}>{s.practice ? "Stop practicing" : orion ? "Give the bed back to Orion" : "Stop using this bed"}</button>
+    <div className="row"><span>This app<small className="mute">Version {s.app.version} · experimental</small></span>
+      {s.app.newer ? <button type="button" className="link" onClick={() => openPage(s.app.newer!.url)}>Get {s.app.newer.version}</button> : <button type="button" className="link" onClick={() => openPage(PROBLEMS)}>Report a problem</button>}</div>
     {again && <ReconnectSheet onClose={() => setAgain(false)} />}
     {sure && <Sheet onClose={() => setSure(false)} role="alertdialog" aria-labelledby="give-title" aria-describedby="give-desc">
       <h2 id="give-title" style={{ fontSize: 20 }}>{s.practice ? "Stop practicing?" : orion ? "Give the bed back to Orion?" : `Stop using your ${b.name}?`}</h2>

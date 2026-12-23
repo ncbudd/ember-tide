@@ -19,7 +19,7 @@ import httpx
 from ..drivers.base import CommandError
 from ..drivers.ble import BleError
 from ..drivers.orion_cloud import API
-from . import beds, leave
+from . import beds, leave, newer
 from .bed import SoloBed
 from .ha_signin import HaLink, HaSignIn
 from .keeper import SETUP, Keeper
@@ -152,10 +152,12 @@ class SoloPhone:
 
     async def start(self) -> None:
         self._task = asyncio.create_task(self._run())
+        self._newer = asyncio.create_task(newer.keep_looking(self.store, self.clock))
 
     async def stop(self) -> None:
         if self._task:
             self._task.cancel()
+            self._newer.cancel()
         if self.driver.inner is not self.bed:
             await self.bed.stop()
         await self.auth.close()

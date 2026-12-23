@@ -7,7 +7,6 @@ plugins {
 
 def repo = rootProject.projectDir.parentFile.parentFile                  // the repository
 def core = new File(repo, 'core')
-def coreVersion = (new File(core, 'pyproject.toml').text =~ /(?m)^version = "([^"]+)"/)[0][1]
 // pydantic-core has no Android wheels on PyPI: wheels/build_wheels.py compiles them from its source (see the README)
 def wheels = findProperty('soloWheels') ?: new File(rootProject.projectDir, 'wheels').path
 
@@ -18,9 +17,9 @@ android {
         applicationId 'app.embertide.solo'                               // its own app: never replaces the one with a server
         minSdk 26
         targetSdk 36
-        versionCode 1
-        versionName "${coreVersion}-solo1"
-        ndk { abiFilters 'arm64-v8a', 'x86_64' }
+        versionCode((System.getenv('EMBERTIDE_SOLO_VERSION_CODE') ?: '1') as int)
+        versionName System.getenv('EMBERTIDE_SOLO_VERSION') ?: 'dev'     // its own versions: tags solo-v0.1.0 (.github/workflows/solo-release.yml)
+        ndk { abiFilters(*(findProperty('soloAbis') ?: 'arm64-v8a,x86_64').split(',')) }
     }
     buildFeatures { buildConfig true }
     buildTypes {
@@ -28,7 +27,8 @@ android {
             applicationIdSuffix '.pretend'                               // (core/tests/orion_over_http.py, adb reverse tcp:8895)
             buildConfigField 'String', 'PRETEND', '"{\\"ET_ORION_API\\":\\"http://127.0.0.1:8895\\",\\"ET_ORION_AUTH\\":\\"http://127.0.0.1:8895\\",\\"ET_ORION_AUTHORIZE\\":\\"http://127.0.0.1:8895/oauth/authorize\\",\\"ET_SLEEPME_API\\":\\"http://127.0.0.1:8896/v1\\"}"'
         }
-        release {                                                        // the real Orion; signed with this computer's debug key
+        release {                                                        // the real beds. Signed with this computer's debug key: a published
+                                                                         // one gets the release key afterwards (solo-release.yml)
             buildConfigField 'String', 'PRETEND', '"{}"'
             minifyEnabled false
             signingConfig signingConfigs.debug

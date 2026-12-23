@@ -110,11 +110,11 @@ export default function SoloMove({ onClose }: { onClose: () => void }) {
   </form>);
   if (st === "needs_ha") return screen(`Connect your ${bed} there first`, <>
     <p className="mute">{a!.bed.bluetooth ? `A server can't use this phone's Bluetooth. It reaches your ${bed} through Home Assistant.` : "Your server doesn't know your Home Assistant yet."}</p>
-    <ol className="solo-steps">
-      {a!.bed.bluetooth && <li><span>Add your {bed} to Home Assistant. <button type="button" className="link" onClick={() => openPage(DOCS + "drivers.md")}>What works with it</button></span></li>}
+    {!a!.bed.bluetooth ? <p>On your server's page open <b>Studio</b>, then <b>Integrations</b>, and connect Home Assistant.</p> : <ol className="solo-steps">
+      <li><span>Add your {bed} to Home Assistant. <button type="button" className="link" onClick={() => openPage(DOCS + "drivers.md")}>What works with it</button></span></li>
       <li><span>On your server's page open <b>Studio</b>, then <b>Integrations</b>, and connect Home Assistant.</span></li>
-      {a!.bed.bluetooth && <li><span>Open <b>Bed hub</b> there and pick your bed.</span></li>}
-    </ol>
+      <li><span>Open <b>Bed hub</b> there and pick your bed.</span></li>
+    </ol>}
     {still}{wrong}{again}
   </>);
   if (st === "owner") return screen("Your bed isn't on that server yet", <>
@@ -125,15 +125,15 @@ export default function SoloMove({ onClose }: { onClose: () => void }) {
     <p>{a!.bed.error}</p>
     {still}{wrong}{again}
   </>);
-  return screen(a!.asleep ? "Ready for the morning" : "Ready to move", <>
+  return screen(a!.tz ? "Set your server's clock first" : a!.asleep ? "Ready for the morning" : "Ready to move", <>
     <div className="card list solo-set">
       <div className="row"><span>Your plan and settings<small className="mute">They replace {a!.person.match(/^(left|right)$/i) ? "the ones" : `${a!.person}'s`} on your server</small></span></div>
       <div className="row"><span>{a!.nights === 0 ? "No nights yet" : a!.nights === 1 ? "1 night" : `${a!.nights} nights`}<small className="mute">With everything it has learned about you</small></span></div>
       <div className="row"><span>Your {bed}<small className="mute">{st === "has" ? `Your server already has a bed: ${a!.bed.name}` : "Your server can reach it"}</small></span></div>
     </div>
     {a!.tz && <p className="err" role="alert">Your server's clock is set to {a!.tz.replace(/_/g, " ")}, so your nights would start at the wrong time. Set its time zone first (ET_TZ), restart it, and check again.</p>}
-    <p className="mute">{a!.asleep ? "Everything fits. Your night is running, so this phone keeps your bed until the morning. Come back here then, with a new code from your server's page."
-      : "As soon as your server has everything, this phone lets go of your bed."}</p>
+    {!a!.tz && <p className="mute">{a!.asleep ? "Everything fits. Your night is running, so this phone keeps your bed until the morning. Come back here then, with a new code from your server's page."
+      : "As soon as your server has everything, this phone lets go of your bed."}</p>}
     {wrong}
     {a!.tz ? again : a!.asleep ? <Foot><button type="button" className="btn pri big" onClick={onClose}>OK</button></Foot> : <Foot><button type="button" className="btn pri big" disabled={busy} onClick={() => void move()}>{busy ? "Moving…" : "Move now"}</button></Foot>}
   </>);

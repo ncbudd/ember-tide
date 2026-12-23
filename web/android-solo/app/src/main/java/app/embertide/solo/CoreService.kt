@@ -152,7 +152,7 @@ object Core {
         thread = Thread({
             try {
                 port = boot.callAttr("free_port").toInt()
-                boot.callAttr("run", files, port, secret, TimeZone.getDefault().id, object : Listener { override fun signedIn() { onSignedIn?.invoke() } }, BuildConfig.PRETEND, Ble(c.applicationContext))
+                boot.callAttr("run", files, port, secret, TimeZone.getDefault().id, object : Listener { override fun signedIn() { onSignedIn?.invoke() } }, JSONObject(BuildConfig.PRETEND).put("ET_SOLO_VERSION", BuildConfig.VERSION_NAME).toString(), Ble(c.applicationContext))
             } catch (e: Throwable) {
                 failed = e.message?.take(300) ?: e.javaClass.simpleName
                 Log.e(CoreService.TAG, "core stopped", e)

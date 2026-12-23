@@ -148,6 +148,7 @@ export default function SoloSetup({ onDone, onStarted }: { onDone: () => void; o
       {wrong}
       <button type="button" className="btn pri big au-go" disabled={busy} onClick={() => go("which")}>Set up my bed</button>
       <button type="button" className="link solo-alt" disabled={busy} onClick={() => void practice()}>{busy ? "One moment…" : "Look around with a practice bed"}</button>
+      <p className="mute solo-exp"><b>Experimental.</b> Keep your bed's own app or remote at hand.</p>
     </div>
   </Shell>;
 
@@ -343,9 +344,11 @@ function Ready({ at, count, onDone }: { at: number; count: number; onDone: () =>
       <p className="mute">{b.kind === "orion" ? "Orion has your plan, so the bed follows it even if this phone is off. While the phone is on, it also notices when you get in and out of bed."
         : b.keeps_plan ? `Your ${b.name} has the plan, so it follows it even if this phone is off. While the phone is ${b.kind === "ooler" ? "near your bed" : near}, your changes reach it right away.`
         : <><b className="solo-need">Put this phone on its charger {b.kind === "sleepme" ? "" : `${near} `}at night.</b> It moves your bed, so it has to stay on until you wake up.</>}</p>
-      {!battery && <Ask title="Let it work at night" note="Android pauses apps when the screen is off. Allow this one to keep going." button="Allow" onClick={() => p!.askBattery()} />}
       {!notes && <Ask title="Show what it's doing" note="One quiet line in your notifications while it looks after your bed." button="Allow" onClick={() => p!.askNotify()} />}
-      <Foot><button type="button" className={`btn big${battery ? " pri" : ""}`} onClick={onDone}>{battery ? "Open Ember & Tide" : "Do this later"}</button></Foot>
+      <Foot>{battery ? <button type="button" className="btn big pri" onClick={onDone}>Open Ember & Tide</button> : <>
+        <small className="solo-why">Android pauses apps when the screen is off. Allow this one to keep going.</small>
+        <button type="button" className="btn big pri" onClick={() => p!.askBattery()}>Let it work at night</button>
+        <button type="button" className="solo-later" onClick={onDone}>Do this later</button></>}</Foot>
     </div>
   </Shell>;
 }
@@ -368,5 +371,5 @@ function PlanLine({ s }: { s: SoloState }) {
 }
 
 function Ask({ title, note, button, onClick }: { title: string; note: string; button: string; onClick: () => void }) {
-  return <div className="box solo-ask"><span><b>{title}</b><small className="mute">{note}</small></span><button type="button" className="btn pri" onClick={onClick}>{button}</button></div>;
+  return <div className="box solo-ask"><span><b>{title}</b><small className="mute">{note}</small></span><button type="button" className="btn" onClick={onClick}>{button}</button></div>;
 }

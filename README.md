@@ -114,6 +114,8 @@ Wondering which passwords you'll need? [Every password you'll meet](docs/install
 - **Android & Wear OS:** Install the APK from the [latest release](https://github.com/Ncbudd/ember-tide/releases/latest) ([docs/android.md](docs/android.md#download-the-app)).
 - **iPhone:** Add the web app to your Home Screen (supports notifications on iOS 16.4+).
 
+**No server?** [Ember & Tide Solo](docs/solo.md) is an experimental Android app that looks after your bed with just your phone. You can move to a server later and keep everything.
+
 Forgot your password? Tap **Forgot password?** on the sign-in screen at home. The code is in the server log.
 
 ## Documentation
@@ -122,6 +124,7 @@ Forgot your password? Tap **Forgot password?** on the sign-in screen at home. Th
 |---|---|
 | **[Using Ember & Tide](docs/using.md)** | Start here after installing: your first week, how to do each thing, the dial, watch and Autopilot |
 | [Install](docs/install.md) | NAS, PC, Pi, Windows, Mac, and Home Assistant setup, HTTPS, backups |
+| [Without a server](docs/solo.md) | Ember & Tide Solo, the experimental phone app that needs no server |
 | [Bed drivers](docs/drivers.md) | Setup for each bed and adding new ones |
 | [Bed cutover](docs/bed-cutover.md) | Orion local setup, rollback, and firmware updates |
 | [Android](docs/android.md) | APK download, Health Connect, widget, tile, Wear OS |

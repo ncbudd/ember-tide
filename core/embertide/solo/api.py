@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from .. import move as M
 from ..drivers.base import CommandError
 from ..drivers.orion_cloud import _RateLimited, _why
-from . import beds, leave
+from . import beds, leave, newer
 from . import setup as S
 from .find import find as find_beds
 from .live import LiveKeeper
@@ -118,7 +118,7 @@ def build_solo_router(state) -> APIRouter:
                 "bed": {"online": st["online"], "detail": st["detail"], "kind": kind, "name": beds.NAMES[kind], "keeps_plan": kind in beds.KEEPS_PLAN,
                         "feels_you": kind == "orion" or bool(s.get("feels_you")), "start_by": s.get("start_by") or "in_bed"},
                 "connecting": draft and {"bed": draft, "ready": draft != "ha-climate" or bool(p.ha.saved)}, "bluetooth": p.ble is not None,
-                "plan": p.keeper.view(now)}
+                "plan": p.keeper.view(now), "app": newer.view(p.store)}
 
     def not_in_use(p) -> None:
         if p.keeper.on() and not (p.kind == "orion" and p.link.practice is not None):

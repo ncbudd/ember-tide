@@ -22,21 +22,21 @@ body:
     id: version
     attributes:
       label: Version
-      description: Studio → Help shows the version (so does /healthz on your server), or say which commit or release you built.
+      description: Studio → Help shows the version (so does /healthz on your server), or say which commit or release you built. In Ember & Tide Solo: Settings → Your bed.
     validations:
       required: true
   - type: dropdown
     id: bed
     attributes:
       label: Bed driver
-      options: [Simulator (sim), Orion cloud (orion-cloud), Orion local MQTT (orion-mqtt), Home Assistant climate (ha-climate), Sleepme Dock Pro (sleepme), Eight Sleep free-sleep (free-sleep), Not sure]
+      options: [Simulator (sim), Orion cloud (orion-cloud), Orion local MQTT (orion-mqtt), Home Assistant climate (ha-climate), Sleepme Dock Pro (sleepme), Eight Sleep free-sleep (free-sleep), BedJet over Bluetooth (Solo app), OOLER over Bluetooth (Solo app), Not sure]
     validations:
       required: true
   - type: dropdown
     id: install
     attributes:
       label: How you run it
-      options: [Docker (Compose, NAS or Portainer), Bare metal (no Docker), From source (development), Other]
+      options: [Docker (Compose, NAS or Portainer), Bare metal (no Docker), From source (development), Ember & Tide Solo (no server), Other]
     validations:
       required: true
   - type: input
