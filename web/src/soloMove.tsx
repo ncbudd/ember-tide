@@ -129,7 +129,7 @@ export default function SoloMove({ onClose }: { onClose: () => void }) {
   return screen(a!.tz ? "Set your server's clock first" : a!.asleep ? "Ready for the morning" : "Ready to move", <>
     <div className="card list solo-set">
       <div className="row"><span>Your plan and settings<small className="mute">They replace {a!.person.match(/^(left|right)$/i) ? "the ones" : `${a!.person}'s`} on your server</small></span></div>
-      <div className="row"><span>{a!.nights === 0 ? "No nights yet" : a!.nights === 1 ? "1 night" : `${a!.nights} nights`}<small className="mute">With everything it has learned about you</small></span></div>
+      <div className="row"><span>{a!.nights === 0 ? "No nights yet" : a!.nights === 1 ? "1 night" : `${a!.nights} nights`}<small className="mute">{a!.nights ? "With everything it has learned about you" : "Your server starts with tonight"}</small></span></div>
       <div className="row"><span>Your {bed}<small className="mute">{st === "has" ? `Your server already has a bed: ${a!.bed.name}` : "Your server can reach it"}</small></span></div>
     </div>
     {a!.tz && <p className="err" role="alert">Your server's clock is set to {a!.tz.replace(/_/g, " ")}, so your nights would start at the wrong time. Set its time zone first (ET_TZ), restart it, and check again.</p>}
