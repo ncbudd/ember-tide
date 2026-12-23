@@ -73,6 +73,8 @@ def say(bed: str, detail: str) -> str:
 
 HOLD = ("Can't connect to the OOLER. Hold its power button for about 5 seconds until the Bluetooth sign blinks, close its own app, "
         "and look again.")
+OLD_PAIR = ("This phone was paired with the OOLER before, and the OOLER doesn't let it in any more. In your phone's Bluetooth settings, "
+            "forget the OOLER. Then hold its power button until the Bluetooth sign blinks, and look again.")
 
 
 async def _nearby(bed: str, radio, now: datetime) -> list[dict]:
@@ -93,7 +95,7 @@ async def _nearby(bed: str, radio, now: datetime) -> list[dict]:
             continue
         out.append({"id": x["address"], "name": name[:40], "sides": []})
     if not out:
-        raise CommandError(say(bed, ""))
+        raise CommandError(OLD_PAIR if bed == "ooler" and any(x.get("paired") for x in found[:4]) else say(bed, ""))
     return out
 
 

@@ -390,6 +390,17 @@ async def test_an_ooler_is_paired_while_it_lets_a_phone_in(tmp_path, monkeypatch
     assert left(w)[0] and not w.misses(w.now() - 1800, w.now())
 
 
+async def test_an_ooler_that_forgot_this_phone(tmp_path, monkeypatch):
+    """The phone still has the old pairing, the OOLER doesn't: holding the button alone won't help, so it says what does."""
+    w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", lambda c, s: PretendRadio(c, s, "ooler"))
+    at = "AA:00:00:00:00:00"
+    w.maker.lets_in, w.maker.remembered = w.now() - 1, {at}
+    with pytest.raises(CommandError, match="Bluetooth settings, forget the OOLER"):
+        await beds.look({"bed": "ooler"}, w.phone)
+    w.maker.lets_in, w.maker.remembered = w.now() + 60, set()        # forgotten on the phone, button held
+    assert [x["id"] for x in (await beds.look({"bed": "ooler"}, w.phone))["beds"]] == [at]
+
+
 async def test_a_bedjet_whose_link_went_dead(tmp_path, monkeypatch):
     """The phone still calls the link open but nothing comes through any more: it is dropped and made again, and the night goes on."""
     w = await bedjet(tmp_path, monkeypatch)

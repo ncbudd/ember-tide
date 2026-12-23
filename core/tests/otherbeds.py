@@ -352,6 +352,7 @@ class PretendRadio:
 
         self.lets_in: float | None = None                    # an OOLER takes a new phone until then; None: it takes anyone
         self.paired: set = set()
+        self.remembered: set = set()                         # units the phone itself still has a pairing for
 
     def go_silent(self) -> None:
         for a, u in self.units.items():
@@ -370,7 +371,7 @@ class PretendRadio:
 
     async def scan(self, prefixes, services, seconds):
         await asyncio.sleep(0)
-        return [{"address": a, "name": u.name} for a, u in self.units.items() if self.online and u.name.startswith(tuple(prefixes))]
+        return [{"address": a, "name": u.name, "paired": a in self.paired | self.remembered} for a, u in self.units.items() if self.online and u.name.startswith(tuple(prefixes))]
 
     async def read(self, address, char):
         await asyncio.sleep(0)

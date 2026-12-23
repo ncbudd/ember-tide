@@ -19,7 +19,7 @@ class BleError(CommandError):
 
 class Radio(Protocol):
     """Each call connects first when needed and gives up by itself after a while (BleError)."""
-    async def scan(self, prefixes: list[str], services: list[str], seconds: float) -> list[dict]: ...    # [{address, name}], nearest first
+    async def scan(self, prefixes: list[str], services: list[str], seconds: float) -> list[dict]: ...    # [{address, name}], nearest first; "paired" when the phone knows it already
     async def read(self, address: str, char: str) -> bytes: ...
     async def write(self, address: str, char: str, data: bytes) -> None: ...
     async def heard(self, address: str, char: str) -> tuple[bytes, float] | None: ...      # the last thing it told by itself, seconds ago

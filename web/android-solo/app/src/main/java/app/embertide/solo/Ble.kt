@@ -43,7 +43,7 @@ class Ble(private val c: Context) {
         if (adapter?.isEnabled != true) throw BleTrouble("Bluetooth is off")
     }
 
-    /** What is around, strongest first: [{address, name}]. */
+    /** What is around, strongest first: [{address, name, paired}]. */
     fun scan(prefixes: String, services: String, seconds: Double): String {
         able()
         val starts = prefixes.split(",").filter { it.isNotEmpty() }
@@ -55,7 +55,7 @@ class Ble(private val c: Context) {
             false
         }
         val out = JSONArray()
-        seen.values.sortedByDescending { it.second }.forEach { known[it.third.address] = it.third; out.put(JSONObject().put("address", it.third.address).put("name", it.first)) }
+        seen.values.sortedByDescending { it.second }.forEach { known[it.third.address] = it.third; out.put(JSONObject().put("address", it.third.address).put("name", it.first).put("paired", it.third.bondState == BluetoothDevice.BOND_BONDED)) }
         return out.toString()
     }
 
