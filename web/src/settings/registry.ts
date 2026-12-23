@@ -84,7 +84,7 @@ export const SECTIONS: Section[] = [
   { id: "pets", group: "home", title: "Pets on the bed", intro: "So a cat or dog isn't mistaken for someone in bed.", owner: true },
   { id: "layout", group: "home", title: "Bed layouts", intro: "How the bed is usually used, and what happens when someone stays over.", owner: true },
   { id: "guest", group: "home", title: "Guest mode", intro: "Run a side for a guest on a simple plan of its own.", owner: true, help: "guest" },
-  { id: "orion", group: "home", title: "Your bed and Orion", keywords: "orion sign in key give back account practice", intro: "This phone plans your nights and Orion's service moves the bed.", solo: true },
+  { id: "orion", group: "home", title: "Your bed", keywords: "orion sleepme dock pod free-sleep bedjet ooler home assistant bluetooth sign in key token address give back stop account practice charger", intro: "How this phone looks after your bed.", solo: true },
   { id: "hub", group: "home", title: "Bed hub" },
   { id: "care", group: "home", title: "Care" },
 

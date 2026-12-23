@@ -33,6 +33,7 @@ PRACTICE = "solo_practice"
 PRACTICE_KEY = "os_practice"
 CALLBACK = "/orion/callback"
 HA_CALLBACK = "/ha/callback"
+RADIO = None                                 # this phone's Bluetooth, set by the app before the core starts (solo_boot.py)
 COOKIE = "et_solo"
 
 
@@ -62,7 +63,10 @@ class SoloPhone:
         self.bed = SoloBed(self.auth, api=api, transport=self.link, now=clock.now_ts)
         self.driver = PhoneBed(self.bed)               # what the rest of the core talks to: Orion until another bed is chosen
         self.net: httpx.AsyncBaseTransport | None = None      # (tests: a pretend home network)
-        self.ble = None                                 # this phone's Bluetooth, given by the app (drivers/ble.py)
+        self.hosts: list[str] | None = None                   # (tests: where to look for a bed instead of on this Wi-Fi)
+        self.reach = None
+        self.plugged: bool | None = None                      # on the charger? told by the app from another thread
+        self.ble = RADIO                                 # this phone's Bluetooth, given by the app (drivers/ble.py)
         self.ha = HaSignIn(store, clock.now_ts, transport=_Out(self))
         self.keeper: Keeper | LiveKeeper | None = None
         self.controller = None
@@ -149,6 +153,8 @@ class SoloPhone:
             try:
                 now = self.clock.now_ts()
                 self.controller.tick_s = 1.0 if self.keeper.open_until > now or not self.keeper.on() else 4.0
+                if self.plugged is not None:
+                    self.charger(self.plugged)
                 await self.keeper.sync(now)
             except asyncio.CancelledError:
                 raise

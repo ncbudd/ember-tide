@@ -188,6 +188,15 @@ def move_in(c, week: list[dict], feel: str, sides: list[str], *, units: str | No
     return tz
 
 
+def feels(air: bool = False) -> dict[str, dict[str, float]]:
+    """What each choice of "how should it feel" starts with, to show next to it (°C)."""
+    out = {}
+    for k, persona in FEEL.items():
+        t = {p.id: p.temp_c for p in default_rhythms(persona, air)[0].phases}
+        out[k] = {"fall": t["fall_asleep"], "deep": t["deep"], "up": t["wake"]}
+    return out
+
+
 def week_from(bed: str, wake: str, late_bed: str | None = None, late_wake: str | None = None) -> list[dict]:
     """A week in Orion's form from the two times the person gave, with other ones for Friday and Saturday night if they like."""
     def night(b: str, w: str) -> list[dict]:

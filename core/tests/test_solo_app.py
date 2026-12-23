@@ -392,6 +392,54 @@ def test_sleepme_setup_stays_under_its_limit(app):
     assert len(m.log) <= 6 and not [x for x in m.log if x[4] >= 400]
 
 
+def test_looking_for_a_bed_on_the_wifi(app):
+    app.open()
+    _bed(app, "free-sleep")
+    app.phone.hosts = [f"192.168.1.{i}" for i in range(1, 255)]
+
+    async def reach(host, port):
+        return host in ("192.168.1.60", "192.168.1.77")
+    app.phone.reach = reach
+    assert app.get("/api/solo/find?bed=free-sleep")["found"] == ["http://192.168.1.60:3000", "http://192.168.1.77:3000"]
+    assert app.get("/api/solo/find?bed=ha-climate")["found"] == []          # something answers there, but not Home Assistant
+    assert app.http.get("/api/solo/find?bed=orion").status_code == 422
+
+
+def test_a_new_token_or_address_keeps_everything(app):
+    from otherbeds import PretendSleepme
+    app.open()
+    m, give = _bed(app, "sleepme")
+    app.post("/api/solo/connect", give)
+    app.post("/api/solo/start", {"feel": "hot", "sides": ["left"], "unit": "dock-left", "bed": "21:45"})
+    m.TOKEN = "another-token-now"
+    app.phone.driver.inner._state = "Sleepme refused the API token. Make a new one in your Sleepme account."
+    assert app.get()["ended"]
+    assert "didn't accept" in app.post("/api/solo/reconnect", {"key": "wrong-again-123"}, want=409)["detail"]
+    v = app.post("/api/solo/reconnect", {"key": "another-token-now"})
+    assert v["set_up"] and not v["ended"] and v["bed"]["online"] and app.get("/api/household")["people"][0]["rhythms"][0]["schedule"]["bedtime"] == "21:45"
+    assert PretendSleepme.TOKEN != m.TOKEN and app.phone.choice["key"] == m.TOKEN
+
+
+def test_home_assistant_at_another_address(app):
+    app.open()
+    m, give = _bed(app, "ha-climate")
+    url = app.post("/api/solo/connect", give)["url"]
+    app.http.get(m.allow(url).replace("http://localhost:8790", ""))
+    app.post("/api/solo/start", {"feel": "hot", "sides": ["left"], "unit": "climate.bed_left"})
+    v = app.post("/api/solo/reconnect", {"url": "192.168.1.5"})
+    assert v["set_up"] and v["bed"]["online"] and app.phone.ha.saved["url"] == "http://192.168.1.5:8123"
+
+
+def test_how_the_night_starts_can_change_later(app):
+    app.open()
+    _, give = _bed(app, "bedjet")
+    seen = app.post("/api/solo/connect", give)["look"]["beds"][0]
+    assert seen["feels"]["cold"]["deep"] >= 30 and seen["feels"]["hot"]["deep"] < 18
+    app.post("/api/solo/start", {"feel": "cold", "sides": ["left"], "unit": seen["id"]})
+    assert app.post("/api/solo/start-by", {"start_by": "charger"})["bed"]["start_by"] == "charger"
+    app.post("/api/solo/start-by", {"start_by": "in_bed"}, want=409)
+
+
 def test_secrets_of_the_other_beds_are_sealed(app):
     from otherbeds import PretendSleepme
     app.open()

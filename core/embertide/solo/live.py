@@ -19,6 +19,7 @@ from .planner import SETUP, Planner
 
 log = logging.getLogger("embertide.solo")
 KEY = "solo_live"
+CALM_S = 300.0
 CHARGER_EARLY_S, CHARGER_LATE_S = 5400, 3 * 3600      # the phone goes on the charger this near bedtime: getting into bed
 
 
@@ -36,25 +37,73 @@ class PhoneBed:
         self.inner = inner
         self.keeper: LiveKeeper | None = None            # only for beds the phone moves itself
         self.running = False
+        self.calm = False                                # nothing goes on and nobody looks: ask the bed only now and then
+        self.hurry = False
+        self._normal: float | None = None
+        self._nap = asyncio.Event()
+        self._task: asyncio.Task | None = None
 
     def __getattr__(self, name: str):
         return getattr(self.__dict__["inner"], name)
 
     async def start(self) -> None:
         self.running = True
-        await self.inner.start()
+        await self._begin()
 
     async def stop(self) -> None:
         self.running = False
+        self._end()
         await self.inner.stop()
+
+    async def _begin(self) -> None:
+        if hasattr(self.inner, "pause"):                 # Orion's has its own pace (keeper.pace)
+            await self.inner.start()
+        else:
+            self._task = asyncio.create_task(self._run())
+
+    def _end(self) -> None:
+        task, self._task = self._task, None
+        if task:
+            task.cancel()
+
+    async def _run(self) -> None:
+        f = self.inner.latest()
+        if f is not None and f.online:                   # read a moment ago, while it was set up
+            await asyncio.sleep(self.inner.poll_s)
+        while True:
+            await self.look_once()
+            try:
+                await asyncio.wait_for(self._nap.wait(), self.inner.poll_s)
+            except asyncio.TimeoutError:
+                pass
+            self._nap.clear()
+
+    async def look_once(self) -> None:
+        self.hurry = False
+        await self.inner._poll_once()
+        if self.calm and hasattr(self.inner, "let_be"):
+            await self.inner.let_be()                    # by day its own app may want to talk to it
+
+    def set_calm(self, calm: bool) -> None:
+        if calm == self.calm or hasattr(self.inner, "pause"):
+            return
+        self.calm = calm
+        if calm:
+            self._normal, self.inner.poll_s = self.inner.poll_s, max(self.inner.poll_s, CALM_S)
+        else:
+            self.inner.poll_s = self._normal
+            self.hurry = True
+            self._nap.set()
 
     async def use(self, inner) -> None:
         if inner is self.inner:
             return
         old, self.inner, self.keeper = self.inner, inner, None
+        self.calm = self.hurry = False
         if self.running:
+            self._end()
             await (old.pause() if hasattr(old, "pause") else old.stop())
-            await inner.start()
+            await self._begin()
 
     def latest(self) -> BedFrame | None:
         return self.inner.latest()
@@ -109,6 +158,7 @@ class LiveKeeper(Planner):
                 return
             self.plan(now)
             self.timer(now)
+            self.bed.set_calm(self.open_until <= now and not self.phone_view(now)["awake"])
             if self.shelf is not None and now >= self.retry_at:
                 f = self.bed.latest()
                 if f is not None and f.online:
@@ -150,6 +200,9 @@ class LiveKeeper(Planner):
         f = self.bed.latest()
         if f is None or not f.online:
             return "Can't reach your bed. Trying again"
+        n = self.c.engines[self.person().id].night
+        if self.shelf is None and self.charging is False and n is not None and n.bedtime - 1800 <= now < n.wake - 1800:
+            return "Put this phone on its charger: it moves your bed tonight"
         return None
 
     def persist(self) -> None:

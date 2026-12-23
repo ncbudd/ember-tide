@@ -9,7 +9,9 @@ import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -22,12 +24,21 @@ import org.json.JSONObject
 import java.security.SecureRandom
 import java.util.TimeZone
 
-/** Runs the Ember & Tide core on this phone. Orion's cloud has tonight's plan, so the bed carries on if this stops;
- *  while it runs it notices when the night goes differently and sends the new plan. */
+/** Runs the Ember & Tide core on this phone. Some beds keep tonight's plan themselves and carry on if this stops; the others
+ *  are moved from here all night long. */
 class CoreService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private var lock: PowerManager.WakeLock? = null
     private var shown = ""
+    private val power = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) = Core.charger(i.action == Intent.ACTION_POWER_CONNECTED) }
+
+    override fun onCreate() {
+        super.onCreate()
+        registerReceiver(power, IntentFilter(Intent.ACTION_POWER_CONNECTED).apply { addAction(Intent.ACTION_POWER_DISCONNECTED) })
+    }
+
+    /** On a charger or not, also when the battery is full and rests. */
+    private fun plugged() = (registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
 
     override fun onBind(i: Intent?): IBinder? = null
 
@@ -48,6 +59,7 @@ class CoreService : Service() {
             val again = this
             Thread {
                 if (Core.stopped()) Core.start(this@CoreService)            // it should never stop; if it does, the night goes on
+                Core.charger(plugged())
                 val s = Core.status()
                 main.post { show(s); main.removeCallbacks(again); main.postDelayed(again, if (s.optBoolean("ready")) 20_000L else 1_000L) }
             }.start()
@@ -86,6 +98,7 @@ class CoreService : Service() {
 
     override fun onDestroy() {
         main.removeCallbacks(look)
+        unregisterReceiver(power)
         lock?.let { if (it.isHeld) it.release() }
         super.onDestroy()
     }
@@ -136,7 +149,7 @@ object Core {
         thread = Thread({
             try {
                 port = boot.callAttr("free_port").toInt()
-                boot.callAttr("run", files, port, secret, TimeZone.getDefault().id, object : Listener { override fun signedIn() { onSignedIn?.invoke() } }, BuildConfig.PRETEND)
+                boot.callAttr("run", files, port, secret, TimeZone.getDefault().id, object : Listener { override fun signedIn() { onSignedIn?.invoke() } }, BuildConfig.PRETEND, Ble(c.applicationContext))
             } catch (e: Throwable) {
                 failed = e.message?.take(300) ?: e.javaClass.simpleName
                 Log.e(CoreService.TAG, "core stopped", e)
@@ -146,5 +159,6 @@ object Core {
 
     fun ready(): Boolean = try { port != 0 && boot.callAttr("ready").toBoolean() } catch (e: Throwable) { false }
     fun status(): JSONObject = try { if (port == 0) JSONObject() else JSONObject(boot.callAttr("status").toString()) } catch (e: Throwable) { JSONObject() }
+    fun charger(on: Boolean) { Thread { try { if (ready()) boot.callAttr("charger", on) } catch (e: Throwable) { Log.w(CoreService.TAG, "charger: ${e.message}") } }.start() }
     fun opened(yes: Boolean) { Thread { try { if (ready()) boot.callAttr("opened", yes) } catch (e: Throwable) { Log.w(CoreService.TAG, "opened: ${e.message}") } }.start() }
 }

@@ -224,8 +224,6 @@ class SleepmeBed:
             log.warning("sleepme: %s", type(e).__name__)
 
     async def _run(self) -> None:
-        if self._frame is not None:                   # read a moment ago (first-time setup without a server)
-            await asyncio.sleep(max(0.0, self.poll_s - (_now() - self._frame.ts)))
         while True:
             await self._poll_once()
             await asyncio.sleep(self.poll_s)

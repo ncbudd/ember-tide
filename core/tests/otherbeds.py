@@ -281,8 +281,8 @@ class LiveWorld:
 
     async def _tick(self) -> None:
         now = self.now()
-        if now >= self.next_poll:
-            await self.phone.driver.inner._poll_once()
+        if now >= self.next_poll or self.phone.driver.hurry:
+            await self.phone.driver.look_once()
             self.next_poll = now + self.phone.driver.inner.poll_s
         await self.c.tick()
         for t in list(self.c._inflight.values()):

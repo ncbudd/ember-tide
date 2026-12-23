@@ -1,29 +1,32 @@
-import { createContext, useCallback, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { api, SLOW_MS } from "./api";
-import { AuthSteps, Shell, useAuth } from "./auth";
-import { pushBack } from "./components/back";
+import { Shell, useAuth } from "./auth";
 import Sheet from "./components/Sheet";
-import { hm12, temp } from "./format";
 import "./solo.css";
 
+const Setup = lazy(() => import("./soloSetup"));
+
 /**
- * Ember & Tide without a server: the core runs inside this phone's app and Orion's own service moves the bed
- * (core/embertide/solo). This is that app's first setup, and what it says while something needs the person. Every other
- * install has `solo` unset in /api/auth/state and never loads anything from here.
+ * Ember & Tide without a server: the core runs inside this phone's app (core/embertide/solo). This is what that app says
+ * while something needs the person, and its settings; the first setup is soloSetup.tsx. Every other install has `solo`
+ * unset in /api/auth/state and shows nothing from here.
  */
+
+export type Kind = "orion" | "sleepme" | "free-sleep" | "ha-climate" | "bedjet" | "ooler";
+export const BED_NAMES: Record<Kind, string> = { orion: "Orion", sleepme: "Dock Pro", "free-sleep": "Pod", "ha-climate": "bed", bedjet: "BedJet", ooler: "OOLER" };
 
 export interface SoloStep { at: number; temp_c: number | null; sent: boolean }
 export interface SoloState {
-  solo: boolean; set_up: boolean; how: "key" | "sign_in" | null; ended: boolean; practice: boolean; sides: string[]; timezone: string | null; feel: string | null;
-  intelligence: boolean; bed: { online: boolean; detail: string | null };
+  solo: boolean; set_up: boolean; how: "key" | "sign_in" | "direct" | null; ended: boolean; practice: boolean; sides: string[]; timezone: string | null; feel: string | null;
+  intelligence: boolean; connecting: { bed: Kind; ready: boolean } | null;
+  bed: { online: boolean; detail: string | null; kind: Kind; name: string; keeps_plan: boolean; feels_you: boolean; start_by: "in_bed" | "charger" | "bedtime" };
   plan: { on: boolean; tonight: SoloStep[]; waiting: number; missing: number; nights: string[]; error: string | null; other_phone: boolean; away_in_orion: boolean };
 }
-interface Usual { bed: string; wake: string; fall?: number; deep?: number; late?: number; up?: number }
-interface Look { beds: { serial: string; name: string; sides: string[] }[]; timezone: string | null; units: "F" | "C" | null; away: boolean; intelligence: boolean; usual: Usual | null }
 
 /** What the Android app offers this page (web/android-solo MainActivity.kt); absent in a browser. */
-interface Phone { batteryOk(): boolean; askBattery(): void; notifyOk(): boolean; askNotify(): void; open(url: string): void }
+interface Phone { batteryOk(): boolean; askBattery(): void; notifyOk(): boolean; askNotify(): void; open(url: string): void; bluetoothOk?(): boolean; askBluetooth?(): void }
 export const phone = (): Phone | null => (window as unknown as { EtSolo?: Phone }).EtSolo ?? null;
+export const openPage = (url: string) => { const p = phone(); if (p) p.open(url); else window.open(url, "_blank", "noopener"); };
 
 interface Ctx { s: SoloState; load: () => Promise<void>; set: (s: SoloState) => void }
 const C = createContext<Ctx | null>(null);
@@ -49,231 +52,138 @@ function SoloApp({ children }: { children: ReactNode }) {
   }, [load]);
   if (!s) return <Shell><p className="mute">Starting…</p></Shell>;
   return <C.Provider value={{ s, load, set }}>
-    {!s.set_up || welcome ? <Setup onDone={() => setWelcome(false)} onStarted={() => setWelcome(true)} /> : children}
+    {!s.set_up || welcome ? <Suspense fallback={<Shell><p className="mute">Starting…</p></Shell>}><Setup onDone={() => setWelcome(false)} onStarted={() => setWelcome(true)} /></Suspense> : children}
   </C.Provider>;
 }
 
-const FEELS = [
-  ["hot", "I sleep hot", "Cooler from the start, coolest in deep sleep"],
-  ["cold", "I sleep cold", "Warm to fall asleep, warm again before you wake"],
-  ["between", "In between", "A gentle dip through the night"],
-] as const;
-
-type Step = "hello" | "key" | "side" | "feel" | "ready";
-
-function Setup({ onDone, onStarted }: { onDone: () => void; onStarted: () => void }) {
-  const { s, set, load } = useSolo()!;
-  const [step, setStep] = useState<Step>("hello");
-  const [dir, setDir] = useState<"f" | "b">("f");
-  const [key, setKey] = useState("");
-  const [seen, setSeen] = useState<Look | null>(null);
-  const [serial, setSerial] = useState<string | null>(null);
-  const [side, setSide] = useState<string>("");
-  const [feel, setFeel] = useState("keep");
-  const [follow, setFollow] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [waiting, setWaiting] = useState(false);            // the browser is open on Orion's page
-  const [err, setErr] = useState<string | null>(null);
-  const go = (to: Step, d: "f" | "b" = "f") => { setErr(null); setDir(d); setStep(to); };
-  const doing = async (fn: () => Promise<void>) => { setBusy(true); setErr(null); try { await fn(); } catch (e) { setErr((e as Error).message); } setBusy(false); };
-
-  const lookNow = async () => {
-    const l = await api.get<Look>("/api/solo/look");
-    setSeen(l);
-    const b = l.beds.find(x => x.sides.length) ?? l.beds[0];
-    setSerial(b.serial);
-    setSide(b.sides.length === 2 ? "both" : b.sides[0] ?? "");
-    setFeel(l.usual?.fall !== undefined ? "keep" : "hot");
-    go("side");
-  };
-  // back from Orion's page (or opened again half-way): carry on with the bed
-  useEffect(() => { if (s.how && !s.ended && !s.set_up && (step === "hello" || step === "key") && !busy) { setWaiting(false); void doing(lookNow); } }, [s.how, s.ended]);   // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => (step === "key" || step === "side" || step === "feel" ? pushBack(back) : undefined), [step]);   // eslint-disable-line react-hooks/exhaustive-deps     // Android back: one screen at a time
-  function back() { if (step === "feel") go("side", "b"); else if (step === "side") void startOver(); else go("hello", "b"); }
-  async function startOver() { try { set(await api.post<SoloState>("/api/solo/sign-out")); } catch { /* signing in again replaces it */ } setSeen(null); go("hello", "b"); }
-
-  const signIn = () => doing(async () => {
-    const { url } = await api.post<{ url: string }>("/api/solo/sign-in", undefined, SLOW_MS);
-    setWaiting(true);
-    const p = phone();
-    if (p) p.open(url); else window.open(url, "_blank", "noopener");
-  });
-  const useKey = (e: FormEvent) => { e.preventDefault(); void doing(async () => { const v = await api.post<SoloState>("/api/solo/key", { key: key.trim() }, SLOW_MS); setKey(""); set(v); }); };
-  const practice = () => doing(async () => set(await api.post<SoloState>("/api/solo/practice")));
-  const start = () => doing(async () => {
-    const v = await api.post<SoloState>("/api/solo/start", { feel, serial, sides: side === "both" ? ["left", "right"] : [side], start_on_presence: follow }, SLOW_MS);
-    onStarted(); set(v); go("ready");
-  });
-
-  const u = seen?.units ?? "F";
-  const bed = seen?.beds.find(b => b.serial === serial);
-  const at = step === "side" ? 0 : step === "feel" ? 1 : 2;
-
-  if (step === "hello") return <Shell hero>
-    <div className="au-step" data-dir={dir} key="hello">
-      <p className="au-tag">Your temperature,<br />all night long.</p>
-      <p className="mute au-lead">For Orion beds. No server and nothing else to install: just this phone.</p>
-      {err && <p className="err" role="alert">{err}</p>}
-      <button type="button" className="btn pri big au-go" disabled={busy} onClick={() => void signIn()}>{busy ? "One moment…" : waiting ? "Open Orion's page again" : "Sign in with Orion"}</button>
-      {waiting && <p className="mute" style={{ textAlign: "center" }}>Finish on Orion's page, then come back here.</p>}
-      <button type="button" className="link solo-alt" disabled={busy} onClick={() => go("key")}>Use an Orion key instead</button>
-      <button type="button" className="link solo-alt" disabled={busy} onClick={() => void practice()}>Look around with a practice bed</button>
-    </div>
-  </Shell>;
-
-  if (step === "key") return <Shell>
-    <AuthSteps at={0} count={3} onBack={back} />
-    <div className="au-step" data-dir={dir} key="key">
-      <h2 className="au-title">Paste your Orion key</h2>
-      <p className="mute">Make one on Orion's site with the account your bed is on, copy it, and paste it here. It stays on this phone.</p>
-      <button type="button" className="btn big" onClick={() => { const p = phone(), url = "https://docs.orionsleep.com/api-keys"; if (p) p.open(url); else window.open(url, "_blank", "noopener"); }}>Get a key from Orion</button>
-      <form className="authform" onSubmit={useKey}>
-        <label className="field"><span>Orion key</span>
-          <input type="password" value={key} onChange={e => setKey(e.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="go" placeholder="os_…" /></label>
-        {err && <p className="err" role="alert">{err}</p>}
-        <button className="btn pri big" disabled={busy || key.trim().length < 8}>{busy ? "Checking with Orion…" : "Continue"}</button>
-      </form>
-    </div>
-  </Shell>;
-
-  if (step === "side" && seen) {
-    const both = bed?.sides.length === 2, none = !bed?.sides.length;
-    const options: [string, string, string][] = both || none
-      ? [["left", "Left", "As you lie on your back"], ["right", "Right", "As you lie on your back"], ...(both ? [["both", "The whole bed", "I sleep alone in it"] as [string, string, string]] : [])]
-      : [[bed!.sides[0], bed!.sides[0] === "left" ? "Left" : "Right", "As you lie on your back"]];
-    return <Shell>
-      <AuthSteps at={at} count={3} onBack={back} />
-      <div className="au-step" data-dir={dir} key="side">
-        <h2 className="au-title">{seen.beds.length > 1 ? "Which bed is it?" : "We found your bed"}</h2>
-        {seen.beds.length > 1 && <div className="solo-picks" role="group" aria-label="Bed">
-          {seen.beds.map(b => <Pick key={b.serial} on={b.serial === serial} onClick={() => { setSerial(b.serial); setSide(b.sides.length === 2 ? "both" : b.sides[0] ?? ""); }} title={b.name} note={b.sides.length ? "" : "Shared with you"} />)}
-        </div>}
-        <p className="mute">{options.length === 1 ? "Orion says this is your side." : "Which side is yours?"}</p>
-        <div className="solo-picks" role="group" aria-label="Your side">
-          {options.map(([id, t, n]) => <Pick key={id} on={side === id} onClick={() => setSide(id)} title={t} note={n} />)}
-        </div>
-        {seen.away && <p className="err" role="alert">You're set to away in the Orion app. Come back from away there first.</p>}
-        {err && <p className="err" role="alert">{err}</p>}
-        <button type="button" className="btn pri big solo-go" disabled={!side || seen.away} onClick={() => go("feel")}>Continue</button>
-      </div>
-    </Shell>;
-  }
-
-  if (step === "feel" && seen) {
-    const w = seen.usual;
-    return <Shell>
-      <AuthSteps at={at} count={3} onBack={back} />
-      <div className="au-step" data-dir={dir} key="feel">
-        <h2 className="au-title">How should it feel?</h2>
-        <p className="mute">{w ? `Bedtime ${hm12(w.bed)} and wake ${hm12(w.wake)} come from your Orion schedule. ` : ""}You can change all of it later.</p>
-        <div className="solo-picks" role="group" aria-label="Temperatures">
-          {w?.fall !== undefined && <Pick on={feel === "keep"} onClick={() => setFeel("keep")} title="Keep my Orion temperatures"
-            note={[["fall asleep", w.fall], ["deep", w.deep], ["wake", w.up]].filter(x => x[1] !== undefined).map(([n, c]) => `${temp(c as number, u)} ${n}`).join(", ")} />}
-          {FEELS.map(([id, t, n]) => <Pick key={id} on={feel === id} onClick={() => setFeel(id)} title={t} note={n} />)}
-        </div>
-        <label className="solo-check"><input type="checkbox" role="switch" checked={follow} onChange={e => setFollow(e.target.checked)} />
-          <span><b>Start when I get into bed</b><small className="mute">Late or early, your night moves with you.</small></span></label>
-        {seen.intelligence && <p className="mute solo-note">Orion Intelligence is on. It may also change your nights, so turn it off in the Orion app if the two disagree.</p>}
-        {err && <p className="err" role="alert">{err}</p>}
-        <button type="button" className="btn pri big solo-go" disabled={busy} onClick={() => void start()}>{busy ? "Setting up tonight…" : "Start tonight"}</button>
-      </div>
-    </Shell>;
-  }
-
-  if (step === "ready") return <Ready onDone={() => { onDone(); void load(); }} />;
-  return <Shell><p className="mute">{err ?? "Looking for your bed…"}</p>
-    {err && <><button type="button" className="btn pri big" disabled={busy} onClick={() => void doing(lookNow)}>Try again</button>
-      <button type="button" className="link solo-alt" onClick={() => void startOver()}>Sign in differently</button></>}
-  </Shell>;
-}
-
-/** The last screen: let the phone keep going at night. */
-function Ready({ onDone }: { onDone: () => void }) {
-  const p = phone();
-  const [, again] = useState(0);
-  useEffect(() => { const on = () => again(n => n + 1); window.addEventListener("et-solo-back", on); return () => window.removeEventListener("et-solo-back", on); }, []);
-  const battery = !p || p.batteryOk(), notes = !p || p.notifyOk();
-  return <Shell>
-    <AuthSteps at={2} count={3} />
-    <div className="au-step" data-dir="f" key="ready">
-      <h2 className="au-title">Tonight is planned</h2>
-      <p className="mute">Orion has your plan, so the bed follows it even if this phone is off. While the phone is on, it also notices when you get in and out of bed.</p>
-      {!battery && <Ask title="Let it work at night" note="Android pauses apps when the screen is off. Allow this one to keep going." button="Allow" onClick={() => p!.askBattery()} />}
-      {!notes && <Ask title="Show what it's doing" note="One quiet line in your notifications while it looks after your bed." button="Allow" onClick={() => p!.askNotify()} />}
-      <button type="button" className={`btn big${battery ? " pri" : ""}`} onClick={onDone}>{battery ? "Open Ember & Tide" : "Do this later"}</button>
-    </div>
-  </Shell>;
-}
-
-function Ask({ title, note, button, onClick }: { title: string; note: string; button: string; onClick: () => void }) {
-  return <div className="box solo-ask"><span><b>{title}</b><small className="mute">{note}</small></span><button type="button" className="btn pri" onClick={onClick}>{button}</button></div>;
-}
-
-function Pick({ on, onClick, title, note }: { on: boolean; onClick: () => void; title: string; note: string }) {
+export function Pick({ on, onClick, title, note }: { on: boolean; onClick: () => void; title: string; note: string }) {
   return <button type="button" className="solo-pick" aria-pressed={on} onClick={onClick}><i aria-hidden /><span><b>{title}</b>{note && <small className="mute">{note}</small>}</span></button>;
 }
 
-/** Orion won't listen to this phone until the person does something: more useful to say than "the bed isn't answering". */
+/** Nothing moves the bed until the person does something: more useful to say than "the bed isn't answering". */
 export const soloNeedsYou = (s: SoloState | undefined): boolean => !!s && (s.ended || !s.how || s.plan.other_phone);
 
 /** Why the bed isn't heard from, when the phone itself looks after it. Undefined in every other install. */
-export const soloOffline = (s: SoloState | undefined): string | undefined => !s ? undefined
-  : s.bed.detail?.startsWith("connected") ? "Orion can't reach your bed. Check that it has power and Wi-Fi. Your night carries on when it's back."
-  : "Can't reach Orion right now. Your bed follows the plan it already has.";
+export const soloOffline = (s: SoloState | undefined): string | undefined => {
+  if (!s) return undefined;
+  const talks = s.bed.detail?.startsWith("connected");         // its service answers, the bed doesn't
+  switch (s.bed.kind) {
+    case "orion": return talks ? "Orion can't reach your bed. Check that it has power and Wi-Fi. Your night carries on when it's back." : "Can't reach Orion right now. Your bed follows the plan it already has.";
+    case "sleepme": return talks ? "Sleepme can't reach your Dock Pro. Check that it has power and Wi-Fi." : "Can't reach Sleepme right now. Check this phone's internet.";
+    case "free-sleep": return "Can't reach your Pod. Check that this phone is on your home Wi-Fi. The Pod follows the plan it already has.";
+    case "ha-climate": return talks ? "Home Assistant can't reach your bed. Check that it has power." : "Can't reach Home Assistant. Check that this phone is on your home Wi-Fi.";
+    case "bedjet": return "Can't reach your BedJet. Keep this phone near your bed with Bluetooth on, and close the BedJet app.";
+    case "ooler": return "Can't reach your OOLER. It follows the plan it already has. To change something, bring this phone near your bed.";
+  }
+};
+
+/** A new token or address for the same bed. */
+function Reconnect({ onDone }: { onDone: (s: SoloState) => void }) {
+  const { s } = useSolo()!;
+  const key = s.bed.kind === "sleepme";
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState<"" | "find" | "try">("");
+  const [err, setErr] = useState<string | null>(null);
+  const send = async (v: string) => { setBusy("try"); setErr(null); try { onDone(await api.post<SoloState>("/api/solo/reconnect", key ? { key: v } : { url: v }, SLOW_MS)); } catch (e) { setErr((e as Error).message); } setBusy(""); };
+  const find = async () => {
+    setBusy("find"); setErr(null);
+    try { const { found } = await api.get<{ found: string[] }>(`/api/solo/find?bed=${s.bed.kind}`, SLOW_MS); if (found.length === 1) return void send(found[0]); setErr(found.length ? `Found ${found.length}: ${found.map(x => x.replace("http://", "")).join(", ")}. Type the right one.` : "Nothing answered on this Wi-Fi."); }
+    catch (e) { setErr((e as Error).message); }
+    setBusy("");
+  };
+  return <form className="authform" onSubmit={e => { e.preventDefault(); void send(text.trim()); }}>
+    {key ? <p className="mute" style={{ fontSize: 15 }}>In your Sleepme account open Account details, then Developer API, make a new token and paste it here.</p>
+      : <button type="button" className="btn pri big" disabled={!!busy} onClick={() => void find()}>{busy === "find" ? "Looking on your Wi-Fi…" : "Find it on my Wi-Fi"}</button>}
+    <label className="field"><span>{key ? "New Sleepme token" : "Or type its address"}</span>
+      <input type={key ? "password" : "text"} inputMode={key ? undefined : "url"} value={text} onChange={e => setText(e.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="go" /></label>
+    {err && <p className="err" role="alert">{err}</p>}
+    <button className={`btn big${key ? " pri" : ""}`} disabled={!!busy || text.trim().length < 3}>{busy === "try" ? "Checking…" : "Use this one"}</button>
+  </form>;
+}
+
+function ReconnectSheet({ onClose }: { onClose: () => void }) {
+  const { s, set } = useSolo()!;
+  return <Sheet onClose={onClose} aria-labelledby="re-title">
+    <h2 id="re-title" style={{ fontSize: 20 }}>{s.bed.kind === "sleepme" ? "A new Sleepme token" : `Where is your ${s.bed.kind === "ha-climate" ? "Home Assistant" : "Pod"}?`}</h2>
+    <Reconnect onDone={v => { set(v); onClose(); }} />
+  </Sheet>;
+}
 
 /** On Tonight: only when the person can do something about it. */
 export function SoloNote() {
   const solo = useSolo();
   const [busy, setBusy] = useState(false);
+  const [again, setAgain] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   if (!solo) return null;
   const { s, set } = solo;
-  const p = phone();
+  const p = phone(), kind = s.bed.kind;
   const act = async (fn: () => Promise<void>) => { setBusy(true); setErr(null); try { await fn(); } catch (e) { setErr((e as Error).message); } setBusy(false); };
-  const signIn = () => act(async () => { const { url } = await api.post<{ url: string }>("/api/solo/sign-in", undefined, SLOW_MS); if (p) p.open(url); else window.open(url, "_blank", "noopener"); });
-  const note = s.ended || !s.how
-    ? { text: <><b>Sign in with Orion again.</b> {s.how === "key" ? "Your key stopped working." : "Your sign-in ended."} The bed follows the plan it already has.</>, button: "Sign in", go: signIn }
+  const signIn = () => act(async () => { const { url } = await api.post<{ url: string }>("/api/solo/sign-in", undefined, SLOW_MS); openPage(url); });
+  const note = kind === "sleepme" && s.ended ? { text: <><b>Sleepme needs a new token.</b> It no longer accepts the one you gave.</>, button: "Paste a new one", go: async () => setAgain(true) }
+    : kind === "ha-climate" && s.ended ? { text: <><b>Sign in with Home Assistant again.</b> It signed this phone out, so your bed isn't moved.</>, button: "Sign in", go: signIn }
+    : s.ended || !s.how ? { text: <><b>Sign in with Orion again.</b> {s.how === "key" ? "Your key stopped working." : "Your sign-in ended."} The bed follows the plan it already has.</>, button: "Sign in", go: signIn }
     : s.plan.other_phone ? { text: <><b>Another phone looks after your side.</b> This one only watches.</>, button: "Use this phone", go: () => act(async () => set(await api.post<SoloState>("/api/solo/take-over", undefined, SLOW_MS))) }
     : s.plan.away_in_orion ? { text: <><b>You're away in the Orion app.</b> Your nights start again when you come back from away there.</> }
     : s.practice ? { text: <><b>This is a practice bed.</b> Nothing here moves a real one.</>, button: "Connect your bed", go: () => act(async () => { await api.post("/api/solo/give-back"); set(await api.post<SoloState>("/api/solo/sign-out")); }) }
-    : p && !p.batteryOk() ? { text: <><b>Android may pause this app at night.</b> Then it can't notice when you get up.</>, button: "Allow", go: async () => p.askBattery() }
+    : (kind === "bedjet" || kind === "ooler") && p?.bluetoothOk && !p.bluetoothOk() ? { text: <><b>Bluetooth is off.</b> This phone needs it to reach your {BED_NAMES[kind]}.</>, button: "Turn on", go: async () => p.askBluetooth?.() }
+    : !s.bed.online && (kind === "free-sleep" || kind === "ha-climate") ? { text: <>Did your {kind === "free-sleep" ? "Pod" : "Home Assistant"} get a new address?</>, button: "Find it", go: async () => setAgain(true) }
+    : p && !p.batteryOk() ? { text: <><b>Android may pause this app at night.</b> {s.bed.keeps_plan ? "Then it can't notice when you get up." : "Then nothing moves your bed."}</>, button: "Allow", go: async () => p.askBattery() }
     : null;
   if (!note) return null;
-  return <div className="box" role="status" style={{ padding: "10px 16px" }}>
+  return <><div className="box" role="status" style={{ padding: "10px 16px" }}>
     <div className="row" style={{ flexWrap: "wrap", gap: 10, border: 0 }}>
       <span>{note.text}{err && <span className="err" role="alert"> {err}</span>}</span>
       {note.button && <button type="button" className="btn pri" disabled={busy} onClick={() => void note.go!()}>{busy ? "One moment…" : note.button}</button>}
     </div>
-  </div>;
+  </div>{again && <ReconnectSheet onClose={() => setAgain(false)} />}</>;
 }
 
-/** Settings → Your bed and Orion. */
+const HOW: Record<Kind, string> = { orion: "Your Orion account", sleepme: "Your Sleepme token", "free-sleep": "Your home Wi-Fi", "ha-climate": "Your Home Assistant", bedjet: "Bluetooth", ooler: "Bluetooth" };
+
+/** Settings → Your bed. */
 export function SoloSettings() {
   const { s, set } = useSolo()!;
   const [sure, setSure] = useState(false);
+  const [again, setAgain] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const give = async () => {
+  const b = s.bed, orion = b.kind === "orion";
+  const give = async (anyway: boolean) => {
     setBusy(true); setErr(null);
-    try { await api.post("/api/solo/give-back", undefined, SLOW_MS); set(await api.post<SoloState>("/api/solo/sign-out")); } catch (e) { setErr((e as Error).message); }
+    try { await api.post("/api/solo/give-back", { anyway }, SLOW_MS); set(await api.post<SoloState>("/api/solo/sign-out")); } catch (e) { setErr((e as Error).message); }
     setBusy(false);
   };
+  const startBy = async (v: string) => { setErr(null); try { set(await api.post<SoloState>("/api/solo/start-by", { start_by: v })); } catch (e) { setErr((e as Error).message); } };
   const sent = s.plan.tonight.filter(x => x.sent).length;
   return <>
-    <div className="row"><span>Connected with<small className="mute">{s.practice ? "A practice bed inside this phone" : s.how === "key" ? "Your Orion key" : "Your Orion account"}</small></span>
-      <span className="mute">{s.bed.online ? "Working" : s.bed.detail ?? "Not reachable"}</span></div>
-    <div className="row"><span>Tonight's plan at Orion<small className="mute">Orion moves the bed even when this phone is off.</small></span>
-      <span className="mute">{s.plan.missing ? `${sent} of ${s.plan.tonight.length} sent` : "Up to date"}</span></div>
+    <div className="row"><span>{s.practice ? "Practice bed" : b.name}<small className="mute">{s.practice ? "A pretend bed inside this phone" : orion && s.how === "key" ? "Connected with your Orion key" : `Connected with ${HOW[b.kind].replace("Your", "your")}`}</small></span>
+      <span className="mute">{b.online ? "Working" : "Not reachable"}</span></div>
+    {b.keeps_plan ? <div className="row"><span>Tonight's plan<small className="mute">{orion ? "Orion moves the bed even when this phone is off." : `Your ${b.name} follows it even when this phone is off.`}</small></span>
+      <span className="mute">{!s.plan.missing ? "Up to date" : orion ? `${sent} of ${s.plan.tonight.length} sent` : "Not saved yet"}</span></div>
+      : <div className="row"><span>At night<small className="mute">This phone moves your bed. Keep it on its charger{b.kind === "bedjet" ? " near your bed" : b.kind === "ha-climate" ? " on your home Wi-Fi" : ""}.</small></span></div>}
+    {!orion && <div className="solo-by"><span id="solo-by">Your night starts</span>
+      <div className="solo-picks" role="group" aria-labelledby="solo-by">
+        {b.feels_you && <Pick on={b.start_by === "in_bed"} onClick={() => void startBy("in_bed")} title="When I get into bed" note="" />}
+        <Pick on={b.start_by === "bedtime"} onClick={() => void startBy("bedtime")} title="At my bedtime" note="" />
+        <Pick on={b.start_by === "charger"} onClick={() => void startBy("charger")} title="When I plug in my phone" note="Around bedtime" />
+      </div></div>}
+    {err && !sure && <p className="err" role="alert">{err}</p>}
     {s.intelligence && <p className="mute" style={{ fontSize: 14 }}>Orion Intelligence was on when you set this up. If your nights change on their own, turn it off in the Orion app.</p>}
-    <button type="button" className="btn big" onClick={() => { setErr(null); setSure(true); }}>{s.practice ? "Stop practicing" : "Give the bed back to Orion"}</button>
+    {["sleepme", "free-sleep", "ha-climate"].includes(b.kind) && <button type="button" className="btn big" onClick={() => setAgain(true)}>{b.kind === "sleepme" ? "Use a new token" : "Change the address"}</button>}
+    <button type="button" className="btn big" onClick={() => { setErr(null); setSure(true); }}>{s.practice ? "Stop practicing" : orion ? "Give the bed back to Orion" : "Stop using this bed"}</button>
+    {again && <ReconnectSheet onClose={() => setAgain(false)} />}
     {sure && <Sheet onClose={() => setSure(false)} role="alertdialog" aria-labelledby="give-title" aria-describedby="give-desc">
-      <h2 id="give-title" style={{ fontSize: 20 }}>{s.practice ? "Stop practicing?" : "Give the bed back to Orion?"}</h2>
-      <p id="give-desc" className="mute" style={{ fontSize: 15 }}>{s.practice ? "This clears the practice nights and starts setup again." : "Your own Orion schedule comes back exactly as it was, and this phone signs out."}</p>
+      <h2 id="give-title" style={{ fontSize: 20 }}>{s.practice ? "Stop practicing?" : orion ? "Give the bed back to Orion?" : `Stop using your ${b.name}?`}</h2>
+      <p id="give-desc" className="mute" style={{ fontSize: 15 }}>{s.practice ? "This clears the practice nights and starts setup again."
+        : orion ? "Your own Orion schedule comes back exactly as it was, and this phone signs out."
+        : b.keeps_plan ? `Your side turns off, the ${b.name} gets its own schedule back as it was, and setup starts again.` : "Your side turns off and setup starts again. Your bed works as before with its own app or remote."}</p>
       {err && <p className="err" role="alert">{err}</p>}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 6 }}>
         <button type="button" className="btn big" disabled={busy} onClick={() => setSure(false)}>Keep it</button>
-        <button type="button" className="btn pri big" disabled={busy} onClick={() => void give()}>{busy ? "One moment…" : s.practice ? "Stop" : "Give it back"}</button>
+        <button type="button" className="btn pri big" disabled={busy} onClick={() => void give(false)}>{busy ? "One moment…" : s.practice || !orion ? "Stop" : "Give it back"}</button>
       </div>
+      {err && <button type="button" className="link solo-alt" disabled={busy} onClick={() => void give(true)}>I don't have this bed any more: stop anyway</button>}
     </Sheet>}
   </>;
 }

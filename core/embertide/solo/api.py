@@ -10,6 +10,8 @@ from ..drivers.base import CommandError
 from ..drivers.orion_cloud import _RateLimited, _why
 from . import beds
 from . import setup as S
+from .find import find as find_beds
+from .live import LiveKeeper
 from .planner import SETUP
 from .signin import SignInNeeded
 
@@ -24,6 +26,15 @@ class ConnectBody(BaseModel):
     bed: str = Field(pattern="^(sleepme|free-sleep|ha-climate|bedjet|ooler)$")
     key: str = Field("", max_length=2000)
     url: str = Field("", max_length=300)
+
+
+class ReconnectBody(BaseModel):
+    key: str = Field("", max_length=2000)
+    url: str = Field("", max_length=300)
+
+
+class StartByBody(BaseModel):
+    start_by: str = Field(pattern="^(in_bed|charger|bedtime)$")
 
 
 class GiveBackBody(BaseModel):
@@ -91,7 +102,7 @@ def build_solo_router(state) -> APIRouter:
         st = p.driver.status()
         on = p.keeper.on()
         how = p.auth.how() if kind == "orion" else "sign_in" if kind == "ha-climate" else "key" if kind == "sleepme" else "direct"
-        ended = p.auth.ended() if kind == "orion" else kind == "ha-climate" and not p.ha.saved
+        ended = p.auth.ended() if kind == "orion" else kind == "ha-climate" and not p.ha.saved or kind == "sleepme" and "refused" in (st["detail"] or "")
         draft = p.choice["bed"] if p.choice and not on else None
         return {"solo": True, "set_up": on, "how": how, "ended": ended, "practice": p.link.practice is not None,
                 "sides": s.get("sides") or [], "timezone": s.get("tz"), "feel": s.get("feel"), "intelligence": bool(s.get("intelligence")),
@@ -165,7 +176,7 @@ def build_solo_router(state) -> APIRouter:
         elif b.bed == "ha-climate":
             choice["url"] = _address(b.url, 8123, "homeassistant.local")
             await _reach_ha(p, choice["url"])
-        seen = None if b.bed == "ha-climate" else await ask(beds.look(choice, p))
+        seen = None if b.bed == "ha-climate" else await looked(p, choice)
         await p.leave_practice()
         if p.auth.how():
             await p.auth.sign_out()
@@ -173,6 +184,60 @@ def build_solo_router(state) -> APIRouter:
         if b.bed == "ha-climate":
             return {**view(p), "url": p.ha.begin(choice["url"], p.ha_redirect())}
         return {**view(p), "look": seen}
+
+    async def looked(p, choice: dict) -> dict:
+        seen = await ask(beds.look(choice, p))
+        for x in seen["beds"]:                          # a bed that blows air starts from other temperatures
+            x["feels"] = S.feels(choice["bed"] == "bedjet" or choice["bed"] == "ha-climate" and "bedjet" in f"{x['id']} {x['name']}".lower())
+        return seen
+
+    @r.get("/find")
+    async def find(bed: str):
+        """Look for a Pod or Home Assistant on the Wi-Fi this phone is on."""
+        p = solo()
+        if bed not in ("free-sleep", "ha-climate"):
+            raise HTTPException(422, "Pick one of the beds.")
+        return {"found": await find_beds(bed, p.out(), p.hosts, *([p.reach] if p.reach else []))}
+
+    @r.post("/reconnect")
+    async def reconnect(b: ReconnectBody):
+        """The bed in use got a new token or moved to another address. Everything else stays."""
+        p = solo()
+        kind, choice = p.kind, dict(p.choice or {})
+        if kind == "sleepme":
+            choice["key"] = "".join(b.key.split())
+            if len(choice["key"]) < 8:
+                raise HTTPException(422, "Paste the token first.")
+        elif kind == "free-sleep":
+            choice["url"] = _address(b.url, 3000, "192.168.1.60")
+        elif kind == "ha-climate":
+            choice["url"] = _address(b.url, 8123, "homeassistant.local")
+            await _reach_ha(p, choice["url"])
+            if p.ha.saved:
+                p.ha.moved(choice["url"])
+        else:
+            raise HTTPException(409, "There is nothing to change for this bed.")
+        if kind != "ha-climate":
+            await ask(beds.look(choice, p))
+        p.store.put(beds.CHOICE, choice)
+        async with p.keeper.turn:
+            await p.use(choice)
+        await p.driver.inner._poll_once()
+        return view(p)
+
+    @r.post("/start-by")
+    async def start_by(b: StartByBody):
+        """How the night begins, for a bed the phone moves itself."""
+        p = solo()
+        if not isinstance(p.keeper, LiveKeeper) or b.start_by == "in_bed" and not p.setup.get("feels_you"):
+            raise HTTPException(409, "This bed can't tell when you get in.")
+        p.store.put(SETUP, {**p.setup, "start_by": b.start_by})
+        h = p.controller.household.model_copy(deep=True)
+        for x in h.people:
+            for rh in x.rhythms:
+                rh.schedule.start_on_presence = b.start_by == "in_bed"
+        p.controller.reload_household(h)
+        return view(p)
 
     async def _reach_ha(p, url: str) -> None:
         try:
@@ -187,7 +252,7 @@ def build_solo_router(state) -> APIRouter:
     async def look():
         p = solo()
         if p.choice and not p.keeper.on():
-            return {"usual": None, "units": None, "timezone": None, "away": False, "intelligence": False, **await ask(beds.look(p.choice, p))}
+            return {"usual": None, "units": None, "timezone": None, "away": False, "intelligence": False, **await looked(p, p.choice)}
         out = await ask(S.look(p.bed))
         week = [n for w in out.pop("week") if (n := S._night(w))]
         usual = max(week, key=week.count) if week else None

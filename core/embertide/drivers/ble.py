@@ -58,6 +58,9 @@ class BleBed:
     async def stop(self) -> None:
         if self._task:
             self._task.cancel()
+        await self.let_be()
+
+    async def let_be(self) -> None:
         for a in self._units.values():
             try:
                 await self.radio.release(a)

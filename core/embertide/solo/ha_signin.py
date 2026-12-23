@@ -54,6 +54,9 @@ class HaSignIn:
         self.store.put(KEY, {"url": url, "client": client, "refresh": refresh, "access": str(d["access_token"]),
                              "until": self._now() + max(60.0, float(d.get("expires_in") or 1800)) - 60})
 
+    def moved(self, url: str) -> None:
+        self.store.put(KEY, {**self.saved, "url": url.rstrip("/")})
+
     async def token(self) -> str:
         async with self._lock:
             s = self.saved

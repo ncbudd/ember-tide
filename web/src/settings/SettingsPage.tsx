@@ -227,7 +227,7 @@ export default function SettingsPage({ surface }: { surface: Surface }) {
         </Sect>}
 
         <Group id="home" />
-        {solo && <Sect id="orion" summary="This phone and Orion"><div className="card list solo-set"><SoloSettings /></div></Sect>}
+        {solo && <Sect id="orion" summary="How it is connected"><div className="card list solo-set"><SoloSettings /></div></Sect>}
         <Sect id="sharing" summary={sharingSummary(s)}>
           <div className="card list"><SharingRows s={s} partnerName={partner?.name} whose={mine || !studio ? "your" : `${person.name}'s`} onChange={save} /></div>
         </Sect>

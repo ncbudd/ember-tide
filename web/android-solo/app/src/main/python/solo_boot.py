@@ -1,5 +1,6 @@
 """Starts the core inside the Android app. Called by CoreService.kt on a thread of its own; returns when it is stopped."""
 
+import asyncio
 import json
 import logging
 import os
@@ -24,7 +25,41 @@ def free_port() -> int:
     raise RuntimeError("no free port on this phone")
 
 
-def run(files: str, port: int, secret: str, tz: str, listener, extra: str = "{}") -> None:
+class Radio:
+    """embertide/drivers/ble.py's Radio on top of Ble.kt, whose calls wait: each runs on a worker thread."""
+
+    def __init__(self, ble) -> None:
+        self.ble = ble
+
+    async def _ask(self, fn, *args):
+        from embertide.drivers.ble import BleError
+        try:
+            return await asyncio.to_thread(fn, *args)
+        except Exception as e:  # noqa: BLE001  (a Java exception; its message is a plain sentence)
+            said = getattr(e, "getMessage", lambda: None)()
+            raise BleError(str(said or type(e).__name__)[:160]) from None
+
+    async def scan(self, prefixes, services, seconds) -> list[dict]:
+        return json.loads(str(await self._ask(self.ble.scan, ",".join(prefixes), ",".join(services), float(seconds))))
+
+    async def read(self, address, char) -> bytes:
+        return bytes.fromhex(str(await self._ask(self.ble.read, address, char)))
+
+    async def write(self, address, char, data) -> None:
+        await self._ask(self.ble.write, address, char, data.hex())
+
+    async def heard(self, address, char):
+        got = await self._ask(self.ble.heard, address, char)
+        if got is None:
+            return None
+        d = json.loads(str(got))
+        return bytes.fromhex(d["data"]), float(d["age"])
+
+    async def release(self, address) -> None:
+        await self._ask(self.ble.release, address)
+
+
+def run(files: str, port: int, secret: str, tz: str, listener, extra: str = "{}", ble=None) -> None:
     global _server, _app
     os.environ.update(ET_BED="phone", ET_DATA_DIR=os.path.join(files, "embertide"), ET_PORT=str(port), ET_SOLO_SECRET=secret, ET_TZ=tz,
                       ET_PUSH_RELAY="off", ET_TRACE="off", ET_LOG_HINT="This phone", **json.loads(extra))
@@ -37,6 +72,8 @@ def run(files: str, port: int, secret: str, tz: str, listener, extra: str = "{}"
     import uvicorn
     from embertide.__main__ import redact_uvicorn_logs
     from embertide.app import create_app
+    from embertide.solo import phone
+    phone.RADIO = Radio(ble) if ble is not None else None
     _app = create_app()
     server = uvicorn.Server(uvicorn.Config(_app, host="127.0.0.1", port=port, log_level="warning", loop="asyncio", http="h11",
                                            ws="websockets-sansio", timeout_graceful_shutdown=2))
@@ -69,6 +106,13 @@ def opened(yes: bool) -> None:
     if p.on_signed_in is None:
         p.on_signed_in = _app.state.solo_signed_in
     p.keeper.open_until = p.clock.now_ts() + (3600 if yes else 0)
+
+
+def charger(on: bool) -> None:
+    """The phone is on its charger, or not. The core decides on its own thread's time: this only leaves a note."""
+    p = _solo()
+    if p is not None and p.keeper is not None:
+        p.plugged = bool(on)
 
 
 def status() -> str:

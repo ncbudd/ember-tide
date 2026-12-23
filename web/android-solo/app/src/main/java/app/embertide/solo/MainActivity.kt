@@ -2,6 +2,7 @@ package app.embertide.solo
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -40,6 +41,8 @@ class MainActivity : ComponentActivity() {
     private var loaded = false
     private var began = 0L
     private val ask = registerForActivityResult(ActivityResultContracts.RequestPermission()) { tellPage() }
+    private val askBle = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { if (Ble.allowed(this)) bluetoothOn() else tellPage() }
+    private val turnOn = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { tellPage() }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(b: Bundle?) {
@@ -113,6 +116,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun bluetoothOn() {
+        if (Ble.ready(this)) return tellPage()
+        try { turnOn.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) } catch (e: Exception) { Log.w(CoreService.TAG, "bluetooth: ${e.javaClass.simpleName}"); tellPage() }
+    }
+
     private fun outside(u: Uri) {
         try { CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(this, u) } catch (e: Exception) { Log.w(CoreService.TAG, "no browser: ${e.javaClass.simpleName}") }
     }
@@ -132,6 +140,9 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun askBattery() { main.post { try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) } catch (e: Exception) { Log.w(CoreService.TAG, "battery: ${e.javaClass.simpleName}") } } }
         @JavascriptInterface fun notifyOk(): Boolean = Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         @JavascriptInterface fun askNotify() { main.post { if (Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) } }
-        @JavascriptInterface fun open(url: String) { val u = Uri.parse(url); if (u.scheme == "https" || (BuildConfig.DEBUG && u.scheme == "http")) main.post { outside(u) } }
+        @JavascriptInterface fun bluetoothOk(): Boolean = Ble.ready(this@MainActivity)
+        @JavascriptInterface fun askBluetooth() { main.post { if (Ble.allowed(this@MainActivity)) bluetoothOn() else askBle.launch(Ble.NEEDS) } }
+        /** A sign-in page or an account page. A Home Assistant at home usually has no https. */
+        @JavascriptInterface fun open(url: String) { val u = Uri.parse(url); if (u.scheme == "https" || u.scheme == "http") main.post { outside(u) } }
     }
 }
