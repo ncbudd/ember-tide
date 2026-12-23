@@ -82,7 +82,11 @@ class MainActivity : ComponentActivity() {
                 val secs = (System.currentTimeMillis() - began) / 1000
                 when {
                     ok -> { loaded = true; Log.i(CoreService.TAG, "ready after ${System.currentTimeMillis() - began} ms"); web.clearHistory(); web.loadUrl("http://127.0.0.1:${Core.port}/open?k=${Core.secret}"); Core.opened(true) }
-                    Core.failed != null -> cover.text = "${getString(R.string.failed)}\n\n${Core.failed}"
+                    Core.failed != null -> {                      // the service may start it again by itself, so keep looking
+                        cover.text = "${getString(R.string.failed)}\n\n${Core.failed}\n\n${getString(R.string.again)}"
+                        cover.setOnClickListener { cover.setOnClickListener(null); cover.text = getString(R.string.starting); began = System.currentTimeMillis(); CoreService.start(this) }
+                        main.postDelayed({ waitForCore() }, 1000)
+                    }
                     else -> { if (secs > 12) cover.text = getString(R.string.slow); main.postDelayed({ waitForCore() }, 200) }
                 }
             }

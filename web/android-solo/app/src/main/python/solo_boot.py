@@ -11,18 +11,33 @@ PORTS = (8791, 8792, 8793, 8794)
 _server = None
 _app = None
 _lock = threading.Lock()
+_door: socket.socket | None = None
 
 
 def free_port() -> int:
+    """Takes a port for the page and keeps it: getting ready takes seconds, and another app could take it meanwhile."""
+    global _door
+    shut()
     for p in PORTS:
-        with socket.socket() as s:
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)       # like the server itself: a port just closed is free
-            try:
-                s.bind(("127.0.0.1", p))
-                return p
-            except OSError:
-                continue
+        s = socket.socket()
+        try:
+            if os.name != "nt":                                 # a port just closed is free (on Windows this would share a taken one)
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s.bind(("127.0.0.1", p))
+            s.listen(64)                                        # only now is it really taken; who comes early waits
+        except OSError:
+            s.close()
+            continue
+        _door = s
+        return p
     raise RuntimeError("no free port on this phone")
+
+
+def shut() -> None:
+    global _door
+    if _door is not None:
+        _door.close()
+        _door = None
 
 
 class Radio:
@@ -60,6 +75,13 @@ class Radio:
 
 
 def run(files: str, port: int, secret: str, tz: str, listener, extra: str = "{}", ble=None) -> None:
+    try:
+        _run(files, port, secret, tz, listener, extra, ble)
+    finally:
+        shut()
+
+
+def _run(files: str, port: int, secret: str, tz: str, listener, extra: str, ble) -> None:
     global _server, _app
     os.environ.update(ET_BED="phone", ET_DATA_DIR=os.path.join(files, "embertide"), ET_PORT=str(port), ET_SOLO_SECRET=secret, ET_TZ=tz,
                       ET_PUSH_RELAY="off", ET_TRACE="off", ET_LOG_HINT="This phone", **json.loads(extra))
@@ -87,7 +109,7 @@ def run(files: str, port: int, secret: str, tz: str, listener, extra: str = "{}"
             logging.getLogger("embertide").exception("could not tell the app")
     _app.state.solo_signed_in = tell
     _server = server
-    server.run()
+    server.run(sockets=[_door])
 
 
 def ready() -> bool:

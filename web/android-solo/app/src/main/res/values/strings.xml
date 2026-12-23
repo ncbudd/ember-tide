@@ -6,4 +6,5 @@
     <string name="not_set_up">Open the app to connect your bed</string>
     <string name="slow">This is taking longer than usual…</string>
     <string name="failed">Ember &amp; Tide couldn\'t start on this phone.</string>
+    <string name="again">Tap to try again.</string>
 </resources>
