@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { clock, contextText } from "../format";
 import type { PersonView, Snapshot, Suggestions } from "../types";
+import { useSolo } from "../solo";
 
 /** A short "Today" note for the empty middle of Tonight in the daytime: how last night went, one autopilot suggestion or
  *  observation if there is one, Autopilot's learning progress, and when tonight starts. Hides when there's nothing
@@ -39,6 +40,7 @@ export default function TodayCard({ me, snap }: { me: PersonView; snap: Snapshot
   // grow → overflow loops forever and React gives up)
   const shrunkAt = useRef<string | null>(null);
   const guard = useRef(fitGuard());
+  const solo = !!useSolo();                                   // (its Tonight screen says when the side gets ready)
   useLayoutEffect(() => {
     const slot = document.querySelector(".tn-lower .turnon-slot") as HTMLElement | null;
     const scr = slot?.closest(".screen") as HTMLElement | null;
@@ -82,7 +84,7 @@ export default function TodayCard({ me, snap }: { me: PersonView; snap: Snapshot
   const ctx = contextText(me.night, snap.now, snap.tz);
   const sc = me.schedule;
   if (ctx) lines.push({ text: ctx });
-  else if (sc && snap.now < sc.precool && !lines.length) lines.push({ text: `Tonight: pre-conditioning from ${clock(sc.precool, snap.tz)} · bedtime ${clock(sc.bedtime, snap.tz)}` });
+  else if (sc && snap.now < sc.precool && !lines.length && !solo) lines.push({ text: `Tonight: pre-conditioning from ${clock(sc.precool, snap.tz)} · bedtime ${clock(sc.bedtime, snap.tz)}` });
   if (!lines.length || level === 0) return null;
   const one = lines.find(l => l.strong) ?? lines[0];          // the one line worth showing when there's little room
   if (level === 1) return (
