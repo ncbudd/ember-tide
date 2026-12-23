@@ -17,7 +17,7 @@ import { useSolo } from "../solo";
 
 interface Moment { kind: string; ts: number; end?: number; who?: string; pet?: string | null; corrected?: boolean; count?: number; delta_c?: number; temp_c?: number | null; minutes?: number; extended?: number; stopped_at?: number; source?: string | null; phase?: string | null; phase_name?: string | null; home?: boolean | null; why?: string; text?: string; with_person?: boolean; fitted?: boolean }
 interface Night {
-  date: string; label: string; in_progress: boolean; has_data: boolean; away?: boolean; slept_away?: boolean; feedback: { temp?: string; note?: string; rested?: number } | null;
+  date: string; label: string; in_progress: boolean; has_data: boolean; idle?: boolean; away?: boolean; slept_away?: boolean; feedback: { temp?: string; note?: string; rested?: number } | null;
   voice?: { tone: string; checkin: string; story: string | null };     // the check-in question in this person's tone (voice.py)
   in_bed_at?: number | null; out_at?: number | null; in_bed_min?: number; outage_min?: number | null; settled_min?: number; fell_asleep_est?: number | null; time_to_settle_min?: number | null;
   times_up?: number; up_minutes?: number; hr_avg?: number | null; hr_low?: number | null; br_avg?: number | null; tracking_c?: number | null;
@@ -324,10 +324,10 @@ export default function SleepScreen() {
         )
       ) : n.away ? (
         <div className="card"><p>You were away.</p><p className="mute" style={{ fontSize: 13 }}>Nothing is shown for this night because you weren't in bed.</p></div>
-      ) : !n.has_data ? (
+      ) : !n.has_data || n.idle ? (
         n.in_progress
           ? <div className="card"><p>Nothing recorded yet tonight.</p><p className="mute" style={{ fontSize: 13 }}>{blind ? "Once your night starts" : "Once you're in bed"}, this fills in as the night goes.</p></div>
-          : <div className="card"><p>Nothing recorded for this night.</p><p className="mute" style={{ fontSize: 13 }}>{solo ? "This phone was off, or the bed didn't notice anyone." : <>The bed didn't see anyone on your side. If you were in bed, check your side in <SettingLink id="side">Settings → Side of the bed</SettingLink>.</>}</p></div>
+          : <div className="card"><p>Nothing recorded for this night.</p><p className="mute" style={{ fontSize: 13 }}>{blind ? "The bed was off, or this phone was." : solo ? "This phone was off, or the bed didn't notice anyone." : <>The bed didn't see anyone on your side. If you were in bed, check your side in <SettingLink id="side">Settings → Side of the bed</SettingLink>.</>}</p></div>
       ) : (<>
         <div className="tcols">
         <section className="tcol">

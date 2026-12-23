@@ -390,6 +390,8 @@ def _summarize(store: Store, person: Person, d: date, tz: ZoneInfo, now: float, 
         wear, rec = _wearable_sleep(store, person, start, end)
         if wear or rec:
             return _slept_away_summary(store, person, base, events, tz, end, rh, pets, wear, rec, series)
+    # nobody there and the bed never on (off for the night, or set up the morning after): there is no night to look back at
+    idle = not (base["in_progress"] or occ or side_started) and not any(r["on"] or r["target"] is not None for r in rows)
     if not rows:
         return {**base, "has_data": False, "slept_away": False,
                 "moments": _moments(events, tz, zone=person.zone, pets=pets, until=end,
@@ -537,7 +539,7 @@ def _summarize(store: Store, person: Person, d: date, tz: ZoneInfo, now: float, 
         moments.append({"kind": "active", "ts": a, "end": b, "minutes": max(1, round((b - a) / 60)), "text": ACTIVE_TEXT})
     moments.sort(key=lambda m: (m["ts"], 1 if m["kind"] == "sleep" else 0))
     out = {
-        **base, "has_data": True, "slept_away": False,
+        **base, "has_data": True, "idle": idle, "slept_away": False,
         "in_bed_at": first_in, "out_at": last_out, "in_bed_min": round(in_bed_s / 60),
         "earlier_in_bed": earlier,                # {"at", "minutes"}: in bed earlier, before the night started again
         # got in 2 h or more after the usual bedtime: an unusual night (Autopilot doesn't learn your normal from it)

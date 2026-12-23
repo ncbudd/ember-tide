@@ -618,3 +618,26 @@ async def test_opening_the_app_asks_the_bed_at_once():
     await asyncio.sleep(.08)
     assert inner.poll_s == 10.0
     await b.stop()
+
+
+def test_a_night_that_never_ran_is_no_night_to_look_back_at(tmp_path):
+    """Set up in the morning, or off for the night: the bed was seen, but there is nothing to show or to ask about."""
+    from datetime import date, datetime
+    from types import SimpleNamespace
+    from zoneinfo import ZoneInfo
+
+    from embertide.engine.morning import review_page
+    from embertide.engine.summary import summarize
+    from embertide.seed import default_household
+    from embertide.store import Store
+    st, p, tz = Store(tmp_path / "x.db"), default_household().people[0], ZoneInfo("America/New_York")
+    d = date(2026, 12, 22)
+    t0, now = datetime(2026, 12, 22, 22, 0, tzinfo=tz).timestamp(), datetime(2026, 12, 23, 9, 0, tzinfo=tz).timestamp()
+
+    def rows(on, target, occ=0):
+        st._db.execute("DELETE FROM telemetry")
+        st.telemetry([(t0 + i * 60, p.zone, on, 21.0, 21.0, occ, None, None, 1, target, "deep" if target else None, occ, p.id) for i in range(500)])
+        return summarize(st, p, d, tz, now, series=True)
+    assert rows(0, None)["idle"] and not review_page(SimpleNamespace(store=st, clock=SimpleNamespace(tz=tz)), p, d, now)["has_data"]
+    assert not rows(1, 20.0)["idle"]                                  # it ran, though this bed can't tell who was in it
+    assert not rows(0, None, occ=1)["idle"]                           # someone slept there with the bed off
