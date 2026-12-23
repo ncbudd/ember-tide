@@ -19,7 +19,7 @@ interface Moment { kind: string; ts: number; end?: number; who?: string; pet?: s
 interface Night {
   date: string; label: string; in_progress: boolean; has_data: boolean; away?: boolean; slept_away?: boolean; feedback: { temp?: string; note?: string; rested?: number } | null;
   voice?: { tone: string; checkin: string; story: string | null };     // the check-in question in this person's tone (voice.py)
-  in_bed_at?: number | null; out_at?: number | null; in_bed_min?: number; settled_min?: number; fell_asleep_est?: number | null; time_to_settle_min?: number | null;
+  in_bed_at?: number | null; out_at?: number | null; in_bed_min?: number; outage_min?: number | null; settled_min?: number; fell_asleep_est?: number | null; time_to_settle_min?: number | null;
   times_up?: number; up_minutes?: number; hr_avg?: number | null; hr_low?: number | null; br_avg?: number | null; tracking_c?: number | null;
   coolest_c?: number | null; warmest_c?: number | null; hot_flashes?: number; cold_flashes?: number; adjustments?: number; moments: Moment[];
   series?: { ts: number; target: number | null; measured: number | null; hr: number | null; occupied: number }[];
@@ -63,7 +63,7 @@ const hShort = (m: number | undefined | null) => {
   return `${Math.floor(half)}${half % 1 ? "½" : ""} h`;
 };
 /** The night in a sentence or two, the way a person would tell it. */
-function story(n: Night, tz: string): string {
+function story(n: Night, tz: string, solo: boolean): string {
   const parts: string[] = [];
   const range = `${clock(n.in_bed_at, tz)}${!n.in_progress && n.out_at ? ` to ${clock(n.out_at, tz)}` : ""}`;
   if (n.slept_away) {
@@ -81,6 +81,7 @@ function story(n: Night, tz: string): string {
     s.push(up === 0 ? "didn't get up" : up === 1 ? "got up once" : `got up ${up} times`);
   }
   if (s.length) parts.push(s.join(", ").replace(/^./, c => c.toUpperCase()) + ".");
+  if (!n.slept_away && n.outage_min) parts.push(`Nothing was recorded for about ${hm(n.outage_min)} of it, while the bed couldn't be reached${solo ? " or this phone was off" : ""}.`);
   return parts.join(" ") + flashes(n);
 }
 
@@ -330,7 +331,7 @@ export default function SleepScreen() {
       ) : (<>
         <div className="tcols">
         <section className="tcol">
-        <p className="sleep-story">{blind ? `This bed can't tell when you're in it, so here is what it did.${flashes(n)}` : story(n, snap.tz)}</p>
+        <p className="sleep-story">{blind ? `This bed can't tell when you're in it, so here is what it did.${flashes(n)}` : story(n, snap.tz, !!solo)}</p>
         {!blind && !measured && !n.in_progress && <p className="mute" style={{ fontSize: 13 }}>This bed knows when you're in it, but doesn't measure sleep or heart rate.</p>}
         {!blind && <div className="stats">
           {measured && <div className="stat"><span className="v">{hm(n.settled_min)}</span><span className="l">asleep, about<Tip label="How this is worked out" text={n.times_from === "watch" && n.stages?.kind === "wearable" && (n.stages.totals.light ?? 0) + (n.stages.totals.deep ?? 0) + (n.stages.totals.rem ?? 0) > 0 ? "From your watch or ring's sleep stages, not a medical measurement." : "An estimate from the bed's sensors (how still you were and your heart rate), not a medical measurement."} /></span></div>}
