@@ -629,9 +629,21 @@ async def test_a_phone_used_before_can_take_the_side_back(tmp_path):
     await w.run("19:50")
     assert not one.k.rival and two.k.rival
     assert {e["label"] for e in w.orion.events} == {one.k.label}
+    # the other way round while the bed is running: what changes under phone 1 is phone 2, not a wish of the person
+    await w.run("22:00")
+    async with two.k.turn:
+        two.k.take_over()
+    await two.k.sync(w.now())
+    await w.run("22:12")
+    assert one.k.rival and not two.k.rival and one.e.s.override is None and two.e.s.override is None
+    async with one.k.turn:
+        one.k.take_over()
+    await w.run("22:30")
+    assert not one.k.rival and one.e.s.override is None
+    assert {e["label"] for e in w.orion.events} == {one.k.label}
     w.get_in()
     await w.run("23:30")
-    assert not misses(w, one, ts(f"{D}T19:55"), w.now())
+    assert not misses(w, one, ts(f"{D}T22:32"), w.now())
 
 
 async def test_a_step_that_waited_for_an_offline_bed_makes_room_for_the_next(tmp_path):

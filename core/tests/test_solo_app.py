@@ -258,3 +258,18 @@ def test_from_the_practice_bed_to_the_real_one(app):
     assert (v["practice"], v["set_up"], v["how"]) == (False, False, "key") and not app.orion.events
     app.post("/api/solo/start", {"feel": "hot"})
     app.post("/api/solo/practice", want=409)                         # never drops a real bed's plan by looking around
+
+
+def test_a_phone_that_only_watches_changes_nothing(app):
+    app.open()
+    app.post("/api/solo/key", {"key": "os_good_key_123"})
+    app.post("/api/solo/start", {"feel": "hot"})
+    app.post("/api/people/p1/flash", {"kind": "hot"})
+    app.phone.keeper.rival = True
+    n = len([x for x in app.orion.log if x[1] != "GET"])
+    r = app.post("/api/people/p1/flash", {"kind": "cold"}, want=409)
+    assert "Use this phone" in r["detail"]
+    time.sleep(2.5)
+    assert len([x for x in app.orion.log if x[1] != "GET"]) == n
+    assert app.post("/api/solo/take-over")["plan"]["other_phone"] is False
+    app.post("/api/people/p1/flash", {"kind": "cold"})

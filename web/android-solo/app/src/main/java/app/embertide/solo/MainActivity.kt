@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        WindowInsetsControllerCompat(window, window.decorView).apply { isAppearanceLightStatusBars = false; isAppearanceLightNavigationBars = false }
+        WindowInsetsControllerCompat(window, window.decorView).apply { val l = resources.getBoolean(R.bool.light); isAppearanceLightStatusBars = l; isAppearanceLightNavigationBars = l }
         web = WebView(this).apply {
             setBackgroundColor(getColor(R.color.ground))
             settings.javaScriptEnabled = true
@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
             addJavascriptInterface(Bridge(), "EtSolo")
             visibility = View.INVISIBLE
         }
-        cover = TextView(this).apply { gravity = Gravity.CENTER; textSize = 17f; setTextColor(0xFFF3ECE3.toInt()); setPadding(48, 0, 48, 0); text = getString(R.string.starting) }
+        cover = TextView(this).apply { gravity = Gravity.CENTER; textSize = 17f; setTextColor(getColor(R.color.ink)); setPadding(48, 0, 48, 0); text = getString(R.string.starting) }
         root = FrameLayout(this).apply { setBackgroundColor(getColor(R.color.ground)); addView(web); addView(cover) }
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, w ->
             val i = w.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())

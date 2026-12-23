@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import type { PersonSettings } from "./types";
 import { Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { Toast, useApp } from "./ctx";
-import { soloNeedsYou, useSolo } from "./solo";
+import { soloNeedsYou, soloOffline, useSolo } from "./solo";
 import { nativeBars } from "./native";
 import BedSidePicker, { peopleHalves, useBedFromFoot } from "./components/BedSidePicker";
 import { layoutProps, useLayout } from "./components/layout";
@@ -119,7 +119,7 @@ function PhoneApp() {
           shows, Tonight's own notes (away, pet question, care) step aside (theme.css .app:has(> .banner) .notes). */}
       {auth.state.demo && <div className="demo-banner" role="note">Demo: changes reset every hour; nothing here controls a real bed</div>}
       {lostServer ? <div className="banner" role="status">Lost the connection. Trying again… What you see may be out of date.</div>
-        : !snap.system.online && !soloNeedsYou(solo?.s) ? <div className="banner" role="status">The bed isn't answering right now. What you see may be out of date.</div>
+        : !snap.system.online && !soloNeedsYou(solo?.s) ? <div className="banner" role="status">{soloOffline(solo?.s) ?? "The bed isn't answering right now. What you see may be out of date."}</div>
         : snap.system.hub && !snap.system.hub.ok && (easy || simpleOn || loc.pathname === "/") ? <div className="banner" role="status">
           {snap.system.hub.line === "Check the water" ? "The bed hub's water needs a look." : `Bed hub: ${snap.system.hub.line ?? "something needs a look"}.`}
           {auth.isOwner && <> See <SettingLink id="hub">Settings → Bed hub</SettingLink>.</>}</div>

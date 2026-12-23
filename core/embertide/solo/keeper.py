@@ -87,6 +87,7 @@ class Keeper:
         self.lease: dict[str, float] = {}
         self.was: tuple | None = None                                        # the side as last read: (ts, on, temp)
         self.offline_at = 0.0
+        self.adopted: tuple[float, bool] | None = None                       # the last change made elsewhere: (when, side on)
         self.saved = None
         self.open_until = 0.0                                                # someone is looking at the app until then
         controller.presence.stale_s = 3.0 * PACE_DAY_S                       # a reading is as old as the pace allows
@@ -225,7 +226,7 @@ class Keeper:
         """What to set right now for the engine's (on, temp): the plan's own value when it is close enough, "leave" when
         the plan's step is on its way or Orion's own max heat / cool is running."""
         now = self.clock.now_ts()
-        if not self.on():
+        if not self.on() or self.rival:                             # another phone has the side: this one never touches it
             return "leave"
         if self.observe(now):
             return "leave"                                          # set somewhere else just now: the engine takes it in first
@@ -250,6 +251,9 @@ class Keeper:
         f = self.bed.latest()
         if f is None or not f.online or not self.on():
             self.was, self.offline_at = None, now
+            return False
+        if self.rival:                                              # the other phone moves the side, not the person
+            self.was = None
             return False
         z = f.zones[self.bed.sides[0]]
         prev, self.was = self.was, (f.ts, bool(z.on), z.setpoint_c)
@@ -278,6 +282,8 @@ class Keeper:
         else:
             return False
         self.bed.seen[self.bed.sides[0]] = (on, temp)
+        self.adopted = (now, on)
+        self.audited = 0.0                                          # ... unless another phone did it: look at once
         return True
 
     def _orion_steps(self, now: float) -> list[float]:
@@ -339,6 +345,12 @@ class Keeper:
             if not self.fresh:
                 self.rival = True                                   # another phone took over this side after this one did
                 log.warning("another phone now looks after this side of the bed")
+                if self.adopted and now - self.adopted[0] < 120:    # that change was the other phone, not the person
+                    e = self.c.engines[self.person().id]
+                    if self.adopted[1]:
+                        e.clear_override(now, "orion")
+                    else:
+                        e.tonight(now, "resume")
                 return
             self.label = new_label(newest + 1)                      # just set up here (and the other phone's clock is ahead)
             other += list(listed)
@@ -394,6 +406,8 @@ class Keeper:
             if ex.response.status_code != 400:
                 raise
             self.refused[s.key()] = _why(ex)                        # e.g. too close to an event made in the Orion app
+            if now - self.audited > 120:
+                self.audited = 0.0                                  # ... or by another phone: look again next round
             log.warning("Orion refused %s: %s", s.key(), _why(ex))
 
     async def _night(self, now: float) -> None:
@@ -445,6 +459,7 @@ class Keeper:
 
     def take_over(self) -> None:
         """This phone looks after the side from now on, whichever did before."""
+        self.was = None
         self.label, self.fresh, self.rival = new_label(self.clock.now_ts()), True, False
         self.sig = self.week_sig = None
         self.audited = self.retry_at = 0.0

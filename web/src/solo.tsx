@@ -216,6 +216,11 @@ function Pick({ on, onClick, title, note }: { on: boolean; onClick: () => void; 
 /** Orion won't listen to this phone until the person does something: more useful to say than "the bed isn't answering". */
 export const soloNeedsYou = (s: SoloState | undefined): boolean => !!s && (s.ended || !s.how || s.plan.other_phone);
 
+/** Why the bed isn't heard from, when the phone itself looks after it. Undefined in every other install. */
+export const soloOffline = (s: SoloState | undefined): string | undefined => !s ? undefined
+  : s.bed.detail?.startsWith("connected") ? "Orion can't reach your bed. Check that it has power and Wi-Fi. Your night carries on when it's back."
+  : "Can't reach Orion right now. Your bed follows the plan it already has.";
+
 /** On Tonight: only when the person can do something about it. */
 export function SoloNote() {
   const solo = useSolo();

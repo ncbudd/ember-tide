@@ -7,6 +7,7 @@ opens /open?k=<key> once, which sets it as a cookie. Only the page Orion sends t
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import secrets
@@ -163,14 +164,16 @@ class SoloGuard:
         phone = getattr(self.state, "solo", None)
         if phone is not None and path.startswith("/api"):
             phone.seen()
+            if scope.get("method") in ("POST", "PUT", "PATCH", "DELETE") and path.startswith("/api/people/") and phone.keeper is not None and phone.keeper.rival:
+                return await _say(scope, send, 409, json.dumps({"detail": "Another phone looks after your side. Tap Use this phone first."}), "application/json")
         return await self.app(scope, receive, send)
 
 
-async def _say(scope, send, status: int, text: str) -> None:
+async def _say(scope, send, status: int, text: str, kind: str = "text/plain; charset=utf-8") -> None:
     if scope["type"] == "websocket":
         await send({"type": "websocket.close", "code": 4401, "reason": text})
         return
-    await send({"type": "http.response.start", "status": status, "headers": [(b"content-type", b"text/plain; charset=utf-8")]})
+    await send({"type": "http.response.start", "status": status, "headers": [(b"content-type", kind.encode())]})
     await send({"type": "http.response.body", "body": text.encode()})
 
 
