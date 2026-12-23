@@ -11,28 +11,24 @@ minutes, or when the person changed something."""
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import logging
 import secrets
-from dataclasses import asdict
-from datetime import date, datetime, timedelta
+from datetime import datetime
 
 import httpx
 
 from ..drivers.base import CommandError
 from ..engine.rhythm import local_ts, night_date, pick_rhythm, resolve
 from .bed import EVENT_LATE_S, SoloBed, _RateLimited, _why
-from .plan import FLAT_C, TOL_C, Step, _up, follows, night_curve, phases_of, staircase, value_at, week_of
+from .plan import TOL_C, Step, _up, phases_of, value_at, week_of
+from .planner import LEASE_S, SETUP, Planner, _sig  # noqa: F401
 from .signin import SignInNeeded
 
 log = logging.getLogger("embertide.solo")
 KEY = "solo_plan"
-SETUP = "solo_setup"
 AHEAD_S = 6.9 * 86400          # Orion takes events up to 7 days ahead
 AUDIT_S = 1800
-LEASE_S = 1500                 # not in bed yet / still in bed past the end: the next change is kept this far ahead
-LEASE_MIN_S = 480
 PACE_EMPTY_S = 3               # how often the bed is read: around bedtime while it is empty (one sleeper shows on both
 PACE_WAITING_S = 5             # pads within seconds: only the order tells whose side it is), once someone is in it and
 PACE_NIGHT_S = 20              # this side waits, during the night, by day, and with the app open
@@ -41,12 +37,6 @@ PACE_OPEN_S = 5
 PER_SYNC = 8                   # new events per round
 BUSY = 60                      # Orion takes 120 requests a minute for the whole account: the coming nights are added only
                                # below this many, so tonight, the bed's own readings and the Orion app always have room
-OFF_STATES = ("done", "missed", "away", "no_rhythm", "whole_bed")
-
-
-def _sig(*parts) -> str:
-    return hashlib.sha256(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()[:16]
-
 
 def new_label(now: float) -> str:
     """The name on this phone's steps at Orion. It says when this phone took the side over: the latest one is in charge."""
@@ -60,17 +50,13 @@ def since(label: str) -> float:
         return 0.0
 
 
-class Keeper:
+class Keeper(Planner):
     def __init__(self, controller, bed: SoloBed) -> None:
-        self.c, self.bed = controller, bed
-        self.store, self.clock = controller.store, controller.clock
+        super().__init__(controller, bed)
         bed.keeper = self
-        self.turn = asyncio.Lock()                  # one round, or giving the bed back, at a time
         d = self.store.get(KEY) or {}
         self.steps = [Step(int(a), t) for a, t in d.get("steps", [])]        # tonight
-        self.key: str | None = d.get("key")
-        self.sig: str | None = d.get("sig")
-        self.later: dict[str, dict] = d.get("later", {})                     # coming nights: date -> {"sig", "steps"}
+        self.key, self.sig, self.later = d.get("key"), d.get("sig"), d.get("later", {})
         self.events: dict[str, str] = d.get("events", {})                    # step key -> Orion's event id
         self.night_sent: dict | None = d.get("night_sent")                   # tonight's own values in Orion's schedule
         self.week_sig: str | None = d.get("week_sig")
@@ -81,29 +67,14 @@ class Keeper:
         self.retry_at = 0.0
         self.fails = 0
         self.refused: dict[str, str] = {}
-        self.error: str | None = None
         self.orion_away = False
         self.uploads = 0
-        self.lease: dict[str, float] = {}
         self.was: tuple | None = None                                        # the side as last read: (ts, on, temp)
         self.offline_at = 0.0
         self.adopted: tuple[float, bool] | None = None                       # the last change made elsewhere: (when, side on)
         self.saved = None
-        self.open_until = 0.0                                                # someone is looking at the app until then
         controller.presence.stale_s = 3.0 * PACE_DAY_S                       # a reading is as old as the pace allows
         controller.presence.bin_min = 4
-
-    # ---------- the setup ----------
-    @property
-    def setup(self) -> dict:
-        return self.store.get(SETUP) or {}
-
-    def on(self) -> bool:
-        return bool(self.setup.get("on") and self.bed.sides)
-
-    def person(self):
-        pid = self.setup.get("person")
-        return next((p for p in self.c.household.people if p.id == pid), self.c.household.people[0])
 
     def pace(self, now: float) -> float:
         """Seconds until the bed is read again. Orion allows 120 requests a minute for the whole account."""
@@ -118,98 +89,6 @@ class Keeper:
         if (s.started and s.state != "done") or now < self.offline_at + 900 or s.override or s.flash or n.precool - 600 <= now < n.wake:
             return PACE_NIGHT_S
         return PACE_DAY_S
-
-    # ---------- the plan (local) ----------
-    def _hold(self, name: str, now: float, latest: float) -> float:
-        """A moment that keeps moving ahead of now in steps, so waiting doesn't mean a new upload every minute."""
-        v = self.lease.get(name, 0.0)
-        if not now + LEASE_MIN_S <= v <= now + LEASE_S + 600:
-            v = self.lease[name] = float(int((now + LEASE_S) // 300) * 300)
-        return min(v, latest)
-
-    def _tonight(self, e, now: float):
-        """(curve, end) of the rest of tonight as the engine would run it."""
-        n, s = e.night, e.s
-        if n is None or s.state in ("no_rhythm", "whole_bed"):
-            return (lambda t: None), now + 60
-        end, past_end = n.end, None
-        if not s.started and s.state in ("waiting", "day") and now >= n.bedtime - 300 and s.home is not False:
-            r = next((x for x in e.person.rhythms if x.id == n.rhythm_id), None)
-            start = self._hold("start", now, n.wake - 3600)
-            if r is not None and start > n.bedtime:
-                n = resolve(r, n.date, e.tz, in_bed=start, wake=s.wake_override)
-        elif s.started and not s.ended and s.state != "done" and now > n.end - 900 and e.last_present:
-            end = past_end = max(n.end, self._hold("end", now, n.end + e.LIE_IN_MAX_S))      # still in bed: not off yet
-        base = night_curve(n)
-        dead = s.ended or s.state in OFF_STATES or s.skip or s.empty_off or s.state == "out_of_bed" or s.home is False
-
-        def f(t: float) -> float | None:
-            b = None
-            if not dead and not (s.pause_until and t < s.pause_until):
-                b = base(min(t, n.end - 1)) if past_end and t < past_end else base(t)
-            return e.adjusted_at(n, t, b)
-        o = s.override
-        if o is not None and o.manual:
-            end = max(end, e.override_end(n) or end)
-        return f, end
-
-    def _signature(self, e) -> str:
-        s, o, fl = e.s, e.s.override, e.s.flash
-        o = o and {k: v for k, v in asdict(o).items() if k not in ("source", "phase_id")}
-        return _sig(o, fl and asdict(fl), s.skip, s.ended, s.pause_until, s.wake_override, s.started, s.in_bed, s.empty_off,
-                    s.state == "out_of_bed", self.clock.tz.key, [r.model_dump() for r in e.person.rhythms])
-
-    def plan(self, now: float) -> bool:
-        """Lay tonight and the coming nights out again where needed. True when something changed."""
-        e = self.c.engines[self.person().id]
-        f, end = self._tonight(e, now)
-        sig, tgt = self._signature(e), e.s.target_c
-        changed = False
-        if sig != self.sig or e.s.key != self.key or not self._fits(f, now, end, tgt):
-            first = Step(int(now), None if tgt is None else round(tgt, 1))
-            last = first.temp
-            self.steps = [first, *staircase(lambda t: f(t), now + 90, max(end, now + 120), last=last)]
-            self.key, self.sig, changed = e.s.key, sig, True
-        return self._plan_later(e, now) or changed
-
-    def _fits(self, f, now: float, end: float, tgt: float | None) -> bool:
-        cur = value_at(self.steps, now)
-        if cur == "none" or (cur is None) != (tgt is None):
-            # a planned on or off within a couple of minutes is on time
-            near = [value_at(self.steps, now + d) for d in (-150, 150)]
-            if not any((x is None) == (tgt is None) and x != "none" for x in near):
-                return False
-        elif tgt is not None:
-            if abs(cur - tgt) > TOL_C + 0.15:
-                return False
-            a, b = f(now + 60), f(now + 600)
-            if None not in (a, b) and abs(a - b) < FLAT_C and abs(a - tgt) < FLAT_C:
-                soon = value_at(self.steps, now + 330)
-                if abs(cur - tgt) > 0.1 and not (isinstance(soon, float) and abs(soon - tgt) <= 0.1):
-                    return False
-        return now + 120 >= end or follows(self.steps, f, now + 120, end)
-
-    def _plan_later(self, e, now: float) -> bool:
-        if not e.s.key:
-            return False
-        first, out, changed = date.fromisoformat(e.s.key), {}, False
-        away = bool(getattr(e, "away", False))
-        for i in range(1, 8):
-            d = first + timedelta(days=i)
-            r = pick_rhythm(e.person.rhythms, d)
-            if r is None or away or (i == 1 and e.s.skip_next):
-                continue
-            sig = _sig(r.model_dump(), self.clock.tz.key)
-            k = d.isoformat()
-            if (self.later.get(k) or {}).get("sig") == sig:
-                out[k] = self.later[k]
-                continue
-            n = resolve(r, d, e.tz)
-            out[k] = {"sig": sig, "steps": [[s.at, s.temp] for s in staircase(night_curve(n), min(n.precool, n.phases[0].start), n.end)]}
-            changed = True
-        changed = changed or set(out) != set(self.later)
-        self.later = out
-        return changed
 
     def wanted(self, now: float) -> dict[str, Step]:
         """Every step that should be waiting at Orion, soonest first."""
@@ -501,40 +380,17 @@ class Keeper:
             self.store.put(KEY, d)
             self.saved = json.loads(json.dumps(d))
 
-    def phone_view(self, now: float) -> dict:
-        """For the phone itself: one line for its notification, whether it has to stay awake now, and when to look again."""
-        if not self.on():
-            return {"on": False, "awake": False, "next_look_s": 3600}
-        e = self.c.engines[self.person().id]
-        n, s = e.night, e.s
-        missing = [x for x in self.steps if x.at > now + 45 and x.key() not in self.events and x.key() not in self.refused]
-        evening = n is not None and n.precool - 5400 <= now < n.end
-        awake = bool(evening and s.state not in ("missed", "done") and not s.skip) or (s.started and s.state != "done") or bool(missing) or bool(s.flash or s.override)
+    def unsent(self, now: float) -> bool:
+        return any(x.at > now + 45 and x.key() not in self.events and x.key() not in self.refused for x in self.steps)
 
-        def at(t: float) -> str:
-            d = datetime.fromtimestamp(t, self.clock.tz)
-            return d.strftime("%H:%M") if self.person().settings.units == "C" else d.strftime("%I:%M %p").lstrip("0")
+    def trouble(self, now: float) -> str | None:
         if self.bed._token.how() is None:
-            line = "Sign in with Orion again to keep going"
-        elif self.rival:
-            line = "Another phone now looks after your side"
-        elif self.orion_away:
-            line = "You're away in the Orion app"
-        elif missing and self.error:
-            line = f"{self.error}. Trying again"
-        elif s.skip:
-            line = "Your side is off tonight"
-        elif s.started and s.state != "done" and n is not None:
-            line = f"Your night is running until {at(n.wake)}" if now < n.wake else "Good morning"
-        elif n is not None and now < n.end and s.state not in ("done", "missed", "away"):
-            ready = min(n.precool, n.phases[0].start) + 900
-            line = f"Tonight is planned. Your side is ready at {at(ready)}" if now < ready else "Your side is ready for bed"
-        else:
-            line = "All set for the next night"
-        look = 1800.0
-        if n is not None and now < n.precool - 5400:
-            look = min(look, max(60.0, n.precool - 5400 - now))
-        return {"on": True, "awake": awake, "next_look_s": look, "line": line}
+            return "Sign in with Orion again to keep going"
+        if self.rival:
+            return "Another phone now looks after your side"
+        if self.orion_away:
+            return "You're away in the Orion app"
+        return f"{self.error}. Trying again" if self.error and self.unsent(now) else None
 
     def view(self, now: float) -> dict:
         """What is waiting at Orion, for the app."""
