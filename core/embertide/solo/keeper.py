@@ -10,6 +10,7 @@ minutes, or when the person changed something."""
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -52,6 +53,7 @@ class Keeper:
         self.c, self.bed = controller, bed
         self.store, self.clock = controller.store, controller.clock
         bed.keeper = self
+        self.turn = asyncio.Lock()                  # one round, or giving the bed back, at a time
         d = self.store.get(KEY) or {}
         self.steps = [Step(int(a), t) for a, t in d.get("steps", [])]        # tonight
         self.key: str | None = d.get("key")
@@ -278,6 +280,10 @@ class Keeper:
     # ---------- Orion (network) ----------
     async def sync(self, now: float) -> None:
         """One round: plan, then a few requests to bring Orion in line. Never raises for Orion or the network."""
+        async with self.turn:
+            await self._sync(now)
+
+    async def _sync(self, now: float) -> None:
         if not self.on() or self.rival:
             return
         self.c.presence.own = self.bed.sides[0] if len(self.bed.sides) == 1 else None
@@ -409,7 +415,8 @@ class Keeper:
         self.week_sig = sig
 
     async def let_go(self) -> None:
-        """Take everything of ours away from Orion (giving the bed back). Raises when Orion can't be reached."""
+        """Take everything of ours away from Orion (giving the bed back). Raises when Orion can't be reached.
+        Called with `turn` held, so no round adds anything while or after this takes it away."""
         mine = [str(ev["id"]) for ev in await self.bed.events() if str(ev.get("label") or "").startswith("ember_tide")]
         if mine:
             await self.bed.cancel_events(mine)
@@ -420,12 +427,56 @@ class Keeper:
         self.steps, self.later = [], {}
         self.persist()
 
+    def forget(self) -> None:
+        """Stop here, without asking Orion for anything (the practice bed). Called with `turn` held."""
+        self.events.clear()
+        self.night_sent = self.week_sig = self.sig = None
+        self.steps, self.later = [], {}
+        self.persist()
+        self.store.put(SETUP, {**self.setup, "on": False, "orion_week": None})
+        self.bed.sides = []
+
     def persist(self) -> None:
         d = {"steps": [[s.at, s.temp] for s in self.steps], "key": self.key, "sig": self.sig, "later": self.later, "events": self.events,
              "night_sent": self.night_sent, "week_sig": self.week_sig, "label": self.label, "rival": self.rival}
         if d != self.saved:
             self.store.put(KEY, d)
             self.saved = json.loads(json.dumps(d))
+
+    def phone_view(self, now: float) -> dict:
+        """For the phone itself: one line for its notification, whether it has to stay awake now, and when to look again."""
+        if not self.on():
+            return {"on": False, "awake": False, "next_look_s": 3600}
+        e = self.c.engines[self.person().id]
+        n, s = e.night, e.s
+        missing = [x for x in self.steps if x.at > now + 45 and x.key() not in self.events and x.key() not in self.refused]
+        evening = n is not None and n.precool - 5400 <= now < n.end
+        awake = bool(evening and s.state not in ("missed", "done") and not s.skip) or (s.started and s.state != "done") or bool(missing) or bool(s.flash or s.override)
+
+        def at(t: float) -> str:
+            d = datetime.fromtimestamp(t, self.clock.tz)
+            return d.strftime("%H:%M") if self.person().settings.units == "C" else d.strftime("%I:%M %p").lstrip("0")
+        if self.bed._token.how() is None:
+            line = "Sign in with Orion again to keep going"
+        elif self.rival:
+            line = "Another phone now looks after your side"
+        elif self.orion_away:
+            line = "You're away in the Orion app"
+        elif missing and self.error:
+            line = f"{self.error}. Trying again"
+        elif s.skip:
+            line = "Your side is off tonight"
+        elif s.started and s.state != "done" and n is not None:
+            line = f"Your night is running until {at(n.wake)}" if now < n.wake else "Good morning"
+        elif n is not None and now < n.end and s.state not in ("done", "missed", "away"):
+            ready = min(n.precool, n.phases[0].start) + 900
+            line = f"Tonight is planned. Your side is ready at {at(ready)}" if now < ready else "Your side is ready for bed"
+        else:
+            line = "All set for the next night"
+        look = 1800.0
+        if n is not None and now < n.precool - 5400:
+            look = min(look, max(60.0, n.precool - 5400 - now))
+        return {"on": True, "awake": awake, "next_look_s": look, "line": line}
 
     def view(self, now: float) -> dict:
         """What is waiting at Orion, for the app."""

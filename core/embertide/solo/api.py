@@ -66,7 +66,7 @@ def build_solo_router(state) -> APIRouter:
     async def sign_in():
         p = solo()
         if p.link.practice is not None:
-            p.practice(False)
+            await p.leave_practice()
             p.auth.use_key("")
         return {"url": await ask(p.auth.begin(p.redirect_uri()))}
 
@@ -75,8 +75,7 @@ def build_solo_router(state) -> APIRouter:
         p = solo()
         if not b.key.strip().startswith("os_"):
             raise HTTPException(422, "Orion keys start with os_. Copy the whole key from docs.orionsleep.com/api-keys.")
-        if p.link.practice is not None:
-            p.practice(False)
+        await p.leave_practice()
         p.auth.use_key(b.key)
         try:
             await ask(p.bed.call("GET", "/v1/devices"))
@@ -123,8 +122,7 @@ def build_solo_router(state) -> APIRouter:
         if p.keeper.on():
             raise HTTPException(409, "Give the bed back to Orion first.")
         await p.auth.sign_out()
-        if p.link.practice is not None:
-            p.practice(False)
+        await p.leave_practice()
         return view(p)
 
     @r.post("/take-over")

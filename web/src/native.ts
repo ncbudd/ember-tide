@@ -102,6 +102,7 @@ if (typeof window !== "undefined") {
 /** System bars follow the screen: cream with dark icons in light mode, the page colour with light icons otherwise. */
 export function nativeBars(color: string, light: boolean) {
   barsArgs = { color, light };
+  (window as unknown as { EtSolo?: { bars(c: string, l: boolean): void } }).EtSolo?.bars(color, light);     // the app without a server
   if (!isApp()) return;
   const key = color + light;
   if (key === lastBars) return;

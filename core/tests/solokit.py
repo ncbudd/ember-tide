@@ -3,6 +3,7 @@ Orion cloud with the simulated bed (embertide/solo/practice.py). No network, no 
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -113,6 +114,7 @@ class _Link:
         self.p = phone
 
     async def handle_async_request(self, request):
+        await asyncio.sleep(0)                                       # as on a real phone, other work goes on meanwhile
         if not self.p.net:
             import httpx
             raise httpx.ConnectError("no internet", request=request)

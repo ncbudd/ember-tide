@@ -6,7 +6,7 @@ import { BrandMark, PersonaScene, useKeyboardRoom, usePauseWhenHidden } from "./
 import { nativeBars, nativeSignedOut, pushBeforeSignOut } from "./native";
 
 interface Principal { kind: "user" | "token" | "open"; id: string; name: string; role: "owner" | "sleeper" | "viewer"; person: string | null }
-interface AuthState { enabled: boolean; setup_needed: boolean; demo?: boolean; me: Principal | null; people: { id: string; name: string; taken: boolean }[] | null }
+interface AuthState { enabled: boolean; setup_needed: boolean; demo?: boolean; solo?: boolean; me: Principal | null; people: { id: string; name: string; taken: boolean }[] | null }
 interface AuthCtx { state: AuthState; me: Principal | null; isOwner: boolean; signOut: () => Promise<void>; refresh: () => Promise<void> }
 
 const A = createContext<AuthCtx | null>(null);
@@ -21,7 +21,7 @@ export function useAuth(): AuthCtx {
   return c;
 }
 
-function Shell({ children, hero = false }: { children: ReactNode; hero?: boolean }) {
+export function Shell({ children, hero = false }: { children: ReactNode; hero?: boolean }) {
   useEffect(() => { nativeBars("#100e12", false); }, []);       // the sign-in screens are always dark
   usePauseWhenHidden();
   useKeyboardRoom();
@@ -56,7 +56,7 @@ function Shell({ children, hero = false }: { children: ReactNode; hero?: boolean
 }
 
 /** Step dots and a Back button for a short run of sign-in screens. */
-function AuthSteps({ at, count, onBack }: { at: number; count: number; onBack?: () => void }) {
+export function AuthSteps({ at, count, onBack }: { at: number; count: number; onBack?: () => void }) {
   return <div className="au-steps">
     {onBack ? <button type="button" className="au-back" onClick={onBack}><Chevron />Back</button> : <span />}
     <span className="wl-dots" aria-label={`Step ${at + 1} of ${count}`}>

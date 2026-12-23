@@ -211,3 +211,48 @@ print("started")
 """
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, cwd=Path(__file__).parents[1])
     assert r.stdout.strip().endswith("started"), r.stderr[-2000:]
+
+
+def test_sign_in_works_again_after_orion_forgot_this_phone(app):
+    app.open()
+    app.post("/api/solo/sign-in")                                    # opened, never finished
+    app.orion.clients.clear()                                        # and by the next try Orion has forgotten this phone
+    real = app.phone.auth._now
+    app.phone.auth._now = lambda: real() + 3 * 86400
+    back = urlsplit(app.orion.allow(app.post("/api/solo/sign-in")["url"]))
+    app.phone.auth._now = real
+    a = app.phone.store.get("orion_app")
+    app.phone.store.put("orion_app", {**a, "login": {**a["login"], "until": real() + 600}})
+    assert app.http.get(f"{back.path}?{back.query}").status_code == 200 and app.get()["how"] == "sign_in"
+
+
+async def test_a_renewal_refused_because_the_phone_is_unknown_registers_again(app):
+    app.open()
+    back = urlsplit(app.orion.allow(app.post("/api/solo/sign-in")["url"]))
+    assert app.http.get(f"{back.path}?{back.query}").status_code == 200
+    app.orion.clients.clear()
+    with pytest.raises(Exception):
+        await app.phone.auth.get(fresh=True)
+    assert app.get()["ended"]
+    back = urlsplit(app.orion.allow(app.post("/api/solo/sign-in")["url"]))
+    assert app.http.get(f"{back.path}?{back.query}").status_code == 200 and not app.get()["ended"]
+
+
+def test_from_the_practice_bed_to_the_real_one(app):
+    """Nothing planned for the practice bed may reach the real one, and setup starts over with the real bed."""
+    app.open()
+    app.post("/api/solo/practice")
+    app.post("/api/solo/start", {"feel": "cold"})
+    app.wait(lambda v: v["plan"]["waiting"] > 10)
+    back = urlsplit(app.orion.allow(app.post("/api/solo/sign-in")["url"]))
+    assert app.http.get(f"{back.path}?{back.query}").status_code == 200
+    v = app.get()
+    assert (v["practice"], v["set_up"], v["how"]) == (False, False, "sign_in")
+    time.sleep(2)
+    assert not [x for x in app.orion.log if x[1] != "GET"] and not app.orion.events
+    app.post("/api/solo/practice")                                   # and back to practising, then a key this time
+    app.post("/api/solo/start", {"feel": "cold"})
+    v = app.post("/api/solo/key", {"key": "os_good_key_123"})
+    assert (v["practice"], v["set_up"], v["how"]) == (False, False, "key") and not app.orion.events
+    app.post("/api/solo/start", {"feel": "hot"})
+    app.post("/api/solo/practice", want=409)                         # never drops a real bed's plan by looking around

@@ -75,6 +75,8 @@ class OrionSignIn:
                 "resource": self._resource})
             if r.status_code in (400, 401) and _error(r) in ("invalid_grant", "invalid_client"):
                 self.store.put(TOKEN, {"ended": True})
+                if _error(r) == "invalid_client":
+                    self.store.put(APP, None)                # Orion no longer knows this phone: register again next time
                 raise SignInNeeded("Orion ended the sign-in. Sign in again.")
             r.raise_for_status()
             return self._keep(r.json(), t2)
@@ -91,12 +93,14 @@ class OrionSignIn:
     async def begin(self, redirect_uri: str) -> str:
         """The address of Orion's sign-in page for this phone."""
         app = self.store.get(APP) or {}
-        if app.get("redirect_uri") != redirect_uri or not app.get("client_id"):
+        # the last try never came back and this phone registered long ago: Orion may have forgotten it, so register again
+        stale = app.get("login") and self._now() - app.get("since", 0) > 86400
+        if app.get("redirect_uri") != redirect_uri or not app.get("client_id") or stale:
             r = await self._http.post(self._auth + "/oauth/register", json={
                 "client_name": APP_NAME, "redirect_uris": [redirect_uri], "token_endpoint_auth_method": "none",
                 "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"], "scope": SCOPE})
             r.raise_for_status()
-            app = {"client_id": r.json()["client_id"], "redirect_uri": redirect_uri}
+            app = {"client_id": r.json()["client_id"], "redirect_uri": redirect_uri, "since": self._now()}
         verifier, state = secrets.token_urlsafe(48), secrets.token_urlsafe(24)
         # kept, not only in memory: Android may close the app while the browser is open
         app["login"] = {"state": state, "verifier": verifier, "until": self._now() + LOGIN_S}
@@ -125,6 +129,8 @@ class OrionSignIn:
             r.raise_for_status()
         except httpx.HTTPStatusError as e:
             log.warning("orion sign-in: HTTP %s %s", e.response.status_code, _error(e.response))
+            if _error(e.response) == "invalid_client":
+                self.store.put(APP, None)
             raise SignInNeeded("Orion didn't accept the sign-in. Try again.") from None
         except httpx.HTTPError:
             raise SignInNeeded("Couldn't reach Orion. Check the internet and try again.") from None

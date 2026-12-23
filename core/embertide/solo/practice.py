@@ -59,6 +59,7 @@ class PracticeOrion(httpx.AsyncBaseTransport):
         self.access: dict[str, dict] = {}
         self.refresh: dict[str, dict] = {}
         self.sign_in_as = users[0]
+        self.iss = "https://auth.orionsleep.com"
         self.access_s, self.session_s = 3600, 30 * 86400
         # things that can go wrong
         self.offline = False                           # this phone has no internet
@@ -468,7 +469,7 @@ class PracticeOrion(httpx.AsyncBaseTransport):
             raise Refused(400, "invalid_request", "unknown client or redirect address")
         if q.get("code_challenge_method") != "S256" or not q.get("code_challenge"):
             raise Refused(400, "invalid_request", "PKCE with S256 is required")
-        back = {"state": q.get("state", ""), "iss": "https://auth.orionsleep.com"}
+        back = {"state": q.get("state", ""), "iss": self.iss}
         if not allow:
             return q["redirect_uri"] + "?" + urlencode({"error": "access_denied", **back})
         code = secrets.token_urlsafe(16)
@@ -495,6 +496,8 @@ class PracticeOrion(httpx.AsyncBaseTransport):
                 raise Refused(400, "invalid_grant", "The code is not valid")
             return self._tokens(c["user"], c["client"], secrets.token_hex(4), now + self.session_s, c["scope"])
         if b.get("grant_type") == "refresh_token":
+            if b.get("client_id") not in self.clients:
+                raise Refused(401, "invalid_client", "Unknown client")
             r = self.refresh.get(b.get("refresh_token", ""))
             if r is None or r["client"] != b.get("client_id") or r["end"] < now:
                 raise Refused(400, "invalid_grant", "The session has ended")

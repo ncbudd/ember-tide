@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { type Setting, type Surface, settingHref } from "./registry";
+import { type Setting, type Surface, settingHref, type Who } from "./registry";
 import { crumb, didYouMean, related, searchSettings } from "./search";
 
 /** Lists of suggestions are short on purpose: a few good answers beat a long list. */
@@ -13,7 +13,7 @@ const SHOW = 6;
  * The page underneath narrows to what was found as you type (onFilter).
  */
 export default function SearchBox({ surface, ctx, query, onQuery, onFilter }: {
-  surface: Surface; ctx: { owner: boolean; app: boolean; studio?: boolean }; query: string;
+  surface: Surface; ctx: Who; query: string;
   onQuery: (q: string) => void; onFilter: (words: string, sections: Set<string>) => void;
 }) {
   const nav = useNavigate();
@@ -32,7 +32,7 @@ export default function SearchBox({ surface, ctx, query, onQuery, onFilter }: {
     if (!hits.length && fix) hits = searchSettings(fix, ctx, SHOW);
     const rel = hits[0] ? related(hits[0].s, new Set(hits.map(h => h.s.id)), ctx, 3) : [];
     return { hits: hits.map(h => h.s), fix, usedFix: !searchSettings(q, ctx, 1).length && !!fix, rel };
-  }, [query, ctx.owner, ctx.app, ctx.studio]);
+  }, [query, ctx.owner, ctx.app, ctx.studio, ctx.solo]);
 
   // the page narrows with the search: by the words typed (or the corrected ones) plus the sections of what was found
   useEffect(() => {

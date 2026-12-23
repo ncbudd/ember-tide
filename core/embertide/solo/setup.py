@@ -206,12 +206,13 @@ def back_to_orion(week: list[dict]) -> list[dict]:
 
 async def give_back(keeper, bed: SoloBed) -> None:
     """Stop, and leave the bed at Orion as it was before this app. Nothing is forgotten here until Orion has taken it."""
-    s = keeper.setup
-    await keeper.let_go()
-    if s.get("orion_week"):
-        await bed.call("PUT", "/v1/schedules", json={"week": back_to_orion(s["orion_week"])})
-    keeper.store.put(SETUP, {**s, "on": False, "orion_week": None})
-    bed.sides = []
+    async with keeper.turn:
+        s = keeper.setup
+        await keeper.let_go()
+        if s.get("orion_week"):
+            await bed.call("PUT", "/v1/schedules", json={"week": back_to_orion(s["orion_week"])})
+        keeper.store.put(SETUP, {**s, "on": False, "orion_week": None})
+        bed.sides = []
 
 
 def restore(controller, keeper, bed: SoloBed) -> None:

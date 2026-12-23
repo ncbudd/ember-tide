@@ -1,9 +1,13 @@
 """The app without a server, whole nights against the pretend Orion cloud: people, the phone, the bed and the internet
 behaving in every way we could think of. The bed must do what the engine wants, with the phone there or not."""
 
+import asyncio
+import json
+
 import pytest
 
 from embertide.engine import away as away_mod
+from embertide.solo import setup as S
 from solokit import World, misses, off_by, ts
 
 D = "2026-12-22"
@@ -566,3 +570,46 @@ async def test_away_in_the_app_and_back(tmp_path):
     away_mod.end(p.c, p.me.id, w.now(), "by hand", "app")
     await w.run("22:10")
     assert left(w) == (True, 20.0)
+
+
+async def test_the_phones_own_line_and_when_it_must_stay_awake(tmp_path):
+    w = await world(tmp_path, f"{D}T16:00")
+    view = lambda: w.phone.k.phone_view(w.now())
+    await w.run("16:10")
+    v = view()
+    assert v["line"] == "Tonight is planned. Your side is ready at 9:45 PM" and 60 <= v["next_look_s"] <= 1800
+    assert not v["awake"]                                           # everything is at Orion: the phone may sleep
+    await w.run("22:05")
+    assert view()["line"] == "Your side is ready for bed" and view()["awake"]
+    w.get_in()
+    await w.run("23:30")
+    assert view()["line"] == "Your night is running until 6:30 AM" and view()["awake"]
+    w.get_up()
+    await w.run("09:30")
+    v = view()
+    assert not v["awake"] and v["next_look_s"] <= 1800 and v["line"] == "All set for the next night"
+
+
+async def test_giving_the_bed_back_while_the_plan_is_still_going_up(tmp_path):
+    w = World(tmp_path, f"{D}T20:00")
+    p = w.phone
+    before = json.dumps(w.orion.week["user-a"])
+    await p.set_up("key", feel="hot")
+    for _ in range(6):                                              # a round is under way whenever the person taps
+        await asyncio.gather(p.k.sync(w.now()), S.give_back(p.k, p.bed), p.k.sync(w.now()))
+        assert w.orion.events == [] and w.orion.nights["user-a"] == {}
+        assert json.loads(before) == w.orion.week["user-a"] and not p.k.on()
+        await S.start(p.c, p.k, p.bed, feel="hot")
+    await w.run("20:10")
+    assert w.orion.events
+
+
+async def test_two_rounds_never_add_the_same_step_twice(tmp_path):
+    w = World(tmp_path, f"{D}T20:00")
+    p = w.phone
+    await p.set_up("key", feel="hot")
+    await p.c.tick()                                                # tonight is worked out, nothing sent yet
+    for _ in range(12):
+        await asyncio.gather(*(p.k.sync(w.now()) for _ in range(3)))
+    posted = [json.dumps(x[3], sort_keys=True) for x in w.requests("POST", "/v1/timeline-events")]
+    assert posted and len(posted) == len(set(posted))

@@ -27,7 +27,13 @@ export interface Section {
   owner?: boolean;
   /** only in the Android app / only outside it / only on the phone (not in Studio) */
   app?: boolean; web?: boolean; phone?: boolean;
+  /** only in the phone app that runs without a server */
+  solo?: boolean;
 }
+
+/** What needs a server, a second person's phone or other devices: not shown in the app that runs without one. */
+export const NOT_SOLO = new Set(["notify", "devices", "people", "side", "notify-device", "notify-where", "phone", "watch", "sensors", "sharing", "layout",
+  "guest", "connections", "account", "updates", "setup"]);
 
 export interface Setting {
   id: string;
@@ -78,6 +84,7 @@ export const SECTIONS: Section[] = [
   { id: "pets", group: "home", title: "Pets on the bed", intro: "So a cat or dog isn't mistaken for someone in bed.", owner: true },
   { id: "layout", group: "home", title: "Bed layouts", intro: "How the bed is usually used, and what happens when someone stays over.", owner: true },
   { id: "guest", group: "home", title: "Guest mode", intro: "Run a side for a guest on a simple plan of its own.", owner: true, help: "guest" },
+  { id: "orion", group: "home", title: "Your bed and Orion", keywords: "orion sign in key give back account practice", intro: "This phone plans your nights and Orion's service moves the bed.", solo: true },
   { id: "hub", group: "home", title: "Bed hub" },
   { id: "care", group: "home", title: "Care" },
 
@@ -248,8 +255,11 @@ export function settingHref(id: string, surface: Surface): string {
   return `${surface === "studio" ? "/studio/settings" : "/settings"}#${id}`;
 }
 
+export interface Who { owner: boolean; app: boolean; studio?: boolean; solo?: boolean }
+
 /** Who can see an entry, so search never offers something that isn't on the page for them. */
-export function visible(x: { owner?: boolean; app?: boolean; web?: boolean; phone?: boolean; section?: string }, ctx: { owner: boolean; app: boolean; studio?: boolean }): boolean {
+export function visible(x: { id?: string; owner?: boolean; app?: boolean; web?: boolean; phone?: boolean; solo?: boolean; section?: string }, ctx: Who): boolean {
+  if (ctx.solo ? NOT_SOLO.has(x.id ?? "") || ("route" in x && !!(x as Setting).route && !(x as Setting).route!.phone) : x.solo) return false;
   if (x.owner && !ctx.owner) return false;
   if (x.phone && ctx.studio) return false;
   if (x.app && !ctx.app) return false;

@@ -3,6 +3,7 @@ import Icon from "../components/Icon";
 import { settingHref } from "../settings/registry";
 import TodayCard from "../components/TodayCard";
 import { PracticeBedNote } from "../components/PracticeBedNote";
+import { SoloNote, useSolo } from "../solo";
 import { GuestCard, GuestStart } from "../components/GuestCard";
 import { LayoutSwitch, SplitOffCard, wholeBed } from "../components/BedLayout";
 import LeakBanner from "../components/LeakBanner";
@@ -181,7 +182,8 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
   const night = !!(me && snap && me.settings.simple_at_night && isNight(me, snap));
   // one person with the whole bed: there is only one night to show until Split is on
   const wb = wholeBed(snap);
-  const solo = !!wb && wb.layout.live === "whole";
+  const onePhone = !!useSolo();                                // no server: only this person's nights
+  const solo = onePhone || (!!wb && wb.layout.live === "whole");
   const v: View = solo ? "me" : view ?? me?.settings.default_view ?? "me";
   useEffect(() => { if (night && simple === null) setSimple(true); }, [night, simple]);
   // "Night screen by default" is followed when it changes (or arrives after this screen opened), not only on first
@@ -387,7 +389,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
             </div>
           ) : showTurnOn ? (
             <div className="turnon-slot">
-              {target.id === me.id && <PracticeBedNote snap={snap} />}
+              {target.id === me.id && <><PracticeBedNote snap={snap} /><SoloNote /></>}
               {target.id === me.id && <TodayCard me={me} snap={snap} />}
               <TurnOn t={pendingT} units={u} len={onLen} setLen={setOnLen} endsAt={endsAt} onStart={turnOn} connected={connected} />
             </div>

@@ -103,6 +103,14 @@ class SoloPhone:
         self.bed._device_id = self.bed._frame = None
         self.bed.serial = None
 
+    async def leave_practice(self) -> None:
+        """The real Orion from here on. No round may be half-way: its steps were meant for the practice bed."""
+        if self.link.practice is None:
+            return
+        async with self.keeper.turn:
+            self.keeper.forget()
+            self.practice(False)
+
     def seen(self) -> None:
         """Someone is using the app right now."""
         if self.keeper is not None:
@@ -115,8 +123,7 @@ class SoloPhone:
         except SignInNeeded as e:
             return str(e)
         self.signed_in_at = self.clock.now_ts()
-        if self.link.practice is not None:
-            self.practice(False)
+        await self.leave_practice()
         self.keeper.retry_at = 0.0
         if self.on_signed_in:
             self.on_signed_in()

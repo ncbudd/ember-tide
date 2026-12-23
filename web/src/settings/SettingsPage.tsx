@@ -26,7 +26,8 @@ import Account from "../screens/Account";
 import { AppVersion, KeyboardLayout, PhoneShares } from "./extras";
 import { colorKey, COLORS, cToF, h12, limitPhaseNote, personaColor, weightUnit } from "../format";
 import type { Learning, PersonSettings, PersonView } from "../types";
-import { GROUPS, type GroupId, sectionById, type Surface, settingHref } from "./registry";
+import { SoloSettings, useSolo } from "../solo";
+import { GROUPS, type GroupId, NOT_SOLO, sectionById, type Surface, settingHref } from "./registry";
 import SearchBox from "./SearchBox";
 import Suggested from "./Suggested";
 import { useSettingJump, useSettingsFilter } from "./jump";
@@ -111,12 +112,13 @@ export default function SettingsPage({ surface }: { surface: Surface }) {
   const s: PersonSettings = { ...person.settings, ...over };
   const partner = snap.people.find(p => p.id !== person.id);
   const mine = person.id === own;
-  const ctx = { owner, app, studio };
+  const solo = !!useSolo();
+  const ctx = { owner, app, studio, solo };
   const searching = !!filter.words.trim();
   const u = s.units;
 
   const title = studio && !mine && owner && auth.state.enabled ? `${person.name}'s settings` : "Settings";
-  const groupsShown = GROUPS.filter(g => g.id !== "people" || owner);
+  const groupsShown = GROUPS.filter(g => (g.id !== "people" || owner) && !(solo && NOT_SOLO.has(g.id)));
 
   return (
     <div className={`settings${studio ? " settings-studio" : " screen"}`}>
@@ -142,7 +144,7 @@ export default function SettingsPage({ surface }: { surface: Surface }) {
         </nav>}
       </div>
       {searching && found === 0 && <p className="mute settings-none" role="status">Nothing on this page matches. The suggestions above may still find it.</p>}
-      {!searching && !readOnly && <Suggested pid={person.id} s={s} save={save} app={app} surface={surface} />}
+      {!searching && !readOnly && !solo && <Suggested pid={person.id} s={s} save={save} app={app} surface={surface} />}
 
       <FoldLock.Provider value={readOnly}>
       <FoldSearch.Provider value={searching}>
@@ -198,7 +200,7 @@ export default function SettingsPage({ surface }: { surface: Surface }) {
         </Sect>
 
         <Group id="notify" />
-        <div data-section="notify-device">{app ? <PhoneNotifications /> : studio ? null : <SettingsWebPush person={person.id} />}</div>
+        <div data-section="notify-device">{solo ? null : app ? <PhoneNotifications /> : studio ? null : <SettingsWebPush person={person.id} />}</div>
         <Sect id="notify" summary={`${notifyOnCount(s, owner) === notifyTotal(owner) ? "All on" : `${notifyOnCount(s, owner)} of ${notifyTotal(owner)} on`} · ${(s.notify?.quiet_hours ?? true) ? "quiet while you sleep" : "not quiet at night"}`}>
           <div className="card list">
             <NotifyToggles s={s} upd={save} owner={owner} />
@@ -219,12 +221,13 @@ export default function SettingsPage({ surface }: { surface: Surface }) {
           </div>
           <div data-section="watch"><HealthConnect /></div>
         </> : studio ? <Sect id="phone" summary="What their phone and watch send"><PhoneShares p={person} s={s} /></Sect> : null}
-        <div data-section="watch"><SettingsWearable person={person.id} value={s.wearable ?? ""} onChange={v => save({ wearable: v })} /></div>
+        {!solo && <div data-section="watch"><SettingsWearable person={person.id} value={s.wearable ?? ""} onChange={v => save({ wearable: v })} /></div>}
         {owner && <Sect id="sensors" summary="Radar, scales, room sensors">
           <div className="card list"><LinkRow to="/studio/devices" title="Devices and calibration" sub="Add a sensor, check what each one reports, zero the bed scale" /></div>
         </Sect>}
 
         <Group id="home" />
+        {solo && <Sect id="orion" summary="This phone and Orion"><div className="card list solo-set"><SoloSettings /></div></Sect>}
         <Sect id="sharing" summary={sharingSummary(s)}>
           <div className="card list"><SharingRows s={s} partnerName={partner?.name} whose={mine || !studio ? "your" : `${person.name}'s`} onChange={save} /></div>
         </Sect>
@@ -240,9 +243,9 @@ export default function SettingsPage({ surface }: { surface: Surface }) {
             {studio && <p className="faint" style={{ fontSize: 12.5 }}>Schedule, dial screen and when it ends: <Link to="/studio/guest">Guest mode page</Link>.</p>}
           </div>
         </Sect>}
-        {(snap.system.hub || owner) && <Sect id="hub" anchor="hub" summary={snap.system.hub?.line ?? "Light and fan"} attention={!!snap.system.hub && !snap.system.hub.ok}>
+        {(snap.system.hub || owner && !solo) && <Sect id="hub" anchor="hub" summary={snap.system.hub?.line ?? "Light and fan"} attention={!!snap.system.hub && !snap.system.hub.ok}>
           <HubCard snap={snap} owner={owner} />
-          {owner && <p className="faint" style={{ fontSize: 12, padding: "6px 2px 0" }}>Restart, adding water and more detail are on the <Link to="/studio/hub">Bed hub page</Link>.</p>}
+          {owner && !solo && <p className="faint" style={{ fontSize: 12, padding: "6px 2px 0" }}>Restart, adding water and more detail are on the <Link to="/studio/hub">Bed hub page</Link>.</p>}
         </Sect>}
         <div data-section="care"><CareFold owner={owner} /></div>
 
@@ -280,13 +283,13 @@ export default function SettingsPage({ surface }: { surface: Surface }) {
             </>}
           </div>
         </Sect>
-        {(!studio || mine) && <div data-section="account"><Account /></div>}
+        {(!studio || mine) && !solo && <div data-section="account"><Account /></div>}
         {app && <Sect id="updates" summary="Check for a new version"><AppVersion /></Sect>}
-        {(!studio || mine) && <div data-section="setup"><SetupAgain person={person.id} /></div>}
+        {(!studio || mine) && !solo && <div data-section="setup"><SetupAgain person={person.id} /></div>}
       </div>
       </FoldSearch.Provider>
       </FoldLock.Provider>
-      {!searching && !studio && <p className="mute" style={{ fontSize: 12, textAlign: "center" }}>Devices, your data and more tools are in <Link to="/studio">Studio</Link>.</p>}
+      {!searching && !studio && !solo && <p className="mute" style={{ fontSize: 12, textAlign: "center" }}>Devices, your data and more tools are in <Link to="/studio">Studio</Link>.</p>}
     </div>
   );
 }
@@ -296,17 +299,21 @@ const guestSummary = (g?: Record<string, { on?: boolean } | null>) => { const on
 
 /** A group heading, a jump target for the chips at the top. */
 function Group({ id }: { id: GroupId }) {
+  const solo = !!useSolo();
   const g = GROUPS.find(x => x.id === id)!;
+  if (solo && NOT_SOLO.has(id)) return null;
   return <h2 className="settings-group" id={`set-g-${id}`}>{g.title}</h2>;
 }
 
 /** One section: a Fold named from the registry, with its intro line and "Learn more". */
 function Sect({ id, summary, anchor, attention, children }: { id: string; summary?: ReactNode; anchor?: string; attention?: boolean; children: ReactNode }) {
+  const solo = !!useSolo();
   const sec = sectionById(id);
+  if (solo && NOT_SOLO.has(id)) return null;
   return (
     <div data-section={id}>
       <Fold id={`settings.${id}`} anchor={anchor} title={sec?.title ?? id} summary={summary} attention={attention}>
-        {(sec?.intro || sec?.help) && <p className="set-intro mute">{sec?.intro}{sec?.help && <> <Link to={`/studio/help#${sec.help}`}>Learn more</Link></>}</p>}
+        {(sec?.intro || (sec?.help && !solo)) && <p className="set-intro mute">{sec?.intro}{sec?.help && !solo && <> <Link to={`/studio/help#${sec.help}`}>Learn more</Link></>}</p>}
         {children}
       </Fold>
     </div>

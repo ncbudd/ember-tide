@@ -44,7 +44,7 @@ export const notifPermission = (): NotificationPermission | "unsupported" =>
 
 /** Register the service worker (push only; it doesn't cache pages). Browsers only, never inside the Android app. */
 export function registerServiceWorker(): void {
-  if (isApp() || !("serviceWorker" in navigator) || !window.isSecureContext) return;
+  if (isApp() || "EtSolo" in window || !("serviceWorker" in navigator) || !window.isSecureContext) return;
   navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => { /* push just won't be offered */ });
 }
 

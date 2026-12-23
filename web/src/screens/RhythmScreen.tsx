@@ -8,6 +8,7 @@ import { useApp } from "../ctx";
 import { hm12, stepC, tempNum } from "../format";
 import type { Phase, Rhythm, Schedule } from "../types";
 import { clampBed } from "../bedRange";
+import { useSolo } from "../solo";
 
 
 function shiftHM(hm: string, min: number): string {
@@ -39,6 +40,7 @@ function TimeStep({ label, value, onChange, tip }: { label: string; value: strin
 
 export default function RhythmScreen() {
   const { me, snap, say } = useApp();
+  const solo = !!useSolo();
   const [rhythms, setRhythms] = useState<Rhythm[] | null>(null);
   const [loadErr, setLoadErr] = useState(false);
   const [reload, setReload] = useState(0);
@@ -160,7 +162,7 @@ export default function RhythmScreen() {
           );
         })}
       </div>
-      <p className="mute" style={{ fontSize: 12.5, textAlign: "center" }}>To change what each phase starts from, or compare with past nights, use <Link to="/studio/rhythm">Studio</Link>.</p>
+      {!solo && <p className="mute" style={{ fontSize: 12.5, textAlign: "center" }}>To change what each phase starts from, or compare with past nights, use <Link to="/studio/rhythm">Studio</Link>.</p>}
       </section>
       </div>
     </div>

@@ -1,0 +1,79 @@
+// Ember & Tide without a server: the same Python core and the same screens, inside the phone app.
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+    id 'com.chaquo.python'
+}
+
+def repo = rootProject.projectDir.parentFile.parentFile                  // the repository
+def core = new File(repo, 'core')
+def coreVersion = (new File(core, 'pyproject.toml').text =~ /(?m)^version = "([^"]+)"/)[0][1]
+// pydantic-core has no Android wheels on PyPI: wheels/build_wheels.py compiles them from its source (see the README)
+def wheels = findProperty('soloWheels') ?: new File(rootProject.projectDir, 'wheels').path
+
+android {
+    namespace 'app.embertide.solo'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'app.embertide.solo'                               // its own app: never replaces the one with a server
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName "${coreVersion}-solo1"
+        ndk { abiFilters 'arm64-v8a', 'x86_64' }
+    }
+    buildFeatures { buildConfig true }
+    buildTypes {
+        debug {                                                          // only ever talks to the pretend Orion on this computer
+            applicationIdSuffix '.pretend'                               // (core/tests/orion_over_http.py, adb reverse tcp:8895)
+            buildConfigField 'String', 'PRETEND', '"{\\"ET_ORION_API\\":\\"http://127.0.0.1:8895\\",\\"ET_ORION_AUTH\\":\\"http://127.0.0.1:8895\\",\\"ET_ORION_AUTHORIZE\\":\\"http://127.0.0.1:8895/oauth/authorize\\"}"'
+        }
+        release {                                                        // the real Orion; signed with this computer's debug key
+            buildConfigField 'String', 'PRETEND', '"{}"'
+            minifyEnabled false
+            signingConfig signingConfigs.debug
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_21; targetCompatibility JavaVersion.VERSION_21 }
+    kotlin { jvmToolchain(21) }
+    androidResources { ignoreAssetsPattern '!.svn:!.git:!CVS:!thumbs.db:!picasa.ini:!*~' }
+}
+
+// the core, and the built web app as the files of a small Python package so the core can serve them
+def together = tasks.register('soloFiles', Sync) {
+    from(new File(core, 'embertide')) { into 'embertide'; exclude '**/__pycache__/**' }
+    from(new File(repo, 'web/dist')) { into 'solo_web/dist'; exclude '**/*.map' }
+    into layout.buildDirectory.dir('solo-python')
+    doFirst { if (!new File(repo, 'web/dist/index.html').exists()) throw new GradleException('Build the web app first: npm run build in web/') }
+    doLast { new File(destinationDir, 'solo_web/__init__.py').text = '' }
+}
+tasks.configureEach { if (name != 'soloFiles' && name.contains('Python')) dependsOn together }
+
+chaquopy {
+    defaultConfig {
+        version = '3.13'
+        if (findProperty('soloPython')) buildPython findProperty('soloPython')
+        extractPackages 'solo_web', 'embertide'
+        pip {
+            options '--find-links', wheels
+            install 'pydantic==2.14.4'
+            install 'fastapi>=0.115'
+            install 'uvicorn>=0.30'
+            install 'websockets>=13'
+            install 'httpx>=0.27'
+            install 'tzdata'
+            install 'cryptography==42.0.8'
+            install 'icalendar>=6'
+            install 'recurring-ical-events>=3'
+        }
+    }
+    sourceSets {
+        main { srcDir layout.buildDirectory.dir('solo-python').get().asFile.path }
+    }
+}
+
+dependencies {
+    implementation 'androidx.activity:activity-ktx:1.10.1'
+    implementation 'androidx.core:core-ktx:1.17.0'
+    implementation 'androidx.browser:browser:1.9.0'
+}
