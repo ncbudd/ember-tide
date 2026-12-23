@@ -23,7 +23,7 @@ How it works:
 
 - `debug` only ever talks to **pretend beds** on this computer, and has its own icon and data. Start them from `core`:
   `PYTHONPATH=. python tests/orion_over_http.py 8895 --bed-in=30` (Orion) and `PYTHONPATH=".;tests" python tests/beds_over_http.py`
-  (the others), then `adb reverse tcp:8895 tcp:8895` and so on. The pretend Orion's test key is `os_practice_key_1`, and
+  (the others), then `adb reverse tcp:8895 tcp:8895` and so on. The pretend Orion's test key is `os_synthetic_key_1`, and
   `POST /_test {"in_bed": {"left": true}}` puts someone in bed. A second phone or emulator can play a BedJet or an OOLER over real
   Bluetooth: `PretendBt` in the debug build.
 - `release` talks to real beds. Built here it is signed with this computer's debug key and calls itself version `dev`.

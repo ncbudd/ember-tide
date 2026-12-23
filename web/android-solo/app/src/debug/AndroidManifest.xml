@@ -3,6 +3,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <application tools:ignore="MissingApplicationIcon">
+        <!-- nosemgrep: java.android.security.exported_activity.exported_activity (reason: only in the test build, started from the computer with adb; it plays a bed and reaches nothing of the app) -->
         <activity android:name=".PretendBt" android:exported="true" android:launchMode="singleTop" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
     </application>
 </manifest>

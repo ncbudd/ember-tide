@@ -1,6 +1,6 @@
 """The pretend Orion (embertide/solo/practice.py) as a real web server with a sign-in page, for trying the phone app on an
 emulator or in a browser. Only for this computer: python tests/orion_over_http.py [port] [--both] [--bed-in=20]
-Its test key is os_practice_key_1 and its sign-in page asks for nothing. POST /_test with {"offline": true} and so on
+Its test key is os_synthetic_key_1 and its sign-in page asks for nothing. POST /_test with {"offline": true} and so on
 changes it; GET /_test says what the bed is doing."""
 
 import json
@@ -16,7 +16,7 @@ from embertide.clock import Clock
 from embertide.drivers.sim import SimBed
 from embertide.solo.practice import PracticeOrion, _week
 
-KEY = "os_practice_key_1"
+KEY = "os_synthetic_key_1"
 
 
 def app_for(o: PracticeOrion, clock):

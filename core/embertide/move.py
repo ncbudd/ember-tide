@@ -133,6 +133,7 @@ def rows_of(store) -> Iterator[tuple[str, list[list]]]:
         last = 0
         while True:
             with store._lock:
+                # nosemgrep: python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query, python.lang.security.audit.formatted-sql-query.formatted-sql-query -- table and columns come from TABLES above, never from outside
                 got = store._db.execute(f"SELECT rowid,{','.join(cols)} FROM {table} WHERE rowid>? ORDER BY rowid LIMIT {ROWS}", (last,)).fetchall()
             if not got:
                 break
@@ -216,6 +217,7 @@ def take_in(store, parts: Iterator[bytes], box: Box, who: dict[str, str], *, cle
     with store._lock, store._db:
         if clear is not None:
             for t in ("telemetry", "events"):
+                # nosemgrep: python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query, python.lang.security.audit.formatted-sql-query.formatted-sql-query -- one of the two names in the line above
                 store._db.execute(f"DELETE FROM {t}")
             for i in clear:
                 store._db.execute("DELETE FROM samples WHERE source=?", (i,))

@@ -8,27 +8,31 @@ SDK=pathlib.Path(os.environ.get("ANDROID_HOME") or pathlib.Path(os.environ["LOCA
 NDK=SDK/"ndk/28.2.13676358/toolchains/llvm/prebuilt"/("windows-x86_64" if WIN else "linux-x86_64")/"bin"
 CMD,EXE=(".cmd",".exe") if WIN else ("","")
 assert NDK.is_dir(),f"no NDK 28.2 in {SDK}"
-get=lambda u: urllib.request.urlopen(u,timeout=60).read()
+def get(u,sha=None):
+    assert u.startswith("https://"),u
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- https only: PyPI and Maven Central addresses built in this file
+    b=urllib.request.urlopen(u,timeout=60).read(); assert sha is None or hashlib.sha256(b).hexdigest()==sha,f"checksum of {u}"
+    return b
 pv=re.search(r"pydantic==([\d.]+)",(pathlib.Path(__file__).parents[1]/"app/build.gradle").read_text(encoding="utf-8"))[1]
 pyd=json.loads(get(f"https://pypi.org/pypi/pydantic/{pv}/json"))
 core=next(r.split("==")[1].split(";")[0].strip() for r in pyd["info"]["requires_dist"] if r.startswith("pydantic-core=="))
 print("pydantic",pv,"needs pydantic-core",core,flush=True)
 j=json.loads(get(f"https://pypi.org/pypi/pydantic-core/{core}/json")); s=next(u for u in j["urls"] if u["packagetype"]=="sdist")
-raw=get(s["url"]); assert hashlib.sha256(raw).hexdigest()==s["digests"]["sha256"],"checksum"
+raw=get(s["url"],s["digests"]["sha256"])
 src=T/"src"/f"pydantic_core-{core}"
+# nosemgrep: trailofbits.python.tarfile-extractall-traversal.tarfile-extractall-traversal -- filter="data" refuses paths outside the folder, and the checksum was checked
 if not src.exists(): tarfile.open(fileobj=io.BytesIO(raw)).extractall(T/"src",filter="data")
-tag="3.13.16-0"
+# Chaquopy's Python for Android. A new version: its files' SHA-256 go here (compare with the .sha1 next to them on Maven Central)
+tag="3.13.16-0"; SHA={"arm64-v8a":"fae8cfd4d3910b6f978b22279fe820c0c6ba49d0ea20f7b106aa6130f1c8f355","x86_64":"77a6a3325aff0a171c36c11c8c3b2204a53783a3d42c29cff10a5ddecee5bfb6","stdlib":"68e3f71e6e2f2a2febb22f2d3575657787b3dd94f07d2c6f3780461babbcbf58"}
 abi=sys.argv[1]; triple={"arm64-v8a":"aarch64-linux-android","x86_64":"x86_64-linux-android"}[abi]
 tg=T/"src"/f"target-{abi}"
 if not tg.exists():
     base=f"https://repo.maven.apache.org/maven2/com/chaquo/python/target/{tag}/target-{tag}-{abi}.zip"
-    z=get(base); assert hashlib.sha1(z).hexdigest()==get(base+".sha1").decode().strip()[:40],"checksum"
-    zipfile.ZipFile(io.BytesIO(z)).extractall(tg)
+    zipfile.ZipFile(io.BytesIO(get(base,SHA[abi]))).extractall(tg)
 lib=next(tg.rglob("libpython3.13.so")).parent
 if not list(lib.glob("_sysconfigdata*.py")):
     base=f"https://repo.maven.apache.org/maven2/com/chaquo/python/target/{tag}/target-{tag}-stdlib.zip"
-    z=get(base); assert hashlib.sha1(z).hexdigest()==get(base+".sha1").decode().strip()[:40],"checksum"
-    with zipfile.ZipFile(io.BytesIO(z)) as f:
+    with zipfile.ZipFile(io.BytesIO(get(base,SHA["stdlib"]))) as f:
         names=[n for n in f.namelist() if "_sysconfigdata" in n]; print("sysconfig files",names)
         want=[n for n in names if triple.split("-")[0] in n] or names
         (lib/pathlib.PurePosixPath(want[0]).name).write_bytes(f.read(want[0]))

@@ -32,6 +32,7 @@
         android:label="@string/app_name"
         android:networkSecurityConfig="@xml/network"
         android:theme="@style/App">
+        <!-- nosemgrep: java.android.security.exported_activity.exported_activity (reason: the launcher activity must be exported) -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
