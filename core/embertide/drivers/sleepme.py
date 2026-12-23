@@ -8,8 +8,11 @@ Create new token) is sent as a Bearer token. Each Dock Pro is one zone, so a two
                                    is_connected, is_water_low}}
   PATCH /v1/devices/{id}       <- flat control fields, e.g. {"set_temperature_c": 20.5, "thermal_control_status": "active"}
 
-The API allows 10 requests a minute per account, so this polls once a minute (two docks = two calls), turns a change
-into a single PATCH, and trusts the PATCH answer instead of reading the device again. A 429 backs off.
+A Sleep Tracker on the same account says whether someone is in bed (status.user_detected). With one dock and one tracker
+they belong together; with more, which tracker is whose isn't in the API, so it has to be said (`trackers`).
+
+The API allows 10 requests a minute per account, so this polls once a minute (one call per dock and tracker), turns a
+change into a single PATCH, and trusts the PATCH answer instead of reading the device again. A 429 backs off.
 """
 
 from __future__ import annotations
@@ -22,7 +25,7 @@ import time
 import httpx
 
 from . import profiles
-from .base import BedFrame, Cap, CommandError, HubHealth, ZoneFrame
+from .base import BedFrame, Cap, CommandError, HubHealth, SensorFrame, ZoneFrame
 
 log = logging.getLogger(__name__)
 
@@ -75,13 +78,20 @@ class SleepmeBed:
     untried = {Cap.ZONE_TEMP, Cap.ZONE_POWER}
     profile = profiles.WATER_DOCK
 
-    def __init__(self, token: str, devices: dict[str, str] | None = None, poll_s: float = 60.0, transport=None) -> None:
+    def __init__(self, token: str, devices: dict[str, str] | None = None, poll_s: float = 60.0, transport=None,
+                 trackers: dict[str, str] | None = None, api: str | None = None) -> None:
         if not token:
             raise ValueError("A Sleepme API token is needed.")
         self._devices = dict(devices) if devices else {}
+        self._trackers = dict(trackers) if trackers else {}
+        self._look_for_tracker = trackers is None and len(self._devices) < 2
+        self._sensor: dict[str, SensorFrame] = {}
+        self.capabilities = set(type(self).capabilities)
+        self.account: list[dict] = []                 # every dock and tracker found: {id, name, tracker}
         self.zones = list(self._devices) or ["left"]
+        self.sensor_stale_s = 200.0                   # a tracker is read once a minute
         self.poll_s = max(30.0, float(poll_s))        # the 10-a-minute limit leaves room for commands only above ~30 s
-        self._http = httpx.AsyncClient(base_url=API, timeout=15.0, transport=transport,
+        self._http = httpx.AsyncClient(base_url=api or API, timeout=15.0, transport=transport,
                                        headers={"Authorization": f"Bearer {token}", "Accept": "application/json"})
         self._frame: BedFrame | None = None
         self._task: asyncio.Task | None = None
@@ -118,14 +128,21 @@ class SleepmeBed:
     # ---------- reading ----------
     async def _discover(self) -> None:
         """No device ids given: one dock is the left side, two docks are left and right in the order Sleepme lists them."""
-        if self._devices:
+        if self._devices and not self._look_for_tracker:
             return
         r = await self._call("GET", "/devices")
         # a Dock Pro lists "CHILIPAD_PRO" in attachments; a Sleep Tracker (sensor only, no control) doesn't
-        docks = [d for d in (r.json() or []) if isinstance(d, dict) and d.get("id")
-                 and (d.get("attachments") is None or "CHILIPAD_PRO" in (d.get("attachments") or []))]
+        found = [d for d in (r.json() or []) if isinstance(d, dict) and d.get("id")]
+        docks = [d for d in found if d.get("attachments") is None or "CHILIPAD_PRO" in (d.get("attachments") or [])]
+        others = [d for d in found if d not in docks]
+        self.account = [{"id": str(d["id"]), "name": str(d.get("name") or ""), "tracker": d in others} for d in found]
         if not docks:
             raise CommandError("No Dock Pro found on this Sleepme account.")
+        self._look_for_tracker = False
+        if len(others) == 1 and len(docks) == 1:
+            self._trackers = {next(iter(self._devices), "left"): str(others[0]["id"])}
+        if self._devices:
+            return
         sides = ("left", "right")
         self._devices = {sides[i]: str(d["id"]) for i, d in enumerate(docks[:2])}
         self.zones = list(self._devices)
@@ -148,8 +165,19 @@ class SleepmeBed:
             sp = None                                   # -1 / 999 mean "max cold" / "max heat", not a temperature
         return ZoneFrame(on=on, setpoint_c=sp, measured_c=_num(status.get("water_temperature_c")))
 
+    def _sensor_from(self, side: str, d: dict) -> None:
+        """What a Sleep Tracker says about someone being in bed. Not connected, or no such field: unknown."""
+        st = d.get("status") or {}
+        seen = st.get("user_detected")
+        if isinstance(seen, bool):
+            self.capabilities.add(Cap.OCCUPANCY)
+        known = isinstance(seen, bool) and st.get("is_connected") is not False
+        self._sensor[side] = SensorFrame(status=(0 if seen else 5) if known else None, clock=(_now(),))
+
     def _publish(self) -> None:
         zones = {s: self._zones.get(s, ZoneFrame()) for s in self.zones}
+        for s, z in zones.items():
+            z.sensor = self._sensor.get(s, SensorFrame())
         water_ok = None if not self._water_low else not any(self._water_low.values())
         self._frame = BedFrame(ts=_now(), zones=zones, online=all(z.on is not None for z in zones.values()),
                                hub=HubHealth(water_ok=water_ok))
@@ -176,6 +204,12 @@ class SleepmeBed:
             for side, dev in self._devices.items():
                 r = await self._call("GET", f"/devices/{dev}")
                 self._zones[side] = self._zone_from(side, r.json() or {})
+            for side, dev in self._trackers.items():
+                try:
+                    self._sensor_from(side, (await self._call("GET", f"/devices/{dev}")).json() or {})
+                except (httpx.HTTPError, CommandError) as e:      # the tracker is extra: the dock works without it
+                    log.info("sleepme: tracker not read (%s)", type(e).__name__)
+                    self._sensor.pop(side, None)
             self._publish()
             self._state = "connected"
         except asyncio.CancelledError:
