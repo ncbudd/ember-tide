@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ground">#F3ECE3</color>
+    <color name="ink">#1B1512</color>
+    <bool name="light">true</bool>
+    <!-- light or dark with the phone: the page inside follows this theme -->
+    <style name="App" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/ground</item>
+        <item name="android:colorBackground">@color/ground</item>
+    </style>
+</resources>

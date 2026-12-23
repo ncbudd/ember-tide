@@ -741,6 +741,7 @@ PUBLIC = {("GET", "/api/auth/state"), ("POST", "/api/auth/login"), ("POST", "/ap
           ("POST", "/api/auth/logout"), ("GET", "/api/auth/invite"), ("POST", "/api/auth/invite"), ("POST", "/api/auth/accept"),
           ("POST", "/api/auth/forgot"), ("POST", "/api/auth/forgot/confirm"),
           ("POST", "/api/client-error"),
+          ("POST", "/api/move/in"),            # a phone moving in: opened by a code (move_api.py), home network only
           ("GET", "/api/oura/callback")}        # Oura's OAuth redirect: the single-use state names the person        # app crash reports: small, rate-limited, must work before sign-in
 OWNER_ONLY = [
     re.compile(r"^/api/console$"), re.compile(r"^/api/sim$"), re.compile(r"^/api/sources"),
@@ -833,6 +834,8 @@ def authorize(p: Principal, method: str, path: str, partner_shares) -> str | Non
         return None                                       # "Check now" on the phone's App version row (once a minute at most)
     if path == "/api/household/swap-sides":
         return None
+    if path == "/api/move/code":
+        return None                                       # moving in from a phone: the code is for their own person; the bed itself stays the owner's
     if re.match(r"^/api/care/[A-Za-z0-9_-]{1,40}/(done|snooze)$", path):
         return None                                       # care list: a sleeper can mark a job done or put it off (the rest is the owner's)
     if path in ("/api/layout/live", "/api/layout/side-on"):

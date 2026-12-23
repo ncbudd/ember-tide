@@ -1,0 +1,78 @@
+# Ember & Tide Solo: just your phone, no server (experimental)
+
+An Android app that runs your nights by itself. Install it, pick your bed, say when you sleep. Nothing else to set up at home.
+
+> **Experimental.** It has been tested against simulated beds only, night after night, and not yet on a real one by us. Keep
+> your bed's own app or remote at hand, try it first on a night when you can easily switch it off, and
+> [tell us how it went](https://github.com/Ncbudd/ember-tide/issues/new/choose). Unofficial: not affiliated with any of the makers below.
+
+It is a separate app with its own icon. It sits next to the normal Ember & Tide app and never replaces or changes it. Don't let
+both look after the same bed: if you already run a server, you don't need this one.
+
+## Get it
+
+1. On an Android phone (Android 8 or newer), open the [releases page](https://github.com/Ncbudd/ember-tide/releases?q=solo) and take the
+   newest **Ember & Tide Solo**.
+2. Download `ember-tide-solo-android.apk` and open it. Android asks once whether this source may install apps.
+3. Tap **Set up my bed**, or **Look around with a practice bed** first.
+
+It isn't in the Play Store and doesn't update by itself. When a newer version is out, it says so on the Tonight screen and in
+Settings → Your bed. Install the new one over the old one: your plan and nights stay.
+
+On iPhone, use [a server](install.md) for now.
+
+## Which beds, and what each needs
+
+| Bed | You need | With the phone off |
+|---|---|---|
+| **Orion** topper | Your Orion account (sign in on Orion's own page) or an Orion key | The bed follows your plan: Orion has it |
+| **Sleepme Dock Pro** (ChiliPad) | A token from your Sleepme account | Nothing moves the bed |
+| **Eight Sleep Pod** with [free-sleep](https://github.com/throwaway31265/free-sleep) on it | The phone on your home Wi-Fi | The Pod follows your plan |
+| **BedJet 3** | Bluetooth, the phone near the bed | Nothing moves the bed |
+| **OOLER** | Bluetooth, the phone near the bed | The OOLER follows your plan |
+| **Any other bed in your Home Assistant** | The phone on your home Wi-Fi | Nothing moves the bed |
+
+- **"Nothing moves the bed"** means it stays at the last temperature. Leave the phone on its charger at night, and tap **Allow**
+  when the app asks to keep working with the screen off.
+- **BedJet and OOLER talk to one phone at a time.** Close their own app. To let a new phone in, hold the OOLER's power button for
+  about 5 seconds; it then has a minute.
+- **An Orion bed that you run locally** (with `orion-mqtt`) isn't on Orion's service, so this app can't reach it.
+- **An Eight Sleep Pod with its original software** works only through its Home Assistant integration.
+- After the phone restarts, the app carries on by itself once you have unlocked the phone the first time.
+
+## What it does
+
+Your own temperatures through the night, other times at the weekend, hot and cold flashes, warmer and cooler, off for tonight, the
+night screen, your sleep history, and Autopilot. With an Orion, or a Sleep Tracker on a Sleepme dock, your night starts when
+you get into bed. Other beds start at your bedtime, or when you put the phone on its charger.
+
+One person per phone: your side, or the whole bed if you sleep alone. Two people on one Orion bed can each use their own phone
+with their own Orion account.
+
+**Only with a server:** both sides in one app, the watch app, widgets and messages, bedside dials, radar and scales, Home
+Assistant entities, the assistant, and using it away from home for beds that need your Wi-Fi.
+
+## Move to a server later
+
+Your plan, settings, nights and what Autopilot learned come along.
+
+1. [Install Ember & Tide](install.md) on a computer at home that is always on, open its page and make your account.
+2. There, tap **I'm moving from my phone**. It shows a code, good for 20 minutes.
+3. On the phone: **Settings → Your bed → Move to a server**. It finds the server on your Wi-Fi; type the code.
+
+The phone keeps moving your bed until the server really can, so no night is missed. If something is still needed (an Orion key instead
+of the sign-in, or Home Assistant for a BedJet or OOLER, because a server can't use your phone's Bluetooth), it says what. While a
+night is running it gets everything ready and moves in the morning.
+
+If the phone looked after one side, the server leaves the other side as it is until someone sets it up or uses it.
+
+## Stop using it
+
+**Settings → Your bed → Give the bed back to Orion** (or **Stop using this bed**) puts the bed's own schedule back as it was. Do this
+before you uninstall the app: an Orion, a Pod or an OOLER goes on following the plan it has.
+
+## Privacy
+
+Everything stays on the phone. It talks only to your bed (or its maker's service, or your Home Assistant), and once a day it asks GitHub
+whether a newer version is out, without sending anything about you. Keys and sign-ins are stored encrypted on the phone and are not in its backups.
+Nobody else can open it: the page inside the app answers only to the app itself.

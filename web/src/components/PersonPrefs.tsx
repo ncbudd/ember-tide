@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { colorKey, COLORS, weightUnit } from "../format";
+import { useSolo } from "../solo";
 import type { PersonSettings, PersonView } from "../types";
 
 /** Small personal settings used by the Settings page (phone and Studio). */
@@ -53,12 +54,13 @@ export function LanguagePick({ s, onChange }: { s: PersonSettings; onChange: (l:
 
 /** The server's time zone (so people can check it) and the hemisphere used for season words in reviews. */
 export function RegionRows({ canEdit }: { canEdit: boolean }) {
+  const solo = !!useSolo();
   const [r, setR] = useState<{ timezone: string; timezone_source?: string; now: string; hemisphere_setting: string; hemisphere: string } | null>(null);
   useEffect(() => { api.get<typeof r>("/api/household/region").then(setR).catch(() => {}); }, []);
   if (!r) return null;
   const save = (hemisphere: string) => api.put<typeof r>("/api/household/region", { hemisphere }).then(setR).catch(() => {});
   return <>
-    <div className="row"><span>Time zone<br /><small className="mute">What the server uses for bedtimes. Set it with ET_TZ (see the docs).</small></span><span className="num">{r.timezone}{r.timezone_source ? <small className="mute"> ({r.timezone_source})</small> : null}</span></div>
+    <div className="row"><span>Time zone<br /><small className="mute">{solo ? "This phone's, for your bedtimes." : "What the server uses for bedtimes. Set it with ET_TZ (see the docs)."}</small></span><span className="num">{solo ? r.timezone.replace(/_/g, " ") : r.timezone}{r.timezone_source && !solo ? <small className="mute"> ({r.timezone_source})</small> : null}</span></div>
     <div className="row"><span>Seasons<br /><small className="mute">Which half of the world you are in, for "winter" or "summer" in reviews. Automatic comes from the time zone.</small></span>
       <select aria-label="Hemisphere" disabled={!canEdit} value={r.hemisphere_setting} onChange={e => save(e.target.value)}>
         <option value="auto">Automatic ({r.hemisphere === "none" ? "no seasons" : r.hemisphere === "south" ? "southern" : "northern"})</option>

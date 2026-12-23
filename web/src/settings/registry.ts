@@ -22,12 +22,22 @@ export interface Section {
   keywords?: string;
   /** one plain sentence at the top of the section */
   intro?: string;
+  /** the same, in the app without a server */
+  introSolo?: string;
   /** Studio → Help anchor for "Learn more" */
   help?: string;
   owner?: boolean;
   /** only in the Android app / only outside it / only on the phone (not in Studio) */
   app?: boolean; web?: boolean; phone?: boolean;
+  /** only in the phone app that runs without a server */
+  solo?: boolean;
 }
+
+/** What needs a server, a second person's phone or other devices: not shown in the app that runs without one. */
+export const NOT_SOLO = new Set(["notify", "devices", "people", "side", "notify-device", "notify-where", "phone", "watch", "sensors", "sharing", "layout",
+  "guest", "connections", "account", "updates", "setup", "phone-owner", "language", "trust", "alarm", "calendar-wake", "open-on"]);
+/** What is about noticing someone in bed: left out in that app when the bed can't. */
+export const NEEDS_FEELING = new Set(["sleepdata", "pets", "pet-questions", "in-bed-after", "up-after", "weight-units", "night-screen-auto"]);
 
 export interface Setting {
   id: string;
@@ -56,12 +66,12 @@ export const GROUPS: Group[] = [
 ];
 
 export const SECTIONS: Section[] = [
-  { id: "you", group: "you", title: "About you", intro: "Your name and colour show on every screen and on the bedside dial." },
+  { id: "you", group: "you", title: "About you", intro: "Your name and colour show on every screen and on the bedside dial.", introSolo: "" },
   { id: "side", group: "you", title: "Side of the bed", intro: "Left and right as you lie in bed.", help: "people" },
   { id: "week", group: "you", title: "Work days", intro: "Your work-night and day-off rhythms follow these days." },
   { id: "units", group: "you", title: "Units and language" },
 
-  { id: "flash", group: "nights", title: "Hot and cold flashes", intro: "What the flash buttons do on your side: on the phone, the bedside dial, the watch and Home Assistant.", help: "tonight" },
+  { id: "flash", group: "nights", title: "Hot and cold flashes", intro: "What the flash buttons do on your side: on the phone, the bedside dial, the watch and Home Assistant.", introSolo: "What the two flash buttons do.", help: "tonight" },
   { id: "autopilot", group: "nights", title: "Autopilot", intro: "Autopilot learns your normal nights and suggests, or makes, small changes within the limits you set.", help: "autopilot" },
   { id: "sleepdata", group: "nights", title: "Sleep data", intro: "How your in-bed, asleep and wake times are worked out.", help: "night" },
   { id: "rhythm", group: "nights", title: "Bedtime, wake and temperatures", keywords: "rhythm schedule plan nightly", intro: "Your nightly plan has its own screen." },
@@ -78,6 +88,7 @@ export const SECTIONS: Section[] = [
   { id: "pets", group: "home", title: "Pets on the bed", intro: "So a cat or dog isn't mistaken for someone in bed.", owner: true },
   { id: "layout", group: "home", title: "Bed layouts", intro: "How the bed is usually used, and what happens when someone stays over.", owner: true },
   { id: "guest", group: "home", title: "Guest mode", intro: "Run a side for a guest on a simple plan of its own.", owner: true, help: "guest" },
+  { id: "orion", group: "home", title: "Your bed", keywords: "orion sleepme dock pod free-sleep bedjet ooler home assistant bluetooth sign in key token address give back stop account practice charger move to a server", intro: "How this phone looks after your bed.", solo: true },
   { id: "hub", group: "home", title: "Bed hub" },
   { id: "care", group: "home", title: "Care" },
 
@@ -218,6 +229,7 @@ export const SETTINGS: Setting[] = [
   { id: "password", section: "account", title: "Change password", keywords: "password reset login" },
   { id: "signed-in-devices", section: "account", title: "Signed-in devices", keywords: "devices sessions sign out everywhere" },
   { id: "app-version", section: "updates", title: "App version", keywords: "update upgrade version apk new release", app: true },
+  { id: "move-in", section: "setup", title: "I'm moving from my phone", keywords: "without a server move import bring nights code phone only transfer" },
   { id: "setup-again", section: "setup", title: "Run first-time setup again", keywords: "welcome onboarding restart setup questions start over" },
 ];
 
@@ -248,8 +260,11 @@ export function settingHref(id: string, surface: Surface): string {
   return `${surface === "studio" ? "/studio/settings" : "/settings"}#${id}`;
 }
 
+export interface Who { owner: boolean; app: boolean; studio?: boolean; solo?: boolean; /** without a server: what is left out (useLeftOut) */ out?: (id: string) => boolean }
+
 /** Who can see an entry, so search never offers something that isn't on the page for them. */
-export function visible(x: { owner?: boolean; app?: boolean; web?: boolean; phone?: boolean; section?: string }, ctx: { owner: boolean; app: boolean; studio?: boolean }): boolean {
+export function visible(x: { id?: string; owner?: boolean; app?: boolean; web?: boolean; phone?: boolean; solo?: boolean; section?: string }, ctx: Who): boolean {
+  if (ctx.solo ? !!ctx.out?.(x.id ?? "") || ("route" in x && !!(x as Setting).route && !(x as Setting).route!.phone) : x.solo) return false;
   if (x.owner && !ctx.owner) return false;
   if (x.phone && ctx.studio) return false;
   if (x.app && !ctx.app) return false;

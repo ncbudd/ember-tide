@@ -1,0 +1,182 @@
+name: Solo release (experimental)
+
+# The phone app that works without a server (web/android-solo). It is its own app with its own versions: a tag like
+# solo-v0.1.0 makes a GitHub PRE-release, so it never becomes "latest" and the server and the normal app never see it.
+# A pull request that touches the app only builds it. The signing key is only in the job that signs, which runs no code
+# from this repository and waits for the same approval as a normal release.
+
+on:
+  push:
+    tags:
+      - "solo-v*"
+  pull_request:
+    paths:
+      - "web/android-solo/**"
+      - ".github/workflows/solo-release.yml"
+
+permissions: {}
+
+concurrency:
+  group: solo-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NDK: "28.2.13676358"            # wheels/build_wheels.py asks for this one
+  UV: "0.11.27"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Work out the version
+        id: v
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          IS_TAG: ${{ github.ref_type == 'tag' }}
+        run: |
+          if [ "$IS_TAG" != "true" ]; then echo "Only a check, nothing is released."; exit 0; fi
+          v="${REF_NAME#solo-v}"
+          if ! echo "$v" | grep -Eq '^[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,2}$'; then echo "The tag must look like solo-v1.2.3 (got '$REF_NAME')."; exit 1; fi
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "Only what is on main is released."; exit 1; }
+          grep -q "^## $v\b" web/android-solo/CHANGELOG.md || { echo "web/android-solo/CHANGELOG.md has no section for $v."; exit 1; }
+          IFS=. read -r major minor patch <<< "$v"
+          {
+            echo "EMBERTIDE_SOLO_VERSION=$v"
+            echo "EMBERTIDE_SOLO_VERSION_CODE=$(( 10#$major * 10000 + 10#$minor * 100 + 10#$patch ))"
+          } >> "$GITHUB_ENV"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Web build
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+      - name: Python 3.13, Rust and the NDK
+        run: |
+          pipx install "uv==$UV"
+          uv python install 3.13
+          rustup target add aarch64-linux-android
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK" > /dev/null
+      - name: pydantic-core for Android
+        env:
+          ET_TOOLS: ${{ runner.temp }}/et-tools
+        run: |
+          mkdir -p "$ET_TOOLS/src" "$ET_TOOLS/wheels"
+          python3 web/android-solo/wheels/build_wheels.py arm64-v8a
+      - name: Build the app
+        working-directory: web/android-solo
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease -PsoloAbis=arm64-v8a -PsoloWheels="$RUNNER_TEMP/et-tools/wheels" -PsoloPython="$(uv python find 3.13)"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/unsigned.apk"
+          "$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -1)" dump badging "$RUNNER_TEMP/unsigned.apk" | grep -E "^package|native-code"
+      - name: What changed
+        if: steps.v.outputs.version != ''
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          awk -v v="$VERSION" '/^## / { if (found) exit; if ($2 == v) { found = 1; next } } found { print }' web/android-solo/CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          test -s "$RUNNER_TEMP/notes.md"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.v.outputs.version != ''
+        with:
+          name: solo-unsigned
+          path: |
+            ${{ runner.temp }}/unsigned.apk
+            ${{ runner.temp }}/notes.md
+          if-no-files-found: error
+          retention-days: 1
+
+  # the tests of everything this app is made of; the rest of the suite ran on main
+  test:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Whole nights and every bed
+        working-directory: core
+        run: |
+          pipx install "uv==$UV"
+          uv venv --python 3.13 .venv
+          uv pip install --python .venv/bin/python -e ".[dev]"
+          .venv/bin/python -m pytest -q -n auto tests/test_solo_*.py tests/test_move.py
+
+  sign:
+    needs: [build, test]
+    if: needs.build.outputs.version != ''
+    runs-on: ubuntu-latest
+    environment: production
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: solo-unsigned
+      - name: Sign with the release key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -e
+          if [ -z "$KEYSTORE_B64" ]; then echo "::error::ANDROID_KEYSTORE_B64 is not set (see docs/PUBLISHING.md)."; exit 1; fi
+          trap 'rm -f "$RUNNER_TEMP/ks.jks"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/ks.jks"
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"
+          "${tools}apksigner" sign --ks "$RUNNER_TEMP/ks.jks" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KS_PASS --key-pass env:KEY_PASS --out ember-tide-solo-android.apk unsigned.apk
+          "${tools}zipalign" -c -P 16 4 ember-tide-solo-android.apk
+          cert="$("${tools}apksigner" verify --print-certs ember-tide-solo-android.apk | awk '/SHA-256 digest/ {print $NF; exit}')"
+          test -n "$cert"
+          sha256sum ember-tide-solo-android.apk > SHA256SUMS.txt
+          {
+            echo
+            echo "**Install:** download \`ember-tide-solo-android.apk\` on an Android phone (Android 8 or newer) and open it. It sits next to the normal Ember & Tide app and never replaces it."
+            echo
+            echo "Signed with the same key as the normal app. SHA-256 fingerprint: \`$cert\`"
+          } >> notes.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: solo-signed
+          path: |
+            ember-tide-solo-android.apk
+            SHA256SUMS.txt
+            notes.md
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    needs: [build, sign]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: solo-signed
+      - name: Create the pre-release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.build.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh release create "solo-v$VERSION" ember-tide-solo-android.apk SHA256SUMS.txt --repo "$REPO" --verify-tag \
+            --prerelease --latest=false --title "Ember & Tide Solo $VERSION (experimental, no server)" --notes-file notes.md

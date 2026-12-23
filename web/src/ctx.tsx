@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, appToken, useLive } from "./api";
 import { useAuth } from "./auth";
+import { useSolo } from "./solo";
 import { nativeSignedIn, nativeSnapshot } from "./native";
 import { setClockPref } from "./format";
 import type { PersonView, Snapshot } from "./types";
@@ -28,9 +29,11 @@ export function Toast() {
 export function Provider({ children }: { children: ReactNode }) {
   const { snap, connected, apply } = useLive();
   const auth = useAuth();
+  const solo = !!useSolo();                                  // one phone, one person: never asked who it is
   // Signed in as someone with a side: that's "me". The owner (or an open install) can still pick, e.g. ?me=p2 to try the partner's view.
   const locked = auth.state.enabled && auth.me?.role !== "owner" && !!auth.me?.person;
   const [meId, setMeId] = useState<string | null>(() => {
+    if (solo) return "p1";
     if (locked) return auth.me!.person;
     const q = new URLSearchParams(location.search).get("me");
     try { if (q) localStorage.setItem("et-me", q); return q ?? (auth.state.enabled ? auth.me?.person ?? null : null) ?? localStorage.getItem("et-me"); } catch { return q ?? auth.me?.person ?? null; }

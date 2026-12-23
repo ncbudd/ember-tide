@@ -13,6 +13,7 @@ import Tip from "../components/Tip";
 import { useApp } from "../ctx";
 import { clock, cToF, deltaText, sourceText, tempNum, h12 } from "../format";
 import SettingLink from "../settings/SettingLink";
+import { useSolo } from "../solo";
 
 interface Moment { kind: string; ts: number; end?: number; who?: string; pet?: string | null; corrected?: boolean; count?: number; delta_c?: number; temp_c?: number | null; minutes?: number; extended?: number; stopped_at?: number; source?: string | null; phase?: string | null; phase_name?: string | null; home?: boolean | null; why?: string; text?: string; with_person?: boolean; fitted?: boolean }
 interface Night {
@@ -80,9 +81,12 @@ function story(n: Night, tz: string): string {
     s.push(up === 0 ? "didn't get up" : up === 1 ? "got up once" : `got up ${up} times`);
   }
   if (s.length) parts.push(s.join(", ").replace(/^./, c => c.toUpperCase()) + ".");
+  return parts.join(" ") + flashes(n);
+}
+
+function flashes(n: Night): string {
   const fl = (n.hot_flashes ?? 0) + (n.cold_flashes ?? 0);
-  if (fl) parts.push(`${fl === 1 ? "One flash" : `${fl} flashes`} along the way.`);
-  return parts.join(" ");
+  return fl ? ` ${fl === 1 ? "One flash" : `${fl} flashes`} along the way.` : "";
 }
 
 function useScrub(W: number, t0: number, t1: number) {
@@ -188,6 +192,7 @@ function momentBase(m: Moment, units: "F" | "C"): [string, string, string?] {
 
 export default function SleepScreen() {
   const { me, snap, say } = useApp();
+  const solo = useSolo();
   const [nights, setNights] = useState<Night[] | null>(null);
   // "?night=2026-11-06" (from the Today card on Tonight) opens that night instead of the newest
   const loc = useLocation();
@@ -233,6 +238,7 @@ export default function SleepScreen() {
   }, [me?.id, date, liveTick, retry]);
   useEffect(() => { if (me && date) api.get<StageSrc[]>(`/api/people/${me.id}/stages?date=${date}`).then(setAllStages).catch(() => setAllStages([])); }, [me?.id, date, liveTick, retry]);
   if (!me || !snap) return null;
+  const blind = solo?.s.bed.feels_you === false;               // this bed can't tell when someone is in it: only what it did
   const u = me.settings.units;
   const n = night;
   const rate = async (patch: { temp?: string; note?: string; rested?: number }) => {
@@ -249,7 +255,7 @@ export default function SleepScreen() {
         <PetQuestion person={me.id} />
       <div className="k">Sleep</div>
       <div className="seg sleep-tabs" role="tablist" aria-label="Sleep sections">
-        {([["night", "Night"], ["review", "Review"], ["history", "History"]] as const).map(([id, l]) =>
+        {([["night", "Night"], ["review", "Review"], ["history", "History"]] as const).filter(([id]) => !(blind && id === "history")).map(([id, l]) =>
           <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{l}</button>)}
       </div>
       {tab === "review" && (() => {
@@ -280,7 +286,7 @@ export default function SleepScreen() {
               <span className="mute" style={{ fontSize: 12.5 }}>{n?.in_progress ? "so far" : "night of"}</span></div>
             <button aria-label="Next night" data-key="arrowright" disabled={!newer} onClick={() => newer && setDate(newer.date)}>›</button>
           </div>
-          {week.length > 1 && <div className="week" role="tablist" aria-label="Last 7 nights">
+          {week.length > 1 && !blind && <div className="week" role="tablist" aria-label="Last 7 nights">
             {week.map(x => { const d = new Date(x.date + "T12:00:00"); const sel = x.date === date; const m = barMin(x);
               const summary = x.has_data && stageTotal(x.stage_totals) > 0;
               const title = `${x.label}${m != null ? ` · ${hShort(m)} ${x.slept_away ? "slept away" : "in bed"}` : ""}${summary ? ` · ${stageLabel(x.stage_totals!, x.stage_totals_from)}` : ""}`;
@@ -318,21 +324,21 @@ export default function SleepScreen() {
         <div className="card"><p>You were away.</p><p className="mute" style={{ fontSize: 13 }}>Nothing is shown for this night because you weren't in bed.</p></div>
       ) : !n.has_data ? (
         n.in_progress
-          ? <div className="card"><p>Nothing recorded yet tonight.</p><p className="mute" style={{ fontSize: 13 }}>Once you're in bed, this fills in as the night goes.</p></div>
-          : <div className="card"><p>Nothing recorded for this night.</p><p className="mute" style={{ fontSize: 13 }}>The bed didn't see anyone on your side. If you were in bed, check your side in <SettingLink id="side">Settings → Side of the bed</SettingLink>.</p></div>
+          ? <div className="card"><p>Nothing recorded yet tonight.</p><p className="mute" style={{ fontSize: 13 }}>{blind ? "Once your night starts" : "Once you're in bed"}, this fills in as the night goes.</p></div>
+          : <div className="card"><p>Nothing recorded for this night.</p><p className="mute" style={{ fontSize: 13 }}>{solo ? "This phone was off, or the bed didn't notice anyone." : <>The bed didn't see anyone on your side. If you were in bed, check your side in <SettingLink id="side">Settings → Side of the bed</SettingLink>.</>}</p></div>
       ) : (<>
         <div className="tcols">
         <section className="tcol">
-        <p className="sleep-story">{story(n, snap.tz)}</p>
-        <div className="stats">
+        <p className="sleep-story">{blind ? `This bed can't tell when you're in it, so here is what it did.${flashes(n)}` : story(n, snap.tz)}</p>
+        {!blind && <div className="stats">
           <div className="stat"><span className="v">{hm(n.settled_min)}</span><span className="l">asleep, about<Tip label="How this is worked out" text={n.times_from === "watch" && n.stages?.kind === "wearable" && (n.stages.totals.light ?? 0) + (n.stages.totals.deep ?? 0) + (n.stages.totals.rem ?? 0) > 0 ? "From your watch or ring's sleep stages, not a medical measurement." : "An estimate from the bed's sensors (how still you were and your heart rate), not a medical measurement."} /></span></div>
           <div className="stat"><span className="v">{hm(n.time_to_settle_min)}</span><span className="l">to drift off</span></div>
           <div className="stat"><span className="v">{n.times_up ?? 0}</span><span className="l">{n.slept_away ? "times awake" : "times up"}{n.up_minutes ? ` · ${n.up_minutes} min in all` : ""}</span></div>
           <div className="stat"><span className="v">{n.hr_avg ?? "—"}</span><span className="l">heart rate, average{n.hr_low != null ? ` · lowest ${n.hr_low}` : ""}</span></div>
           <div className="stat"><span className="v">{n.br_avg ?? "—"}</span><span className="l">breaths a minute</span></div>
           <div className="stat"><span className="v">{n.tracking_c != null ? `±${(u === "F" ? n.tracking_c * 1.8 : n.tracking_c).toFixed(1)}°` : "—"}</span><span className="l">bed vs plan, average gap</span></div>
-        </div>
-        {allStages.length > 0 && (() => {
+        </div>}
+        {allStages.length > 0 && !blind && (() => {
           const seen = new Set<string>();
           const uniqueStages = allStages.filter(x => {
             const k = (x.kind === "estimate" ? "bed estimate" : x.label.split(" · ")[0]).trim().toLowerCase();
@@ -344,7 +350,7 @@ export default function SleepScreen() {
           const t = src.totals; const tot = Object.values(t).reduce((p, q) => p + q, 0) || 1;
           return <Fold id="sleep.stages" title="Sleep stages" defaultOpen
             summary={`deep ${hm(t.deep ?? 0)} · REM ${hm(t.rem ?? 0)}`}><div className="card">
-            {src.kind === "estimate" && <span className="faint" style={{ fontSize: 12 }}>Estimated from the bed<Tip label="About stage sources" text="Your watch or ring's own sleep stages take this place once they arrive (Settings → Watch or ring shows each night). You can switch between sources." /></span>}
+            {src.kind === "estimate" && <span className="faint" style={{ fontSize: 12 }}>Estimated from the bed{!solo && <Tip label="About stage sources" text="Your watch or ring's own sleep stages take this place once they arrive (Settings → Watch or ring shows each night). You can switch between sources." />}</span>}
             {src.kind === "summary" && <span className="faint" style={{ fontSize: 12 }}>{src.label.split(" · ")[0]} reports minutes per stage, but not when each stage happened, so there's no timeline.</span>}
             {src.kind === "wearable" && <span className="faint" style={{ fontSize: 12 }}>From your {/ring|oura/i.test(src.label) ? "ring" : "watch"} ({src.label.split(" · ")[0]})</span>}
             <div style={{ display: "flex", height: 8, borderRadius: 4, overflow: "hidden" }}>{["deep", "light", "rem", "awake"].map(k => <span key={k} style={{ width: `${(t[k] ?? 0) / tot * 100}%`, background: STAGE_COLOR[k] }} />)}</div>
@@ -359,7 +365,7 @@ export default function SleepScreen() {
         <section className="tcol">
         {n.ring && <RingCard ring={n.ring} units={u} date={n.date} />}
         {(n.naps ?? []).length > 0 && <NapsCard naps={n.naps!} nightMin={n.in_progress ? null : n.night_asleep_min ?? null} />}
-        {!n.in_progress && <NightFix key={n.date} person={me.id} date={n.date} tz={snap.tz} pets={pets}
+        {!n.in_progress && !blind && <NightFix key={n.date} person={me.id} date={n.date} tz={snap.tz} pets={pets}
           ups={n.moments.filter(m => m.kind === "out_of_bed" && !m.corrected).map(m => ({ ts: m.ts, minutes: m.minutes }))}
           onChanged={() => {
             api.get<Night>(`/api/people/${me.id}/night?date=${n.date}`).then(setNight).catch(() => {});

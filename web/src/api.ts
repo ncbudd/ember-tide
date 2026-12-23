@@ -144,7 +144,7 @@ async function req<T>(method: string, path: string, body?: unknown, text = false
       try { r = await fetch(lan + path, init); activeBase = lan; } catch (e2) { forgetLan(); throw e2; }
     }
   } catch {
-    throw new ApiError(ctl.signal.aborted && limitMs > 12_000 ? "it took too long to answer" : "can't reach your server right now", method !== "GET");
+    throw new ApiError(ctl.signal.aborted && limitMs > 12_000 ? "it took too long to answer" : "EtSolo" in window ? "the app isn't ready yet, try again in a moment" : "can't reach your server right now", method !== "GET");
   } finally {
     window.clearTimeout(timer);
   }
@@ -167,7 +167,7 @@ async function req<T>(method: string, path: string, body?: unknown, text = false
 export const api = {
   /** A plain text file from the server (goes to the right server with the sign-in, also in the app). */
   text: (p: string) => req<string>("GET", p, undefined, true),
-  get: <T,>(p: string) => req<T>("GET", p),
+  get: <T,>(p: string, limitMs?: number) => req<T>("GET", p, undefined, false, limitMs),
   post: <T,>(p: string, b?: unknown, limitMs?: number) => req<T>("POST", p, b ?? {}, false, limitMs),
   put: <T,>(p: string, b: unknown, limitMs?: number) => req<T>("PUT", p, b, false, limitMs),
   patch: <T,>(p: string, b: unknown) => req<T>("PATCH", p, b),

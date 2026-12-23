@@ -10,6 +10,7 @@ import { clock, colorKey, COLORS, fToC, mmss, personaColor, stepC, tempNum } fro
 import type { PersonSettings, PersonView, Rhythm, Snapshot } from "../types";
 import AwayNote from "../components/AwayNote";
 import LeakBanner from "../components/LeakBanner";
+import { SoloNote, useSolo } from "../solo";
 import PhoneNotifications from "./PhoneNotifications";
 import PhoneSources from "./PhoneSources";
 import { clampBed } from "../bedRange";
@@ -46,6 +47,7 @@ function describe(p: PersonView, snap: Snapshot): { big: string; line: string; o
     case "away": return { big: "Away", line: n.away ? "See you when you're back" : "It will wait until you're home", on: false };
     case "done": return { big: "Off", line: "All done · see you tonight", on: false };
     case "missed": return { big: "Off", line: "It starts when you get into bed", on: false };
+    case "not_set_up": return { big: "Off", line: "Not set up yet", on: false };
     case "no_rhythm": return { big: "Off", line: "No schedule yet", on: false };
     default: return { big: "Off", line: starts, on: false };
   }
@@ -87,6 +89,7 @@ function Home() {
     <div className="screen sa sa-home">
       <div className="sa-top"><span style={{ color: personaColor(me), fontWeight: 500 }}>{me.name}</span><span className="mute num">{clock(snap.now, snap.tz)}</span></div>
       <LeakBanner />
+      <SoloNote />
 
       <div className="sa-hero" aria-live="polite">
         <span className={`big sa-temp${d.on ? "" : " off"}`} style={{ color: f ? (f.kind === "hot" ? "var(--cool)" : "var(--warm)") : d.on ? "var(--text)" : "var(--mute)" }}>
@@ -199,6 +202,7 @@ function ScheduleCard({ rh, units, onSave }: { rh: Rhythm; units: "F" | "C"; onS
 }
 
 function Schedule() {
+  const solo = useSolo(), feels = solo?.s.bed.feels_you !== false;
   const { me, say } = useApp();
   const [rhythms, setRhythms] = useState<Rhythm[] | null>(null);
   useEffect(() => { if (me) api.get<Rhythm[]>(`/api/people/${me.id}/rhythms`).then(setRhythms).catch(() => setRhythms([])); }, [me?.id]);
@@ -210,11 +214,11 @@ function Schedule() {
   return (
     <div className="screen sa">
       <h2 style={{ fontSize: 28 }}>Your schedule</h2>
-      <p className="mute">Your side cools down before bed and warms up gently before you wake. It starts when you get into bed.</p>
+      <p className="mute">Your side cools down before bed and warms up gently before you wake. It starts {feels ? "when you get into bed" : "at your bedtime"}.</p>
       {rhythms === null ? <p className="mute">Loading…</p>
         : rhythms.length === 0 ? <p className="mute">No schedule yet. Ask the person who set up Ember &amp; Tide to add one in Studio.</p>
         : <div className="sa-sched-list">{rhythms.map(r => <ScheduleCard key={r.id} rh={r} units={me.settings.units} onSave={onSave} />)}</div>}
-      <p className="faint" style={{ fontSize: 12.5 }}>The exact temperatures through the night can be fine-tuned in Studio.</p>
+      <p className="faint" style={{ fontSize: 12.5 }}>The exact temperatures through the night can be fine-tuned in {solo ? "the full app" : "Studio"}.</p>
     </div>
   );
 }
@@ -222,7 +226,7 @@ function Schedule() {
 // ---------- Me ----------
 function Me() {
   const { me, snap, put, say } = useApp();
-  const auth = useAuth();
+  const auth = useAuth(), solo = !!useSolo();
   const [name, setName] = useState(me?.name ?? "");
   useEffect(() => setName(me?.name ?? ""), [me?.id]);
   if (!me || !snap) return null;
@@ -258,7 +262,8 @@ function Me() {
       {isApp() && <PhoneSources compact />}
       <div className="card" style={{ gap: 12 }}>
         <span>More options</span>
-        <span className="mute" style={{ fontSize: 13.5 }}>Charts, sleep details and fine-tuning are in Studio, set up by the person who installed Ember &amp; Tide. Ask them if something needs changing.</span>
+        <span className="mute" style={{ fontSize: 13.5 }}>{solo ? "Charts, sleep details, fine-tuning and how your bed is connected are in the full app."
+          : "Charts, sleep details and fine-tuning are in Studio, set up by the person who installed Ember & Tide. Ask them if something needs changing."}</span>
         <button className="btn" onClick={() => set({ app_mode: "full" })}>Switch to the full app</button>
         {auth.state.enabled && <button className="link" style={{ justifySelf: "start" }} onClick={() => void auth.signOut()}>Sign out</button>}
       </div>

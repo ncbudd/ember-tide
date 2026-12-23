@@ -1,0 +1,55 @@
+/* Setup without a server (solo.tsx): big choices, one question a screen */
+.solo-alt{justify-self:center;min-height:44px;text-align:center}
+.solo-picks{display:grid;gap:10px}
+.solo-pick{display:flex;align-items:center;gap:14px;width:100%;min-height:64px;padding:12px 16px;text-align:left;color:var(--text);
+  background:color-mix(in srgb,var(--surf) 82%,transparent);border:1px solid var(--line);border-radius:18px;font:inherit;cursor:pointer;transition:border-color .2s ease,background-color .2s ease}
+.solo-pick span,.solo-check span,.solo-ask span{display:grid;gap:2px;flex:1;min-width:0}
+.solo-pick b,.solo-check b,.solo-ask b{font-weight:500;font-size:17px}
+.solo-pick small,.solo-check small,.solo-ask small{font-size:14px;line-height:1.4}
+.solo-pick i{flex:none;width:22px;height:22px;border-radius:50%;border:2px solid var(--mute);transition:border-width .2s ease,border-color .2s ease}
+.solo-pick[aria-pressed=true]{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 12%,var(--surf))}
+.solo-pick[aria-pressed=true] i{border-width:7px;border-color:var(--acc)}
+.solo-pick:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.solo-check{display:flex;align-items:center;gap:14px;min-height:56px;padding:4px 2px;cursor:pointer}
+.solo-check input{width:26px;height:26px;flex:none;accent-color:var(--acc)}
+.solo-note{font-size:14px}
+.solo-ask{scroll-margin-bottom:24px;display:flex;align-items:center;gap:14px;padding:14px 16px;text-align:left}
+.solo-ask .btn{flex:none;min-height:48px}
+.solo-set small{display:block;font-size:13px}
+.solo-set .row>span:last-child:not(:first-child){white-space:nowrap}
+/* short phones: what is asked matters more than the logo */
+@media (max-height:780px){.authcard:has(.solo-step)>.bm,.authcard:has(.solo-step)>.brand{display:none}}
+/* the way on is always in view, however long the choices are */
+.solo-foot{position:sticky;bottom:0;z-index:2;display:grid;margin:0 -20px;padding:12px 20px 14px}
+.solo-exp{margin:18px 0 0;text-align:center;font-size:14px;line-height:1.4}
+.solo-exp b{font-weight:500;color:var(--text)}
+@media (max-height:480px){.authcard.hero:has(.solo-exp)>.bm{display:none}}      /* the shortest phones: the button is in view */
+.solo-why{padding:0 4px 10px;text-align:center;font-size:14px;line-height:1.4;color:var(--mute)}
+.solo-later{min-height:48px;margin-bottom:-10px;border:0;background:none;color:var(--text);font:inherit;font-size:16px;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px;cursor:pointer}
+.solo-foot::before{content:"";position:absolute;inset:-22px 0 -40px;z-index:-1;opacity:0;transition:opacity .2s ease;pointer-events:none;background:linear-gradient(transparent,var(--bg) 26px);
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 20px,#000 calc(100% - 20px),transparent);mask-image:linear-gradient(90deg,transparent,#000 20px,#000 calc(100% - 20px),transparent)}
+.solo-foot[data-over]::before{opacity:1}
+.solo-end{height:1px;margin-top:-15px}
+/* which bed: one tap goes on, so these are rows with an arrow rather than choices with a mark */
+.solo-beds{display:grid;gap:10px}
+.solo-bed{display:flex;align-items:center;gap:12px;width:100%;min-height:66px;padding:11px 14px 11px 18px;text-align:left;color:var(--text);
+  background:color-mix(in srgb,var(--surf) 82%,transparent);border:1px solid var(--line);border-radius:18px;font:inherit;cursor:pointer}
+.solo-bed>span{display:grid;gap:2px;flex:1;min-width:0;overflow-wrap:anywhere}
+.solo-bed b{font-weight:500;font-size:17px}.solo-bed small{font-size:14px;line-height:1.35}
+.solo-bed .chev{width:22px;height:22px;flex:none;color:var(--mute)}
+.solo-bed:active{background:color-mix(in srgb,var(--acc) 12%,var(--surf))}
+.solo-bed:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.solo-steps{list-style:none;margin:0;padding:0;display:grid;gap:14px;counter-reset:s;text-align:left}
+.solo-steps li{counter-increment:s;display:grid;grid-template-columns:30px minmax(0,1fr);gap:12px;align-items:start;font-size:16px;line-height:1.45}
+.solo-steps li::before{content:counter(s);width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:15px;color:var(--text);border:1px solid var(--line);background:color-mix(in srgb,var(--surf) 82%,transparent)}
+.solo-steps li>span{padding-top:3px}
+.solo-steps b{font-weight:600}.solo-steps .link{display:inline;min-height:0;padding:0;font-size:inherit}
+.solo-mid{text-align:center}
+.solo-need{font-weight:500;color:var(--text)}
+.solo-line{margin:0;padding:14px 16px 12px;border:1px solid var(--line);border-radius:18px;background:color-mix(in srgb,var(--surf) 82%,transparent)}
+.solo-line svg{display:block;width:100%;height:auto}
+.solo-line figcaption{display:flex;justify-content:space-between;margin-top:8px}
+.solo-line figcaption span{display:grid;gap:1px}.solo-line figcaption span:last-child{text-align:right}
+.solo-line b{font-weight:500;font-size:16px}.solo-line small{font-size:13px}
+.solo-by{display:grid;gap:10px;padding:12px 0}
+.solo-code{font-size:24px!important;letter-spacing:.1em;text-transform:uppercase}

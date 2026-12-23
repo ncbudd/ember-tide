@@ -11,6 +11,7 @@ import PetsEditor, { type Pet } from "../components/PetsEditor";
 import WorkDays, { workDaysText } from "../components/WorkDays";
 import { BRANDS } from "../wearables";
 import type { PersonSettings, PersonView, Rhythm, TrustMore } from "../types";
+import { MoveInSheet } from "../components/MoveIn";
 import PhoneSources from "./PhoneSources";
 import WearablePicker, { platform } from "./WearablePicker";
 import { TrustPicker } from "./SettingsSleep";
@@ -69,6 +70,7 @@ export default function Welcome({ me, onDone }: { me: PersonView; onDone: () => 
   const [i, setI] = useState(0);
   const [dir, setDir] = useState<"f" | "b">("f");           // which way the next screen slides in
   const [leaving, setLeaving] = useState(false);             // Start was tapped: the hand-off to Tonight is playing
+  const [moveIn, setMoveIn] = useState(false);
   const [skippedAll, setSkippedAll] = useState(false);
   const go = (to: number) => { setDir(to < i ? "b" : "f"); setI(to); };
   usePauseWhenHidden();
@@ -164,6 +166,7 @@ export default function Welcome({ me, onDone }: { me: PersonView; onDone: () => 
       <h1>{named ? `Hi ${me.name}` : "Hi there"}</h1>
       <p className="wl-lead">Your side of the bed follows a gentle temperature plan through the night, starting when you get in.</p>
       <p className="mute">A few quick questions, about two minutes. A good answer is already picked on each, and you can change any of them later.</p>
+      {!auth.state.demo && <button type="button" className="link wl-movein" onClick={() => setMoveIn(true)}>I'm moving from my phone</button>}
     </> },
     // the persona comes first: its colours then carry through the rest of setup
     { key: "persona", title: "Warm or cool", summary: persona === "ember" ? "Ember, runs cold" : persona === "tide" ? "Tide, runs hot" : "In between",
@@ -462,6 +465,7 @@ export default function Welcome({ me, onDone }: { me: PersonView; onDone: () => 
         {cur.optional && <button type="button" className="link wl-skip" disabled={saving || leaving} onClick={() => { setErr(null); go(i + 1); }}>Skip</button>}
         <button type="button" className="btn pri wl-next" data-key="enter arrowright" disabled={saving || leaving} onClick={next}>{saving && !last ? "Saving…" : cur.nextLabel ?? "Next"}</button>
       </div>
+      {moveIn && <MoveInSheet onClose={() => setMoveIn(false)} />}
     </div>
   );
 }

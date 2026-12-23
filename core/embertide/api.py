@@ -542,6 +542,7 @@ def build_router(app_state) -> APIRouter:
         p.rhythms = [rh if x.id == rid else x for x in p.rhythms]
         if not any(x.id == rid for x in p.rhythms):
             p.rhythms.append(rh)
+        ctl().take_on(pid)
         ctl().reload_household(ctl().household)
         ctl().store.event(ctl().clock.now_ts(), "rhythm_changed", pid, "studio", rhythm=rid)
         return await refresh(pid, request)

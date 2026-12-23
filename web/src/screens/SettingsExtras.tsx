@@ -5,6 +5,7 @@ import Fold from "../components/Fold";
 import WorkDays, { workDaysText } from "../components/WorkDays";
 import { isIOS, webPushSupport } from "../pwa";
 import { BRANDS, type WearableStatus, wearableSummary } from "../wearables";
+import { MoveInSheet } from "../components/MoveIn";
 import OuraConnect, { CloudConnect } from "./Oura";
 import WearablePicker from "./WearablePicker";
 import WebNotifications, { IphoneLimits } from "./WebNotifications";
@@ -78,8 +79,14 @@ export function SettingsWearable({ person, value, onChange }: { person: string; 
 export function SetupAgain({ person }: { person: string }) {
   const { say } = useApp();
   const [busy, setBusy] = useState(false);
+  const [move, setMove] = useState(false);
   return (
     <div className="card list">
+      <button type="button" className="row rowbtn" onClick={() => setMove(true)}>
+        <span>I'm moving from my phone<br /><span className="mute" style={{ fontSize: 12 }}>You used Ember &amp; Tide without a server until now. Brings your bed, plan and nights here.</span></span>
+        <span className="mute">›</span>
+      </button>
+      {move && <MoveInSheet onClose={() => setMove(false)} />}
       <button type="button" className="row rowbtn" disabled={busy} onClick={async () => {
         setBusy(true);
         try { await api.patch(`/api/people/${person}/settings`, { welcomed: false, setup_steps: [] }); }

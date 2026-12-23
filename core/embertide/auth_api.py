@@ -337,7 +337,8 @@ def build_auth_router(state) -> APIRouter:
                 denied = NOT_KNOWN_HERE
             else:
                 p = who
-        return {"enabled": a.enabled, "setup_needed": a.setup_needed(), "demo": False, "me": me_view(p), "proxy_denied": denied,
+        return {"enabled": a.enabled, "setup_needed": a.setup_needed(), "demo": False, "solo": state.cfg.solo, "me": me_view(p),
+                "proxy_denied": denied,
                 "people": [{"id": x.id, "name": x.name, "taken": any(u["person"] == x.id for u in a.users())}
                            for x in state.controller.household.people] if a.setup_needed() else None}
 

@@ -4,6 +4,7 @@ import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { AuthGate } from "./auth";
 import { Provider } from "./ctx";
+import { SoloGate } from "./solo";
 import { isApp } from "./api";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { installGlobalErrorReporting } from "./errors";
@@ -27,9 +28,11 @@ createRoot(document.getElementById("root")!).render(
     <ErrorBoundary full name="app">
     <BrowserRouter>
       <AuthGate>
-        <Provider>
-          <App />
-        </Provider>
+        <SoloGate>
+          <Provider>
+            <App />
+          </Provider>
+        </SoloGate>
       </AuthGate>
     </BrowserRouter>
     </ErrorBoundary>

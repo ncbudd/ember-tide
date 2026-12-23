@@ -286,7 +286,7 @@ html:not(.et-hidden) .wl-pcard[aria-checked=true] .pa *{animation-play-state:run
 .au-back{display:inline-flex;align-items:center;gap:2px;min-height:44px;padding:0 12px 0 4px;margin-left:-6px;border:0;background:none;color:var(--mute);font-size:15px;cursor:pointer;border-radius:99px}
 .au-title{font-size:26px;line-height:1.2;font-weight:400}
 .authcard>p.au-step,.au-step>p{text-align:left}
-.authform .btn.pri.big,.au-step>.btn.pri.big{border-radius:99px;min-height:54px}
+.authform .btn.pri.big,.au-step>.btn.pri.big,.solo-foot>.btn.big{border-radius:99px;min-height:54px}
 .authside-top .bm{margin:0}
 @media(min-width:900px){
   .authcard>.bm{display:none}

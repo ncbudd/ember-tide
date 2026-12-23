@@ -3,6 +3,7 @@ import Icon from "../components/Icon";
 import { settingHref } from "../settings/registry";
 import TodayCard from "../components/TodayCard";
 import { PracticeBedNote } from "../components/PracticeBedNote";
+import { justSetUp, SoloNote, useSolo } from "../solo";
 import { GuestCard, GuestStart } from "../components/GuestCard";
 import { LayoutSwitch, SplitOffCard, wholeBed } from "../components/BedLayout";
 import LeakBanner from "../components/LeakBanner";
@@ -15,7 +16,7 @@ import Sheet from "../components/Sheet";
 import Glance from "../components/Glance";
 import { useLayout } from "../components/layout";
 import { useApp } from "../ctx";
-import { clock, contextText, deltaText, isNight, mins, mmss, personaColor, STATE_TEXT, stepC, tempNum, wakeSourceText } from "../format";
+import { clock, contextText, deltaText, isNight, mins, mmss, personaColor, STATE_TEXT, shownC, stepC, tempNum, wakeSourceText } from "../format";
 import type { PersonView, View } from "../types";
 import Simple from "./Simple";
 import AwayNote from "../components/AwayNote";
@@ -70,7 +71,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
   // Simple is "sticky": once it opens (by default or because you got in bed) it stays until you leave it,
   // so turning your side off or a flash ending never changes the screen under you.
   // At night it opens straight on the night screen, rather than drawing the full screen first and switching.
-  const [simple, setSimple] = useState<boolean | null>(() => (me?.settings.simple_default || (me && snap && me.settings.simple_at_night && isNight(me, snap)) ? true : null));
+  const [simple, setSimple] = useState<boolean | null>(() => (justSetUp() ? false : me?.settings.simple_default || (me && snap && me.settings.simple_at_night && isNight(me, snap)) ? true : null));
   const [acting, setActing] = useState<string | null>(null);
   const [until, setUntil] = useState<"next_phase" | "night">("next_phase");
   const [sheet, setSheet] = useState(false);
@@ -181,7 +182,9 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
   const night = !!(me && snap && me.settings.simple_at_night && isNight(me, snap));
   // one person with the whole bed: there is only one night to show until Split is on
   const wb = wholeBed(snap);
-  const solo = !!wb && wb.layout.live === "whole";
+  const phoneOnly = useSolo();
+  const onePhone = !!phoneOnly;                                // no server: only this person's nights
+  const solo = onePhone || (!!wb && wb.layout.live === "whole");
   const v: View = solo ? "me" : view ?? me?.settings.default_view ?? "me";
   useEffect(() => { if (night && simple === null) setSimple(true); }, [night, simple]);
   // "Night screen by default" is followed when it changes (or arrives after this screen opened), not only on first
@@ -215,7 +218,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
   const manualOn = !!(n.override?.manual && n.target_c != null);
   const m = target.bed.measured_c;
   const doing = n.target_c == null || m == null ? "On" : n.target_c < m - 0.4 ? "On · Cooling" : n.target_c > m + 0.4 ? "On · Warming" : "On · Holding";
-  const idle = n.target_c == null && !n.flash && ["day", "done", "missed", "out_of_bed", "away"].includes(n.state);
+  const idle = n.target_c == null && !n.flash && ["day", "done", "missed", "out_of_bed", "away", "not_set_up"].includes(n.state);
   const flashOn = !!(n.flash && snap.now < n.flash.end);
   const sideOff = n.state === "split_off";              // split, this side off: only "Turn this side on" works
   const others = target.id !== me.id;
@@ -240,6 +243,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
     : n.override && !n.override.manual && n.override.delta_c != null ? `${deltaText(n.override.delta_c, u)} from your rhythm · ${n.override.until === "night" ? "rest of the night" : "until the next phase"}`
     : ph && n.target_c != null && Math.abs(ph.temp_c - n.target_c) > 0.25 ? `Easing to ${tempNum(ph.temp_c, u)}°`
     : n.state === "paused" ? "Then back to your rhythm"
+    : n.state === "not_set_up" ? "It stays as it is until someone sets it up or uses it"
     : n.skip || n.away ? (others ? "Their side stays off" : "Your side stays off")
     : n.state === "day" && target.schedule && snap.now < target.schedule.precool ? `Starts pre-conditioning at ${clock(target.schedule.precool, snap.tz)} · bedtime ${clock(target.schedule.bedtime, snap.tz)}`
     : nextText;
@@ -316,13 +320,13 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
       {v !== "both" ? (
         <div className="hero">
           <span className="state">{heroMain}</span>
-          <BigTemp c={n.target_c} units={u} color={color(focus)} stale={!connected} size={showTurnOn ? Math.max(46, tempSize - Math.round(daySq * 0.35)) : tempSize} />
+          <BigTemp c={shownC(focus)} units={u} color={color(focus)} stale={!connected} size={showTurnOn ? Math.max(46, tempSize - Math.round(daySq * 0.35)) : tempSize} />
           {!connected ? <span className="stale-note" role="status">Last updated {clock(snap.now, snap.tz)}</span>
             : heroNext && <span className="next">{heroNext}</span>}
           <div className="meta">
             {focus.presence.present
               ? <span><span className="dot" />In bed{n.in_bed ? ` ${mins(snap.now - n.in_bed)}` : ""}</span>
-              : <span className="faint">{focus.presence.present === false ? "Not in bed" : "In bed: not known yet"}</span>}
+              : !(phoneOnly && !phoneOnly.s.bed.feels_you) && <span className="faint">{focus.presence.present === false ? "Not in bed" : "In bed: not known yet"}</span>}
             {focus.bed.measured_c != null && <span>Bed {tempNum(focus.bed.measured_c, u)}°</span>}
             {focus.presence.hr && <span>Heart rate {focus.presence.hr}</span>}
             {(() => { const t = contextText(n, snap.now, snap.tz); return t ? <span>{t}</span> : null; })()}
@@ -337,7 +341,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
           {snap.people.map(p => (
             <button key={p.id} className="side" aria-pressed={target.id === p.id} style={{ ["--selc" as string]: color(p) }} onClick={() => setActing(p.id)}>
               <span style={{ fontSize: 13 }}>{p.name}{p.persona !== "neutral" && <span className={`persona ${p.persona}`}>{p.persona}</span>}</span>
-              <span className="t"><BigTemp c={p.night.target_c} units={u} color={color(p)} /></span>
+              <span className="t"><BigTemp c={shownC(p)} units={u} color={color(p)} /></span>
               <small>{p.presence.present ? "In bed" : "Not in bed"} · {p.night.phase_name ?? STATE_TEXT[p.night.state]}</small>
             </button>
           ))}
@@ -359,6 +363,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
           bold line). Each piece fetches its own data, so the order is kept in CSS: only the first rendered child of
           .notes shows (theme.css). */}
       <div className="notes">
+        <SoloNote />
         {v === "me" && <TwoPhonesNote person={me.id} />}
         <AwayNote person={target} me={me} isOwner={isOwner} tz={snap.tz} />
         {v === "me" && !me.presence.present && <PetQuestion person={me.id} />}
@@ -404,6 +409,8 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
                 ? <div className="planrow note">Waiting until {target.id === me.id ? "you've" : `${target.name} has`} settled in.</div>
                 : target.presence.starts_in_s != null
                 ? <div className="planrow note">{target.id === me.id ? "You're" : `${target.name}'s`} in bed. The night starts in about {Math.max(1, Math.ceil(target.presence.starts_in_s / 60))} min.</div>
+                : target.schedule?.on_presence === false
+                ? <div className="planrow note">{phoneOnly?.s.bed.start_by === "charger" ? "The night starts when you plug in this phone, or" : "The night starts"} at {clock(target.schedule.bedtime, snap.tz)}.</div>
                 : <div className="planrow note">The night starts when {target.id === me.id ? "you get" : `${target.name} gets`} into bed{target.schedule && snap.now < target.schedule.window_start ? `, from ${clock(target.schedule.window_start, snap.tz)}` : ""}.</div>)}
               {v === "both" && <div className="planrow note" style={{ paddingBottom: 2 }}>{target.id === me.id ? "Your" : `${target.name}'s`} plan · tap a side above to switch</div>}
               {!n.away && n.state === "away" && <div className="planrow note">Waiting until {target.id === me.id ? "you're" : `${target.name} is`} home</div>}

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { useSolo } from "../solo";
 import type { PersonView } from "../types";
 import { clock, cToF, fToC, personaColor, h12 } from "../format";
 
@@ -42,6 +43,7 @@ function nearest(pts: [number, number][], t: number, maxGap: number): number | n
 
 export default function Horizon({ people, now, tz, units, height = 150, gradient = false, showActual = true, compact = false, width = 340, fill = false, realSize = false }: Props) {
   const gid = useId().replace(/:/g, "");
+  const feels = useSolo()?.s.bed.feels_you !== false;            // without a server: can this bed tell when someone is in it?
   const box = useRef<HTMLDivElement>(null);
   const [fillH, setFillH] = useState<number | null>(null);
   const [scrub, setScrub] = useState<{ t: number; px: number; mouse: boolean } | null>(null);
@@ -142,7 +144,7 @@ export default function Horizon({ people, now, tz, units, height = 150, gradient
               {p.night.in_bed && p.night.in_bed >= x0 && (
                 <g>
                   <line x1={X(p.night.in_bed)} x2={X(p.night.in_bed)} y1={T} y2={H - B} stroke={color(p)} strokeOpacity=".45" />
-                  {single && !compact && <text x={X(p.night.in_bed) + 3} y={T + fs} fontSize={fs} fill={color(p)}>in bed</text>}
+                  {single && !compact && <text x={X(p.night.in_bed) + 3} y={T + fs} fontSize={fs} fill={color(p)}>{feels ? "in bed" : "start"}</text>}
                 </g>
               )}
               {p.night.flash && (

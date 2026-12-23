@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, useVisibleInterval } from "../api";
 import { useApp } from "../ctx";
+import { useSolo } from "../solo";
 import type { CareData, CareTask, HubGuide } from "../types";
 import { pushClear } from "../native";
 import Fold from "./Fold";
@@ -186,6 +187,7 @@ export function CareSection({ owner }: { owner: boolean }) {
 
 /** Phone Settings → Care: a compact list. Title, how soon, Done. Tapping the title opens the steps. */
 export function CareCompact({ owner }: { owner: boolean }) {
+  const solo = useSolo();
   const { care } = useCare();
   const { done, later } = useCareActions();
   const [open, setOpen] = useState<CareTask | null>(null);
@@ -203,7 +205,7 @@ export function CareCompact({ owner }: { owner: boolean }) {
             </button>
             <button className={`btn${t.due_now ? " pri" : ""} care-done`} onClick={() => done(t)}>Done</button>
           </div>))}</>} />
-        {owner && <p className="faint" style={{ fontSize: 12, padding: "8px 2px 0" }}>Change how often, or add your own, in Studio → Bed hub.</p>}
+        {owner && !solo && <p className="faint" style={{ fontSize: 12, padding: "8px 2px 0" }}>Change how often, or add your own, in Studio → Bed hub.</p>}
       </div>
       {open && <Sheet onClose={() => setOpen(null)} aria-labelledby="care-sheet-title">
         <h2 id="care-sheet-title" style={{ fontSize: 20 }}>{open.title}</h2>

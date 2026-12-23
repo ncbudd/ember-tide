@@ -26,6 +26,7 @@ import Account from "../screens/Account";
 import { AppVersion, KeyboardLayout, PhoneShares } from "./extras";
 import { colorKey, COLORS, cToF, h12, limitPhaseNote, personaColor, weightUnit } from "../format";
 import type { Learning, PersonSettings, PersonView } from "../types";
+import { SoloSettings, useLeftOut, useSolo } from "../solo";
 import { GROUPS, type GroupId, sectionById, type Surface, settingHref } from "./registry";
 import SearchBox from "./SearchBox";
 import Suggested from "./Suggested";
@@ -111,12 +112,14 @@ export default function SettingsPage({ surface }: { surface: Surface }) {
   const s: PersonSettings = { ...person.settings, ...over };
   const partner = snap.people.find(p => p.id !== person.id);
   const mine = person.id === own;
-  const ctx = { owner, app, studio };
+  const solo = !!useSolo();
+  const out = useLeftOut();
+  const ctx = { owner, app, studio, solo, out };
   const searching = !!filter.words.trim();
   const u = s.units;
 
   const title = studio && !mine && owner && auth.state.enabled ? `${person.name}'s settings` : "Settings";
-  const groupsShown = GROUPS.filter(g => g.id !== "people" || owner);
+  const groupsShown = GROUPS.filter(g => (g.id !== "people" || owner) && !out(g.id));
 
   return (
     <div className={`settings${studio ? " settings-studio" : " screen"}`}>
@@ -142,7 +145,7 @@ export default function SettingsPage({ surface }: { surface: Surface }) {
         </nav>}
       </div>
       {searching && found === 0 && <p className="mute settings-none" role="status">Nothing on this page matches. The suggestions above may still find it.</p>}
-      {!searching && !readOnly && <Suggested pid={person.id} s={s} save={save} app={app} surface={surface} />}
+      {!searching && !readOnly && !solo && <Suggested pid={person.id} s={s} save={save} app={app} surface={surface} />}
 
       <FoldLock.Provider value={readOnly}>
       <FoldSearch.Provider value={searching}>
@@ -154,10 +157,10 @@ export default function SettingsPage({ surface }: { surface: Surface }) {
             <NameRow key={person.id} p={person} profile={profile} />
             <PersonaRow p={person} profile={profile} />
             <div className="item" style={{ display: "grid", gap: 10 }}>
-              <span>Your colour<br /><span className="mute" style={{ fontSize: 12 }}>For your name, chart and side everywhere, including the bedside dials</span></span>
+              <span>Your colour<br /><span className="mute" style={{ fontSize: 12 }}>{solo ? "For your name and chart" : "For your name, chart and side everywhere, including the bedside dials"}</span></span>
               <ColorSwatches zone={person.zone} s={s} partner={partner} onPick={c => save({ color: c })} />
             </div>
-            {!studio && owner && <div className="row"><span>{auth.state.enabled ? "Showing the app as" : "This phone belongs to"}</span>
+            {!studio && owner && !solo && <div className="row"><span>{auth.state.enabled ? "Showing the app as" : "This phone belongs to"}</span>
               <select aria-label={auth.state.enabled ? "Showing the app as" : "This phone belongs to"} value={person.id} onChange={e => setMe(e.target.value)}>{snap.people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>}
           </div>
         </Sect>
@@ -173,9 +176,9 @@ export default function SettingsPage({ surface }: { surface: Surface }) {
         <Sect id="units" summary={`°${u} · ${weightUnit(s)} · ${(s.clock ?? "auto") === "auto" ? "auto clock" : `${s.clock} h`}`}>
           <div className="card list">
             <div className="row"><span>Units</span><TempUnits s={s} onChange={k => save({ units: k })} /></div>
-            <div className="row"><span>Weights<br /><span className="mute" style={{ fontSize: 12 }}>Pets, bed scales and body weight</span></span><WeightUnits s={s} onChange={k => save({ weight_units: k })} /></div>
+            {!out("weight-units") && <div className="row"><span>Weights<br /><span className="mute" style={{ fontSize: 12 }}>{solo ? "For your pets" : "Pets, bed scales and body weight"}</span></span><WeightUnits s={s} onChange={k => save({ weight_units: k })} /></div>}
             <div className="row"><span>Clock<br /><span className="mute" style={{ fontSize: 12 }}>Auto follows this device</span></span><ClockPick s={s} onChange={k => save({ clock: k })} /></div>
-            <div className="row"><span>Assistant language<br /><span className="mute" style={{ fontSize: 12 }}>For Ask and night reviews</span></span><LanguagePick s={s} onChange={k => save({ language: k })} /></div>
+            {!solo && <div className="row"><span>Assistant language<br /><span className="mute" style={{ fontSize: 12 }}>For Ask and night reviews</span></span><LanguagePick s={s} onChange={k => save({ language: k })} /></div>}
             {!app && <RegionRows canEdit={owner && !readOnly} />}
           </div>
         </Sect>
@@ -198,7 +201,7 @@ export default function SettingsPage({ surface }: { surface: Surface }) {
         </Sect>
 
         <Group id="notify" />
-        <div data-section="notify-device">{app ? <PhoneNotifications /> : studio ? null : <SettingsWebPush person={person.id} />}</div>
+        <div data-section="notify-device">{solo ? null : app ? <PhoneNotifications /> : studio ? null : <SettingsWebPush person={person.id} />}</div>
         <Sect id="notify" summary={`${notifyOnCount(s, owner) === notifyTotal(owner) ? "All on" : `${notifyOnCount(s, owner)} of ${notifyTotal(owner)} on`} · ${(s.notify?.quiet_hours ?? true) ? "quiet while you sleep" : "not quiet at night"}`}>
           <div className="card list">
             <NotifyToggles s={s} upd={save} owner={owner} />
@@ -219,12 +222,13 @@ export default function SettingsPage({ surface }: { surface: Surface }) {
           </div>
           <div data-section="watch"><HealthConnect /></div>
         </> : studio ? <Sect id="phone" summary="What their phone and watch send"><PhoneShares p={person} s={s} /></Sect> : null}
-        <div data-section="watch"><SettingsWearable person={person.id} value={s.wearable ?? ""} onChange={v => save({ wearable: v })} /></div>
+        {!solo && <div data-section="watch"><SettingsWearable person={person.id} value={s.wearable ?? ""} onChange={v => save({ wearable: v })} /></div>}
         {owner && <Sect id="sensors" summary="Radar, scales, room sensors">
           <div className="card list"><LinkRow to="/studio/devices" title="Devices and calibration" sub="Add a sensor, check what each one reports, zero the bed scale" /></div>
         </Sect>}
 
         <Group id="home" />
+        {solo && <Sect id="orion" summary="How it is connected"><div className="card list solo-set"><SoloSettings /></div></Sect>}
         <Sect id="sharing" summary={sharingSummary(s)}>
           <div className="card list"><SharingRows s={s} partnerName={partner?.name} whose={mine || !studio ? "your" : `${person.name}'s`} onChange={save} /></div>
         </Sect>
@@ -240,9 +244,9 @@ export default function SettingsPage({ surface }: { surface: Surface }) {
             {studio && <p className="faint" style={{ fontSize: 12.5 }}>Schedule, dial screen and when it ends: <Link to="/studio/guest">Guest mode page</Link>.</p>}
           </div>
         </Sect>}
-        {(snap.system.hub || owner) && <Sect id="hub" anchor="hub" summary={snap.system.hub?.line ?? "Light and fan"} attention={!!snap.system.hub && !snap.system.hub.ok}>
+        {(snap.system.hub || owner && !solo) && <Sect id="hub" anchor="hub" summary={snap.system.hub?.line ?? "Light and fan"} attention={!!snap.system.hub && !snap.system.hub.ok}>
           <HubCard snap={snap} owner={owner} />
-          {owner && <p className="faint" style={{ fontSize: 12, padding: "6px 2px 0" }}>Restart, adding water and more detail are on the <Link to="/studio/hub">Bed hub page</Link>.</p>}
+          {owner && !solo && <p className="faint" style={{ fontSize: 12, padding: "6px 2px 0" }}>Restart, adding water and more detail are on the <Link to="/studio/hub">Bed hub page</Link>.</p>}
         </Sect>}
         <div data-section="care"><CareFold owner={owner} /></div>
 
@@ -269,24 +273,24 @@ export default function SettingsPage({ surface }: { surface: Surface }) {
         </Sect>
         <Sect id="tonight" summary={`${(s.app_mode ?? "full") === "simple" ? "Simple app" : `Opens on ${s.default_view === "me" ? person.name : s.default_view === "both" ? "both" : partner?.name ?? "partner"}`}`}>
           <div className="card list">
-            <div className="row"><span>Simple app<Tip label="Simple or Full" text="Just the temperature, hot and cold flashes and an easy schedule. Everything else stays in Studio." /></span>
+            <div className="row"><span>Simple app<Tip label="Simple or Full" text={`Just the temperature, hot and cold flashes and an easy schedule. ${solo ? "You can change back any time." : "Everything else stays in Studio."}`} /></span>
               <input type="checkbox" className="toggle" checked={s.app_mode === "simple"} onChange={e => save({ app_mode: e.target.checked ? "simple" : "full" })} aria-label="Simple app" /></div>
             {(s.app_mode ?? "full") === "full" && <>
-              <div className="row"><span>Open on</span>
+              {!solo && <div className="row"><span>Open on</span>
                 <div className="seg" style={{ width: 210 }} role="group" aria-label="Tonight opens on">
                   {(["me", "both", "partner"] as const).map(k => <button key={k} type="button" aria-pressed={s.default_view === k} onClick={() => save({ default_view: k })}>{k === "me" ? (studio ? person.name : "Me") : k === "both" ? "Both" : partner?.name ?? "Partner"}</button>)}
-                </div></div>
+                </div></div>}
               <SimpleScreenRows s={s} onChange={save} />
             </>}
           </div>
         </Sect>
-        {(!studio || mine) && <div data-section="account"><Account /></div>}
+        {(!studio || mine) && !solo && <div data-section="account"><Account /></div>}
         {app && <Sect id="updates" summary="Check for a new version"><AppVersion /></Sect>}
-        {(!studio || mine) && <div data-section="setup"><SetupAgain person={person.id} /></div>}
+        {(!studio || mine) && !solo && <div data-section="setup"><SetupAgain person={person.id} /></div>}
       </div>
       </FoldSearch.Provider>
       </FoldLock.Provider>
-      {!searching && !studio && <p className="mute" style={{ fontSize: 12, textAlign: "center" }}>Devices, your data and more tools are in <Link to="/studio">Studio</Link>.</p>}
+      {!searching && !studio && !solo && <p className="mute" style={{ fontSize: 12, textAlign: "center" }}>Devices, your data and more tools are in <Link to="/studio">Studio</Link>.</p>}
     </div>
   );
 }
@@ -297,16 +301,19 @@ const guestSummary = (g?: Record<string, { on?: boolean } | null>) => { const on
 /** A group heading, a jump target for the chips at the top. */
 function Group({ id }: { id: GroupId }) {
   const g = GROUPS.find(x => x.id === id)!;
+  if (useLeftOut()(id)) return null;
   return <h2 className="settings-group" id={`set-g-${id}`}>{g.title}</h2>;
 }
 
 /** One section: a Fold named from the registry, with its intro line and "Learn more". */
 function Sect({ id, summary, anchor, attention, children }: { id: string; summary?: ReactNode; anchor?: string; attention?: boolean; children: ReactNode }) {
-  const sec = sectionById(id);
+  const solo = !!useSolo();
+  const sec = sectionById(id), intro = (solo ? sec?.introSolo : undefined) ?? sec?.intro;
+  if (useLeftOut()(id)) return null;
   return (
     <div data-section={id}>
       <Fold id={`settings.${id}`} anchor={anchor} title={sec?.title ?? id} summary={summary} attention={attention}>
-        {(sec?.intro || sec?.help) && <p className="set-intro mute">{sec?.intro}{sec?.help && <> <Link to={`/studio/help#${sec.help}`}>Learn more</Link></>}</p>}
+        {(intro || (sec?.help && !solo)) && <p className="set-intro mute">{intro}{sec?.help && !solo && <> <Link to={`/studio/help#${sec.help}`}>Learn more</Link></>}</p>}
         {children}
       </Fold>
     </div>
@@ -402,6 +409,7 @@ function AutopilotRows({ s, save, learning, setLearning, person, partner, studio
   person: PersonView; partner?: PersonView; studio: boolean; say: (m: string) => void;
 }) {
   const ap = s.autopilot, u = s.units;
+  const solo = !!useSolo();
   const [recal, setRecal] = useState(false);
   const set = (patch: Partial<PersonSettings["autopilot"]>) => save({ autopilot: { ...ap, ...patch } });
   return (
@@ -456,7 +464,7 @@ function AutopilotRows({ s, save, learning, setLearning, person, partner, studio
                 setRecal(false);
               }}>Yes, start over</button></div></div>}
       </>}
-      <Link to="/studio/autopilot" className="row rowbtn set-link"><span>{studio ? "What Autopilot saw and did" : "Autopilot details in Studio"}<br /><span className="mute" style={{ fontSize: 12 }}>Its decisions, what it trusts, replays and the AI review</span></span><span className="mute" aria-hidden="true">›</span></Link>
+      {!solo && <Link to="/studio/autopilot" className="row rowbtn set-link"><span>{studio ? "What Autopilot saw and did" : "Autopilot details in Studio"}<br /><span className="mute" style={{ fontSize: 12 }}>Its decisions, what it trusts, replays and the AI review</span></span><span className="mute" aria-hidden="true">›</span></Link>}
     </div>
   );
 }

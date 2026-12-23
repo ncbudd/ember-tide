@@ -75,8 +75,12 @@ def with_choice(cfg, choice: dict, store):
     out = dataclasses.replace(cfg, bed=bed)
     if bed == "orion-cloud":
         out.orion_api_key = key
+        out.orion_serial = choice.get("serial") or cfg.orion_serial
     elif bed == "sleepme":
         out.sleepme_token = key
+        for name in ("units", "trackers"):               # which dock and tracker is whose, chosen on a phone that moved in
+            if choice.get(name):
+                setattr(out, {"units": "sleepme_devices", "trackers": "sleepme_trackers"}[name], ",".join(f"{s}={v}" for s, v in choice[name].items()))
     elif bed == "free-sleep":
         out.free_sleep_url = url
     elif bed == "orion-mqtt":
@@ -230,6 +234,8 @@ def build_bed_setup_router(state) -> APIRouter:
             if re.search(r"\s", key):
                 raise HTTPException(422, "That key has a space or line break in it. Copy it again, just the key.")
             out["key"] = key
+            if old.get("bed") == b.bed and old.get("key") == key:      # the same account: what was chosen on the phone stays
+                out.update({k: old[k] for k in ("serial", "units", "trackers") if old.get(k)})
         elif b.bed == "free-sleep":
             raw = b.url.strip()
             url = ha_origin(raw if "://" in raw else f"http://{raw}")

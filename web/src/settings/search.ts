@@ -1,4 +1,4 @@
-import { GROUPS, SECTIONS, SETTINGS, type Setting, sectionById, visible } from "./registry";
+import { GROUPS, SECTIONS, SETTINGS, type Setting, sectionById, visible, type Who } from "./registry";
 
 /**
  * Settings search over the registry: forgiving about typos and word forms, with "did you mean" when nothing matches
@@ -61,7 +61,7 @@ function index(): Doc[] {
   // whole sections are results too ("Notifications: What to tell you"), named with their group
   const sections: Setting[] = SECTIONS.filter(x => !own.has(x.id)).map(x => {
     const g = GROUPS.find(g => g.id === x.group)?.title ?? "";
-    return { id: x.id, section: x.id, title: x.title, label: g && g !== x.title ? `${g}: ${x.title}` : x.title, keywords: `${g} ${x.keywords ?? ""} ${x.intro ?? ""}`, owner: x.owner, app: x.app, web: x.web, phone: x.phone };
+    return { id: x.id, section: x.id, title: x.title, label: g && g !== x.title ? `${g}: ${x.title}` : x.title, keywords: `${g} ${x.keywords ?? ""} ${x.intro ?? ""}`, owner: x.owner, app: x.app, web: x.web, phone: x.phone, solo: x.solo } as Setting;
   });
   docs = [...SETTINGS, ...sections].map(s => {
     const sec = sectionById(s.section);
@@ -98,7 +98,7 @@ function termScore(q: string, d: Doc): number {
 export interface Hit { s: Setting; score: number }
 
 /** Settings matching every word of the query, best first. */
-export function searchSettings(query: string, ctx: { owner: boolean; app: boolean; studio?: boolean }, limit = 8): Hit[] {
+export function searchSettings(query: string, ctx: Who, limit = 8): Hit[] {
   const qs = norm(query).split(" ").filter(Boolean);
   if (!qs.length) return [];
   const out: Hit[] = [];
@@ -120,7 +120,7 @@ const words = () => (vocab ??= [...new Set([...index().flatMap(d => [...d.title,
 const subseq = (q: string, w: string) => { let i = 0; for (const ch of w) if (ch === q[i]) i++; return i === q.length; };
 
 /** A spelling that finds something when the query as typed finds nothing ("notifcation" → "notification"). */
-export function didYouMean(query: string, ctx: { owner: boolean; app: boolean; studio?: boolean }): string | null {
+export function didYouMean(query: string, ctx: Who): string | null {
   const qs = norm(query).split(" ").filter(Boolean);
   if (!qs.length) return null;
   // for each word that isn't a known one: the closest known words (up to 2 edits, 3 for long words)
@@ -145,7 +145,7 @@ export function didYouMean(query: string, ctx: { owner: boolean; app: boolean; s
 }
 
 /** Settings near the best match: the rest of its section first, then ones that share words with it. */
-export function related(best: Setting, exclude: Set<string>, ctx: { owner: boolean; app: boolean; studio?: boolean }, limit = 4): Setting[] {
+export function related(best: Setting, exclude: Set<string>, ctx: Who, limit = 4): Setting[] {
   const mine = index().find(d => d.s.id === best.id);
   if (!mine) return [];
   const keys = new Set(norm(best.keywords ?? "").split(" ").filter(w => w.length >= 4));
