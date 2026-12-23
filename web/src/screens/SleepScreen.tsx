@@ -350,7 +350,7 @@ export default function SleepScreen() {
           const t = src.totals; const tot = Object.values(t).reduce((p, q) => p + q, 0) || 1;
           return <Fold id="sleep.stages" title="Sleep stages" defaultOpen
             summary={`deep ${hm(t.deep ?? 0)} · REM ${hm(t.rem ?? 0)}`}><div className="card">
-            {src.kind === "estimate" && <span className="faint" style={{ fontSize: 12 }}>Estimated from the bed<Tip label="About stage sources" text="Your watch or ring's own sleep stages take this place once they arrive (Settings → Watch or ring shows each night). You can switch between sources." /></span>}
+            {src.kind === "estimate" && <span className="faint" style={{ fontSize: 12 }}>Estimated from the bed{!solo && <Tip label="About stage sources" text="Your watch or ring's own sleep stages take this place once they arrive (Settings → Watch or ring shows each night). You can switch between sources." />}</span>}
             {src.kind === "summary" && <span className="faint" style={{ fontSize: 12 }}>{src.label.split(" · ")[0]} reports minutes per stage, but not when each stage happened, so there's no timeline.</span>}
             {src.kind === "wearable" && <span className="faint" style={{ fontSize: 12 }}>From your {/ring|oura/i.test(src.label) ? "ring" : "watch"} ({src.label.split(" · ")[0]})</span>}
             <div style={{ display: "flex", height: 8, borderRadius: 4, overflow: "hidden" }}>{["deep", "light", "rem", "awake"].map(k => <span key={k} style={{ width: `${(t[k] ?? 0) / tot * 100}%`, background: STAGE_COLOR[k] }} />)}</div>
