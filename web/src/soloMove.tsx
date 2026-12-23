@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { api, SLOW_MS } from "./api";
 import { AuthSteps, Shell } from "./auth";
 import { pushBack } from "./components/back";
-import { BED_NAMES, Foot, openPage, useSolo, type SoloState } from "./solo";
+import { Foot, openPage, useSolo, type SoloState } from "./solo";
+import { BED_NAMES } from "./soloBeds";
 
 /**
  * From this phone to a server: what a server is for, where it is and its code, what it found, done. The phone keeps moving

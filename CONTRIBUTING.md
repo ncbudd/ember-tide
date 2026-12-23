@@ -34,7 +34,7 @@ The Android app builds with Gradle (see [docs/android.md](docs/android.md)). CI 
 
 ```bash
 cd core && uv run pytest -q           # Python tests
-cd ../web && npx tsc --noEmit -p . && npm run build
+cd ../web && npx tsc --noEmit -p . && npm run build && npm run starts
 python scripts/publish_check.py       # no secrets, no private words
 cd ../web/android && ./gradlew :app:testMinimalDebugUnitTest :app:assembleMinimalDebug   # if you touched the phone app
 ./gradlew :wear:testDebugUnitTest :wear:assembleDebug               # if you touched the watch app

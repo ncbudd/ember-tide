@@ -179,6 +179,21 @@ class NightEngine:
         self._ev(now, "adjust", source=source, delta_c=step, temp_c=set_to, until=until, phase=self.s.phase_id,
                  total_delta_c=self.s.override.delta_c, total_temp_c=self.s.override.temp_c, minutes=minutes, manual=manual)
 
+    def begin_here(self, now: float, present: bool | None) -> None:
+        """The first use of a side that nobody had set up. Its night was never followed, so what was just pressed is put
+        on top of where that night is now: a side without a day would drop it as something from before."""
+        from dataclasses import replace
+        from datetime import datetime
+        self.s.key = night_date(datetime.fromtimestamp(now, self.tz)).isoformat()
+        if self.s.started:                        # "start now" was pressed: that is where it is
+            return
+        o, f = self.s.override, self.s.flash
+        self.s.override = self.s.flash = None
+        self.tick(now, present)
+        self.s.flash = f
+        if o:
+            self.s.override = replace(o, phase_id=self.s.phase_id, manual=self.s.base_c is None and o.temp_c is not None)
+
     def clear_override(self, now: float, source: str = "app") -> None:
         self.s.override = None
         self._ev(now, "adjust_cleared", source=source)

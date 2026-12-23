@@ -840,7 +840,7 @@ class Controller:
                 forced = bool((force and p.id in force) or (self.leak_hold and z and z.on))
                 await self._apply(p, target, frame, forced=forced)
             return
-        if mirror is None and self._left_alone(p):
+        if mirror is None and self._left_alone(p, now, present):
             if self.leak_hold and frame:                     # water in the bed: off, whoever's side it is
                 await self._apply(p, None, frame, forced=True)
             return
@@ -1216,13 +1216,15 @@ class Controller:
             self.store.put("not_set_up", [x for x in self.store.get("not_set_up") if x != pid])
             self.store.event(self.clock.now_ts(), "side_taken_on", pid, None)
 
-    def _left_alone(self, p: Person) -> bool:
+    def _left_alone(self, p: Person, now: float, present: bool | None) -> bool:
         """True while this side is still nobody's. Welcomed, a change, a flash or a night started by hand ends that."""
         if not self.hands_off(p.id):
             return False
-        s = self.engines[p.id].s
+        e = self.engines[p.id]
+        s = e.s
         if p.settings.welcomed or s.override is not None or s.flash is not None or s.started:
             self.take_on(p.id)
+            e.begin_here(now, present)
             return False
         s.state, s.phase_id, s.base_c, s.target_c = "not_set_up", None, None, None
         s.events.clear()

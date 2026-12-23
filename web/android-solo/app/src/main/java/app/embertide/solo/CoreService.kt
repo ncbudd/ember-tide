@@ -44,7 +44,7 @@ class CoreService : Service() {
 
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
         try {
-            foreground(getString(R.string.starting))
+            foreground(shown.ifEmpty { getString(R.string.starting) })      // (asked again at every opening and every look: what it says stays)
         } catch (e: Exception) {                     // not allowed from the background right now: the next open starts it
             Log.w(TAG, "could not stay in the foreground: ${e.javaClass.simpleName}")
             stopSelf(); return START_NOT_STICKY

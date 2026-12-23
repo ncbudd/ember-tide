@@ -20,6 +20,7 @@ from .planner import SETUP, Planner
 log = logging.getLogger("embertide.solo")
 KEY = "solo_live"
 CALM_S = 300.0
+LET_GO_S = 3.0                                           # how long someone waits for the old bed's connection to end
 CHARGER_EARLY_S, CHARGER_LATE_S = 5400, 3 * 3600      # the phone goes on the charger this near bedtime: getting into bed
 
 
@@ -39,7 +40,7 @@ class PhoneBed:
         self.running = False
         self.parked = False                              # a server moves this bed now (leave.py)
         self.calm = False                                # nothing goes on and nobody looks: ask the bed only now and then
-        self.hurry = False
+        self.hurry = False                               # just opened: the last reading holds until the bed has been asked again
         self._normal: float | None = None
         self._nap = asyncio.Event()
         self._task: asyncio.Task | None = None
@@ -70,18 +71,23 @@ class PhoneBed:
     async def _run(self) -> None:
         f = self.inner.latest()
         if f is not None and f.online:                   # read a moment ago, while it was set up
-            await asyncio.sleep(self.inner.poll_s)
+            await self._wait()
         while True:
             await self.look_once()
-            try:
-                await asyncio.wait_for(self._nap.wait(), self.inner.poll_s)
-            except asyncio.TimeoutError:
-                pass
-            self._nap.clear()
+            await self._wait()
+
+    async def _wait(self) -> None:
+        """Until the next look, or until someone opens the app."""
+        try:
+            await asyncio.wait_for(self._nap.wait(), self.inner.poll_s)
+        except asyncio.TimeoutError:
+            pass
+        self._nap.clear()
 
     async def look_once(self) -> None:
-        self.hurry = False
         await self.inner._poll_once()
+        if self.hurry:
+            self.hurry, self.inner.poll_s = False, self._normal
         if self.calm and hasattr(self.inner, "let_be"):
             await self.inner.let_be()                    # by day its own app may want to talk to it
 
@@ -90,9 +96,9 @@ class PhoneBed:
             return
         self.calm = calm
         if calm:
-            self._normal, self.inner.poll_s = self.inner.poll_s, max(self.inner.poll_s, CALM_S)
+            self._normal = self._normal if self.hurry else self.inner.poll_s
+            self.hurry, self.inner.poll_s = False, max(self._normal, CALM_S)
         else:
-            self.inner.poll_s = self._normal
             self.hurry = True
             self._nap.set()
 
@@ -103,7 +109,10 @@ class PhoneBed:
         self.calm = self.hurry = False
         if self.running:
             self._end()
-            await (old.pause() if hasattr(old, "pause") else old.stop())
+            # a Bluetooth bed out of reach is let go of when its last question has run out; nobody has to wait for that
+            ending = asyncio.ensure_future(old.pause() if hasattr(old, "pause") else old.stop())
+            ending.add_done_callback(lambda t: t.cancelled() or t.exception())
+            await asyncio.wait({ending}, timeout=LET_GO_S)
             await self._begin()
 
     def latest(self) -> BedFrame | None:
@@ -230,5 +239,5 @@ class LiveKeeper(Planner):
     def view(self, now: float) -> dict:
         ahead = [s for s in self.steps if s.at > now + 45]
         return {"on": self.on(), "waiting": len(ahead), "missing": 0 if self.shelf is None or self.kept_ok else len(ahead),
-                "tonight": [{"at": s.at, "temp_c": s.temp, "sent": self.shelf is not None and self.kept_ok} for s in ahead],
+                "tonight": [{"at": s.at, "temp_c": s.temp, "sent": self.shelf is not None and self.kept_ok} for s in self.coming(now)],
                 "nights": sorted(self.later), "away_in_orion": False, "other_phone": False, "error": self.error, "now_c": self.now_c(now)}

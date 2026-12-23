@@ -296,8 +296,8 @@ def build_solo_router(state) -> APIRouter:
         if b is not None and b.anyway:
             async with p.keeper.turn:
                 p.keeper.forget()
-            if p.kind != "orion" or p.driver.inner is not p.bed:
-                await p.use(None)
+            if p.choice is not None or p.driver.inner is not p.bed:
+                await p.drop_bed()
             return view(p)
         if p.kind == "orion":
             await ask(S.give_back(p.keeper, p.bed))
@@ -308,7 +308,7 @@ def build_solo_router(state) -> APIRouter:
                 await p.keeper.let_go()
             except (httpx.HTTPError, CommandError):
                 raise HTTPException(503, f"Can't reach your {beds.NAMES[p.kind]} right now. Try again when it answers.") from None
-        await p.use(None)
+        await p.drop_bed()
         return view(p)
 
     # ---------- moving to a server ----------
@@ -361,8 +361,7 @@ def build_solo_router(state) -> APIRouter:
             raise HTTPException(409, "Give the bed back first.")
         await p.auth.sign_out()
         await p.ha.sign_out()
-        p.store.put(beds.CHOICE, None)
-        p.store.put(SETUP, {k: v for k, v in p.setup.items() if k not in ("bed", "start_by", "feels_you")} or None)
+        p.forget_choice()
         await p.leave_practice()
         return view(p)
 

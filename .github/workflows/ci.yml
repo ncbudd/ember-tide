@@ -35,6 +35,7 @@ jobs:
         npm ci
         npx tsc --noEmit -p .
         npm run build
+        npm run starts
 
   relay:
     runs-on: ubuntu-latest

@@ -53,3 +53,10 @@
 .solo-line b{font-weight:500;font-size:16px}.solo-line small{font-size:13px}
 .solo-by{display:grid;gap:10px;padding:12px 0}
 .solo-code{font-size:24px!important;letter-spacing:.1em;text-transform:uppercase}
+/* what works with this bed, and what doesn't */
+.works-h{margin:4px 0 0;font-size:15px;font-weight:500;color:var(--mute)}
+.works{list-style:none;margin:0;padding:0;display:grid;gap:12px;text-align:left}
+.works li{display:grid;grid-template-columns:24px minmax(0,1fr);gap:12px;font-size:16px;line-height:1.45;color:var(--mute)}
+.works b{font-weight:500;color:var(--text)}
+.works svg{width:24px;height:24px;color:var(--mute)}
+.works li[data-ok] svg{color:var(--acc)}
