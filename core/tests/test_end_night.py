@@ -293,3 +293,36 @@ async def test_a_flash_after_the_night_is_done_runs(tmp_path):
     n.clock.advance(20 * 60)
     await n.step(30)
     assert e.s.state == "done" and e.s.flash is None and not n.side("left").on        # and off again afterwards
+
+
+async def test_turn_on_after_the_night_was_given_up(tmp_path):
+    """Home very late: nobody got in, so the side went off for the night. Turn on turns it on, until its timer, until they
+    get in (then the night starts), or until the empty-side cutoff."""
+    n = Night(tmp_path, "2026-11-05T20:00")
+    n.present("left", False)
+    await n.until("2026-11-06T03:30")
+    e = n.e(n.p1)
+    assert e.s.state == "missed" and not n.side("left").on
+    e.adjust(n.clock.now_ts(), temp_c=27.0, minutes=60)
+    await n.step(2)
+    assert e.s.target_c == 27.0 and n.side("left").on
+    await n.until("2026-11-06T04:33")
+    assert e.s.target_c is None and not n.side("left").on                 # the hour is over
+    e.adjust(n.clock.now_ts(), temp_c=27.0)                               # no timer, and still nobody gets in
+    await n.step(2)
+    assert n.side("left").on
+    n.present("left", True)
+    await n.step(8)
+    assert e.s.state == "rhythm" and e.s.override is None                 # in bed: their night, not the by-hand warmth
+
+
+async def test_turn_on_after_the_night_was_given_up_still_goes_off_empty(tmp_path):
+    n = Night(tmp_path, "2026-11-05T20:00")
+    n.present("left", False)
+    await n.until("2026-11-06T03:30")
+    e = n.e(n.p1)
+    e.adjust(n.clock.now_ts(), temp_c=27.0)
+    await n.until("2026-11-06T05:20")
+    assert n.side("left").on
+    await n.until("2026-11-06T05:35")
+    assert e.s.target_c is None and not n.side("left").on
