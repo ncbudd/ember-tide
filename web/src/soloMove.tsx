@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, SLOW_MS } from "./api";
 import { AuthSteps, Shell } from "./auth";
 import { pushBack } from "./components/back";
@@ -47,15 +47,21 @@ export default function SoloMove({ onClose }: { onClose: () => void }) {
   };
   useEffect(() => { if (step === "where" && found === null) void look(); }, [step]);   // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** Codes run out (connecting a bed over there can take a while): back to where a new one goes in. */
+  const failed = (e: unknown) => {
+    const m = (e as Error).message;
+    if (step === "found" && /\bcode\b/i.test(m)) { go("where"); setCode(""); }
+    setErr(m);
+  };
   const body = { url: url.trim(), code, key: key.trim() };
   const check = async () => {
     setBusy(true); setErr(null);
-    try { setA(await api.post<Answer>("/api/solo/move/check", body, SLOW_MS)); if (step !== "found") go("found"); } catch (e) { setErr((e as Error).message); }
+    try { setA(await api.post<Answer>("/api/solo/move/check", body, SLOW_MS)); if (step !== "found") go("found"); } catch (e) { failed(e); }
     setBusy(false);
   };
   const move = async () => {
     setBusy(true); setErr(null);
-    try { set(await api.post<SoloState>("/api/solo/move", body, 240_000)); return; } catch (e) { setErr((e as Error).message); }
+    try { set(await api.post<SoloState>("/api/solo/move", body, 240_000)); return; } catch (e) { failed(e); }
     setBusy(false);
   };
 
@@ -107,7 +113,7 @@ export default function SoloMove({ onClose }: { onClose: () => void }) {
     <ol className="solo-steps">
       {a!.bed.bluetooth && <li><span>Add your {bed} to Home Assistant. <button type="button" className="link" onClick={() => openPage(DOCS + "drivers.md")}>What works with it</button></span></li>}
       <li><span>On your server's page open <b>Studio</b>, then <b>Integrations</b>, and connect Home Assistant.</span></li>
-      <li><span>Open <b>Bed hub</b> there and pick your bed.</span></li>
+      {a!.bed.bluetooth && <li><span>Open <b>Bed hub</b> there and pick your bed.</span></li>}
     </ol>
     {still}{wrong}{again}
   </>);
@@ -138,6 +144,8 @@ export function SoloMoved() {
   const { s, set } = useSolo()!;
   const m = s.moved!;
   const [sure, setSure] = useState(false);
+  const ask = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (sure) ask.current?.scrollIntoView?.({ block: "end", behavior: "smooth" }); }, [sure]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const stay = async () => { setBusy(true); setErr(null); try { set(await api.post<SoloState>("/api/solo/move/stay")); } catch (e) { setErr((e as Error).message); setBusy(false); } };
@@ -154,7 +162,7 @@ export function SoloMoved() {
         </ol>
         <Foot><button type="button" className="btn pri big" onClick={() => openPage(m.url)}>Open my server</button></Foot>
         {err && <p className="err" role="alert">{err}</p>}
-        {sure ? <div className="box solo-ask"><span><b>Set up a bed on this phone again?</b><small className="mute">Take the bed off your server first, or both will move it.</small></span>
+        {sure ? <div className="box solo-ask" ref={ask}><span><b>Set up a bed on this phone again?</b><small className="mute">Take the bed off your server first, or both will move it.</small></span>
           <button type="button" className="btn" disabled={busy} onClick={() => void stay()}>{busy ? "One moment…" : "Set up"}</button></div>
           : <button type="button" className="link solo-alt" onClick={() => setSure(true)}>Use this phone without a server again</button>}
       </>}

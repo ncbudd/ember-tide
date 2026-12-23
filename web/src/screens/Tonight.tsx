@@ -16,7 +16,7 @@ import Sheet from "../components/Sheet";
 import Glance from "../components/Glance";
 import { useLayout } from "../components/layout";
 import { useApp } from "../ctx";
-import { clock, contextText, deltaText, isNight, mins, mmss, personaColor, STATE_TEXT, stepC, tempNum, wakeSourceText } from "../format";
+import { clock, contextText, deltaText, isNight, mins, mmss, personaColor, STATE_TEXT, shownC, stepC, tempNum, wakeSourceText } from "../format";
 import type { PersonView, View } from "../types";
 import Simple from "./Simple";
 import AwayNote from "../components/AwayNote";
@@ -320,7 +320,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
       {v !== "both" ? (
         <div className="hero">
           <span className="state">{heroMain}</span>
-          <BigTemp c={n.target_c} units={u} color={color(focus)} stale={!connected} size={showTurnOn ? Math.max(46, tempSize - Math.round(daySq * 0.35)) : tempSize} />
+          <BigTemp c={shownC(focus)} units={u} color={color(focus)} stale={!connected} size={showTurnOn ? Math.max(46, tempSize - Math.round(daySq * 0.35)) : tempSize} />
           {!connected ? <span className="stale-note" role="status">Last updated {clock(snap.now, snap.tz)}</span>
             : heroNext && <span className="next">{heroNext}</span>}
           <div className="meta">
@@ -341,7 +341,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
           {snap.people.map(p => (
             <button key={p.id} className="side" aria-pressed={target.id === p.id} style={{ ["--selc" as string]: color(p) }} onClick={() => setActing(p.id)}>
               <span style={{ fontSize: 13 }}>{p.name}{p.persona !== "neutral" && <span className={`persona ${p.persona}`}>{p.persona}</span>}</span>
-              <span className="t"><BigTemp c={p.night.target_c} units={u} color={color(p)} /></span>
+              <span className="t"><BigTemp c={shownC(p)} units={u} color={color(p)} /></span>
               <small>{p.presence.present ? "In bed" : "Not in bed"} · {p.night.phase_name ?? STATE_TEXT[p.night.state]}</small>
             </button>
           ))}

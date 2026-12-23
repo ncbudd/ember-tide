@@ -13,7 +13,7 @@
 .solo-check{display:flex;align-items:center;gap:14px;min-height:56px;padding:4px 2px;cursor:pointer}
 .solo-check input{width:26px;height:26px;flex:none;accent-color:var(--acc)}
 .solo-note{font-size:14px}
-.solo-ask{display:flex;align-items:center;gap:14px;padding:14px 16px;text-align:left}
+.solo-ask{scroll-margin-bottom:24px;display:flex;align-items:center;gap:14px;padding:14px 16px;text-align:left}
 .solo-ask .btn{flex:none;min-height:48px}
 .solo-set small{display:block;font-size:13px}
 .solo-set .row>span:last-child:not(:first-child){white-space:nowrap}
