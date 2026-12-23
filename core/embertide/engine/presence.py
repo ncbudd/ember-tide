@@ -48,6 +48,10 @@ class PresenceFilter:
     confirm_s: float = 3.0
     stale_s: float = 15.0
     echo_s: float = 20.0
+    # the app without a server (solo/): the one side this phone looks after. When both pads come on in the same reading
+    # and nothing says whose it is, it is taken as theirs: a night that doesn't start is worse than one that starts early
+    own: str | None = None
+    bin_min: int = 10           # paired readings a 30 s average needs (fewer when the bed is read every few seconds)
     sides: dict[str, SideState] = field(default_factory=lambda: {"left": SideState(), "right": SideState()})
     _same_since: float | None = None
     # near-copy ("follower") echo: paired readings while both pads say occupied, and each pad's raw occupancy history
@@ -370,7 +374,7 @@ class PresenceFilter:
         matched."""
         b = self._bin
         if b is None or ts - b[0] >= 30:
-            if b is not None and b[5] >= 10:
+            if b is not None and b[5] >= self.bin_min:
                 prev = self._bins[-1][0] if self._bins else None
                 if prev is not None and b[0] - prev > 75:
                     self._bins.clear()                         # a gap of more than a bin: start the 10 min again
@@ -522,7 +526,7 @@ class PresenceFilter:
             return l if wl > wr else r
         if l.echo != r.echo:
             return l if l.echo else r
-        return r
+        return l if self.own == "right" else r
 
     def present(self, side: str) -> bool | None:
         s = self.sides.get(side)

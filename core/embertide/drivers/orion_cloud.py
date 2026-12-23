@@ -41,8 +41,13 @@ class OrionCloud:
     zones = ["left", "right"]
     profile = profiles.ORION      # care tasks and the hub light guide (drivers/profiles.py)
 
-    def __init__(self, api_key: str, serial: str | None = None, zone_map: dict[str, str] | None = None, poll_s: float = 10) -> None:
+    def __init__(self, api_key: str, serial: str | None = None, zone_map: dict[str, str] | None = None, poll_s: float = 10,
+                 *, token=None, api: str = API, transport: httpx.AsyncBaseTransport | None = None, now=None, mono=None) -> None:
+        """`token`: instead of a key, an object with `await get(fresh: bool) -> str` (signed in with Orion,
+        solo/signin.py). `api`, `transport`, `now` and `mono` are for the practice bed and the tests."""
         api_key = api_key.strip()
+        self._token, self._api = token, api
+        self._now, self._mono = now or time.time, mono or time.monotonic
         self.serial = serial.strip() if serial else None
         self.zone_map = zone_map or {"left": "zone_a", "right": "zone_b"}
         self.poll_s = poll_s
@@ -53,7 +58,8 @@ class OrionCloud:
         self._range = (10.0, 45.0)
         self._cool_until = 0.0              # after a 429, nothing is sent until then (polls and commands alike)
         self._echo: dict[str, tuple[float, float]] = {}   # side -> (temperature asked for, what the bed took)
-        self._http = httpx.AsyncClient(timeout=20, headers={"Authorization": f"Bearer {api_key}", "User-Agent": UA})
+        self._http = httpx.AsyncClient(timeout=20, transport=transport,
+                                       headers={"User-Agent": UA, **({"Authorization": f"Bearer {api_key}"} if token is None else {})})
         self._frame: BedFrame | None = None
         self._task: asyncio.Task | None = None
         self._state = "starting"
@@ -68,7 +74,7 @@ class OrionCloud:
 
     def latest(self) -> BedFrame | None:
         f = self._frame
-        if f and time.time() - f.ts >= 3 * self.poll_s + 10:
+        if f and self._now() - f.ts >= 3 * self.poll_s + 10:
             f.online = False
         return f
 
@@ -77,21 +83,27 @@ class OrionCloud:
 
     def status(self) -> dict:
         f = self._frame
-        fresh = bool(f and time.time() - f.ts < 3 * self.poll_s + 10)
+        fresh = bool(f and self._now() - f.ts < 3 * self.poll_s + 10)
         return {"driver": self.id, "name": self.name, "online": fresh and bool(f and f.online),
-                "detail": self._state, "serial": self.serial, "age_s": round(time.time() - f.ts, 1) if f else None}
+                "detail": self._state, "serial": self.serial, "age_s": round(self._now() - f.ts, 1) if f else None}
 
     # -- talking to the API
 
     async def _req(self, method: str, path: str, *, legacy: bool | None = None, **kw) -> dict:
         legacy = self.legacy if legacy is None else legacy
-        wait = self._cool_until - time.monotonic()
+        wait = self._cool_until - self._mono()
         if wait > 0:
             raise _RateLimited(wait)
-        r = await self._http.request(method, (LEGACY_API if legacy else API) + path, **kw)
+        url = (LEGACY_API if legacy else self._api) + path
+        if self._token is None:
+            r = await self._http.request(method, url, **kw)
+        else:
+            r = await self._http.request(method, url, headers={"Authorization": f"Bearer {await self._token.get()}"}, **kw)
+            if r.status_code == 401:                # the token was ended early: one try with a new one
+                r = await self._http.request(method, url, headers={"Authorization": f"Bearer {await self._token.get(fresh=True)}"}, **kw)
         if r.status_code == 429:
             after = _retry_after(r.headers.get("Retry-After"))
-            self._cool_until = time.monotonic() + after
+            self._cool_until = self._mono() + after
             raise _RateLimited(after)
         r.raise_for_status()
         body = r.json() if r.content else {}
@@ -105,7 +117,7 @@ class OrionCloud:
             devices = (await self._req("GET", "/v1/devices", legacy=False)).get("devices") or []
         except httpx.HTTPStatusError as e:
             # a key from the older API: use that API while it lasts, and say so
-            if e.response.status_code not in (401, 403) or self._key.startswith("os_"):
+            if e.response.status_code not in (401, 403) or self._key.startswith("os_") or self._token is not None:
                 raise
             devices = (await self._req("GET", "/v1/devices", legacy=True)).get("devices") or []
             legacy = True
@@ -141,26 +153,30 @@ class OrionCloud:
 
     async def _run(self) -> None:
         while True:
-            wait = self.poll_s
-            try:
-                if not self._device_id:
-                    await self._find_device()
-                self._frame = self._parse(await self._req("GET", self._state_path()))
-                self._state = "connected (old API key: make a new one)" if self.legacy else "connected"
-            except asyncio.CancelledError:
-                raise
-            except _RateLimited as e:
-                self._state = "waiting (too many requests)"
-                wait = max(self.poll_s, e.after)
-            except Exception as e:  # noqa: BLE001
-                if isinstance(e, httpx.HTTPStatusError) and e.response.status_code in (400, 403, 404):
-                    if self._other_id:                  # refused by one identifier: try the bed's other one
-                        self._device_id, self._other_id = self._other_id, None
-                    elif e.response.status_code == 404:
-                        self._device_id = None          # the bed was removed or re-paired: look it up again
-                self._state = f"error ({_why(e)})"
-                log.warning("orion cloud: %s%s", e, _orion_says(e))
-            await asyncio.sleep(wait)
+            await asyncio.sleep(await self.poll_once())
+
+    async def poll_once(self) -> float:
+        """Read the bed once; returns how long to wait before the next time."""
+        wait = self.poll_s
+        try:
+            if not self._device_id:
+                await self._find_device()
+            self._frame = self._parse(await self._req("GET", self._state_path()))
+            self._state = "connected (old API key: make a new one)" if self.legacy else "connected"
+        except asyncio.CancelledError:
+            raise
+        except _RateLimited as e:
+            self._state = "waiting (too many requests)"
+            wait = max(self.poll_s, e.after)
+        except Exception as e:  # noqa: BLE001
+            if isinstance(e, httpx.HTTPStatusError) and e.response.status_code in (400, 403, 404):
+                if self._other_id:                  # refused by one identifier: try the bed's other one
+                    self._device_id, self._other_id = self._other_id, None
+                elif e.response.status_code == 404:
+                    self._device_id = None          # the bed was removed or re-paired: look it up again
+            self._state = f"error ({_why(e)})"
+            log.warning("orion cloud: %s%s", e, _orion_says(e))
+        return wait
 
     def _set_target(self, zf: ZoneFrame, side: str, z: dict) -> None:
         if "on" in z:
@@ -199,11 +215,11 @@ class OrionCloud:
                 zones[side].sensor = SensorFrame(status=s.get("status") if _int(s.get("status")) else None,
                                                  hr=hr if _int(hr) and 0 < hr < 255 else None,
                                                  br=br if _int(br) and 0 < br < 255 else None,
-                                                 clock=own or (time.time(),))
+                                                 clock=own or (self._now(),))
         fw = live.get("firmware") or st.get("firmware")
         fw = (fw.get("version") or fw.get("cb")) if isinstance(fw, dict) else None   # official: status.firmware.cb
         online = st.get("online")
-        return BedFrame(ts=time.time(), zones=zones, firmware=fw if isinstance(fw, str) else None,
+        return BedFrame(ts=self._now(), zones=zones, firmware=fw if isinstance(fw, str) else None,
                         quiet_mode=live.get("quiet_mode"), brightness=live.get("led_brightness"),
                         online=online if isinstance(online, bool) else True)
 
