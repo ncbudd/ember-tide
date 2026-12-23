@@ -197,6 +197,9 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
     if (simpleDefault && simple === null) { byDefault.current = true; setSimple(true); }
     else if (!simpleDefault && byDefault.current) { byDefault.current = false; if (simple === true && !night) setSimple(null); }
   }, [simpleDefault, simple, night]);
+  // The phone without a server is the one you wake up with: once the night is over its night screen closes, and the morning's cards are there.
+  const over = onePhone && !simpleDefault && (me?.night.state === "done" || me?.night.state === "day");
+  useEffect(() => { if (over) setSimple(null); }, [over]);
   const isSimple = simple === true;
   useEffect(() => { setSimpleOn(isSimple); return () => setSimpleOn(false); }, [isSimple, setSimpleOn]);
   useEffect(() => { setConfirmEnd(false); }, [sheet, view, acting]);

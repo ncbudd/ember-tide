@@ -112,7 +112,7 @@ function NightBody({ c, name, late, person, night, onFeel, onDone }: { c: Card; 
     setTimeout(onDone, 1500);                          // a moment to read the thanks, then the card goes away (Sleep, Review keeps it)
   };
   return <>
-    <h2 className="mc-h">{late ? "Last night" : "Good morning"}{name === "Me" ? "" : `, ${name}`}</h2>
+    <h2 className="mc-h">{late ? (name === "Me" ? "Your night" : `Last night, ${name}`) : name === "Me" ? "Good morning" : `Good morning, ${name}`}</h2>
     <div className="mc-stats">
       <div><b>{hm(c.in_bed_min)}</b><span>in bed</span></div>
       {c.settle_min != null && <div><b>{c.settle_min} min</b><span>to settle</span></div>}

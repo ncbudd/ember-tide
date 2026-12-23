@@ -12,7 +12,7 @@ interface Page {
 }
 
 const FEELS: [string, string][] = [["cold", "Too cold"], ["right", "Just right"], ["warm", "Too warm"]];
-const SAVED: Record<string, string> = { cold: "Saved: too cold. Tonight runs a touch warmer.", right: "Saved: just right.", warm: "Saved: too warm. Tonight runs a touch cooler." };
+const SAVED: Record<string, string> = { cold: "Saved: too cold. If more nights feel cold, you get a suggestion here.", right: "Saved: just right.", warm: "Saved: too warm. If more nights feel warm, you get a suggestion here." };
 
 function change(s: Sugg, units: "F" | "C"): string | null {
   const p = s.proposal;

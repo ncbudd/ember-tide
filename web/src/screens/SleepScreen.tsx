@@ -105,7 +105,7 @@ function useScrub(W: number, t0: number, t1: number) {
   return { ref, st, handlers, X: (t: number) => ((t - t0) / Math.max(1, t1 - t0)) * W, w, tipLeft };
 }
 
-function NightChart({ n, units, tz }: { n: Night; units: "F" | "C"; tz: string }) {
+function NightChart({ n, units, tz, blind }: { n: Night; units: "F" | "C"; tz: string; blind: boolean }) {
   const s = n.series ?? [];
   const W = 340, H = 150, T = 8, B = 34;
   const x0 = s[0]?.ts ?? 0, x1 = s[s.length - 1]?.ts ?? 1;
@@ -128,13 +128,13 @@ function NightChart({ n, units, tz }: { n: Night; units: "F" | "C"; tz: string }
   return (
     <div ref={sc.ref} style={{ position: "relative" }} {...sc.handlers}>
     {near && <div className="scrubtip" style={{ left: sc.tipLeft(sc.st!.px), top: sc.st!.mouse ? 8 : -64 }}>
-      <div className="row"><b>{clock(near.ts, tz)}</b><span className="mute">{near.occupied > 0.5 ? "in bed" : "out of bed"}</span></div>
+      <div className="row"><b>{clock(near.ts, tz)}</b>{!blind && <span className="mute">{near.occupied > 0.5 ? "in bed" : "out of bed"}</span>}</div>
       <span>plan <b>{deg(near.target)}</b> · bed <b>{deg(near.measured)}</b></span>
-      <span>heart rate <b>{near.hr != null ? Math.round(near.hr) : "—"}</b></span></div>}
+      {hrs.length > 0 && <span>heart rate <b>{near.hr != null ? Math.round(near.hr) : "—"}</b></span>}</div>}
     <svg viewBox={`0 0 ${W} ${H + 12}`} style={{ width: "100%", touchAction: "pan-y" }} role="img" aria-label="Bed temperature and heart rate through the night. Slide along it to see values.">
       {(() => { const runs: [number, number][] = []; let st: number | null = null;
         s.forEach((p, i) => { if (p.occupied > 0.5 && st == null) st = p.ts; if ((p.occupied <= 0.5 || i === s.length - 1) && st != null) { runs.push([st, p.ts]); st = null; } });
-        return runs.map(([a, b2], i) => <rect key={i} x={X(a)} y={T} width={Math.max(1, X(b2) - X(a))} height={H - T - B} fill="var(--acc)" opacity=".07" />); })()}
+        return blind ? null : runs.map(([a, b2], i) => <rect key={i} x={X(a)} y={T} width={Math.max(1, X(b2) - X(a))} height={H - T - B} fill="var(--acc)" opacity=".07" />); })()}
       <path d={path("measured")} fill="none" stroke="var(--text)" strokeOpacity=".35" strokeWidth="1" />
       <path d={path("target")} fill="none" stroke="var(--acc)" strokeWidth="2" strokeLinejoin="round" />
       <path d={hrPath} fill="none" stroke="var(--warm)" strokeOpacity=".7" strokeWidth="1" />
@@ -361,8 +361,8 @@ export default function SleepScreen() {
             {uniqueStages.length > 1 && <div className="chips">{uniqueStages.map(x => <button key={x.id} className="chip" aria-pressed={x.id === src.id} onClick={() => setStageSrc(x.id)}>{x.kind === "estimate" ? "Bed estimate" : x.label.split(" · ")[0]}</button>)}</div>}
             <span className="faint" style={{ fontSize: 11.5 }}>From {src.label}{src.agree_with_first != null ? ` · agrees ${Math.round(src.agree_with_first * 100)}% with ${uniqueStages[0].label.split(" · ")[0]}` : ""}</span>
           </div></Fold>; })()}
-        {(n.series?.length ?? 0) >= 3 && <div className="card"><NightChart n={n} units={u} tz={snap.tz} />
-          <div className="chartlegend"><span style={{ color: "var(--acc)" }}><i />plan</span><span><i style={{ opacity: .45 }} />bed</span>{n.series!.some(p => p.hr != null) && <span style={{ color: "var(--warm)" }}><i />heart rate</span>}<span><i className="lg-in" />in bed</span></div></div>}
+        {(n.series?.length ?? 0) >= 3 && <div className="card"><NightChart n={n} units={u} tz={snap.tz} blind={blind} />
+          <div className="chartlegend"><span style={{ color: "var(--acc)" }}><i />plan</span><span><i style={{ opacity: .45 }} />bed</span>{n.series!.some(p => p.hr != null) && <span style={{ color: "var(--warm)" }}><i />heart rate</span>}{!blind && <span><i className="lg-in" />in bed</span>}</div></div>}
         </section>
         <section className="tcol">
         {n.ring && <RingCard ring={n.ring} units={u} date={n.date} />}
