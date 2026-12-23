@@ -485,8 +485,9 @@ def test_the_partner_moves_in_next_and_nobody_elses_nights_change(phone, home):
     assert s.st.controller.person("p2").model_dump() == theirs
 
 
+@pytest.mark.parametrize("hour", [3, 10, 15, 23])
 @pytest.mark.parametrize("how", ["warmer", "flash", "start", "welcome", "rhythm", "ha"])
-def test_the_other_side_is_left_alone_until_someone_sets_it_up(phone, home, how):
+def test_the_other_side_is_left_alone_until_someone_sets_it_up(phone, home, how, hour):
     bed = set_up(phone, "sleepme")
     s = home(pretend=bed)
     s.st.controller.engines["p2"].s.started = True                                        # someone in the practice bed
@@ -511,6 +512,8 @@ def test_the_other_side_is_left_alone_until_someone_sets_it_up(phone, home, how)
     assert state()["state"] == "not_set_up" and not [x for x in sent if x[0] == other.zone]
     s.start()                                                                            # also after another restart
     c = s.st.controller
+    c.clock.jump_to(c.clock.now().replace(hour=hour, minute=20).timestamp())              # (the first press counts at any time of day)
+    s.http.post(f"/api/people/{me.id}/flash", json={"kind": "hot"}, headers=h)
     assert c.hands_off(other.id) and not c.engines[other.id].s.started
     other, url = c.person(other.id), f"/api/people/{other.id}"
     if how == "warmer":
@@ -530,8 +533,12 @@ def test_the_other_side_is_left_alone_until_someone_sets_it_up(phone, home, how)
         r = s.http.get("/api/snapshot")
     assert r.status_code == 200, r.text
     assert state()["state"] != "not_set_up" and not c.hands_off(other.id)
-    if how in ("warmer", "flash"):
-        assert state()["target_c"] is not None
+    if how == "warmer" and hour != 3:                             # (at 3 the night is over for a side nobody got into, on every side)
+        assert state()["target_c"] == 24.0
+    if how == "flash":
+        assert state()["flash"] and state()["target_c"] < 18
+    if how == "start":
+        assert c.engines[other.id].s.started
 
 
 def test_water_in_the_bed_switches_off_a_side_nobody_set_up_too(home, phone):
@@ -539,7 +546,8 @@ def test_water_in_the_bed_switches_off_a_side_nobody_set_up_too(home, phone):
     c = s.st.controller
     c.leave_alone("p2")
     c.leak_hold = {"since": 1.0, "sensor": "x", "sensor_id": "x", "wet": True}
-    c.driver.latest().zones[c.person("p2").zone].on = True
+    zone = c.person("p2").zone
+    s.http.portal.call(lambda: c.driver.set_zone(zone, temp_c=21.0, on=True))          # really on, at any time of day
     sent = []
 
     async def note(zone, **kw):
