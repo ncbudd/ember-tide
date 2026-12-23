@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, SLOW_MS } from "./api";
 import { AuthSteps, Shell } from "./auth";
 import { pushBack } from "./components/back";
-import { BED_NAMES, openPage, useSolo, type SoloState } from "./solo";
+import { BED_NAMES, Foot, openPage, useSolo, type SoloState } from "./solo";
 
 /**
  * From this phone to a server: what a server is for, where it is and its code, what it found, done. The phone keeps moving
@@ -62,7 +62,7 @@ export default function SoloMove({ onClose }: { onClose: () => void }) {
   const wrong = err && <p className="err" role="alert">{err}</p>;
   const screen = (title: string, inner: ReactNode) => <Shell>
     <AuthSteps at={at} count={ORDER.length} onBack={busy ? undefined : back} />
-    <div className="au-step" data-dir={dir} key={step + (a?.bed.state ?? "")}><h2 className="au-title">{title}</h2>{inner}</div>
+    <div className="au-step solo-step" data-dir={dir} key={step + (a?.bed.state ?? "")}><h2 className="au-title">{title}</h2>{inner}</div>
   </Shell>;
 
   if (step === "what") return screen("Move to a server", <>
@@ -71,9 +71,9 @@ export default function SoloMove({ onClose }: { onClose: () => void }) {
     <ol className="solo-steps">
       <li><span><b>Install Ember &amp; Tide</b> on it. <button type="button" className="link" onClick={() => openPage(DOCS + "install.md")}>Show me how</button></span></li>
       <li><span>Open it in a browser at home and make your account.</span></li>
-      <li><span>There, tap <b>I'm moving from my phone</b>. It's on the first screen, and later in Settings. It shows a code.</span></li>
+      <li><span>There, tap <b>I'm moving from my phone</b>. It's on its first screen, and in its Settings. It shows a code.</span></li>
     </ol>
-    <button type="button" className="btn pri big solo-go" onClick={() => go("where")}>I have the code</button>
+    <Foot><button type="button" className="btn pri big" onClick={() => go("where")}>I have the code</button></Foot>
     <button type="button" className="link solo-alt" onClick={onClose}>Not now</button>
   </>);
 
@@ -92,7 +92,7 @@ export default function SoloMove({ onClose }: { onClose: () => void }) {
 
   const st = a!.bed.state;
   const still = <p className="mute">Until then this phone keeps moving your bed, so no night is missed.</p>;
-  const again = <><button type="button" className="btn pri big solo-go" disabled={busy} onClick={() => void check()}>{busy ? "Asking your server…" : "Check again"}</button>
+  const again = <><Foot><button type="button" className="btn pri big" disabled={busy} onClick={() => void check()}>{busy ? "Asking your server…" : "Check again"}</button></Foot>
     <button type="button" className="link solo-alt" disabled={busy} onClick={onClose}>Finish this later</button></>;
   if (st === "needs_key") return screen("Your server needs an Orion key", <form className="authform" onSubmit={(e: FormEvent) => { e.preventDefault(); void check(); }}>
     <p className="mute">You signed in with Orion on this phone. A server uses a key instead: make one on Orion's site with the same account, copy it, and paste it here.</p>
@@ -127,7 +127,7 @@ export default function SoloMove({ onClose }: { onClose: () => void }) {
     {a!.tz && <p className="err" role="alert">Your server's clock is set to {a!.tz.replace(/_/g, " ")}, so your nights would start at the wrong time. Set its time zone first (ET_TZ), restart it, and check again.</p>}
     <p className="mute">As soon as your server has everything, this phone lets go of your bed.</p>
     {wrong}
-    {a!.tz ? again : <button type="button" className="btn pri big solo-go" disabled={busy} onClick={() => void move()}>{busy ? "Moving…" : "Move now"}</button>}
+    {a!.tz ? again : <Foot><button type="button" className="btn pri big" disabled={busy} onClick={() => void move()}>{busy ? "Moving…" : "Move now"}</button></Foot>}
   </>);
 }
 
@@ -140,7 +140,7 @@ export function SoloMoved() {
   const [err, setErr] = useState<string | null>(null);
   const stay = async () => { setBusy(true); setErr(null); try { set(await api.post<SoloState>("/api/solo/move/stay")); } catch (e) { setErr((e as Error).message); setBusy(false); } };
   return <Shell>
-    <div className="au-step" data-dir="f">
+    <div className="au-step solo-step" data-dir="f">
       <h2 className="au-title">{m.left ? "Your bed is on your server now" : "Almost there"}</h2>
       <p className="mute">{m.left ? `Your plan${m.nights ? ` and ${m.nights === 1 ? "1 night" : `${m.nights} nights`}` : ""} came along. This phone no longer moves your bed.`
         : "Your server has everything. This phone still has to take its old plan off your bed, and tries again every minute. Keep it on and online."}</p>
@@ -150,7 +150,7 @@ export function SoloMoved() {
           <li><span>Open it, type <b>{short(m.url)}</b> and sign in with the account you made there.</span></li>
           <li><span>Then you can uninstall this one.</span></li>
         </ol>
-        <button type="button" className="btn pri big solo-go" onClick={() => openPage(m.url)}>Open my server</button>
+        <Foot><button type="button" className="btn pri big" onClick={() => openPage(m.url)}>Open my server</button></Foot>
         {err && <p className="err" role="alert">{err}</p>}
         {sure ? <div className="box solo-ask"><span><b>Set up a bed on this phone again?</b><small className="mute">Take the bed off your server first, or both will move it.</small></span>
           <button type="button" className="btn" disabled={busy} onClick={() => void stay()}>{busy ? "One moment…" : "Set up"}</button></div>

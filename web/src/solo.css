@@ -17,10 +17,13 @@
 .solo-ask .btn{flex:none;min-height:48px}
 .solo-set small{display:block;font-size:13px}
 .solo-set .row>span:last-child:not(:first-child){white-space:nowrap}
-/* short phones: the button without scrolling matters more than the logo */
-@media (max-height:780px){.authcard:has(.solo-picks)>.bm,.authcard:has(.solo-picks)>.brand,.authcard:has(.solo-ask)>.bm,.authcard:has(.solo-ask)>.brand{display:none}}
+/* short phones: what is asked matters more than the logo */
+@media (max-height:780px){.authcard:has(.solo-step)>.bm,.authcard:has(.solo-step)>.brand{display:none}}
 /* the way on is always in view, however long the choices are */
-.solo-go{position:sticky;bottom:12px;z-index:2;box-shadow:0 0 0 12px color-mix(in srgb,var(--bg) 55%,transparent),0 -18px 24px 6px color-mix(in srgb,var(--bg) 70%,transparent)}
+.solo-foot{position:sticky;bottom:0;z-index:2;display:grid;margin:0 -20px;padding:12px 20px 14px}
+.solo-foot::before{content:"";position:absolute;inset:-22px 0 -40px;z-index:-1;opacity:0;transition:opacity .2s ease;pointer-events:none;background:linear-gradient(transparent,var(--bg) 26px)}
+.solo-foot[data-over]::before{opacity:1}
+.solo-end{height:1px;margin-top:-15px}
 /* which bed: one tap goes on, so these are rows with an arrow rather than choices with a mark */
 .solo-beds{display:grid;gap:10px}
 .solo-bed{display:flex;align-items:center;gap:12px;width:100%;min-height:66px;padding:11px 14px 11px 18px;text-align:left;color:var(--text);
@@ -43,5 +46,4 @@
 .solo-line figcaption span{display:grid;gap:1px}.solo-line figcaption span:last-child{text-align:right}
 .solo-line b{font-weight:500;font-size:16px}.solo-line small{font-size:13px}
 .solo-by{display:grid;gap:10px;padding:12px 0}
-@media (max-height:780px){.authcard:has(.solo-beds)>.bm,.authcard:has(.solo-beds)>.brand,.authcard:has(.solo-steps)>.bm,.authcard:has(.solo-steps)>.brand,.authcard:has(.wl-time)>.bm,.authcard:has(.wl-time)>.brand,.authcard:has(.solo-line)>.bm,.authcard:has(.solo-line)>.brand{display:none}}
 .solo-code{font-size:24px!important;letter-spacing:.1em;text-transform:uppercase}

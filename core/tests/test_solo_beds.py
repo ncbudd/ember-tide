@@ -7,6 +7,8 @@ import random
 
 import pytest
 
+from embertide.drivers.base import CommandError
+from embertide.solo import beds
 from embertide.solo import setup as S
 from otherbeds import LiveWorld, PretendHome, PretendPod, PretendRadio, PretendSleepme
 from solokit import ts
@@ -370,6 +372,33 @@ async def test_a_change_on_the_remote_is_noticed(tmp_path, monkeypatch, which):
     assert abs(left(w)[1] - want) > 3
     await w.run(3)
     assert abs(left(w)[1] - want) < 0.7
+
+
+async def test_an_ooler_is_paired_while_it_lets_a_phone_in(tmp_path, monkeypatch):
+    """It takes a new phone for about a minute only: that has to be used right away, not after all the questions."""
+    w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", lambda c, s: PretendRadio(c, s, "ooler"))
+    at = {"left": "AA:00:00:00:00:00"}
+    w.maker.lets_in = w.now() - 1
+    with pytest.raises(CommandError, match="Hold its power button"):
+        await beds.look({"bed": "ooler"}, w.phone)
+    w.maker.lets_in = w.now() + 60
+    assert [x["id"] for x in (await beds.look({"bed": "ooler"}, w.phone))["beds"]] == [at["left"]]
+    w.maker.lets_in = w.now() - 600                                  # ten minutes of questions later
+    w.phone.store.put(beds.CHOICE, {"bed": "ooler"})
+    await S.start_live(w.phone, units=at, sides=["left"], feel="hot", bed="22:15", wake="06:30")
+    await w.run("23:30")
+    assert left(w)[0] and not w.misses(w.now() - 1800, w.now())
+
+
+async def test_a_bedjet_whose_link_went_dead(tmp_path, monkeypatch):
+    """The phone still calls the link open but nothing comes through any more: it is dropped and made again, and the night goes on."""
+    w = await bedjet(tmp_path, monkeypatch)
+    await w.run("23:30")
+    w.maker.go_silent()
+    await w.run(3)
+    assert not w.maker.silent and w.phone.driver.status()["online"]
+    await w.run("06:20")
+    assert not w.misses(w.now() - 6 * 3600, w.now())
 
 
 async def test_two_bedjets_for_the_whole_bed(tmp_path, monkeypatch):

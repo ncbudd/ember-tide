@@ -110,6 +110,13 @@ class OolerBle(BleBed):
             self._frame = BedFrame(ts=_now(), zones={**{x: ZoneFrame() for x in self.zones}, **self._zones}, online=True, hub=hub)
             return is_on == on and (not on or temp_c is None or f == to_f(temp_c))
 
+    async def meet(self, side: str, now: datetime) -> None:
+        """The first contact, while its Bluetooth sign blinks: it lets a new phone in for about a minute only, and Android asks
+        to pair at the first write. Setting its clock changes nothing else."""
+        async with self._one:
+            await self._byte(self._units[side], POWER)
+            await self._set_clock(self._units[side], now)
+
     # ---------- its own schedule ----------
     async def read_plan(self, side: str) -> list[tuple[int, int]]:
         async with self._one:

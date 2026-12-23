@@ -5,6 +5,9 @@ the network learns nothing."""
 import asyncio
 import json
 import time
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -82,8 +85,12 @@ class Server:
 real = dict(appmod.DRIVERS)
 
 
+SLEEPING = leave.sleeping
+
+
 @pytest.fixture
 def phone(tmp_path, monkeypatch):
+    monkeypatch.setattr(leave, "sleeping", lambda p: False)          # these tests also run after bedtime
     monkeypatch.setattr(leave, "TRIES", (0, 0.05, 0.05))
     d = tmp_path / "phone"
     d.mkdir()
@@ -134,6 +141,21 @@ def lived_in(app, nights=30):
     st.put("feedback:p1:2026-12-01", {"feel": "good"})
     st.put("push:p1", [{"token": "only-for-this-phone"}])
     return nights
+
+
+@pytest.mark.parametrize("tz", ["America/Los_Angeles", "America/New_York", "Europe/Berlin", "Asia/Tokyo", "Pacific/Auckland"])
+def test_nights_are_counted_where_the_phone_is(tmp_path, tz):
+    """Nine nights from 10 PM to 8:30 AM are nine wherever that is, and a bed that only just got warm isn't one yet."""
+    from embertide.store import Store
+    zone = ZoneInfo(tz)
+    phone = SimpleNamespace(store=Store(tmp_path / "x.db"), controller=SimpleNamespace(clock=SimpleNamespace(tz=zone)))
+    rows = lambda start, minutes: [(start + i * 60, "left", 1, 20.0, 20.5, 1, 55, 14, 1, 20.0, "deep", 1, "p1") for i in range(minutes)]
+    today = datetime.now(zone).replace(hour=22, minute=0, second=0, microsecond=0)
+    phone.store.telemetry(rows(today.timestamp(), 10))
+    assert leave.nights(phone) == 0
+    for d in range(1, 10):
+        phone.store.telemetry(rows((today - timedelta(days=d)).timestamp(), 630))
+    assert leave.nights(phone) == 9
 
 
 def give(app, server, **kw):
@@ -382,7 +404,8 @@ def test_rows_that_make_no_sense_are_left_out():
         M._clean("samples", [1.0], who, z)
 
 
-def test_a_night_that_is_running_waits_for_the_morning(phone, home):
+def test_a_night_that_is_running_waits_for_the_morning(phone, home, monkeypatch):
+    monkeypatch.setattr(leave, "sleeping", SLEEPING)
     set_up(phone)
     s = home()
     e = phone.phone.controller.engines["p1"].s

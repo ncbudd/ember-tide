@@ -400,7 +400,7 @@ class Keeper(Planner):
         nights = sorted({datetime.fromtimestamp(int(k.split(":")[0]) - 43200, self.clock.tz).date().isoformat() for k in have})
         return {"on": self.on(), "waiting": len(have), "missing": len(want) - len(have),
                 "tonight": [{"at": s.at, "temp_c": s.temp, "sent": s.key() in self.events} for s in want.values() if s.key() in tonight],
-                "nights": nights, "away_in_orion": self.orion_away, "other_phone": self.rival, "error": self.error}
+                "nights": nights, "away_in_orion": self.orion_away, "other_phone": self.rival, "error": self.error, "now_c": self.now_c(now)}
 
 
 def _close(a: list[dict], b: list[dict]) -> bool:

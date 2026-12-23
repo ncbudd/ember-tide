@@ -1,4 +1,4 @@
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, SLOW_MS } from "./api";
 import { Shell, useAuth } from "./auth";
 import Sheet from "./components/Sheet";
@@ -22,7 +22,7 @@ export interface SoloState {
   solo: boolean; moved: { url: string; at: number; left: boolean; person: string | null; nights: number } | null; set_up: boolean; how: "key" | "sign_in" | "direct" | null; ended: boolean; practice: boolean; sides: string[]; timezone: string | null; feel: string | null;
   intelligence: boolean; connecting: { bed: Kind; ready: boolean } | null;
   bed: { online: boolean; detail: string | null; kind: Kind; name: string; keeps_plan: boolean; feels_you: boolean; start_by: "in_bed" | "charger" | "bedtime" };
-  plan: { on: boolean; tonight: SoloStep[]; waiting: number; missing: number; nights: string[]; error: string | null; other_phone: boolean; away_in_orion: boolean };
+  plan: { on: boolean; tonight: SoloStep[]; waiting: number; missing: number; nights: string[]; error: string | null; other_phone: boolean; away_in_orion: boolean; now_c: number | null };
 }
 
 /** What the Android app offers this page (web/android-solo MainActivity.kt); absent in a browser. */
@@ -34,6 +34,9 @@ interface Ctx { s: SoloState; load: () => Promise<void>; set: (s: SoloState) => 
 const C = createContext<Ctx | null>(null);
 /** null everywhere except in the app that runs without a server. */
 export const useSolo = () => useContext(C);
+let setUpAt = 0;
+/** Setup ended a moment ago: show the whole app first, not the night screen, however late it is. */
+export const justSetUp = () => Date.now() - setUpAt < 600_000;
 
 export function SoloGate({ children }: { children: ReactNode }) {
   const auth = useAuth();
@@ -57,9 +60,22 @@ function SoloApp({ children }: { children: ReactNode }) {
   const wait = <Shell><p className="mute">Starting…</p></Shell>;
   return <C.Provider value={{ s, load, set, move: () => setMoving(true) }}>
     {s.moved ? <Suspense fallback={wait}><Moved /></Suspense>
-      : !s.set_up || welcome ? <Suspense fallback={wait}><Setup onDone={() => setWelcome(false)} onStarted={() => setWelcome(true)} /></Suspense>
+      : !s.set_up || welcome ? <Suspense fallback={wait}><Setup onDone={() => { setUpAt = Date.now(); setWelcome(false); }} onStarted={() => setWelcome(true)} /></Suspense>
       : moving ? <Suspense fallback={wait}><Move onClose={() => setMoving(false)} /></Suspense> : children}
   </C.Provider>;
+}
+
+/** The way on, always in view. While choices are still hidden behind it, it gets a ground of its own. */
+export function Foot({ children }: { children: ReactNode }) {
+  const end = useRef<HTMLElement>(null);
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    if (!end.current || !("IntersectionObserver" in window)) return;
+    const o = new IntersectionObserver(([x]) => setOver(!x.isIntersecting && x.boundingClientRect.top > 0));
+    o.observe(end.current);
+    return () => o.disconnect();
+  }, []);
+  return <><div className="solo-foot" data-over={over || undefined}>{children}</div><i ref={end} className="solo-end" aria-hidden /></>;
 }
 
 export function Pick({ on, onClick, title, note }: { on: boolean; onClick: () => void; title: string; note: string }) {

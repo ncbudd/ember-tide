@@ -59,9 +59,9 @@ export function Shell({ children, hero = false }: { children: ReactNode; hero?: 
 export function AuthSteps({ at, count, onBack }: { at: number; count: number; onBack?: () => void }) {
   return <div className="au-steps">
     {onBack ? <button type="button" className="au-back" onClick={onBack}><Chevron />Back</button> : <span />}
-    <span className="wl-dots" aria-label={`Step ${at + 1} of ${count}`}>
+    {count > 0 && <span className="wl-dots" aria-label={`Step ${at + 1} of ${count}`}>
       {Array.from({ length: count }, (_, k) => <i key={k} className={k === at ? "on" : k < at ? "past" : ""} />)}
-    </span>
+    </span>}
   </div>;
 }
 

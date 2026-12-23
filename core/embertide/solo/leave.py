@@ -25,9 +25,11 @@ RETRY_S = 60
 
 
 def nights(phone) -> int:
-    """How many nights this phone has looked after."""
+    """How many nights this phone has looked after, from noon to noon where it is. A bed that only just got warm is none."""
+    noon = 43200 - datetime.now(phone.controller.clock.tz).utcoffset().total_seconds()
     with phone.store._lock:
-        return phone.store._db.execute("SELECT COUNT(DISTINCT CAST((ts - 43200) / 86400 AS INTEGER)) FROM telemetry WHERE phase IS NOT NULL AND on_=1").fetchone()[0]
+        return phone.store._db.execute("SELECT COUNT(*) FROM (SELECT 1 FROM telemetry WHERE phase IS NOT NULL AND on_=1 "
+                                       "GROUP BY CAST((ts - ?) / 86400 AS INTEGER) HAVING MAX(ts) - MIN(ts) >= 7200)", (noon,)).fetchone()[0]
 
 
 def sleeping(phone) -> bool:

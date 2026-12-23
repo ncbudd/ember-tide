@@ -104,9 +104,15 @@ class Ble(private val c: Context) {
         @Deprecated("Android 12 and older") override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic) { if (Build.VERSION.SDK_INT < 33) told[ch.uuid] = (ch.value ?: return).copyOf() to SystemClock.elapsedRealtime() }
 
         fun wait(what: String, s: Long): Answer {
-            val until = SystemClock.elapsedRealtime() + s * 1000
+            var until = SystemClock.elapsedRealtime() + s * 1000
+            var asked = false
             while (true) {
-                val a = answers.poll(maxOf(0, until - SystemClock.elapsedRealtime()), TimeUnit.MILLISECONDS) ?: throw BleTrouble("No answer over Bluetooth")
+                val a = answers.poll(maxOf(0, until - SystemClock.elapsedRealtime()), TimeUnit.MILLISECONDS)
+                if (a == null) {
+                    // Android itself pairs when a bed wants that, and the answer waits for the person to say yes
+                    if (asked || dev.bondState != BluetoothDevice.BOND_BONDING) throw BleTrouble("No answer over Bluetooth")
+                    asked = true; until += 40_000; continue
+                }
                 if (a.what == what) return a
                 if (a.what == "gone") throw BleTrouble("Not in reach")
             }
@@ -142,8 +148,14 @@ class Ble(private val c: Context) {
 
         private fun char(s: Session, id: UUID) = s.gatt?.services.orEmpty().firstNotNullOfOrNull { it.getCharacteristic(id) } ?: throw BleTrouble("That isn't the bed this app knows")
 
-        /** One question and its answer. When the bed wants to be paired first, pair and ask again. */
+        /** One question and its answer. A link that didn't answer is no good any more, even when Android still calls it
+         *  connected: the next question gets a new one. */
         private fun ask(what: String, begin: (Session) -> Boolean): Answer = turn.withLock {
+            try { asked(what, begin) } catch (e: BleTrouble) { now?.close(); now = null; throw e }
+        }
+
+        /** When the bed wants to be paired first, pair and ask again. */
+        private fun asked(what: String, begin: (Session) -> Boolean): Answer {
             var s = session()
             for (round in 0..2) {
                 s.answers.clear()

@@ -62,7 +62,8 @@ class BedJetBle(BleBed):
 
     async def _status(self, address: str) -> bytes:
         got = await self.radio.heard(address, STATUS)
-        if got is None or got[1] > 30:
+        if got is None or got[1] > 20:
+            await self.radio.release(address)                # the link looks open but is dead: the next look makes a new one
             raise BleError("The BedJet is connected but says nothing. Trying again")
         b = got[0]
         if len(b) < 18 or b[3] != 1 or b[9] > M_WAIT:

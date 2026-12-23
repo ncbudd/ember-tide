@@ -47,6 +47,11 @@ class Planner:
     def on(self) -> bool:
         return bool(self.setup.get("on") and self.bed.sides)
 
+    def now_c(self, now: float) -> float | None:
+        """What tonight's plan has the bed at right now, None while it hasn't begun."""
+        cur = [s for s in self.steps if s.at <= now]
+        return cur[-1].temp if cur and self.on() else None
+
     def person(self):
         pid = self.setup.get("person")
         return next((p for p in self.c.household.people if p.id == pid), self.c.household.people[0])

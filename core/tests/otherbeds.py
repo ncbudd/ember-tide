@@ -348,6 +348,14 @@ class PretendRadio:
         make = BedJetBox if kind == "bedjet" else OolerBox
         self.units = {f"AA:00:00:00:00:0{i}": make(clock, sim, s) for i, s in enumerate(sides)}
         self.online, self.net, self.log, self.linked = True, True, [], set()
+        self.silent: dict = {}                               # a link that looks open but says nothing: address -> the last thing heard, when
+
+        self.lets_in: float | None = None                    # an OOLER takes a new phone until then; None: it takes anyone
+        self.paired: set = set()
+
+    def go_silent(self) -> None:
+        for a, u in self.units.items():
+            self.silent[a] = (u.status(), self.clock.now_ts())
 
     def run(self) -> None:
         for u in self.units.values():
@@ -371,15 +379,25 @@ class PretendRadio:
     async def write(self, address, char, data):
         await asyncio.sleep(0)
         assert isinstance(data, bytes) and 0 < len(data) <= 512
+        if self.lets_in is not None and address not in self.paired:
+            from embertide.drivers.ble import BleError
+            if self.clock.now_ts() > self.lets_in:
+                raise BleError("Pairing didn't work")
+            self.paired.add(address)
         self._unit(address).write(char, data)
         self.log.append((self.clock.now_ts(), "WRITE", char, data, 200))
 
     async def heard(self, address, char):
         await asyncio.sleep(0)
-        return self._unit(address).status(), 0.2
+        u = self._unit(address)
+        if address in self.silent:
+            b, at = self.silent[address]
+            return b, self.clock.now_ts() - at
+        return u.status(), 0.2
 
     async def release(self, address):
         self.linked.discard(address)
+        self.silent.pop(address, None)
 
 
 class BedJetBox:

@@ -3,6 +3,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <application tools:ignore="MissingApplicationIcon">
-        <activity android:name=".PretendBt" android:exported="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <activity android:name=".PretendBt" android:exported="true" android:launchMode="singleTop" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
     </application>
 </manifest>

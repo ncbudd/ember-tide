@@ -13,8 +13,10 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.le.AdvertiseCallback
 import android.bluetooth.le.AdvertiseData
 import android.bluetooth.le.AdvertiseSettings
+import android.content.Intent
 import android.os.Bundle
 import android.os.ParcelUuid
+import android.os.SystemClock
 import android.util.Log
 import android.view.WindowManager
 import android.widget.TextView
@@ -32,6 +34,8 @@ class PretendBt : Activity() {
     private val listening = ConcurrentHashMap.newKeySet<BluetoothDevice>()
     private val long = ConcurrentHashMap<String, ByteArrayOutputStream>()
     @Volatile private var alive = true
+    @Volatile private var deafUntil = 0L                       // `--ei deaf 45`: the link stays open and nothing answers for so many seconds
+    private val deaf get() = SystemClock.elapsedRealtime() < deafUntil
     private lateinit var kind: String
     private lateinit var text: TextView
 
@@ -64,11 +68,13 @@ class PretendBt : Activity() {
         if (jet) Thread {
             val c = service.characteristics.first { it.uuid.toString().startsWith("00002000") }
             while (alive) {
-                try { if (listening.isNotEmpty()) { val v = http("GET", "heard", c.uuid, null); listening.forEach { @Suppress("DEPRECATION") run { c.value = v; server?.notifyCharacteristicChanged(it, c, false) } } } } catch (e: Exception) { say("heard: $e") }
+                try { if (!deaf && listening.isNotEmpty()) { val v = http("GET", "heard", c.uuid, null); listening.forEach { @Suppress("DEPRECATION") run { c.value = v; server?.notifyCharacteristicChanged(it, c, false) } } } } catch (e: Exception) { say("heard: $e") }
                 Thread.sleep(300)
             }
         }.start()
     }
+
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); deafUntil = SystemClock.elapsedRealtime() + i.getIntExtra("deaf", 0) * 1000L; say("deaf for ${i.getIntExtra("deaf", 0)} s") }
 
     private fun say(x: String) { Log.i("PretendBt", x); runOnUiThread { text.text = "Pretend $kind\n$x" } }
 
@@ -83,12 +89,14 @@ class PretendBt : Activity() {
     private val calls = object : BluetoothGattServerCallback() {
         override fun onConnectionStateChange(d: BluetoothDevice, status: Int, state: Int) { if (state == 0) listening.remove(d); say("link $state") }
         override fun onCharacteristicReadRequest(d: BluetoothDevice, id: Int, off: Int, c: BluetoothGattCharacteristic) {
+            if (deaf) return
             Thread {
                 try { val v = http("GET", "read", c.uuid, null); say("read ${c.uuid.toString().take(8)} $off"); server?.sendResponse(d, id, BluetoothGatt.GATT_SUCCESS, off, v.copyOfRange(minOf(off, v.size), v.size)) }
                 catch (e: Exception) { say("read: $e"); server?.sendResponse(d, id, BluetoothGatt.GATT_FAILURE, off, null) }
             }.start()
         }
         override fun onCharacteristicWriteRequest(d: BluetoothDevice, id: Int, c: BluetoothGattCharacteristic, part: Boolean, answer: Boolean, off: Int, v: ByteArray) {
+            if (deaf) return
             if (part) { long.getOrPut(c.uuid.toString()) { ByteArrayOutputStream() }.write(v); server?.sendResponse(d, id, BluetoothGatt.GATT_SUCCESS, off, v); return }
             Thread { val ok = put(c.uuid, v); if (answer) server?.sendResponse(d, id, if (ok) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE, off, v) }.start()
         }
@@ -96,6 +104,7 @@ class PretendBt : Activity() {
             Thread { var ok = true; if (run) long.forEach { (k, v) -> ok = put(UUID.fromString(k), v.toByteArray()) && ok }; long.clear(); server?.sendResponse(d, id, if (ok) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE, 0, null) }.start()
         }
         override fun onDescriptorWriteRequest(d: BluetoothDevice, id: Int, x: BluetoothGattDescriptor, part: Boolean, answer: Boolean, off: Int, v: ByteArray) {
+            if (deaf) return
             if (v.firstOrNull()?.toInt() == 1) listening.add(d) else listening.remove(d)
             if (answer) server?.sendResponse(d, id, BluetoothGatt.GATT_SUCCESS, off, v)
         }

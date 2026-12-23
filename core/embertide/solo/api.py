@@ -265,12 +265,16 @@ def build_solo_router(state) -> APIRouter:
         out = await ask(S.look(p.bed))
         week = [n for w in out.pop("week") if (n := S._night(w))]
         usual = max(week, key=week.count) if week else None
+        for x in out["beds"]:
+            x["feels"] = S.feels()
         return {**out, "usual": usual}
 
     @r.post("/start")
     async def start(b: StartBody):
         p = solo()
-        if p.choice and not p.keeper.on():
+        if p.choice and p.keeper.on():
+            return view(p)                              # asked again after a lost answer: it runs already
+        if p.choice:
             sides = sorted(set(b.sides or [])) or (["left", "right"] if b.unit2 else ["left"])
             units = {} if p.choice["bed"] == "free-sleep" else dict(zip(sides, [u for u in (b.unit, b.unit2) if u], strict=False))
             if p.choice["bed"] != "free-sleep" and len(units) != len(sides):

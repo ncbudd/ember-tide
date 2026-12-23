@@ -3,7 +3,7 @@ import Icon from "../components/Icon";
 import { settingHref } from "../settings/registry";
 import TodayCard from "../components/TodayCard";
 import { PracticeBedNote } from "../components/PracticeBedNote";
-import { SoloNote, useSolo } from "../solo";
+import { justSetUp, SoloNote, useSolo } from "../solo";
 import { GuestCard, GuestStart } from "../components/GuestCard";
 import { LayoutSwitch, SplitOffCard, wholeBed } from "../components/BedLayout";
 import LeakBanner from "../components/LeakBanner";
@@ -71,7 +71,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
   // Simple is "sticky": once it opens (by default or because you got in bed) it stays until you leave it,
   // so turning your side off or a flash ending never changes the screen under you.
   // At night it opens straight on the night screen, rather than drawing the full screen first and switching.
-  const [simple, setSimple] = useState<boolean | null>(() => (me?.settings.simple_default || (me && snap && me.settings.simple_at_night && isNight(me, snap)) ? true : null));
+  const [simple, setSimple] = useState<boolean | null>(() => (justSetUp() ? false : me?.settings.simple_default || (me && snap && me.settings.simple_at_night && isNight(me, snap)) ? true : null));
   const [acting, setActing] = useState<string | null>(null);
   const [until, setUntil] = useState<"next_phase" | "night">("next_phase");
   const [sheet, setSheet] = useState(false);
@@ -182,7 +182,8 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
   const night = !!(me && snap && me.settings.simple_at_night && isNight(me, snap));
   // one person with the whole bed: there is only one night to show until Split is on
   const wb = wholeBed(snap);
-  const onePhone = !!useSolo();                                // no server: only this person's nights
+  const phoneOnly = useSolo();
+  const onePhone = !!phoneOnly;                                // no server: only this person's nights
   const solo = onePhone || (!!wb && wb.layout.live === "whole");
   const v: View = solo ? "me" : view ?? me?.settings.default_view ?? "me";
   useEffect(() => { if (night && simple === null) setSimple(true); }, [night, simple]);
@@ -324,7 +325,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
           <div className="meta">
             {focus.presence.present
               ? <span><span className="dot" />In bed{n.in_bed ? ` ${mins(snap.now - n.in_bed)}` : ""}</span>
-              : <span className="faint">{focus.presence.present === false ? "Not in bed" : "In bed: not known yet"}</span>}
+              : !(phoneOnly && !phoneOnly.s.bed.feels_you) && <span className="faint">{focus.presence.present === false ? "Not in bed" : "In bed: not known yet"}</span>}
             {focus.bed.measured_c != null && <span>Bed {tempNum(focus.bed.measured_c, u)}°</span>}
             {focus.presence.hr && <span>Heart rate {focus.presence.hr}</span>}
             {(() => { const t = contextText(n, snap.now, snap.tz); return t ? <span>{t}</span> : null; })()}
@@ -407,6 +408,8 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
                 ? <div className="planrow note">Waiting until {target.id === me.id ? "you've" : `${target.name} has`} settled in.</div>
                 : target.presence.starts_in_s != null
                 ? <div className="planrow note">{target.id === me.id ? "You're" : `${target.name}'s`} in bed. The night starts in about {Math.max(1, Math.ceil(target.presence.starts_in_s / 60))} min.</div>
+                : target.schedule?.on_presence === false
+                ? <div className="planrow note">{phoneOnly?.s.bed.start_by === "charger" ? "The night starts when you plug in this phone, or" : "The night starts"} at {clock(target.schedule.bedtime, snap.tz)}.</div>
                 : <div className="planrow note">The night starts when {target.id === me.id ? "you get" : `${target.name} gets`} into bed{target.schedule && snap.now < target.schedule.window_start ? `, from ${clock(target.schedule.window_start, snap.tz)}` : ""}.</div>)}
               {v === "both" && <div className="planrow note" style={{ paddingBottom: 2 }}>{target.id === me.id ? "Your" : `${target.name}'s`} plan · tap a side above to switch</div>}
               {!n.away && n.state === "away" && <div className="planrow note">Waiting until {target.id === me.id ? "you're" : `${target.name} is`} home</div>}

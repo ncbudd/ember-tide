@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime
 
 import httpx
 
@@ -74,7 +75,7 @@ HOLD = ("Can't connect to the OOLER. Hold its power button for about 5 seconds u
         "and look again.")
 
 
-async def _nearby(bed: str, radio) -> list[dict]:
+async def _nearby(bed: str, radio, now: datetime) -> list[dict]:
     """The units of this kind that this phone can talk to."""
     m = bedjet_ble if bed == "bedjet" else ooler_ble
     found = await radio.scan(["BEDJET"] if bed == "bedjet" else ["OOLER"], [m.SERVICE] if bed == "bedjet" else [], 8.0)
@@ -87,7 +88,7 @@ async def _nearby(bed: str, radio) -> list[dict]:
             if bed == "bedjet":
                 name = (await radio.read(x["address"], bedjet_ble.NAME)).split(b"\0")[0].decode("utf-8", "replace").strip() or name
             else:
-                await radio.read(x["address"], ooler_ble.POWER)          # the first contact, while it lets a new phone in
+                await ooler_ble.OolerBle({"left": x["address"]}, radio).meet("left", now)
         except CommandError:
             continue
         out.append({"id": x["address"], "name": name[:40], "sides": []})
@@ -98,7 +99,7 @@ async def _nearby(bed: str, radio) -> list[dict]:
 
 async def look(choice: dict, phone) -> dict:
     """What is there to pick from: [{id, name, sides}]. A bed with sides is one unit for both; without, each unit is one
-    side. Only reads. Raises CommandError with something to do next."""
+    side. Changes nothing the bed does. Raises CommandError with something to do next."""
     bed = choice["bed"]
     try:
         if bed == "sleepme":
@@ -133,7 +134,7 @@ async def look(choice: dict, phone) -> dict:
                 x["likely"] = bool(BEDLIKE.search(x["name"] + " " + x["id"].replace("_", " ")))
             return {"beds": found, "trackers": []}
         if bed in ("bedjet", "ooler"):
-            return {"beds": await _nearby(bed, phone.radio()), "trackers": []}
+            return {"beds": await _nearby(bed, phone.radio(), datetime.fromtimestamp(phone.controller.clock.now_ts(), phone.controller.clock.tz)), "trackers": []}
     except httpx.HTTPStatusError as e:
         raise CommandError(say(bed, f"HTTP {e.response.status_code}")) from None
     except httpx.HTTPError as e:

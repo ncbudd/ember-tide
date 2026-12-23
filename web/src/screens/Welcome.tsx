@@ -167,7 +167,6 @@ export default function Welcome({ me, onDone }: { me: PersonView; onDone: () => 
       <p className="wl-lead">Your side of the bed follows a gentle temperature plan through the night, starting when you get in.</p>
       <p className="mute">A few quick questions, about two minutes. A good answer is already picked on each, and you can change any of them later.</p>
       {!auth.state.demo && <button type="button" className="link wl-movein" onClick={() => setMoveIn(true)}>I'm moving from my phone</button>}
-      {moveIn && <MoveInSheet onClose={() => setMoveIn(false)} />}
     </> },
     // the persona comes first: its colours then carry through the rest of setup
     { key: "persona", title: "Warm or cool", summary: persona === "ember" ? "Ember, runs cold" : persona === "tide" ? "Tide, runs hot" : "In between",
@@ -466,6 +465,7 @@ export default function Welcome({ me, onDone }: { me: PersonView; onDone: () => 
         {cur.optional && <button type="button" className="link wl-skip" disabled={saving || leaving} onClick={() => { setErr(null); go(i + 1); }}>Skip</button>}
         <button type="button" className="btn pri wl-next" data-key="enter arrowright" disabled={saving || leaving} onClick={next}>{saving && !last ? "Saving…" : cur.nextLabel ?? "Next"}</button>
       </div>
+      {moveIn && <MoveInSheet onClose={() => setMoveIn(false)} />}
     </div>
   );
 }

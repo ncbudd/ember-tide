@@ -106,12 +106,13 @@ def test_signing_in_through_the_browser_and_setting_up(app):
     app.open()
     assert app.get()["how"] == "sign_in"
     seen = app.get("/api/solo/look")
+    assert set(seen["beds"][0].pop("feels")) == {"hot", "cold", "between"}
     assert seen["beds"] == [{"serial": "PRACTICE01", "name": "Practice bed", "sides": ["left"]}]
     assert seen["usual"]["bed"] == "22:15" and seen["units"] == "F"
     assert not [x for x in app.orion.log if x[1] != "GET"]          # looking changes nothing
     v = app.post("/api/solo/start", {"feel": "hot", "name": "Sam"})
     assert v["set_up"] and v["sides"] == ["left"]
-    assert set(v["plan"]) == {"on", "waiting", "missing", "tonight", "nights", "away_in_orion", "other_phone", "error"}      # (web/src/solo.tsx)
+    assert set(v["plan"]) == {"on", "waiting", "missing", "tonight", "nights", "away_in_orion", "other_phone", "error", "now_c"}      # (web/src/solo.tsx)
     assert all(set(x) == {"at", "temp_c", "sent"} for x in v["plan"]["tonight"])
     v = app.wait(lambda v: v["plan"]["waiting"] >= 40 and v["bed"]["online"])
     tonight = [s for s in v["plan"]["tonight"]]
@@ -309,6 +310,7 @@ def test_every_other_bed_from_first_contact_to_giving_it_back(app, kind):
     assert seen["beds"] and all(b["id"] and b["name"] for b in seen["beds"])
     unit = {} if kind == "free-sleep" else {"unit": seen["beds"][0]["id"]}
     v = app.post("/api/solo/start", {"feel": "hot", "sides": ["left"], "bed": "22:30", "wake": "06:45", "degrees": "F", **unit})
+    assert app.post("/api/solo/start", {"feel": "hot", "sides": ["left"], "bed": "22:30", "wake": "06:45", **unit})["bed"] == v["bed"]      # the answer got lost
     assert v["set_up"] and v["bed"]["kind"] == kind and v["bed"]["online"] and v["sides"] == ["left"]
     assert v["bed"]["keeps_plan"] is (kind in ("free-sleep", "ooler")) and not v["bed"]["feels_you"]
     p = app.get("/api/household")["people"][0]
