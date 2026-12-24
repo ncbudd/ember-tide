@@ -4,7 +4,8 @@ configuration at all you get the simulator, so the UI can be tried before touchi
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+import re
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 
@@ -43,6 +44,41 @@ def resolve_tz() -> tuple[str, str]:
         except Exception:  # noqa: BLE001  (unknown zone or no tz database)
             continue
     return "UTC", "default (no time zone set: using UTC)"
+
+
+# A server in one of these, and not told so by ET_TZ, has no zone of its own (the usual case in a plain container):
+# first-run setup then takes the browser's (saved in the store under TZ_KEY).
+_UTC_NAMES = frozenset(n.casefold() for n in (
+    "UTC", "UCT", "GMT", "Universal", "Zulu", "Etc/UTC", "Etc/UCT", "Etc/GMT", "Etc/GMT+0", "Etc/GMT-0", "Etc/GMT0",
+    "Etc/Universal", "Etc/Zulu"))
+TZ_KEY = "tz_choice"
+TZ_CHOSEN = "chosen at first-run setup"
+
+
+def zone_missing(cfg: Config) -> bool:
+    """Never in the phone app or the demo."""
+    return not (cfg.solo or cfg.demo) and cfg.tz_source != "ET_TZ" and cfg.tz.casefold() in _UTC_NAMES
+
+
+def usable_zone(name: object) -> bool:
+    """A real zone name, not UTC-like, that is safe to hand to ZoneInfo (it may come from a visitor)."""
+    from zoneinfo import ZoneInfo
+    if not (isinstance(name, str) and len(name) <= 64 and re.fullmatch(r"[A-Za-z0-9_+-][A-Za-z0-9_+/-]*", name)):
+        return False
+    if name.casefold() in _UTC_NAMES:
+        return False
+    try:
+        ZoneInfo(name)
+    except Exception:  # noqa: BLE001  (unknown zone, a folder name or no tz database)
+        return False
+    return True
+
+
+def with_zone(cfg: Config, name: object) -> Config:
+    """cfg in the zone chosen at setup, or cfg itself when the server has its own or the name is no good."""
+    if zone_missing(cfg) and usable_zone(name):
+        return replace(cfg, tz=name, tz_source=TZ_CHOSEN)
+    return cfg
 
 
 # Where phone pushes go when this server has no Firebase key of its own. One constant so it is easy to change; a
