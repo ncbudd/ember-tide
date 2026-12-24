@@ -228,6 +228,8 @@ class PretendHome(Pretend):
             e = path.removeprefix("/api/states/")
             return (200, state(e)) if e in self.names else (404, None)
         if path.startswith("/api/services/climate/"):
+            if hasattr(self, "jets"):
+                return 200, []
             side, what = self.names[body["entity_id"]], path.rsplit("/", 1)[1]
             if what == "set_hvac_mode":
                 self.set(side, body["hvac_mode"] != "off")
@@ -239,6 +241,86 @@ class PretendHome(Pretend):
                 self.set(side, True if body.get("hvac_mode") not in (None, "off") else None, read(body["temperature"]))
             return 200, []
         return 404, None
+
+
+FAN_PERCENT = [f"{i}%" for i in range(5, 101, 5)]
+BEDJET_LIMITS = {"cool": (19.0, 25.5), "heat": (22.0, 40.0), "dry": (19.0, 30.5), "fan_only": (19.0, 25.5)}
+
+
+class HaBedJet:
+    """A BedJet as Home Assistant shows it, by either integration.
+    "ha-bedjet": off/cool/heat/dry, and min/max are those of the mode it is in (or was in last).
+    "esphome": off/heat/fan_only/dry, always 19 to 43 °C, the room's temperature as the current one.
+    Home Assistant refuses a temperature outside min/max."""
+
+    def __init__(self, shape: str, unit: str = "°C", name: str = "Bed air") -> None:
+        self.shape, self.unit, self.name = shape, unit, name
+        self.mode, self.limits_of, self.target, self.fan = "off", "cool", 24.0, "50%"
+        self.refused: list[float] = []
+
+    def show(self, c: float) -> float:
+        return round(c2f(c)) if self.unit == "°F" else round(c * 2) / 2
+
+    def limits(self) -> tuple[float, float]:
+        lo, hi = (19.0, 43.0) if self.shape == "esphome" else BEDJET_LIMITS[self.limits_of]
+        return self.show(lo), self.show(hi)
+
+    def state(self, eid: str) -> dict:
+        lo, hi = self.limits()
+        cold = "fan_only" if self.shape == "esphome" else "cool"
+        return {"entity_id": eid, "state": self.mode, "attributes": {
+            "friendly_name": self.name, "hvac_modes": ["off", cold, "heat", "dry"] if self.shape == "ha-bedjet" else ["off", "heat", cold, "dry"],
+            "fan_modes": FAN_PERCENT, "fan_mode": self.fan, "temperature": self.show(self.target), "current_temperature": self.show(21.0),
+            "min_temp": lo, "max_temp": hi, "target_temp_step": 1.0}}
+
+    def call(self, service: str, body: dict) -> int:
+        if service == "set_hvac_mode":
+            mode = body["hvac_mode"]
+            if mode not in self.state("x")["attributes"]["hvac_modes"]:
+                return 400
+            self.mode = mode
+            if mode != "off":
+                self.limits_of = mode
+        elif service == "set_temperature":
+            lo, hi = self.limits()
+            v = body["temperature"]
+            if not lo <= v <= hi:
+                self.refused.append(v)
+                return 400
+            self.target = f2c(v) if self.unit == "°F" else v
+        elif service == "set_fan_mode":
+            self.fan = body["fan_mode"]
+        return 200
+
+
+class PretendBedJetHome(PretendHome):
+    """The same Home Assistant, its two beds being BedJets."""
+
+    def __init__(self, clock, sim, shape: str = "ha-bedjet", unit: str = "°F") -> None:
+        super().__init__(clock, sim, unit)
+        self.jets = {e: HaBedJet(shape, unit, f"Air {s}") for e, s in self.names.items()}
+
+    def answer(self, method, path, params, body, headers):
+        st, out = super().answer(method, path, params, body, headers)
+        if st != 200:
+            return st, out
+        if path == "/api/states":
+            return st, [out[0], *[j.state(e) for e, j in self.jets.items()]]
+        if path.startswith("/api/states/"):
+            e = path.removeprefix("/api/states/")
+            return st, self.jets[e].state(e)
+        if path.startswith("/api/services/climate/"):
+            e = body["entity_id"]
+            j = self.jets[e]
+            st = j.call(path.rsplit("/", 1)[1], body)
+            z = self.sim.z[self.names[e]]
+            z.on = j.mode != "off"
+            if j.mode == "heat":
+                z.setpoint = j.target
+            elif j.mode in ("cool", "fan_only"):
+                z.setpoint = 26 - max(0, (int(j.fan[:-1]) / 100 - 0.3) / 0.7) * 10
+            return st, out if st == 200 else None
+        return st, out
 
 
 class LiveWorld:
@@ -365,6 +447,7 @@ class PretendRadio:
         self.units = {f"AA:00:00:00:00:0{i}": make(clock, sim, s) for i, s in enumerate(sides)}
         self.online, self.net, self.log, self.linked = True, True, [], set()
         self.silent: dict = {}                               # a link that looks open but says nothing: address -> the last thing heard, when
+        self.told: dict = {}                                 # what this link has heard: address -> (status, when)
 
         self.lets_in: float | None = None                    # an OOLER takes a new phone until then; None: it takes anyone
         self.paired: set = set()
@@ -375,8 +458,10 @@ class PretendRadio:
             self.silent[a] = (u.status(), self.clock.now_ts())
 
     def run(self) -> None:
-        for u in self.units.values():
+        for a, u in self.units.items():
             u.run()
+            if a in self.linked and getattr(u, "quiet_when_off", False) and u.mode:
+                self.told[a] = (u.status(), self.clock.now_ts())
 
     def _unit(self, address):
         from embertide.drivers.ble import BleError
@@ -410,21 +495,34 @@ class PretendRadio:
         if address in self.silent:
             b, at = self.silent[address]
             return b, self.clock.now_ts() - at
+        if getattr(u, "quiet_when_off", False):
+            if u.mode:
+                self.told[address] = (u.status(), self.clock.now_ts())
+            if address not in self.told:
+                return None
+            b, at = self.told[address]
+            # off: by the time anyone asks, it has been quiet for a few seconds
+            return b, self.clock.now_ts() - at + (0.2 if u.mode else 3.0)
         return u.status(), 0.2
 
     async def release(self, address):
         self.linked.discard(address)
         self.silent.pop(address, None)
+        self.told.pop(address, None)
 
 
 class BedJetBox:
     """A BedJet 3 as its protocol notes describe it, moving one side of the simulated bed. Its fan is shown as a temperature."""
     name = "BEDJET_V3"
     LONG = {1: 4 * 3600, 3: 10 * 3600, 2: 600, 4: 12 * 3600, 5: 12 * 3600}
+    LIMITS = {0: (38, 86), 1: (44, 80), 2: (86, 86), 3: (44, 66), 4: (38, 51), 5: (38, 61)}    # temperature steps per mode
 
     def __init__(self, clock, sim, side) -> None:
         self.clock, self.sim, self.side = clock, sim, side
         self.mode, self.target, self.fan, self.until = 0, 60, 9, 0.0
+        self.quiet_when_off = False                             # a unit that sends no status while it is off
+        self.most = dict(self.LONG)                             # the longest each mode may run, as its status says
+        self.runtimes = 0                                       # how often its timer was set
 
     def run(self) -> None:
         if self.mode and self.clock.now_ts() >= self.until:
@@ -443,13 +541,15 @@ class BedJetBox:
             mode = {1: 0, 2: 4, 3: 1, 4: 2, 5: 5, 6: 3}[d[1]]
             if mode and mode != self.mode:
                 self.target, self.fan = {1: 68, 3: 60}.get(mode, 60), 9          # each mode begins with its own settings
-                self.until = self.clock.now_ts() + self.LONG[mode]
+                self.until = self.clock.now_ts() + self.most[mode]
             self.mode = mode
         elif self.mode and d[0] == 2:
-            self.until = self.clock.now_ts() + min(self.LONG[self.mode], d[1] * 3600 + d[2] * 60)
+            self.runtimes += 1
+            self.until = self.clock.now_ts() + min(self.most[self.mode], d[1] * 3600 + d[2] * 60)
         elif self.mode and d[0] == 3:
             assert 38 <= d[1] <= 86
-            self.target = min(d[1], 66 if self.mode == 3 else 86)
+            if d[1] <= self.LIMITS[self.mode][1]:               # it doesn't take more than the mode can do
+                self.target = d[1]
         elif self.mode and d[0] == 7:
             assert 0 <= d[1] <= 19
             self.fan = d[1]
@@ -462,7 +562,8 @@ class BedJetBox:
     def status(self) -> bytes:
         left = int(max(0, self.until - self.clock.now_ts())) if self.mode else 0
         t = int(self.sim.z[self.side].measured * 2)
-        return bytes([1, 0x56, 31, 1, left // 3600, left % 3600 // 60, left % 60, t, self.target, self.mode, self.fan, 4, 0, 38, 86, 0, 0, 42, 0, 1])
+        most, (lo, hi) = self.most.get(self.mode, 0), self.LIMITS[self.mode]
+        return bytes([1, 0x56, 31, 1, left // 3600, left % 3600 // 60, left % 60, t, self.target, self.mode, self.fan, most // 3600, most % 3600 // 60, lo, hi, 0, 0, 42, 0, 1])
 
 
 class OolerBox:
@@ -475,6 +576,10 @@ class OolerBox:
         self.v = {o.POWER: b"\0", o.SET_F: bytes([70]), o.UNIT: b"\0", o.WATER_LEVEL: bytes([100]), o.PLAN_NO: b"\x05\0",
                   o.PLAN_TIMES: bytes(140), o.PLAN_TEMPS: bytes([255] * 70)}
         self.off_by: float | None = None                    # its clock, as a difference to the real local time; None = never set
+        self.v[o.CLEAN] = b"\0"
+        self.v[o.ZONE] = b"\0\0"
+        self.deaf_when_off = False                          # drops every write but the power button while it is off
+        self.power_log: list[bytes] = []
         self.last = clock.now_ts()
         self.plans = 0
 
@@ -497,15 +602,28 @@ class OolerBox:
         z = self.sim.z[self.side]
         z.on, z.setpoint = self.v[self.o.POWER] == b"\1", self.o.to_c(self.v[self.o.SET_F][0])
 
+    def clean(self, on: bool) -> None:
+        """A clean cycle: it runs at 75 °F by itself and ends switched off."""
+        o = self.o
+        self.v[o.CLEAN] = bytes([on])
+        self.v[o.POWER] = bytes([on])
+        if on:
+            self.v[o.SET_F] = bytes([75])
+        self._show()
+
     def write(self, char, d) -> None:
         o = self.o
+        if char == o.POWER:
+            self.power_log.append(d)
+        elif self.deaf_when_off and self.v[o.POWER] == b"\0":
+            return
         if char == o.CLOCK:
             import struct
             y, mo, day, h, mi, s, dow, _, _ = struct.unpack("<HBBBBBBBB", d)
             assert datetime(y, mo, day).isoweekday() == dow
             self.off_by = ((dow - 1) * 86400 + h * 3600 + mi * 60 + s - self.clock.now_ts()) % 604800
         elif char == o.ZONE:
-            pass
+            self.v[char] = d
         elif char in (o.PLAN_TIMES, o.PLAN_NO):
             assert len(d) == (140 if char == o.PLAN_TIMES else 2)
             self.v[char] = o.swapped(d)
@@ -519,6 +637,11 @@ class OolerBox:
         self._show()
 
     def read(self, char) -> bytes:
+        if char == self.o.CLOCK:
+            if self.off_by is None:
+                return bytes(10)
+            t = int(self.clock.now_ts() + self.off_by) % 604800
+            return bytes([0xea, 0x07, 1, 1, t % 86400 // 3600, t % 3600 // 60, t % 60, t // 86400 + 1, 0, 0])
         if char == self.o.WATER_TEMP:
             return bytes([round(c2f(self.sim.z[self.side].measured))])
         return self.v[char]

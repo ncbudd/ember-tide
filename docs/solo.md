@@ -29,7 +29,7 @@ On iPhone, use [a server](install.md) for now.
 | **Orion** topper | Your Orion account (sign in on Orion's own page) or an Orion key | The bed follows your plan for about a week: Orion has it |
 | **Sleepme Dock Pro** (ChiliPad) | A token from your Sleepme account | Nothing moves the bed |
 | **Eight Sleep Pod** with [free-sleep](https://github.com/throwaway31265/free-sleep) on it | The phone on your home Wi-Fi | The Pod follows your plan |
-| **BedJet 3** | Bluetooth, the phone near the bed | Nothing moves the bed |
+| **BedJet 3** (the older V2 isn't supported over Bluetooth) | Bluetooth, the phone near the bed | Nothing moves the bed |
 | **OOLER** | Bluetooth, the phone near the bed | The OOLER follows your plan |
 | **Any other bed in your Home Assistant** | The phone on your home Wi-Fi | Nothing moves the bed |
 
@@ -38,7 +38,7 @@ On iPhone, use [a server](install.md) for now.
 - **"Nothing moves the bed"** means it stays at its last temperature until the phone is back. With those beds, leave the phone on its
   charger at night.
 - **BedJet and OOLER talk to one phone at a time.** Close their own app. To let a new phone in, hold the OOLER's power button for
-  about 5 seconds; it then has a minute.
+  about 5 seconds; it then has a minute. On Android 11 or older, Location has to be on for the phone to find them.
 - **An Orion bed that you run locally** (with `orion-mqtt`) isn't on Orion's service, so this app can't reach it.
 - **An Eight Sleep Pod with its original software** works only through its Home Assistant integration.
 - After the phone restarts, the app carries on by itself once you have unlocked the phone the first time.

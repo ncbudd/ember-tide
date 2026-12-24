@@ -208,7 +208,7 @@ def build_solo_router(state) -> APIRouter:
     async def looked(p, choice: dict) -> dict:
         seen = await ask(beds.look(choice, p))
         for x in seen["beds"]:                          # a bed that blows air starts from other temperatures
-            x["feels"] = S.feels(choice["bed"] == "bedjet" or choice["bed"] == "ha-climate" and "bedjet" in f"{x['id']} {x['name']}".lower())
+            x["feels"] = S.feels(choice["bed"] == "bedjet" or x.pop("air", False))
         return seen
 
     @r.get("/find")

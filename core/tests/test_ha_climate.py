@@ -456,3 +456,80 @@ def test_a_thermostat_already_in_the_mode_only_gets_the_temperature():
             await d.stop()
 
     asyncio.run(run())
+
+
+# ---------- a BedJet as the two integrations show it ----------
+def _jet_ha(shape, unit="°C", name="Bed air"):
+    from otherbeds import HaBedJet
+
+    class JetHA(FakeHA):
+        def __init__(self):
+            super().__init__(unit=unit)
+            self.jet = HaBedJet(shape, unit, name)
+
+        def _handle(self, request):
+            path = request.url.path
+            body = json.loads(request.content) if request.content else None
+            self.calls.append((request.method, path, body))
+            if path == "/api/config":
+                return httpx.Response(200, json={"unit_system": {"temperature": self.unit}})
+            if path.startswith("/api/states/"):
+                return httpx.Response(200, json=self.jet.state(path.rsplit("/", 1)[1]))
+            return httpx.Response(self.jet.call(path.rsplit("/", 1)[1], body), json=[])
+    return JetHA()
+
+
+@pytest.mark.parametrize("unit", ["°C", "°F"])
+@pytest.mark.parametrize("shape", ["ha-bedjet", "esphome"])
+def test_bedjet_cool_then_warm(shape, unit):
+    ha = _jet_ha(shape, unit)
+    d = HaClimateBed("http://ha.test:8123", TOKEN, {"left": "climate.bedjet_left"}, transport=ha.transport)
+
+    async def run():
+        try:
+            await d._poll_once()
+            assert await d.set_zone("left", on=True, temp_c=20.0) is True
+            await d._poll_once()
+            assert d.temp_range_c() == (16.0, 40.0)                # not the limits of the mode it happens to be in
+            assert await d.set_zone("left", on=True, temp_c=40.0) is True
+            assert ha.jet.mode == "heat" and ha.jet.target == pytest.approx(40.0, abs=0.3) and not ha.jet.refused
+            assert await d.set_zone("left", on=True, temp_c=43.0) is True      # more than a BedJet does
+            assert ha.jet.target == pytest.approx(40.0, abs=0.3) and not ha.jet.refused
+        finally:
+            await d.stop()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("shape", ["ha-bedjet", "esphome"])
+def test_a_renamed_bedjet_is_still_a_bedjet(shape):
+    ha = _jet_ha(shape, name="Bedroom air")
+    d = HaClimateBed("http://ha.test:8123", TOKEN, {"left": "climate.bedroom_air"}, transport=ha.transport)
+
+    async def run():
+        try:
+            await d._poll_once()
+            assert d._kind_for("left") == "bedjet"
+        finally:
+            await d.stop()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("attrs", [
+    {"hvac_modes": ["off", "heat", "cool", "fan_only", "dry"], "fan_modes": ["auto", "low", "medium", "high"]},
+    {"hvac_modes": ["off", "fan_only"], "fan_modes": [f"{i}%" for i in range(5, 101, 5)]},     # a fan alone
+    {"hvac_modes": ["off", "heat", "cool"], "fan_modes": ["33%", "66%", "100%"]},
+])
+def test_an_ordinary_thermostat_is_not_a_bedjet(attrs):
+    ha = FakeHA(states={"climate.hall": _state("off", **attrs)})
+    d = HaClimateBed("http://ha.test:8123", TOKEN, {"left": "climate.hall"}, transport=ha.transport)
+
+    async def run():
+        try:
+            await d._poll_once()
+            assert d._kind_for("left") == "thermostat"
+        finally:
+            await d.stop()
+
+    asyncio.run(run())

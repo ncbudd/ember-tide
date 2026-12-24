@@ -134,6 +134,8 @@ class PhoneBed:
         if self.keeper.shelf is not None and z is not None and z.on == on and (not on or temp_c is None or (
                 z.setpoint_c is not None and abs(z.setpoint_c - temp_c) < self.keeper.near_c)):
             return True                                  # the bed's own plan has done it
+        if not on and z is not None and z.on and getattr(self.keeper.shelf, "write_first", False):
+            await self.keeper.sync(self.keeper.clock.now_ts())       # while it is still on (Off tonight changed the plan)
         return await self.inner.set_zone(zone, on=on, temp_c=temp_c)
 
 

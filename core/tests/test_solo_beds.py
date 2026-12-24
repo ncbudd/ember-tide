@@ -11,7 +11,7 @@ import pytest
 from embertide.drivers.base import CommandError
 from embertide.solo import beds
 from embertide.solo import setup as S
-from otherbeds import LiveWorld, PretendHome, PretendPod, PretendRadio, PretendSleepme
+from otherbeds import LiveWorld, PretendBedJetHome, PretendHome, PretendPod, PretendRadio, PretendSleepme
 from solokit import ts
 
 D = "2026-12-22"
@@ -363,20 +363,89 @@ async def test_the_ooler_off_tonight_and_given_back(tmp_path, monkeypatch):
     assert [box(w).v[o.PLAN_TIMES], box(w).v[o.PLAN_TEMPS]] == own
 
 
-async def test_an_ooler_that_drops_the_schedule_is_moved_by_the_phone(tmp_path, monkeypatch):
-    """Some say an OOLER ignores what is written while it is off: nothing is called saved unless it can be read back."""
+async def deaf_ooler(tmp_path, mp):
+    """One that ignores everything but its power button while it is off."""
+    w = LiveWorld(tmp_path, mp, f"{D}T19:00", lambda c, s: PretendRadio(c, s, "ooler"))
+    box(w).deaf_when_off = True
+    return w
+
+
+async def test_an_ooler_that_takes_nothing_while_off(tmp_path, monkeypatch):
+    """It is switched on for a moment to take the plan, and off again."""
+    w = await deaf_ooler(tmp_path, monkeypatch)
+    await w.connect({"bed": "ooler"}, units={"left": "AA:00:00:00:00:00"})
+    await w.run("19:05")
+    assert w.k.kept_ok and not w.k.view(w.now())["error"] and not left(w)[0]
+    assert len(box(w).power_log) <= 4
+    w.crash()
+    await w.run("22:30")
+    assert left(w)[0]
+    await w.run("08:00")
+    assert left(w)[0] is False
+
+
+async def test_off_tonight_and_given_back_on_an_ooler_that_takes_nothing_while_off(tmp_path, monkeypatch):
+    w = await deaf_ooler(tmp_path, monkeypatch)
+    o = box(w).o
+    box(w).v[o.PLAN_TIMES], box(w).v[o.PLAN_TEMPS] = o.pack([(1320 + 1440, 66), (1320 + 1920, 0)])
+    own = [box(w).v[o.PLAN_TIMES], box(w).v[o.PLAN_TEMPS]]
+    await w.connect({"bed": "ooler"}, units={"left": "AA:00:00:00:00:00"})
+    await w.run("22:30")
+    assert left(w)[0]
+    n = len(box(w).power_log)
+    await w.press(lambda e, now: e.tonight(now, "skip"))
+    assert left(w)[0] is False and w.k.kept_ok
+    assert box(w).power_log[n:] == [b"\0"]                          # written while still on: no switching on again
+    w.crash()
+    await w.run("08:00")
+    assert not [d for t, d in w.trace if t > ts(f"{D}T22:31") and d["left"][0]]
+    w.boot()
+    await w.run("08:10")
+    async with w.k.turn:
+        await w.phone.turn_off()
+        await w.k.let_go()
+    assert [box(w).v[o.PLAN_TIMES], box(w).v[o.PLAN_TEMPS]] == own and not left(w)[0]
+
+
+async def test_an_ooler_that_never_takes_the_schedule_is_moved_by_the_phone(tmp_path, monkeypatch):
+    """Nothing is called saved unless it can be read back, and it isn't switched on again and again for it."""
     w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", lambda c, s: PretendRadio(c, s, "ooler"))
     b = box(w)
     took = b.write
-    b.write = lambda char, d: None if char in (b.o.PLAN_TIMES, b.o.PLAN_TEMPS, b.o.PLAN_NO) and b.v[b.o.POWER] == b"\0" else took(char, d)
+    b.write = lambda char, d: None if char in (b.o.PLAN_TIMES, b.o.PLAN_TEMPS, b.o.PLAN_NO) else took(char, d)
     await w.connect({"bed": "ooler"}, units={"left": "AA:00:00:00:00:00"})
     await w.run("21:00")
     assert not w.k.kept_ok and w.k.view(w.now())["error"] and w.k.view(w.now())["missing"]
-    await w.run("22:15")
-    assert left(w)[0] and w.k.kept_ok and not w.k.view(w.now())["error"]      # on now: it took the plan
-    w.crash()
-    await w.run("08:00")
-    assert left(w)[0] is False
+    assert b.power_log.count(b"\1") == 1 and not left(w)[0]
+    await w.run("23:00")
+    assert left(w)[0] and not w.k.kept_ok
+
+
+@pytest.mark.parametrize("what", ["CLOCK", "ZONE"])
+async def test_an_ooler_that_drops_the_clock(tmp_path, monkeypatch, what):
+    """Its plan goes by its own clock: unless that and the time zone read back right, the plan isn't called saved."""
+    w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", lambda c, s: PretendRadio(c, s, "ooler"))
+    b = box(w)
+    took = b.write
+    b.write = lambda char, d: None if char == getattr(b.o, what) else took(char, d)
+    await w.connect({"bed": "ooler"}, units={"left": "AA:00:00:00:00:00"})
+    await w.run("19:10")
+    assert not w.k.kept_ok and w.k.view(w.now())["error"]
+
+
+async def test_an_ooler_cleaning_is_left_alone(tmp_path, monkeypatch):
+    w = await ooler(tmp_path, monkeypatch)
+    await w.run("19:05")
+    b = box(w)
+    b.clean(True)
+    n = len(w.maker.log)
+    await w.run("19:45")
+    assert w.phone.driver.status()["detail"] == "Cleaning"
+    assert not [x for x in w.maker.log[n:] if x[2] in (b.o.POWER, b.o.SET_F)]
+    assert b.v[b.o.SET_F] == bytes([75]) and b.v[b.o.POWER] == b"\1"
+    b.clean(False)
+    await w.run("22:30")
+    assert left(w)[0] and w.phone.driver.status()["detail"] == "connected" and not w.misses(ts(f"{D}T22:00"), w.now())
 
 
 async def test_the_bedjet_ends_the_night_by_itself(tmp_path, monkeypatch):
@@ -464,6 +533,95 @@ async def test_a_bedjet_whose_link_went_dead(tmp_path, monkeypatch):
     assert not w.maker.silent and w.phone.driver.status()["online"]
     await w.run("06:20")
     assert not w.misses(w.now() - 6 * 3600, w.now())
+
+
+async def test_a_bedjet_is_never_asked_for_more_heat_than_it_has(tmp_path, monkeypatch):
+    w = await bedjet(tmp_path, monkeypatch, feel="cold")
+    await w.run("23:30")
+    assert w.phone.driver.temp_range_c() == (16.0, 40.0)
+    await w.press(lambda e, now: e.flash("cold", now))
+    assert box(w).mode == 1 and box(w).target == 80 and left(w)[1] == 40.0
+    n = len(w.maker.log)
+    await w.run(3)
+    assert len(w.maker.log) == n                                    # confirmed: not asked again and again
+
+
+async def quiet(tmp_path, mp, **kw):
+    """A BedJet that sends no status while it is off."""
+    def make(c, s):
+        r = PretendRadio(c, s, "bedjet")
+        next(iter(r.units.values())).quiet_when_off = True
+        return r
+    w = LiveWorld(tmp_path, mp, f"{D}T19:00", make)
+    await w.connect({"bed": "bedjet"}, units={"left": "AA:00:00:00:00:00"}, **kw)
+    return w
+
+
+@pytest.mark.parametrize("feel", ["hot", "cold"])
+async def test_a_bedjet_that_says_nothing_while_off(tmp_path, monkeypatch, feel):
+    w = await quiet(tmp_path, monkeypatch, feel=feel)
+    assert w.phone.driver.status()["online"] and not left(w)[0]
+    t0 = w.now()
+    await w.run("19:30")
+    assert w.phone.driver.status()["online"] and "reach" not in w.k.phone_view(w.now())["line"]
+    await w.run("22:00")
+    assert left(w)[0] and box(w).mode
+    await w.run("09:00")
+    assert not left(w)[0] and not box(w).mode and not w.misses(t0 + 300, w.now())
+    assert w.phone.driver.status()["online"]
+    n = len(w.maker.log)
+    await w.run("10:00")
+    assert len(w.maker.log) == n                                    # off and silent: nothing is pressed
+    w.maker.online = False
+    await w.run("10:20")
+    assert not w.phone.driver.status()["online"]                    # silent is not the same as out of reach
+
+
+async def test_a_quiet_bedjet_turned_off_at_night_stays_off(tmp_path, monkeypatch):
+    w = await quiet(tmp_path, monkeypatch)
+    await w.run("23:30")
+    await w.press(lambda e, now: e.tonight(now, "skip"))
+    assert not box(w).mode
+    n = len(w.maker.log)
+    await w.run("23:50")
+    assert not box(w).mode and len(w.maker.log) - n <= 1
+    await w.press(lambda e, now: e.tonight(now, "resume"))
+    assert box(w).mode
+
+
+async def test_a_bedjet_with_a_shorter_timer_is_not_set_over_and_over(tmp_path, monkeypatch):
+    w = await bedjet(tmp_path, monkeypatch, feel="cold")
+    box(w).most[1] = box(w).most[3] = 2 * 3600                      # both heats run two hours here, no more
+    await w.run("22:30")
+    assert box(w).mode in (1, 3)
+    n = box(w).runtimes
+    await w.run("23:30")
+    assert box(w).runtimes - n <= 8
+
+
+async def test_a_bedjet_that_ignores_a_longer_timer_is_not_asked_all_the_time(tmp_path, monkeypatch):
+    w = await bedjet(tmp_path, monkeypatch, feel="cold")
+    b = box(w)
+    took = b.write
+    b.write = lambda char, d: None if d[0] == 2 else took(char, d)
+    await w.run("22:30")
+    n = len([x for x in w.maker.log if x[3][0] == 2])
+    await w.run("23:30")
+    assert len([x for x in w.maker.log if x[3][0] == 2]) - n <= 14
+
+
+async def test_a_bedjet_v2_is_told_apart(tmp_path, monkeypatch):
+    """The older one advertises as plain BEDJET and speaks another language."""
+    w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", lambda c, s: PretendRadio(c, s, "bedjet"))
+    b = box(w)
+    b.name = "BEDJET"
+
+    def read(char):
+        from embertide.drivers.ble import BleError
+        raise BleError("That isn't the bed this app knows")
+    b.read = read
+    with pytest.raises(CommandError, match="Only the BedJet 3 works here.*V2.*Home Assistant"):
+        await beds.look({"bed": "bedjet"}, w.phone)
 
 
 async def test_two_bedjets_for_the_whole_bed(tmp_path, monkeypatch):
@@ -593,6 +751,29 @@ async def test_sleepme_asking_for_a_break_during_setup(tmp_path, monkeypatch):
     w.maker.minute = [w.now()] * 10
     with pytest.raises(CommandError, match="short break"):
         await beds.look(KEY, w.phone)
+
+
+@pytest.mark.parametrize("shape", ["ha-bedjet", "esphome"])
+@pytest.mark.parametrize("unit", ["°F", "°C"])
+async def test_a_bedjet_in_home_assistant_cools_then_warms(tmp_path, monkeypatch, shape, unit):
+    w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", lambda c, s: PretendBedJetHome(c, s, shape, unit))
+    choice = {"bed": "ha-climate", "url": "http://homeassistant.local:8123"}
+    from urllib.parse import parse_qs, urlsplit
+    url = w.phone.ha.begin(choice["url"], w.phone.ha_redirect())
+    await w.phone.ha.finish({k: v[0] for k, v in parse_qs(urlsplit(w.maker.allow(url)).query).items()})
+    await w.connect(choice, units={"left": "climate.bed_left"}, feel="hot")
+    jet = w.maker.jets["climate.bed_left"]
+    assert w.phone.driver._kind_for("left") == "bedjet"             # known by its shape: it is called "Air left"
+    await w.run("23:30")
+    assert jet.mode in ("cool", "fan_only")
+    await w.press(lambda e, now: e.flash("cold", now))
+    assert jet.mode == "heat" and abs(jet.target - 40.0) < 0.3 and not jet.refused
+    await w.run("00:30")
+    assert jet.mode in ("cool", "fan_only") and not jet.refused
+    await w.press(lambda e, now: e.flash("cold", now))
+    assert jet.mode == "heat" and abs(jet.target - 40.0) < 0.3
+    await w.run("09:00")
+    assert jet.mode == "off" and not jet.refused
 
 
 # ---------- what the person gets wrong ----------
