@@ -485,7 +485,8 @@ class PretendRadio:
             if address not in self.told:
                 return None
             b, at = self.told[address]
-            return b, self.clock.now_ts() - at + 0.2
+            # off: by the time anyone asks, it has been quiet for a few seconds
+            return b, self.clock.now_ts() - at + (0.2 if u.mode else 3.0)
         return u.status(), 0.2
 
     async def release(self, address):

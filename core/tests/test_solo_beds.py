@@ -477,6 +477,49 @@ async def test_a_bedjet_is_never_asked_for_more_heat_than_it_has(tmp_path, monke
     assert len(w.maker.log) == n                                    # confirmed: not asked again and again
 
 
+async def quiet(tmp_path, mp, **kw):
+    """A BedJet that sends no status while it is off."""
+    def make(c, s):
+        r = PretendRadio(c, s, "bedjet")
+        next(iter(r.units.values())).quiet_when_off = True
+        return r
+    w = LiveWorld(tmp_path, mp, f"{D}T19:00", make)
+    await w.connect({"bed": "bedjet"}, units={"left": "AA:00:00:00:00:00"}, **kw)
+    return w
+
+
+@pytest.mark.parametrize("feel", ["hot", "cold"])
+async def test_a_bedjet_that_says_nothing_while_off(tmp_path, monkeypatch, feel):
+    w = await quiet(tmp_path, monkeypatch, feel=feel)
+    assert w.phone.driver.status()["online"] and not left(w)[0]
+    t0 = w.now()
+    await w.run("19:30")
+    assert w.phone.driver.status()["online"] and "reach" not in w.k.phone_view(w.now())["line"]
+    await w.run("22:00")
+    assert left(w)[0] and box(w).mode
+    await w.run("09:00")
+    assert not left(w)[0] and not box(w).mode and not w.misses(t0 + 300, w.now())
+    assert w.phone.driver.status()["online"]
+    n = len(w.maker.log)
+    await w.run("10:00")
+    assert len(w.maker.log) == n                                    # off and silent: nothing is pressed
+    w.maker.online = False
+    await w.run("10:20")
+    assert not w.phone.driver.status()["online"]                    # silent is not the same as out of reach
+
+
+async def test_a_quiet_bedjet_turned_off_at_night_stays_off(tmp_path, monkeypatch):
+    w = await quiet(tmp_path, monkeypatch)
+    await w.run("23:30")
+    await w.press(lambda e, now: e.tonight(now, "skip"))
+    assert not box(w).mode
+    n = len(w.maker.log)
+    await w.run("23:50")
+    assert not box(w).mode and len(w.maker.log) - n <= 1
+    await w.press(lambda e, now: e.tonight(now, "resume"))
+    assert box(w).mode
+
+
 async def test_two_bedjets_for_the_whole_bed(tmp_path, monkeypatch):
     w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", lambda c, s: PretendRadio(c, s, "bedjet", ("left", "right")))
     await w.connect({"bed": "bedjet"}, units={"left": "AA:00:00:00:00:00", "right": "AA:00:00:00:00:01"}, sides=["left", "right"])
