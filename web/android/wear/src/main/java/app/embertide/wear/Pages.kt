@@ -14,11 +14,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -34,10 +36,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
@@ -109,14 +113,21 @@ fun WatchPages(m: BedModel, hrTick: Int, onHr: () -> Unit) {
     }
 }
 
-/** Keeps content inside the round screen: more room at the top (the clock) and the bottom (the page dots). */
+/** Keeps content inside the round screen: more room at the top (the clock) and the bottom (the page dots).
+ *  With a large system font the watch's clock grows, so the page moves down a little, and its own text follows the
+ *  font only as far as a page that cannot scroll can hold it. */
 @Composable
 private fun RoundPage(modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     val h = LocalConfiguration.current.screenHeightDp
     val w = LocalConfiguration.current.screenWidthDp
-    Column(modifier.fillMaxSize().padding(top = (h * 0.075f).dp, bottom = (h * 0.115f).dp, start = (w * 0.07f).dp, end = (w * 0.07f).dp),
-        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally, content = content)
+    val d = LocalDensity.current
+    val down = ((d.fontScale - 1f).coerceIn(0f, 0.3f) * 20f).dp
+    CompositionLocalProvider(LocalDensity provides Density(d.density, minOf(d.fontScale, PAGE_FONT_MAX))) {
+        Column(modifier.fillMaxSize().padding(top = (h * 0.075f).dp + down, bottom = (h * 0.115f).dp - down, start = (w * 0.07f).dp, end = (w * 0.07f).dp),
+            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally, content = content)
+    }
 }
+private const val PAGE_FONT_MAX = 1.15f
 
 // ---------- page 1: the bed ----------
 
@@ -166,7 +177,7 @@ private fun MainPage(m: BedModel, since: Long) {
             WatchLogic.isStale(since) -> WatchLogic.ageText(since) to MUTE
             else -> WatchLogic.timesLine(me, snap)?.let { it.replace(" · ", "\n") to MUTE }   // two short lines, never a stray "PM"
         }
-        Box(Modifier.fillMaxWidth().height(30.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 30.dp), contentAlignment = Alignment.Center) {   // two lines, also at a large font
             info?.let { Text(it.first, color = it.second, fontSize = 12.sp, lineHeight = 14.sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
         // temperature: big number, - and +; tap the number to use the crown (only while the side is on)
@@ -243,7 +254,7 @@ private fun InBedPage(m: BedModel, since: Long, flashOn: Boolean) {
             true
         }
         .focusRequester(focus).focusable()) {
-        Box(Modifier.fillMaxWidth().height(16.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 16.dp), contentAlignment = Alignment.Center) {
             status?.let { Text(it.first, color = if (it.second) ERR.copy(alpha = 0.6f) else dim, fontSize = 12.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
