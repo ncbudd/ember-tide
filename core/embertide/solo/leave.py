@@ -141,4 +141,5 @@ async def stay(phone) -> None:
     """Use this phone without a server again, from the start. The nights it has stay here."""
     phone.store.put(MOVED, None)
     phone.driver.parked = False
-    phone.store.put(SETUP, None)
+    # what a Pod or an OOLER had before our first change stays: the bed still has to get it back one day
+    phone.store.put(SETUP, {k: v for k, v in phone.setup.items() if k in (*OWN, "ours", "own_of")} or None)

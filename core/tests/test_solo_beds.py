@@ -370,6 +370,22 @@ async def deaf_ooler(tmp_path, mp):
     return w
 
 
+async def test_the_ooler_turns_off_even_when_its_plan_cannot_be_written_first(tmp_path, monkeypatch):
+    w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", lambda c, s: PretendRadio(c, s, "ooler"))
+    await w.connect({"bed": "ooler"}, units={"left": "AA:00:00:00:00:00"})
+    await w.run("22:30")
+    assert left(w)[0]
+    real, failed = w.k.sync, []
+
+    async def broken(now):
+        failed.append(now)
+        raise RuntimeError("something nobody thought of")
+    monkeypatch.setattr(w.k, "sync", broken)
+    assert await w.phone.driver.set_zone("left", on=False)
+    monkeypatch.setattr(w.k, "sync", real)
+    assert failed and left(w)[0] is False
+
+
 async def test_an_ooler_that_takes_nothing_while_off(tmp_path, monkeypatch):
     """It is switched on for a moment to take the plan, and off again."""
     w = await deaf_ooler(tmp_path, monkeypatch)
@@ -715,7 +731,7 @@ async def test_handing_the_pod_to_a_server_stops_its_own_temperatures(tmp_path, 
     w.phone.store.put(leave.MOVED, {"url": "http://192.168.1.20:8790", "at": w.now(), "say": {}, "left": False})
     assert await leave.let_go(w.phone)
     assert all(not d["temperatures"] and not d["power"]["enabled"] for d in w.maker.week["left"].values())
-    w.phone.store.put(leave.MOVED, None)                            # later: this phone takes the bed again, then gives it back
+    await leave.stay(w.phone)                                       # later: this phone takes the bed again, then gives it back
     await w.connect(POD)
     await w.run("23:00")
     async with w.k.turn:

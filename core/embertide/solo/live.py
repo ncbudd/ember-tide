@@ -135,7 +135,10 @@ class PhoneBed:
                 z.setpoint_c is not None and abs(z.setpoint_c - temp_c) < self.keeper.near_c)):
             return True                                  # the bed's own plan has done it
         if not on and z is not None and z.on and getattr(self.keeper.shelf, "write_first", False):
-            await self.keeper.sync(self.keeper.clock.now_ts())       # while it is still on (Off tonight changed the plan)
+            try:
+                await self.keeper.sync(self.keeper.clock.now_ts())   # while it is still on (Off tonight changed the plan)
+            except Exception:  # noqa: BLE001  (a plan that can't be written must never keep the bed from turning off)
+                log.info("the plan wasn't written before turning off", exc_info=True)
         return await self.inner.set_zone(zone, on=on, temp_c=temp_c)
 
 
