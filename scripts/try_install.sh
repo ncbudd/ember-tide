@@ -47,4 +47,10 @@ python3 -c 'import sqlite3, sys; assert sqlite3.connect(sys.argv[1]).execute("PR
 echo "--- and it is still there after the container is made again"
 (cd "$EMBERTIDE_DIR" && docker compose up -d --force-recreate embertide)
 i=0; until call "$base/api/bed-setup" 2>/dev/null | grep -q '"bed":"free-sleep"'; do i=$((i + 1)); [ "$i" -lt 60 ] || exit 1; sleep 1; done
+echo "--- a data folder owned by root, with a folder only root may read, is handed back to the app's user"
+(cd "$EMBERTIDE_DIR" && docker compose down)
+docker run --rm -v "$EMBERTIDE_DIR/data:/data" busybox:1.37 sh -c 'mkdir -p /data/traces && chmod 700 /data/traces && touch /data/traces/x && chown -R 0:0 /data'
+(cd "$EMBERTIDE_DIR" && docker compose up -d)
+i=0; until call "$base/api/bed-setup" 2>/dev/null | grep -q '"bed":"free-sleep"'; do i=$((i + 1)); [ "$i" -lt 60 ] || exit 1; sleep 1; done
+[ "$(docker run --rm -v "$EMBERTIDE_DIR/data:/data" busybox:1.37 stat -c %u /data/traces/x)" = 1000 ]
 echo "OK"

@@ -154,6 +154,15 @@ def service(name):
     return text.split(f"\n  {name}:\n", 1)[1].split("\n\n  ", 1)[0]
 
 
+def test_logs_are_capped_and_the_data_helper_has_only_what_it_needs():
+    for name in ("embertide", "mosquitto"):
+        s = service(name)
+        assert 'max-size: "10m"' in s and 'max-file: "3"' in s
+    assert "pids_limit: 200" in service("embertide")
+    helper = service("data-init")
+    assert "network_mode: none" in helper and "cap_drop: [ALL]" in helper and "cap_add: [CHOWN, DAC_OVERRIDE]" in helper
+
+
 def test_the_broker_needs_no_extra_rights():
     s = service("mosquitto")
     assert 'user: "1883:1883"' in s and "cap_drop: [ALL]" in s and "cap_add" not in s

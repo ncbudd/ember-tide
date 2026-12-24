@@ -19,6 +19,9 @@ services:
     image: busybox:1.37
     user: "0:0"
     command: ["sh", "-c", "if [ -z \"$$(ls -A /data)\" ] || [ \"$$(stat -c %u /data)\" = 0 ]; then chown -R 1000:1000 /data; fi"]
+    network_mode: none
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE]             # change owners, and look inside folders only their owner may read
     volumes:
       - ./data:/data
     restart: "no"
@@ -32,6 +35,12 @@ services:
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
+    pids_limit: 200
+    logging:                                   # keep the logs from filling the disk (an SD card especially)
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     tmpfs:
       - /tmp:uid=1000,gid=1000
     ports:
@@ -95,6 +104,11 @@ services:
       - no-new-privileges:true
     cap_drop: [ALL]
     command: ["mosquitto", "-c", "/mosquitto/config/broker.conf"]
+    logging:                                   # keep the logs from filling the disk (an SD card especially)
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "1883:1883"                            # the bed connects here. LAN only: never forward this port on your router
       # 1884 is Ember & Tide's port and stays inside this project: don't publish it. Devices on 1883 can only act as
