@@ -71,7 +71,7 @@ find_docker() {
       stop "Docker is installed but not running." "Open Docker Desktop, wait until it says it is running, then run this command again."
     else
       case "$err" in *"ermission denied"*)
-        stop "Your user isn't allowed to use Docker yet." "Run: $(docker_group)" "Then log out, log in again and run this command again. Or run it once with 'sudo sh' instead of 'sh'." ;; esac
+        stop "Your user isn't allowed to use Docker yet." "Run: $(docker_group)" "Then log out, log in again and run this command again." ;; esac
       if command -v systemctl >/dev/null 2>&1; then start="sudo systemctl enable --now docker"; else start="sudo service docker start"; fi
       stop "Docker is installed but not running." "Start it with: $start" "Then run this command again."
     fi

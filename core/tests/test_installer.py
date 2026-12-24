@@ -293,6 +293,7 @@ def test_a_user_outside_the_docker_group_is_told_that(box):
     fakes(box, id=USER, uname='case "$1" in -m) echo aarch64 ;; *) echo Linux ;; esac')
     code, out = box.run(DOCKER_INFO="1", DOCKER_SAYS="permission denied while trying to connect to the Docker daemon socket")
     assert code == 1 and "usermod -aG docker sam" in out and "not running" not in out, out
+    assert "sudo sh" not in out and "log in again" in out, out
 
 
 def test_no_sudo_is_said_before_offering_docker(box):
