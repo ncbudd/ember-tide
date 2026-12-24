@@ -79,8 +79,11 @@ ET_SLEEPME_TOKEN: your-sleepme-token
   left and right. If they come out swapped, set `ET_SLEEPME_DEVICES`; the server log lists each dock's name and id when it starts.
 - Sleepme allows 10 requests a minute per account, so Ember & Tide reads each dock once a minute and sends one request
   per change. Changes made in the Sleepme app show up within a minute.
-- It reports the water temperature and low water (Care reminds you). There's no in-bed sensor on the dock, so the night
-  starts from your other presence sensors (a Sleepme Sleep Tracker isn't read yet) or the schedule.
+- It reports the water temperature and low water (Care reminds you). The dock has no in-bed sensor. A Sleep Tracker on the
+  same account can say whether someone is in bed, as long as Sleepme's answer includes that (their published API doesn't
+  list it). One dock and one tracker are matched by themselves. With two docks the server can't tell which tracker is
+  whose, unless you moved over from the phone app, which brings that choice along. Without a tracker the night starts
+  from your other presence sensors or the schedule.
 
 ## Eight Sleep Pod
 
@@ -102,7 +105,9 @@ No changes to the Pod. The [Eight Sleep integration](https://github.com/lukas-cl
 your Eight Sleep account inside Home Assistant and shows each side as a thermostat. Ember & Tide controls those
 thermostats and never sees your Eight Sleep password.
 
-1. Install the Eight Sleep integration from HACS and sign in, following its README.
+1. In HACS, add [the Eight Sleep integration's repository](https://github.com/lukas-clarke/eight_sleep) as a custom
+   repository, install **Eight Sleep**, restart Home Assistant and add the integration (see its README). Its README says
+   to make sure neither side is in away mode while you set it up.
 2. In Home Assistant, open **Settings → Devices & services → Eight Sleep** and note each side's `climate.` entity
    (names follow the sleeper, such as `climate.alex_s_eight_sleep_side_climate`).
 3. Make a long-lived access token (your profile → Security), then set:
@@ -128,7 +133,7 @@ ET_BED_ENTITIES: left=climate.<left side>,right=climate.<right side>
 ### Pod 3, 4 or 5 with free-sleep (fully local)
 
 [free-sleep](https://github.com/throwaway31265/free-sleep) is a community project that replaces the Pod's software so it
-runs without Eight Sleep's cloud. It works on the Pod 3 (without SD card), Pod 4 and Pod 5, and installing it means
+runs without Eight Sleep's cloud. It works on the Pod 3 (with or without SD card), Pod 4 and Pod 5, and installing it means
 opening the Pod and connecting to its board: follow its README, and know that it may affect your warranty. Once it runs,
 it serves a small web page and API on your home network, and Ember & Tide talks to that directly:
 
@@ -140,8 +145,9 @@ ET_FREE_SLEEP_URL: http://192.168.1.60:3000     # the Pod's address
 - Both sides are controlled; temperatures go in whole °F, 55 to 110 (about 13 to 43 °C).
 - free-sleep has no sign-in: anyone on your network can control the Pod. Keep it on a trusted network (free-sleep also
   has a script to block the Pod's internet access).
-- If away mode is on for one side in free-sleep's own settings, free-sleep applies changes to both sides. Leave away mode
-  off and use Ember & Tide's away instead.
+- If away mode is on for either side in free-sleep's own settings, free-sleep applies every change to both sides, and
+  runs no schedule or alarm for the side that is away. Leave it off and use Ember & Tide's away instead.
+- A side stays on for 12 hours at most. On a longer night Ember & Tide turns it on again while it is running.
 - Heart rate and presence from the Pod aren't read yet; add your other presence sensors in Studio, Devices.
 - Already use free-sleep in Home Assistant (the hass-free-sleep integration)? You can keep it for your dashboards, but
   point Ember & Tide at the Pod directly as above, so only one thing is controlling it.
