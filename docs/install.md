@@ -113,7 +113,7 @@ If one of these says `Unknown word`, run the one install command again. It gets 
 
    ```bash
    docker compose up -d
-   docker compose ps
+   docker compose ps -a
    ```
 
    After a minute or two, `ember-tide` says **healthy**. `data-init` says Exited: that is normal.

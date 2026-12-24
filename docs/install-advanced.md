@@ -93,6 +93,19 @@ without one, skip step 1's service user and the systemd steps and use "Try it in
    A fully local Orion bed needs an MQTT broker on port 1883 (install Mosquitto from your distribution and use `deploy/mosquitto/` as the model)
    and the DNS step from [bed-cutover.md](bed-cutover.md).
 
+The first screen asks for a setup code. Without Docker, `python -m embertide setup-code` shows it. Run it in the same folder and
+environment the server runs in, with the Python and `ET_DATA_DIR` the server uses. With the service from step 4:
+
+```bash
+sudo -u embertide ET_DATA_DIR=/var/lib/embertide /opt/embertide/venv/bin/python -m embertide setup-code
+```
+
+If you started it in the foreground:
+
+```bash
+ET_DATA_DIR=$HOME/embertide-data /opt/embertide/venv/bin/python -m embertide setup-code
+```
+
 Locked out of the owner account? On the sign-in screen, tap Forgot password? (from your home network) and enter the code it writes to the server log. As a fallback, run `/opt/embertide/venv/bin/python -m embertide reset-password <username>` with the same `ET_DATA_DIR` set; it prints a one-time link.
 
 To update: `git pull`, `pip install` the core again, rebuild the web app, `sudo systemctl restart embertide`. Back up `/var/lib/embertide`.
