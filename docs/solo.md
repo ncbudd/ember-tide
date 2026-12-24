@@ -59,6 +59,17 @@ you get into bed. Other beds start at your bedtime, or when you put the phone on
 One person per phone: your side, or the whole bed if you sleep alone. Two people on one Orion bed can each use their own phone
 with their own Orion account.
 
+**At a glance**
+
+| | Orion | Sleepme | Pod with free-sleep | BedJet 3 | OOLER | Home Assistant |
+|---|---|---|---|---|---|---|
+| Your nights, flashes, warmer and cooler | Yes | Yes | Yes | Yes | Yes | Yes |
+| Carries on with the phone off | About a week | No | Yes | No | Yes | No |
+| Starts when you get into bed | Yes | With a Sleep Tracker | No | No | No | No |
+| Sleep history | Sleep, heart rate | When you were in bed, with a Sleep Tracker | No | No | No | No |
+| Changes from away from home | Yes | Yes | No, home Wi-Fi | No, near the bed | No, near the bed | No, home Wi-Fi |
+| Autopilot | Learns from your sleep | Learns from your sleep with a Sleep Tracker, else from what you press | From what you press | From what you press | From what you press | From what you press |
+
 **Beds that can't tell when you're in them** (a Pod with free-sleep, BedJet, OOLER, Home Assistant, and a Sleepme dock without a Sleep Tracker)
 have no sleep history, and Autopilot goes only by what you press and how you say the night felt. In the app, **Settings → Your bed → What works with your bed** lists what
 yours can and can't do.
