@@ -8,6 +8,8 @@ Everything below is optional except the app itself; the phone web app at your se
 
 ## Download the app
 
+This app is the remote for your Ember & Tide server and needs one. No server? Get [Ember & Tide Solo](solo.md) instead (experimental).
+
 Each release has its apps on the repository's **Releases** page, signed with the project's release key:
 **[download the latest release](https://github.com/Ncbudd/ember-tide/releases/latest)** (the files are under **Assets** at the
 bottom of the release).
