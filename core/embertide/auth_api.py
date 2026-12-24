@@ -10,8 +10,8 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
+from . import config as conf
 from .auth import COOKIE, PUBLIC, PUBLIC_PATTERNS, SESSION_DAYS, Auth, Principal, authorize
-from .config import TZ_KEY, with_zone, zone_missing
 
 log = logging.getLogger("embertide.auth")
 
@@ -320,13 +320,13 @@ def build_auth_router(state) -> APIRouter:
 
     def take_zone(name: object) -> None:
         """The owner's browser says where this home is: used only when the server has no zone of its own."""
-        cfg = with_zone(state.cfg, name)
+        cfg = conf.with_zone(state.cfg, name)
         if cfg is state.cfg:
             return
         from .solo.setup import use_tz
-        state.controller.store.put(TZ_KEY, cfg.tz)
+        state.controller.store.put(conf.TZ_KEY, cfg.tz)
         use_tz(state.controller, cfg.tz)                # the clock, and the night engines' own copies
-        state.cfg, state.base_cfg = cfg, with_zone(state.base_cfg, name)
+        state.cfg, state.base_cfg = cfg, conf.with_zone(state.base_cfg, name)
         log.info("time zone set to %s at first-run setup", cfg.tz)
 
     def me_view(p: Principal | None) -> dict | None:
@@ -351,7 +351,7 @@ def build_auth_router(state) -> APIRouter:
             else:
                 p = who
         return {"enabled": a.enabled, "setup_needed": a.setup_needed(), "demo": False, "solo": state.cfg.solo, "me": me_view(p),
-                "proxy_denied": denied, "tz_missing": zone_missing(state.cfg),
+                "proxy_denied": denied, "tz_missing": conf.zone_missing(state.cfg),
                 "people": [{"id": x.id, "name": x.name, "taken": any(u["person"] == x.id for u in a.users())}
                            for x in state.controller.household.people] if a.setup_needed() else None}
 
