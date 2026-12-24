@@ -125,7 +125,7 @@ It checks Docker (and offers to install it on Linux), sets your time zone, start
 
 Unraid, Synology, TrueNAS, Windows, Portainer and others: [docs/install.md](docs/install.md).
 
-**Then connect your bed**, in the app: **Studio → Bed hub → Bed connection**. For Orion, paste a personal key from `docs.orionsleep.com/api-keys`. Other beds: [docs/drivers.md](docs/drivers.md); Orion fully local: [docs/bed-cutover.md](docs/bed-cutover.md). (In version 0.1.47 and older the bed is [a line in the Compose file](docs/install-advanced.md#settings-in-the-compose-file).)
+**Then connect your bed**, in the app: **Studio → Bed hub → Bed connection**. For Orion, paste a personal key from `docs.orionsleep.com/api-keys`. Other beds: [docs/drivers.md](docs/drivers.md); Orion fully local: [docs/bed-cutover.md](docs/bed-cutover.md). (In version 0.1.47 and older the bed is [a line in the Compose file](docs/install.md#c-point-the-bed-at-your-server).)
 
 Wondering which passwords you'll need? [Every password you'll meet](docs/install.md#every-password-youll-meet).
 
@@ -142,8 +142,7 @@ Forgot your password? Tap **Forgot password?** on the sign-in screen at home. Th
 | Guide | What it covers |
 |---|---|
 | **[Using Ember & Tide](docs/using.md)** | Start here after installing: your first week, how to do each thing, the dial, watch and Autopilot |
-| [Install](docs/install.md) | NAS, PC, Pi, Windows, Mac, and Home Assistant setup, backups |
-| [Remote access](docs/remote-access.md) | HTTPS, away from home, iPhone notifications |
+| [Install](docs/install.md) | NAS, PC, Pi, Windows, Mac, and Home Assistant setup, HTTPS, backups |
 | [Ember & Tide Solo](docs/solo.md) | The experimental phone app that needs no server |
 | [Bed drivers](docs/drivers.md) | Setup for each bed and adding new ones |
 | [Bed cutover](docs/bed-cutover.md) | Orion local setup, rollback, and firmware updates |
