@@ -342,7 +342,7 @@ docker compose pull                   # fetches the newest image (or the version
 docker compose up -d
 ```
 
-If you changed `docker-compose.yml` to a pinned tag such as `:0.1.0`, edit the tag first. Update the project folder too (`git pull`, or
+If you changed `docker-compose.yml` to a pinned tag such as `:0.1.49`, edit the tag first. Update the project folder too (`git pull`, or
 unpack the new release over it) when you want new example files or broker settings.
 
 On a pasted-in stack (Unraid, Portainer, ...), use that tool's **Update stack** or **Compose Up** button with "re-pull image" turned on. Read `CHANGELOG.md` first. The database upgrades its own
@@ -727,7 +727,7 @@ without one, skip step 1's service user and the systemd steps and use "Try it in
 2. **Install the server** in its own virtual environment:
 
    ```bash
-   python3.12 -m venv /opt/embertide/venv
+   python3 -m venv /opt/embertide/venv            # python3 must be 3.12 or newer: python3 --version
    /opt/embertide/venv/bin/pip install /opt/embertide/src/core      # the same as `pip install ./core` from the project folder
    ```
 
@@ -737,9 +737,9 @@ without one, skip step 1's service user and the systemd steps and use "Try it in
    cd /opt/embertide/src/web && npm ci && npm run build
    ```
 
-4. **Set up the service.** Copy [embertide.service](embertide.service) to `/etc/systemd/system/` and adjust the time zone. Its paths match the
+4. **Set up the service.** Copy [embertide.service](embertide.service) to `/etc/systemd/system/`. It uses the machine's time zone. Its paths match the
    steps above. The settings it uses:
-   `ET_WEB_DIR` (the built web app), `ET_DATA_DIR` (the database folder, owned by the service user), `ET_PORT` and `ET_TZ`. Everything else is
+   `ET_WEB_DIR` (the built web app), `ET_DATA_DIR` (the database folder, owned by the service user), and `ET_PORT`. Everything else is
    in [configuration.md](configuration.md); secrets can go in `/etc/embertide.env` (`chmod 600`, owner root).
 
    ```bash

@@ -1,5 +1,8 @@
 # Troubleshooting
 
+**Installed with the one command?** Try this first: go to its folder (`cd ~/ember-tide`) and run `sh install.sh doctor`. It says what is
+wrong, in plain words, and how to fix it.
+
 Start with the server log (`docker compose logs -f embertide`) and Studio, **Bed hub** and **Overview**; both say in plain
 words what the bed and each sensor are doing.
 
