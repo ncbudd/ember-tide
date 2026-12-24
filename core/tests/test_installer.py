@@ -363,3 +363,30 @@ def test_backup_with_nothing_to_copy_leaves_no_folder(box):
 def test_a_tz_exported_in_the_shell_does_not_reach_compose(box):
     assert box.run(TZ=":/etc/localtime")[0] == 0
     assert (box.path / "tz_seen").read_text().strip() == "none"
+
+
+def test_running_the_installer_again_gets_the_new_script_and_keeps_the_rest(box):
+    box.run()
+    script = box.dir / "install.sh"
+    script.write_text("#!/bin/sh\n# old\n", newline="\n")
+    (box.dir / ".env").write_bytes(b"ET_LLM_KEY=abc\n")
+    (box.dir / "data").mkdir()
+    (box.dir / "data" / "embertide.db").write_bytes(b"nights")
+    compose = box.compose() + "# mine\n"
+    (box.dir / "docker-compose.yml").write_text(compose, encoding="utf-8")
+    code, out = box.run()
+    assert code == 0, out
+    assert script.read_bytes() == (ROOT / "scripts" / "install.sh").read_bytes()
+    assert box.compose() == compose
+    assert (box.dir / ".env").read_bytes() == b"ET_LLM_KEY=abc\n"
+    assert (box.dir / "data" / "embertide.db").read_bytes() == b"nights"
+
+
+def test_a_failed_script_download_keeps_the_old_one_and_the_install_goes_on(box):
+    box.run()
+    script = box.dir / "install.sh"
+    script.write_text("#!/bin/sh\n# old\n", newline="\n")
+    (box.path / "no_script").touch()
+    code, out = box.run()
+    assert code == 0 and "Ember & Tide is running" in out, out
+    assert script.read_text() == "#!/bin/sh\n# old\n" and not (box.dir / ".install.new").exists()

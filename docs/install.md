@@ -76,6 +76,8 @@ Later, in `~/ember-tide`:
 | `sh install.sh backup` | Saves your data and keys in `backups/` |
 | `sh install.sh local-broker` | Starts the broker for a fully local Orion bed |
 
+If one of these says `Unknown word`, run the one install command again. It gets the newest script and keeps your data and settings.
+
 ### By hand
 
 1. **Install Docker**, if it is not there. If `docker compose version` prints a version number, skip to step 2.

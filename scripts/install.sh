@@ -266,7 +266,7 @@ install() {
     is_utc "$tz" && say "That may be wrong, and your bedtimes use it. To change it, put a line like TZ=Europe/London in $DIR/.env, then run: cd $DIR && $DOCKER compose up -d"
   fi
 
-  [ -f "$DIR/install.sh" ] || get_script
+  get_script          # every time: an older copy in the folder does not know the newer words
   broker_files || say "Couldn't get the broker's settings. Only a fully local bed needs them; to try again: $(again local-broker)"
 
   step "Downloading and starting Ember & Tide (a few minutes the first time)"
