@@ -466,6 +466,17 @@ async def test_a_bedjet_whose_link_went_dead(tmp_path, monkeypatch):
     assert not w.misses(w.now() - 6 * 3600, w.now())
 
 
+async def test_a_bedjet_is_never_asked_for_more_heat_than_it_has(tmp_path, monkeypatch):
+    w = await bedjet(tmp_path, monkeypatch, feel="cold")
+    await w.run("23:30")
+    assert w.phone.driver.temp_range_c() == (16.0, 40.0)
+    await w.press(lambda e, now: e.flash("cold", now))
+    assert box(w).mode == 1 and box(w).target == 80 and left(w)[1] == 40.0
+    n = len(w.maker.log)
+    await w.run(3)
+    assert len(w.maker.log) == n                                    # confirmed: not asked again and again
+
+
 async def test_two_bedjets_for_the_whole_bed(tmp_path, monkeypatch):
     w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", lambda c, s: PretendRadio(c, s, "bedjet", ("left", "right")))
     await w.connect({"bed": "bedjet"}, units={"left": "AA:00:00:00:00:00", "right": "AA:00:00:00:00:01"}, sides=["left", "right"])

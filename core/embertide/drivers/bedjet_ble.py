@@ -25,7 +25,7 @@ OFF, COOL, HEAT, LONG_HEAT = 1, 2, 3, 6                          # buttons
 M_OFF, M_HEAT, M_TURBO, M_LONG_HEAT, M_COOL, M_DRY, M_WAIT = range(7)      # modes in its status
 MODE = {COOL: M_COOL, HEAT: M_HEAT, LONG_HEAT: M_LONG_HEAT}
 LONGEST_S = {COOL: 12 * 3600, HEAT: 4 * 3600, LONG_HEAT: 10 * 3600}
-MIN_C, MAX_C, LONG_MAX_C = 19.0, 43.0, 33.0
+MIN_C, MAX_C, LONG_MAX_C = 19.0, 40.0, 33.0                    # heat stops at 104 °F; only its short Turbo goes higher
 COLDEST_C = 16.0                                                 # the fan is on full from here down
 
 
