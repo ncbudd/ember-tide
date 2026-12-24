@@ -8,6 +8,8 @@ import logging
 from collections import Counter
 from zoneinfo import ZoneInfo
 
+import httpx
+
 from ..engine.night import NightState
 from ..models import Anchor, BedLayout, Household, Person, Phase, Rhythm, Schedule
 from ..seed import default_household, default_rhythms
@@ -35,20 +37,33 @@ def _hm(x: int) -> str:
     return f"{x // 60:02d}:{x % 60:02d}"
 
 
+async def _own_id(bed: SoloBed) -> str | None:
+    """The person's own user id. Insights are always your own, and say whose they are."""
+    try:
+        d = await bed.call("GET", "/v1/insights", params={"granularity": "day", "count": 1})
+    except (httpx.HTTPError, ValueError) as e:
+        log.info("orion insights not read: %s", type(e).__name__)
+        return None
+    return str(d.get("user_id") or "") or None
+
+
 async def look(bed: SoloBed) -> dict:
     """What Orion knows about this person's bed. Only reads."""
     d = await bed.call("GET", "/v1/devices")
     others = {str((u.get("user") or {}).get("id")) for u in d.get("shared_with") or [] if isinstance(u, dict)}
-    beds, me = [], None
+    beds, me = [], await _own_id(bed)
+    sch = (await bed.call("GET", "/v1/schedules", params={"days": 1})).get("schedules") or {}
+    if me is None and len(sch) == 1:                          # a guest only gets their own schedule
+        me = next(iter(sch))
+    own_id = me                                               # unknown: whoever isn't someone the bed is shared with
     for dev in d.get("devices") or []:
         users = {z.get("id"): str((z.get("user") or {}).get("id") or "") for z in dev.get("zones") or [] if isinstance(z, dict)}
-        mine = [z for z, u in users.items() if u and u not in others and z in SIDE]
+        mine = [z for z, u in users.items() if z in SIDE and u and (u == own_id if own_id else u not in others)]
         me = me or next((users[z] for z in mine), None)
         beds.append({"serial": dev.get("serial_number"), "name": dev.get("name") or "Orion bed",
                      "sides": sorted(SIDE[z] for z in mine)})
     if not beds:
         raise SetupError("There is no Orion bed on this account yet. Add the bed in the Orion app first.")
-    sch = (await bed.call("GET", "/v1/schedules", params={"days": 1})).get("schedules") or {}
     own = sch.get(me) if me else None
     if own is None and len(sch) == 1:
         own = next(iter(sch.values()))
