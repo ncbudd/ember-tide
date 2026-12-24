@@ -77,6 +77,8 @@ class OolerBle(BleBed):
     def __init__(self, units, radio, poll_s: float | None = None) -> None:
         super().__init__(units, radio, poll_s)
         self._refused: set[str] = set()                      # addresses that took no plan even when switched on
+        self._cleaning: set[str] = set()                     # sides that are cleaning themselves: left alone
+        self._asked_on: dict[str, bool] = {}                 # side -> on or off, as last asked
 
     def temp_range_c(self) -> tuple[float, float]:
         return (round(to_c(MIN_F), 2), round(to_c(MAX_F), 2))
@@ -87,13 +89,24 @@ class OolerBle(BleBed):
             raise BleError("The OOLER gave an empty answer")
         return int.from_bytes(b, "little")
 
+    def _held(self, side: str, measured_c: float | None) -> ZoneFrame:
+        """While it cleans itself it shows what was last asked, so nothing is sent and no change is seen."""
+        sent = self._sent.get(side)
+        return ZoneFrame(on=self._asked_on.get(side, False), setpoint_c=sent[0] if sent else None, measured_c=measured_c)
+
     async def _read(self, side: str, address: str) -> ZoneFrame:
+        if await self._byte(address, CLEAN):
+            self._cleaning.add(side)
+        else:
+            self._cleaning.discard(side)
         on = bool(await self._byte(address, POWER))
         f = await self._byte(address, SET_F)
         water = await self._byte(address, WATER_TEMP)
         if await self._byte(address, UNIT) != 1:
             water = to_c(water)
         self._level = await self._byte(address, WATER_LEVEL)
+        if side in self._cleaning:
+            return self._held(side, round(water, 1))
         shown = to_c(f)
         return ZoneFrame(on=on, setpoint_c=self._asked(side, shown, 0.3) if on else shown, measured_c=round(water, 1))
 
@@ -101,12 +114,23 @@ class OolerBle(BleBed):
         await super()._poll_once()
         if self._frame is not None and self._state == "connected":
             self._frame.hub = HubHealth(water_ok=self._level > 1)
+        if self._cleaning and self._state == "connected":
+            self._state = "Cleaning"
 
     async def set_zone(self, zone: str, *, on: bool, temp_c: float | None = None) -> bool:
         address = self._units.get(zone)
         if address is None:
             raise CommandError(f"Unknown zone {zone!r}.")
         async with self._one:
+            self._asked_on[zone] = on
+            if await self._byte(address, CLEAN):             # a clean cycle: it is left to finish
+                self._cleaning.add(zone)
+                if temp_c is not None:
+                    self._sent[zone] = (float(temp_c), _now())
+                old = self._zones.get(zone) or ZoneFrame()
+                self._zones[zone] = self._held(zone, old.measured_c)
+                return True
+            self._cleaning.discard(zone)
             await self.radio.write(address, POWER, bytes([int(on)]))
             if not on:
                 self._sent.pop(zone, None)

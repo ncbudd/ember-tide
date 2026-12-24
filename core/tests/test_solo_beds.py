@@ -433,6 +433,21 @@ async def test_an_ooler_that_drops_the_clock(tmp_path, monkeypatch, what):
     assert not w.k.kept_ok and w.k.view(w.now())["error"]
 
 
+async def test_an_ooler_cleaning_is_left_alone(tmp_path, monkeypatch):
+    w = await ooler(tmp_path, monkeypatch)
+    await w.run("19:05")
+    b = box(w)
+    b.clean(True)
+    n = len(w.maker.log)
+    await w.run("19:45")
+    assert w.phone.driver.status()["detail"] == "Cleaning"
+    assert not [x for x in w.maker.log[n:] if x[2] in (b.o.POWER, b.o.SET_F)]
+    assert b.v[b.o.SET_F] == bytes([75]) and b.v[b.o.POWER] == b"\1"
+    b.clean(False)
+    await w.run("22:30")
+    assert left(w)[0] and w.phone.driver.status()["detail"] == "connected" and not w.misses(ts(f"{D}T22:00"), w.now())
+
+
 async def test_the_bedjet_ends_the_night_by_itself(tmp_path, monkeypatch):
     """The phone dies at 2 AM: the BedJet can't follow the plan, but its timer still turns it off after the night."""
     w = await bedjet(tmp_path, monkeypatch)
