@@ -24,7 +24,7 @@ export interface SoloState {
   solo: boolean; asleep: boolean; moved: { url: string; at: number; left: boolean; person: string | null; nights: number } | null; set_up: boolean; how: "key" | "sign_in" | "direct" | null; ended: boolean; practice: boolean; sides: string[]; timezone: string | null; feel: string | null;
   intelligence: boolean; connecting: { bed: Kind; ready: boolean } | null;
   bed: { online: boolean; detail: string | null; kind: Kind; name: string; keeps_plan: boolean; feels_you: boolean; start_by: "in_bed" | "charger" | "bedtime" };
-  plan: { on: boolean; tonight: SoloStep[]; waiting: number; missing: number; nights: string[]; error: string | null; other_phone: boolean; away_in_orion: boolean; now_c: number | null };
+  plan: { on: boolean; tonight: SoloStep[]; waiting: number; missing: number; nights: string[]; error: string | null; note?: string | null; other_phone: boolean; away_in_orion: boolean; now_c: number | null };
   app: { version: string; newer: { version: string; url: string; file: { sha256: string; size: number } | null } | null };
 }
 
@@ -161,6 +161,7 @@ export function SoloNote() {
     : !s.bed.online && (kind === "free-sleep" || kind === "ha-climate") ? { text: <>Did your {kind === "free-sleep" ? "Pod" : "Home Assistant"} get a new address?</>, button: "Find it", go: async () => setAgain(true) }
     : newer && !s.asleep ? "newer"                              // (before the battery: that one stays for whoever says no to it)
     : p && !p.batteryOk() ? { text: <><b>Android may pause this app at night.</b> {kind === "orion" ? "Then it can't notice when you get up." : s.bed.keeps_plan ? "Your bed keeps to the plan by itself, but this app can't check on it." : "Then nothing moves your bed."}</>, button: "Allow", go: async () => p.askBattery() }
+    : kind === "free-sleep" && s.plan.note ? { text: <>{s.plan.note}</> }      // (away mode, or a night longer than the Pod stays on)
     : null;
   if (!note) return null;
   if (note === "newer") return <NewerBox n={newer!} />;
@@ -194,8 +195,8 @@ export function SoloSettings() {
   return <>
     <div className="row"><span>{s.practice ? "Practice bed" : b.name}<small className="mute">{s.practice ? "A pretend bed inside this phone" : `${b.online ? "Connected with" : "Uses"} ${orion && s.how === "key" ? "your Orion key" : HOW[b.kind].replace("Your", "your")}`}</small></span>
       <span className="mute">{b.online ? "Working" : "Not reachable"}</span></div>
-    {b.keeps_plan ? <div className="row"><span>Tonight's plan<small className="mute">{orion ? "Orion moves the bed even when this phone is off." : `Your ${b.name} follows it even when this phone is off.`}</small></span>
-      <span className="mute">{!s.plan.missing ? "Up to date" : orion ? `${sent} of ${s.plan.tonight.length} sent` : "Not saved yet"}</span></div>
+    {b.keeps_plan ? <div className="row"><span>Tonight's plan<small className="mute">{orion ? "Orion moves the bed even when this phone is off." : s.plan.note ?? `Your ${b.name} follows it even when this phone is off.`}</small></span>
+      <span className="mute">{!s.plan.missing && (orion || !s.plan.error) ? "Up to date" : orion ? `${sent} of ${s.plan.tonight.length} sent` : "Not saved yet"}</span></div>
       : <div className="row"><span>At night<small className="mute">This phone moves your bed in the background, also with its screen off. Keep it on its charger{b.kind === "bedjet" ? " near your bed" : b.kind === "ha-climate" ? " on your home Wi-Fi" : ""}.</small></span></div>}
     <button type="button" className="row rowbtn" onClick={() => setWorks(true)}><span>What works with your bed<small className="mute">And what doesn't, without a server</small></span><span className="mute" aria-hidden>›</span></button>
     {!orion && <div className="solo-by"><span id="solo-by">Your night starts</span>

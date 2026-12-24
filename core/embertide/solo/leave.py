@@ -16,7 +16,7 @@ from .. import move as M
 from ..drivers.base import CommandError
 from . import beds
 from .live import LiveKeeper
-from .planner import SETUP
+from .planner import OWN, SETUP
 
 log = logging.getLogger("embertide.solo")
 MOVED = "solo_moved"                         # {"url", "at", "say", "left"}: this phone's bed is a server's now
@@ -120,6 +120,8 @@ async def let_go(phone) -> bool:
                     phone.bed.sides = []
             elif isinstance(k, LiveKeeper) and phone.setup.get("on"):
                 await k.let_go(for_server=True)
+                if any(x in phone.setup for x in OWN):          # its own schedule is still to be given back one day
+                    phone.store.put(SETUP, {**phone.setup, "own_of": beds.which(phone.choice)})
         except (httpx.HTTPError, CommandError) as e:
             log.info("the bed can't be let go of yet: %s", type(e).__name__)
             return False

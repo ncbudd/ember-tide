@@ -17,10 +17,13 @@ class FakePod:
         self.state = {"left": dict(side), "right": dict(side), "waterLevel": "true", "isPriming": False}
         self.calls: list[tuple[str, dict | None]] = []
         self.reject = False
+        self.settings: dict | None = None
         self.transport = httpx.MockTransport(self._handle)
 
     def _handle(self, req: httpx.Request) -> httpx.Response:
         body = json.loads(req.content) if req.content else None
+        if req.url.path == "/api/settings":
+            return httpx.Response(404) if self.settings is None else httpx.Response(200, json=self.settings)
         self.calls.append((req.method, body))
         if req.url.path != "/api/deviceStatus":
             return httpx.Response(404)
@@ -88,3 +91,24 @@ def test_a_side_missing_from_the_answer_is_unknown():
     bed = FreeSleepBed("http://pod.local:3000", transport=pod.transport)
     run(bed._poll_once())
     assert bed.latest().zones["right"].on is None and not bed.latest().online
+
+
+@pytest.mark.parametrize("version,old", [("2.1.5", True), ("3.0.0", True), ("3.0.1", False), ("3.0.4", False)])
+def test_an_old_free_sleep_is_warned_about(version, old, caplog):
+    pod = FakePod()
+    pod.state["freeSleep"] = {"version": version, "branch": "main"}
+    bed = FreeSleepBed("http://pod.local:3000", transport=pod.transport)
+    run(bed._poll_once())
+    run(bed._poll_once())
+    assert bed.old is old and len([r for r in caplog.records if "Update free-sleep" in r.getMessage()]) == int(old)
+
+
+def test_away_mode_is_shown_and_logged_once(caplog):
+    pod = FakePod()
+    pod.settings = {"left": {"awayMode": False}, "right": {"awayMode": True}}
+    bed = FreeSleepBed("http://pod.local:3000", transport=pod.transport)
+    run(bed._poll_once())
+    run(bed._poll_once())
+    assert bed.status()["detail"].startswith("connected") and "away mode is on for the right side" in bed.status()["detail"]
+    assert len([r for r in caplog.records if "away mode" in r.getMessage()]) == 1
+    assert not [c for c in pod.calls if c[0] == "POST"]                 # it is never switched off for them

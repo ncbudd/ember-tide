@@ -16,7 +16,7 @@ import httpx
 
 from ..drivers import bedjet_ble, ooler_ble
 from ..drivers.base import CommandError
-from ..drivers.free_sleep import FreeSleepBed
+from ..drivers.free_sleep import FreeSleepBed, too_old
 from ..drivers.ha_climate import HaClimateBed
 from ..drivers.sleepme import SLOW_DOWN, SleepmeBed
 from .live import LiveKeeper
@@ -127,6 +127,8 @@ async def look(choice: dict, phone) -> dict:
                 await plan._http.aclose()
             if any(z.on is None for z in f.zones.values()):
                 raise CommandError("That address answers, but not like a Pod with free-sleep. Check the address.")
+            if d.old:
+                raise CommandError("Update free-sleep on the Pod first (in free-sleep's settings), then try again.")
             return {"beds": [{"id": "pod", "name": "Eight Sleep Pod", "sides": ["left", "right"]}], "names": names, "trackers": []}
         if bed == "ha-climate":
             async with httpx.AsyncClient(base_url=choice["url"], timeout=10.0, transport=phone.ha_link()) as http:
