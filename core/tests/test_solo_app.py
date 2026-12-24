@@ -146,7 +146,8 @@ def test_nothing_from_the_address_is_shown_as_html(app):
 def test_pasting_a_key(app):
     app.open()
     assert "os_" in app.post("/api/solo/key", {"key": "something-else"}, 422)["detail"]
-    assert "didn't accept" in app.post("/api/solo/key", {"key": "os_wrong_key_9"}, 409)["detail"]
+    said = app.post("/api/solo/key", {"key": "os_wrong_key_9"}, 409)["detail"]
+    assert "didn't accept that key" in said and "Sign in" not in said        # on the key screen there is nothing to sign in to
     assert app.get()["how"] is None                                 # a wrong key isn't kept
     v = app.post("/api/solo/key", {"key": " os_good_key_123 "})
     assert v["how"] == "key" and "os_good_key_123" not in str(v)

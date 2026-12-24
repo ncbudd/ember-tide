@@ -87,7 +87,7 @@ def build_solo_router(state) -> APIRouter:
             raise HTTPException(404, "Only in the app that runs without a server.")
         return p
 
-    async def ask(coro):
+    async def ask(coro, refused: str = "Orion didn't accept that. Sign in again, or check the key."):
         """Orion's or the network's trouble as one plain sentence."""
         try:
             return await coro
@@ -97,7 +97,7 @@ def build_solo_router(state) -> APIRouter:
             raise HTTPException(503, "Orion asked to slow down. Try again in a minute.") from None
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 401:
-                raise HTTPException(409, "Orion didn't accept that. Sign in again, or check the key.") from None
+                raise HTTPException(409, refused) from None
             raise HTTPException(502, f"Orion had a problem ({_why(e)}). Try again.") from None
         except httpx.HTTPError:
             raise HTTPException(503, "Couldn't reach Orion. Check the internet on this phone.") from None
@@ -165,7 +165,7 @@ def build_solo_router(state) -> APIRouter:
         p.store.put(beds.CHOICE, None)
         p.auth.use_key(b.key)
         try:
-            await ask(p.bed.call("GET", "/v1/devices"))
+            await ask(p.bed.call("GET", "/v1/devices"), "Orion didn't accept that key. Copy the whole key, or make a new one.")
         except HTTPException:
             p.auth.use_key("")                         # a key that doesn't work isn't kept
             raise
