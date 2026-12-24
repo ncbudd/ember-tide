@@ -117,12 +117,51 @@ def test_a_later_setting_wins_over_the_saved_choice(tmp_path, monkeypatch, var, 
 
 
 @pytest.mark.parametrize("junk", ["../../etc/passwd", "/etc/localtime", "Not/AZone", "America", "", "x" * 200, "UTC",
-                                  "Etc/UTC", "etc/utc", "America/Chicago\n", None, 5, ["America/Chicago"]])
+                                  "Etc/UTC", "etc/utc", "America/Chicago\n", None, 5, ["America/Chicago"], "Factory", "Greenwich",
+                                  "GMT0", "GMT+0", "Etc/Greenwich", "localtime", "posixrules", "posix/America/Chicago",
+                                  "right/America/Chicago"])
 def test_junk_is_ignored_and_setup_still_works(tmp_path, junk):
     with make(tmp_path) as c:
         assert setup(c, tz=junk).status_code == 200
         assert saved(c) is None
         assert region(c)["timezone"] == "UTC"
+
+
+def test_a_second_setup_cannot_change_the_zone(tmp_path):
+    with make(tmp_path) as c:
+        assert setup(c, tz="America/Chicago").status_code == 200
+        assert setup(c, code="ABCD-EFGH", tz="Europe/Berlin").status_code == 409
+        assert saved(c) == "America/Chicago" and region(c)["timezone"] == "America/Chicago"
+        assert state(c)["tz_missing"] is False
+
+
+def test_a_night_begun_on_utc_hours_is_looked_at_again(tmp_path):
+    """Set up in the evening: a night UTC's clock had already started isn't carried into the real zone."""
+    with make(tmp_path) as c:
+        ctl = c.app.state.et_state.controller
+        for e in ctl.engines.values():
+            e.s.key, e.s.started, e.s.in_bed = "2026-11-05", True, 1.0
+        assert setup(c, tz="America/Chicago").status_code == 200
+        assert [(e.s.started, e.s.in_bed) for e in ctl.engines.values()] == [(False, None)] * len(ctl.engines)
+    with make(tmp_path) as c:                                                         # and it was saved that way
+        ctl2 = c.app.state.et_state.controller
+        assert not any(e.s.in_bed == 1.0 for e in ctl2.engines.values())
+
+
+def test_a_zone_refused_by_the_server_never_fails_the_setup(tmp_path, monkeypatch):
+    with make(tmp_path) as c:
+        monkeypatch.setattr(config, "with_zone", lambda cfg, name: 1 / 0)
+        r = setup(c, tz="America/Chicago")
+        assert r.status_code == 200 and r.json()["ok"] is True
+
+
+@pytest.mark.parametrize("junk", ["Not/AZone", 5, ["x"], {"a": 1}, "../../etc/passwd", "x" * 500, "localtime"])
+def test_junk_in_the_store_is_ignored_at_start(tmp_path, junk):
+    cfg = Config()
+    cfg.data_dir = tmp_path
+    Store(cfg.db_path).put("tz_choice", junk)
+    with make(tmp_path) as c:
+        assert str(c.app.state.et_state.controller.clock.tz) == "UTC" and state(c)["tz_missing"] is True
 
 
 def test_no_tz_field_is_fine(tmp_path):

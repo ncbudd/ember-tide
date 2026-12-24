@@ -50,7 +50,8 @@ def resolve_tz() -> tuple[str, str]:
 # first-run setup then takes the browser's (saved in the store under TZ_KEY).
 _UTC_NAMES = frozenset(n.casefold() for n in (
     "UTC", "UCT", "GMT", "Universal", "Zulu", "Etc/UTC", "Etc/UCT", "Etc/GMT", "Etc/GMT+0", "Etc/GMT-0", "Etc/GMT0",
-    "Etc/Universal", "Etc/Zulu"))
+    "Etc/Universal", "Etc/Zulu", "GMT0", "GMT+0", "GMT-0", "Greenwich", "Etc/Greenwich", "Factory"))
+_NOT_A_PLACE = ("localtime", "posixrules", "posix/", "right/")      # files a system's zone folder has besides the places
 TZ_KEY = "tz_choice"
 TZ_CHOSEN = "chosen at first-run setup"
 
@@ -65,7 +66,7 @@ def usable_zone(name: object) -> bool:
     from zoneinfo import ZoneInfo
     if not (isinstance(name, str) and len(name) <= 64 and re.fullmatch(r"[A-Za-z0-9_+-][A-Za-z0-9_+/-]*", name)):
         return False
-    if name.casefold() in _UTC_NAMES:
+    if name.casefold() in _UTC_NAMES or name.casefold().startswith(_NOT_A_PLACE):
         return False
     try:
         ZoneInfo(name)

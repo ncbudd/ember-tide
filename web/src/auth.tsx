@@ -210,7 +210,7 @@ function Login({ done }: { done: () => void }) {
 /** This device's time zone, unless it can't say or only says UTC (no better than what a server without one has). */
 function deviceZone(): string | null {
   const z = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return !z || /^(etc\/)?(utc|uct|gmt([+-]?0)?|universal|zulu|unknown)$/i.test(z) ? null : z;
+  return !z || /^(etc\/)?(utc|uct|gmt([+-]?0)?|greenwich|universal|zulu|unknown|factory)$/i.test(z) ? null : z;
 }
 
 function Setup({ people, tzMissing, done }: { people: { id: string; name: string }[]; tzMissing?: boolean; done: () => void }) {
