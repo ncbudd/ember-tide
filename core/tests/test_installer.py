@@ -134,3 +134,14 @@ def test_a_start_that_never_gets_ready_ends_in_the_doctor(box):
     (box.path / "stuck").touch()
     code, out = box.run()
     assert code == 1 and "not answering yet" in out
+
+
+def service(name):
+    """The lines of one service in the example Compose file."""
+    text = (ROOT / "docker-compose.example.yml").read_text(encoding="utf-8")
+    return text.split(f"\n  {name}:\n", 1)[1].split("\n\n  ", 1)[0]
+
+
+def test_the_broker_needs_no_extra_rights():
+    s = service("mosquitto")
+    assert 'user: "1883:1883"' in s and "cap_drop: [ALL]" in s and "cap_add" not in s

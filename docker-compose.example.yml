@@ -88,6 +88,9 @@ services:
     image: eclipse-mosquitto:2.0.20
     container_name: ember-tide-mosquitto
     restart: unless-stopped
+    # Run as the image's own mosquitto user. Started as root it would try to switch to that user itself, which needs
+    # permissions that cap_drop below takes away, and it would stop with "Error setting groups".
+    user: "1883:1883"
     read_only: true
     security_opt:
       - no-new-privileges:true
