@@ -78,6 +78,8 @@ def say(bed: str, detail: str) -> str:
 
 HOLD = ("Can't connect to the OOLER. Hold its power button for about 5 seconds until the Bluetooth sign blinks, close its own app, "
         "and look again.")
+OLD_BEDJET = ("Can't use this BedJet. Only the BedJet 3 works here over Bluetooth. A BedJet V2 can be used through Home Assistant. "
+              "If yours is a BedJet 3, stand close to it, close its own app and look again.")
 OLD_PAIR = ("This phone was paired with the OOLER before, and the OOLER doesn't let it in any more. In your phone's Bluetooth settings, "
             "forget the OOLER. Then hold its power button until the Bluetooth sign blinks, and look again.")
 
@@ -88,7 +90,7 @@ async def _nearby(bed: str, radio, now: datetime) -> list[dict]:
     found = await radio.scan(["BEDJET"] if bed == "bedjet" else ["OOLER"], [m.SERVICE] if bed == "bedjet" else [], 8.0)
     if not found:
         raise CommandError(HOLD if bed == "ooler" else "No BedJet found. Check that it has power, stand close to it, and close its own app: it talks to one phone at a time.")
-    out = []
+    out, old = [], False
     for x in found[:4]:
         name = x["name"] or NAMES[bed]
         try:
@@ -97,9 +99,12 @@ async def _nearby(bed: str, radio, now: datetime) -> list[dict]:
             else:
                 await ooler_ble.OolerBle({"left": x["address"]}, radio).meet("left", now)
         except CommandError:
+            old = old or bed == "bedjet" and x["name"] == "BEDJET"   # the V2 advertises as just that, and has no name to read
             continue
         out.append({"id": x["address"], "name": name[:40], "sides": []})
     if not out:
+        if old:
+            raise CommandError(OLD_BEDJET)
         raise CommandError(OLD_PAIR if bed == "ooler" and any(x.get("paired") for x in found[:4]) else say(bed, ""))
     return out
 

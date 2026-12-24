@@ -541,6 +541,20 @@ async def test_a_bedjet_that_ignores_a_longer_timer_is_not_asked_all_the_time(tm
     assert len([x for x in w.maker.log if x[3][0] == 2]) - n <= 14
 
 
+async def test_a_bedjet_v2_is_told_apart(tmp_path, monkeypatch):
+    """The older one advertises as plain BEDJET and speaks another language."""
+    w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", lambda c, s: PretendRadio(c, s, "bedjet"))
+    b = box(w)
+    b.name = "BEDJET"
+
+    def read(char):
+        from embertide.drivers.ble import BleError
+        raise BleError("That isn't the bed this app knows")
+    b.read = read
+    with pytest.raises(CommandError, match="Only the BedJet 3 works here.*V2.*Home Assistant"):
+        await beds.look({"bed": "bedjet"}, w.phone)
+
+
 async def test_two_bedjets_for_the_whole_bed(tmp_path, monkeypatch):
     w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", lambda c, s: PretendRadio(c, s, "bedjet", ("left", "right")))
     await w.connect({"bed": "bedjet"}, units={"left": "AA:00:00:00:00:00", "right": "AA:00:00:00:00:01"}, sides=["left", "right"])
