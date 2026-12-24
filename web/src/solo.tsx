@@ -64,6 +64,9 @@ function SoloApp({ children }: { children: ReactNode }) {
     const t = window.setInterval(on, 15_000);
     return () => { window.removeEventListener("et-solo-back", on); document.removeEventListener("visibilitychange", on); window.clearInterval(t); };
   }, [load]);
+  // the move is over once the bed is on the server, and after a way back with a new setup: never open on its first page again
+  const away = !!s && (!!s.moved || !s.set_up);
+  useEffect(() => { if (away) setMoving(false); }, [away]);
   if (!s) return <Shell solo><p className="mute">Starting…</p></Shell>;
   const wait = <Shell solo><p className="mute">Starting…</p></Shell>;
   return <C.Provider value={{ s, load, set, move: () => setMoving(true) }}>
