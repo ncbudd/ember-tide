@@ -10,6 +10,7 @@
 # Later, from the same folder:   sh install.sh doctor     what is wrong, in plain words
 #                                sh install.sh update     get the newest version
 #                                sh install.sh code       show the setup link again
+#                                sh install.sh backup     copy your data and keys to ./backups
 #                                sh install.sh local-broker   start the broker for a fully local bed
 #
 # EMBERTIDE_DIR=/some/folder and EMBERTIDE_PORT=8791 change where it goes and its port.
@@ -341,6 +342,52 @@ update() {
   compose_news
 }
 
+# Runs inside the container, as the app's own user: a consistent copy of the database (the server may be writing to it)
+# and the key files, as a tar on stdout. So it works whoever owns the data folder on this machine.
+BACKUP_PY='import os, sqlite3, sys, tarfile, tempfile
+data = os.environ.get("ET_DATA_DIR", "/data")
+db = os.path.join(data, "embertide.db")
+if not os.path.exists(db):
+    sys.exit("There is no database in the data folder yet: nothing to back up.")
+fd, tmp = tempfile.mkstemp(prefix=".backup-", suffix=".db", dir=data)
+os.close(fd)
+try:
+    src, dst = sqlite3.connect(db, timeout=30), sqlite3.connect(tmp)
+    src.backup(dst)
+    dst.close()
+    src.close()
+    with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as tar:
+        tar.add(tmp, "embertide.db")
+        for name in ("vapid-private.pem", "cloud-secret.key", "fcm-service-account.json"):
+            if os.path.exists(os.path.join(data, name)):
+                tar.add(os.path.join(data, name), name)
+finally:
+    os.remove(tmp)'
+
+backup() {
+  here
+  stamp="$(date +%Y-%m-%d_%H%M%S)"
+  out="$DIR/backups/$stamp"
+  (umask 077; mkdir -p "$out") || stop "Couldn't make the folder $out." "Check that $DIR is yours: ls -ld \"$DIR\""
+  step "Backing up"
+  if [ "$($DOCKER inspect -f '{{.State.Status}}' ember-tide 2>/dev/null)" = running ]; then how="exec -T"; else how="run --rm --no-deps -T"; fi
+  # shellcheck disable=SC2086  # $how is several words
+  if ! { (umask 077; compose $how embertide python -c "$BACKUP_PY" > "$out/backup.tar") && (cd "$out" && tar -xof backup.tar && rm -f backup.tar); }; then
+    rm -rf "$out"
+    stop "The backup didn't work (the message is above). Nothing was changed." "Try: $(again doctor)"
+  fi
+  owner="$(ls -ldn "$DIR/data" 2>/dev/null | awk '{print $3 ":" $4}')"
+  say "Saved in $out"
+  say "It holds your sleep data and keys: keep a copy on another computer, and keep it private."
+  say ""
+  say "To put it back:"
+  say "  cd \"$DIR\" && $DOCKER compose stop embertide"
+  say "  sudo rm -f data/embertide.db-wal data/embertide.db-shm"
+  say "  sudo cp backups/$stamp/* data/"
+  say "  sudo chown -R ${owner:-1000:1000} data"
+  say "  $DOCKER compose start embertide"
+}
+
 here() {
   # without EMBERTIDE_DIR, the folder you're standing in comes before ~/ember-tide
   if [ -z "${EMBERTIDE_DIR:-}" ] && grep -Eq '^[[:space:]]+embertide:' ./docker-compose.yml 2>/dev/null; then DIR="$PWD"; fi
@@ -356,8 +403,9 @@ main() {
     doctor) here; doctor_body ;;
     update) update ;;
     code) here; show_link ;;
+    backup) backup ;;
     local-broker) local_broker ;;
-    *) stop "Unknown word '$1'." "Use: sh install.sh [doctor | update | code | local-broker]" ;;
+    *) stop "Unknown word '$1'." "Use: sh install.sh [doctor | update | code | backup | local-broker]" ;;
   esac
 }
 

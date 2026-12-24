@@ -2,7 +2,9 @@
 
 import os
 import shutil
+import sqlite3
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -22,6 +24,8 @@ case "$*" in
   "compose pull") [ -f "$FAKE/offline" ] && exit 1 ;;
   "compose logs"*) cat "$FAKE/logs" 2>/dev/null ;;
   *"exec -T mosquitto"*) [ -f "$FAKE/broker_down" ] && exit 1 ;;
+  "compose exec -T embertide python -c"*|"compose run --rm --no-deps -T embertide python -c"*)
+    while [ "$1" != -c ]; do shift; done; ET_DATA_DIR="$FAKE/data" "$PY" -c "$2"; exit $? ;;
   *setup-code) [ -f "$FAKE/done" ] && echo "This home is already set up." || echo "First-time setup code: ABCD-EFGH" ;;
 esac
 exit 0
@@ -54,7 +58,7 @@ def box(tmp_path):
         path = fake
 
         def run(self, *args, cwd=None, **env):
-            e = {**os.environ, "FAKE": fake.as_posix(), "ROOT_DIR": ROOT.as_posix(), "HOME": (tmp_path / "home").as_posix(),
+            e = {**os.environ, "FAKE": fake.as_posix(), "ROOT_DIR": ROOT.as_posix(), "PY": Path(sys.executable).as_posix(), "HOME": (tmp_path / "home").as_posix(),
                  "EMBERTIDE_WAIT": "9",
                  "EMBERTIDE_TTY": (fake / "tty").as_posix() if (fake / "tty").exists() else (fake / "no" / "tty").as_posix(),
                  "EMBERTIDE_ZONEINFO": (fake / "zoneinfo").as_posix(), **env}
@@ -312,3 +316,36 @@ def test_the_folder_you_are_in_comes_first(box, tmp_path):
     assert ":9123" in box.run("code", cwd=other)[1]
     assert ":8790" in box.run("code", cwd=tmp_path)[1]
     assert ":8790" in box.run("code", cwd=other, EMBERTIDE_DIR=box.dir.as_posix())[1]
+
+
+@pytest.mark.parametrize("state", ["running", "exited"])
+def test_backup_copies_the_database_and_the_keys(box, state):
+    box.run()
+    (box.path / "state").write_text(state)
+    data = box.path / "data"
+    data.mkdir()
+    db = sqlite3.connect(data / "embertide.db")             # open with its write-ahead log, as under a running server
+    db.execute("PRAGMA journal_mode=WAL")
+    db.execute("CREATE TABLE t (v)")
+    db.execute("INSERT INTO t VALUES ('a night')")
+    db.commit()
+    (data / "cloud-secret.key").write_bytes(b"k" * 32)
+    (data / "vapid-private.pem").write_text("pem")
+    code, out = box.run("backup")
+    db.close()
+    assert code == 0, out
+    (copy,) = (box.dir / "backups").iterdir()
+    assert sorted(p.name for p in copy.iterdir()) == ["cloud-secret.key", "embertide.db", "vapid-private.pem"]
+    got = sqlite3.connect(copy / "embertide.db")
+    assert got.execute("SELECT v FROM t").fetchall() == [("a night",)]
+    got.close()
+    assert not list(data.glob(".backup-*.db")) and "To put it back" in out
+    asked = "\n".join(box.asked())
+    assert ("compose exec -T" if state == "running" else "compose run --rm --no-deps -T") in asked
+
+
+def test_backup_with_nothing_to_copy_leaves_no_folder(box):
+    box.run()
+    (box.path / "data").mkdir()
+    code, out = box.run("backup")
+    assert code == 1 and "nothing to back up" in out and not list((box.dir / "backups").iterdir())

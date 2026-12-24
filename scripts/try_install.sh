@@ -39,6 +39,11 @@ done
 [ "$started" = "$(docker inspect -f '{{.State.StartedAt}}' ember-tide)" ] || { echo "the container itself restarted"; exit 1; }
 [ "$(docker inspect -f '{{.RestartCount}}' ember-tide)" = 0 ]
 
+echo "--- a backup made inside the read-only container, with a database that opens"
+(cd "$EMBERTIDE_DIR" && EMBERTIDE_DIR= sh install.sh backup)
+db="$(ls "$EMBERTIDE_DIR"/backups/*/embertide.db)"
+python3 -c 'import sqlite3, sys; assert sqlite3.connect(sys.argv[1]).execute("PRAGMA integrity_check").fetchone() == ("ok",)' "$db"
+
 echo "--- and it is still there after the container is made again"
 (cd "$EMBERTIDE_DIR" && docker compose up -d --force-recreate embertide)
 i=0; until call "$base/api/bed-setup" 2>/dev/null | grep -q '"bed":"free-sleep"'; do i=$((i + 1)); [ "$i" -lt 60 ] || exit 1; sleep 1; done

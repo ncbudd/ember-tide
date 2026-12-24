@@ -358,18 +358,19 @@ the older one cannot read, so **take a backup before every update.**
 | `cloud-secret.key` | made on first start; encrypts the stored passwords, tokens and keys. Back it up with the database: if lost, those have to be entered again |
 | `fcm-service-account.json` | only if you set up Google push (your own file) |
 
-The easy, safe backup stops the app for a moment:
+The easy, safe backup, with the app running or not, is one command in the folder with your `docker-compose.yml`:
 
 ```bash
-docker compose stop embertide
-cp -a data data-backup-$(date +%F)
-docker compose start embertide
+sh install.sh backup
 ```
 
-A live copy also works, with nothing extra installed: `docker exec ember-tide python -c "import sqlite3; sqlite3.connect('/data/embertide.db').backup(sqlite3.connect('/data/backup.db'))"` writes `data/backup.db`. Studio, Data export gives you your nights as files too.
+It makes a consistent copy of the database and the key files inside the container and saves them, owned by you, in
+`backups/<date and time>/`, then prints how to put them back. No `install.sh` there? Use
+`curl -fsSL https://raw.githubusercontent.com/ncbudd/ember-tide/main/scripts/install.sh | sh -s backup`. Studio, Data export gives you your
+nights as files too.
 
-**Restore:** stop the container, replace the contents of `./data` with the backup (including any `-wal` and `-shm` files that were copied
-with it), start it again. Phones stay signed in. Keep one copy on another machine; the database holds sleep data, so treat the copy like the original.
+**Restore:** stop the container, delete `embertide.db-wal` and `embertide.db-shm` from `./data`, copy the backup's files over it, give them back to
+the folder's owner (`sudo chown -R 1000:1000 data`), and start it again. Phones stay signed in. Keep one copy on another machine; the database holds sleep data, so treat the copy like the original.
 
 ### Securing the local broker (for setups from before 0.1.37)
 
@@ -411,6 +412,8 @@ prints a link with the setup code in it. If port 8790 is taken it uses the next 
 | `sh install.sh doctor` | Says what is wrong, in plain words, and how to fix it |
 | `sh install.sh update` | Gets the newest version |
 | `sh install.sh code` | Shows the setup link again |
+| `sh install.sh backup` | Saves your data and keys in `backups/` |
+| `sh install.sh local-broker` | Starts the broker for a fully local Orion bed |
 
 It also works on a Mac with Docker Desktop running. **By hand instead:**
 
