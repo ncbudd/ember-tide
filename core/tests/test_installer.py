@@ -54,7 +54,9 @@ def box(tmp_path):
 
         def run(self, *args, **env):
             e = {**os.environ, "FAKE": fake.as_posix(), "ROOT_DIR": ROOT.as_posix(), "HOME": (tmp_path / "home").as_posix(),
-                 "EMBERTIDE_WAIT": "9", **env}
+                 "EMBERTIDE_WAIT": "9",
+                 "EMBERTIDE_TTY": (fake / "tty").as_posix() if (fake / "tty").exists() else (fake / "no" / "tty").as_posix(),
+                 "EMBERTIDE_ZONEINFO": (fake / "zoneinfo").as_posix(), **env}
             # the fakes come first inside the shell too (Git Bash puts its own folders in front of PATH)
             cmd = 'PATH="$(cd "$FAKE" && pwd):$PATH"; export PATH; . "$ROOT_DIR/scripts/install.sh"'
             r = subprocess.run([SH, "-c", cmd, "sh", *args], env=e, capture_output=True, text=True, encoding="utf-8", timeout=60,
@@ -200,3 +202,32 @@ def test_an_older_compose_file_and_a_time_zone_in_env_are_both_understood(box):
     (box.dir / ".env").write_text("TZ=Europe/London\n", encoding="utf-8")
     code, out = box.run("doctor")
     assert code == 0, out
+
+
+def zones(box, says):
+    (box.path / "timedatectl").write_text(f"#!/bin/sh\necho {says}\n", newline="\n")
+    (box.path / "zoneinfo" / "Europe").mkdir(parents=True)
+    (box.path / "zoneinfo" / "Europe" / "London").touch()
+
+
+@pytest.mark.parametrize("says", ["UTC", "Etc/UTC", "GMT"])
+def test_an_unknown_time_zone_is_asked_for(box, says):
+    zones(box, says)
+    (box.path / "tty").write_text("Europe/London\n", newline="\n")
+    code, out = box.run()
+    assert code == 0 and "${TZ:-Europe/London}" in box.compose(), out
+    assert "time zone?" in (box.path / "tty").read_text()
+
+
+@pytest.mark.parametrize("answer", ["", "Mars/Olympus", "../../etc"])
+def test_without_a_usable_answer_utc_stays_and_is_said(box, answer):
+    zones(box, "UTC")
+    (box.path / "tty").write_text(answer + "\n", newline="\n")
+    code, out = box.run()
+    assert code == 0 and "${TZ:-Etc/UTC}" in box.compose() and "may be wrong" in out, out
+
+
+def test_no_terminal_means_no_question(box):
+    zones(box, "UTC")
+    code, out = box.run()
+    assert code == 0 and "${TZ:-Etc/UTC}" in box.compose() and "may be wrong" in out

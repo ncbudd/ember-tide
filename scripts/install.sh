@@ -20,6 +20,8 @@ DIR="${EMBERTIDE_DIR:-$HOME/ember-tide}"
 PORT="${EMBERTIDE_PORT:-8790}"
 WAIT="${EMBERTIDE_WAIT:-180}"
 DOCKER="docker"
+TTY="${EMBERTIDE_TTY:-/dev/tty}"                       # where questions are asked; another file only for tests
+ZONEINFO="${EMBERTIDE_ZONEINFO:-/usr/share/zoneinfo}"
 
 say() { printf '%s\n' "$*"; }
 step() { printf '\n==> %s\n' "$*"; }
@@ -27,8 +29,8 @@ stop() { printf '\nStopped: %s\n' "$1" >&2; shift; for l in "$@"; do printf '  %
 
 # The script itself comes in on stdin (curl | sh), so questions go to the terminal. No terminal = the answer is no.
 ask() {
-  [ -r /dev/tty ] && [ -w /dev/tty ] || return 1
-  { printf '%s [y/N] ' "$1" > /dev/tty && read -r a < /dev/tty; } 2>/dev/null || return 1
+  [ -r "$TTY" ] && [ -w "$TTY" ] || return 1
+  { printf '%s [y/N] ' "$1" >> "$TTY" && read -r a < "$TTY"; } 2>/dev/null || return 1
   case "$a" in [Yy]*) return 0 ;; *) return 1 ;; esac
 }
 
@@ -65,12 +67,31 @@ find_docker() {
   esac
 }
 
+# UTC under any of its names, or no zone at all: almost never where the bed is.
+is_utc() { case "$1" in ""|UTC|UCT|GMT|Universal|Zulu|Etc/UTC|Etc/UCT|Etc/GMT*|Etc/Universal|Etc/Zulu) return 0 ;; *) return 1 ;; esac; }
+zone_ok() {
+  case "$1" in *[!A-Za-z0-9_+/-]*|""|/*) return 1 ;; esac
+  [ ! -d "$ZONEINFO" ] || [ -f "$ZONEINFO/$1" ]
+}
+# Ask for the zone when this machine doesn't know it. Prints the answer; nothing when there's no terminal or no answer.
+ask_zone() {
+  [ -r "$TTY" ] && [ -w "$TTY" ] || return 1
+  for try in 1 2 3; do
+    { printf '\nWhat is your time zone? Bedtimes use it, and this machine says %s.\nType it, like America/New_York or Europe/London, or press Enter to keep %s: ' "$1" "$1" >> "$TTY" && read -r a < "$TTY"; } 2>/dev/null || return 1
+    a="$(printf '%s' "$a" | tr -d ' \r')"
+    [ -n "$a" ] || return 1
+    if zone_ok "$a"; then printf '%s' "$a"; return 0; fi
+    { printf 'That is not a time zone name (try %s of 3). Capitals and the / matter.\n' "$try" >> "$TTY"; } 2>/dev/null
+  done
+  return 1
+}
 time_zone() {
   z=""
   command -v timedatectl >/dev/null 2>&1 && z="$(timedatectl show -p Timezone --value 2>/dev/null)"
   [ -n "$z" ] || z="$(cat /etc/timezone 2>/dev/null)"
   [ -n "$z" ] || z="$(readlink /etc/localtime 2>/dev/null | sed 's|.*zoneinfo/||')"
-  case "$z" in *[!A-Za-z0-9_+/-]*|"") z="Etc/UTC" ;; esac
+  case "$z" in *[!A-Za-z0-9_+/-]*|""|UTC) z="Etc/UTC" ;; esac
+  if is_utc "$z"; then a="$(ask_zone "$z")" && z="$a"; fi
   printf '%s' "$z"
 }
 
@@ -217,7 +238,7 @@ install() {
     rm -f "$DIR/.compose.new"
     curl -fsSL "$RAW/scripts/install.sh" -o "$DIR/install.sh" 2>/dev/null || rm -f "$DIR/install.sh"
     say "Time zone: $tz"
-    [ "$tz" = "Etc/UTC" ] && say "That may be wrong. Your bedtimes use it: change the TZ line in $DIR/docker-compose.yml, then run this again."
+    is_utc "$tz" && say "That may be wrong, and your bedtimes use it. To change it, put a line like TZ=Europe/London in $DIR/.env, then run: cd $DIR && $DOCKER compose up -d"
   fi
 
   broker_files || say "Couldn't get the broker's settings. Only a fully local bed needs them: 'sh install.sh local-broker' tries again."
@@ -253,7 +274,7 @@ doctor_body() {
     hint "It is running but not answering yet." "Give it a minute and run this again. A slow SD card can take a few minutes the first time."
   fi
   z="$(used_zone)"
-  [ "$z" = "Etc/UTC" ] && hint "The time zone is UTC, so bedtimes are probably hours off." "Change the TZ line in $DIR/docker-compose.yml, for example America/New_York, then: cd $DIR && $DOCKER compose up -d"
+  is_utc "$z" && hint "The time zone is UTC, so bedtimes are probably hours off." "Change the TZ line in $DIR/docker-compose.yml, for example to America/New_York, then: cd $DIR && $DOCKER compose up -d"
   if [ "$bad" = 0 ]; then
     say "Everything looks fine on this machine."
     show_link
