@@ -37,7 +37,7 @@ const FEELS = [
 
 type Step = "hello" | "which" | "connect" | "key" | "side" | "night" | "feel" | "ready";
 const uid = (b: Unit) => b.serial ?? b.id ?? "";
-const localUnits = (): "F" | "C" => (/^(en-(US|LR|KY|BS|BZ|PW)|es-(US|PR))/i.test(navigator.language) ? "F" : "C");
+const localUnits = (): "F" | "C" => (/^(en-(US|LR|KY|BS|BZ|PW|MM)|es-(US|PR)|my\b)/i.test(navigator.language) ? "F" : "C");
 
 export default function SoloSetup({ onDone, onStarted }: { onDone: () => void; onStarted: () => void }) {
   const nav = useNavigate();
@@ -132,7 +132,7 @@ export default function SoloSetup({ onDone, onStarted }: { onDone: () => void; o
     const v = await api.post<SoloState>("/api/solo/start", live
       ? { feel, unit: units[0], unit2: units[1], tracker, sides: whole ? ["left", "right"] : [side || "left"], bed: times.bed, wake: times.wake,
           late_bed: late ? times.lateBed : null, late_wake: late ? times.lateWake : null, start_by: startBy, degrees: deg }
-      : { feel, serial: units[0], sides: whole ? ["left", "right"] : [side], start_on_presence: startBy === "in_bed" }, SLOW_MS);
+      : { feel, serial: units[0], sides: whole ? ["left", "right"] : [side], start_on_presence: startBy === "in_bed", degrees: deg }, SLOW_MS);
     set(v); go("ready");
   });
 

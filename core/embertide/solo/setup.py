@@ -155,7 +155,7 @@ def _keep(n: dict, base: list[Phase]) -> list[Phase]:
 
 
 async def start(state_controller, keeper, bed: SoloBed, *, feel: str = "keep", serial: str | None = None, sides: list[str] | None = None,
-                name: str = "", start_on_presence: bool = True, timezone: str | None = None) -> dict:
+                name: str = "", start_on_presence: bool = True, timezone: str | None = None, degrees: str | None = None) -> dict:
     """Set this phone up: the household, the side, and the first upload."""
     seen = await look(bed)
     dev = next((b for b in seen["beds"] if serial in (None, b["serial"])), None)
@@ -167,7 +167,7 @@ async def start(state_controller, keeper, bed: SoloBed, *, feel: str = "keep", s
     if seen["away"]:
         raise SetupError("You're set to away in the Orion app. Come back from away there first, then try again.")
     old = keeper.setup
-    tz = move_in(state_controller, seen["week"], feel, sides, units=seen["units"], name=name, start_on_presence=start_on_presence,
+    tz = move_in(state_controller, seen["week"], feel, sides, units=seen["units"] or degrees, name=name, start_on_presence=start_on_presence,
                  tz=seen["timezone"] or timezone)
     if bed.serial and dev["serial"] and bed.serial != dev["serial"]:
         bed._device_id = None                                          # the other bed on the account: look it up again

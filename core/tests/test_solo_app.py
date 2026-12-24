@@ -109,9 +109,9 @@ def test_signing_in_through_the_browser_and_setting_up(app):
     seen = app.get("/api/solo/look")
     assert set(seen["beds"][0].pop("feels")) == {"hot", "cold", "between"}
     assert seen["beds"] == [{"serial": "PRACTICE01", "name": "Practice bed", "sides": ["left"]}]
-    assert seen["usual"]["bed"] == "22:15" and seen["units"] == "F"
+    assert seen["usual"]["bed"] == "22:15" and seen["units"] is None      # Orion has no degrees setting to read
     assert not [x for x in app.orion.log if x[1] != "GET"]          # looking changes nothing
-    v = app.post("/api/solo/start", {"feel": "hot", "name": "Sam"})
+    v = app.post("/api/solo/start", {"feel": "hot", "name": "Sam", "degrees": "C"})
     assert v["set_up"] and v["sides"] == ["left"]
     assert set(v["plan"]) == {"on", "waiting", "missing", "tonight", "nights", "away_in_orion", "other_phone", "error", "now_c"}      # (web/src/solo.tsx)
     assert all(set(x) == {"at", "temp_c", "sent"} for x in v["plan"]["tonight"])
@@ -122,6 +122,7 @@ def test_signing_in_through_the_browser_and_setting_up(app):
     assert len(app.orion.log) < 80 and not [x for x in app.orion.log if x[4] == 429]
     snap = app.get("/api/snapshot")
     assert [p["name"] for p in snap["people"]] == ["Sam"] and snap["people"][0]["settings"]["welcomed"]
+    assert snap["people"][0]["settings"]["units"] == "C"
     v = app.post("/api/solo/give-back")
     assert not v["set_up"] and not app.orion.events
     app.post("/api/solo/sign-out")

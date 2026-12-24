@@ -294,7 +294,7 @@ def build_solo_router(state) -> APIRouter:
                                    late_wake=b.late_wake, start_by=b.start_by, degrees=b.degrees, name=b.name, tracker=b.tracker))
         else:
             await ask(S.start(p.controller, p.keeper, p.bed, feel=b.feel, serial=b.serial, sides=b.sides, name=b.name,
-                              start_on_presence=b.start_on_presence))
+                              start_on_presence=b.start_on_presence, degrees=b.degrees))
             await p.bed.poll_once()
         await p.controller.tick()
         await p.keeper.sync(p.clock.now_ts())
