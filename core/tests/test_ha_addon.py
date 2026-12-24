@@ -270,3 +270,17 @@ def test_the_addon_drops_root_before_starting_the_server():
     src = (ADDON_DIR / "run.py").read_text(encoding="utf-8")
     assert run.APP_UID == 1000 and run.APP_GID == 1000
     assert '"setpriv"' in src and "--clear-groups" in src and "--reuid=" in src and "--regid=" in src
+
+
+@pytest.mark.parametrize("files, said", [((), True), (("embertide.db", "setup-code"), True), (("embertide.db",), False)])
+def test_the_setup_hint_is_only_printed_before_setup(tmp_path: Path, capsys, monkeypatch, files, said):
+    run = _load_run_module()
+    for name in files:
+        (tmp_path / name).touch()
+    monkeypatch.setattr(run, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(run, "OPTIONS_PATH", tmp_path / "options.json")
+    monkeypatch.setattr(run, "chown_tree", lambda *a: None)
+    monkeypatch.setattr(run.os, "execvpe", lambda *a: None)
+    monkeypatch.delenv("SUPERVISOR_TOKEN", raising=False)
+    run.main([])
+    assert ("First time setting up" in capsys.readouterr().out) is said
