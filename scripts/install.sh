@@ -115,7 +115,8 @@ time_zone() {
 # (--noproxy: a proxy set for this machine must not be asked about the machine itself)
 port_free() { curl --noproxy '*' -s -o /dev/null --max-time 3 "http://127.0.0.1:$1/"; [ $? = 7 ]; }
 healthy() { curl --noproxy '*' -fs --max-time 3 "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; }
-env_value() { sed -n "s/^$1=//p" "$DIR/.env" 2>/dev/null | tail -n 1 | tr -d "\"' \r"; }
+# (LC_ALL=C: a byte that isn't UTF-8 in .env is just a byte)
+env_value() { LC_ALL=C sed -n "s/^$1=//p" "$DIR/.env" 2>/dev/null | tail -n 1 | LC_ALL=C tr -d "\"' \r"; }
 # The time zone the Compose file gives the app: a fixed value, or ${TZ:-default} filled in from .env. ET_TZ wins.
 used_zone() {
   v="$(sed -n 's/^ *ET_TZ: *\([^ #]*\).*/\1/p' "$DIR/docker-compose.yml" | head -n 1)"
@@ -167,7 +168,12 @@ broker_profile_on() {
   p="$(env_value COMPOSE_PROFILES)"
   case ",$p," in *,local-bed,*) return 0 ;; esac
   [ -f "$env" ] || (umask 077; : > "$env") || return 1
-  { grep -v '^COMPOSE_PROFILES=' "$env"; printf 'COMPOSE_PROFILES=%s\n' "${p:+$p,}local-bed"; } > "$env.new" && cat "$env.new" > "$env"
+  rm -f "$env.new"
+  # (the copy holds the same secrets, so only you may read it; writing back with cat keeps .env's owner and mode)
+  (umask 077
+    LC_ALL=C sed '/^COMPOSE_PROFILES=/d' "$env" > "$env.new" || exit 1
+    [ -z "$(tail -c 1 "$env.new")" ] || echo >> "$env.new" || exit 1
+    printf 'COMPOSE_PROFILES=%s\n' "${p:+$p,}local-bed" >> "$env.new") && cat "$env.new" > "$env"
   got=$?
   rm -f "$env.new"
   return "$got"

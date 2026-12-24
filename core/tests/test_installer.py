@@ -437,3 +437,23 @@ def test_a_compose_file_from_before_the_broker_lost_its_rights_still_starts_it(b
     f.write_text(head + "\n  mosquitto:\n" + broker, encoding="utf-8")
     code, out = box.run("local-broker")
     assert code == 0, out
+
+
+def test_turning_the_broker_on_keeps_every_other_byte_in_env(box):
+    box.run()
+    env = box.dir / ".env"
+    before = b"# f\xfcr the bed\nET_ORION_PASSWORD=synthetic-\xfc-pass\nET_LLM_KEY=abc\n"
+    env.write_bytes(before)
+    for _ in range(2):
+        code, out = box.run("local-broker", LC_ALL="C.UTF-8")   # where a tool may take such a file for binary
+        assert code == 0, out
+    assert env.read_bytes() == before + b"COMPOSE_PROFILES=local-bed\n"
+    assert not (box.dir / ".env.new").exists()
+
+
+def test_other_profiles_in_env_are_kept(box):
+    box.run()
+    env = box.dir / ".env"
+    env.write_bytes(b"COMPOSE_PROFILES=mine\nA=1")
+    assert box.run("local-broker")[0] == 0
+    assert env.read_bytes() == b"A=1\nCOMPOSE_PROFILES=mine,local-bed\n"
