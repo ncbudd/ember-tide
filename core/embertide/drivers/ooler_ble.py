@@ -23,7 +23,9 @@ PLAN_TIMES = "8cb4ec90-cd94-4f69-b963-5473fbd94ea9"          # 70 x minute of th
 PLAN_TEMPS = "fa242bc0-bf85-41f7-8dbb-53ba2e8b0895"          # 70 x °F, 0 = off, 255 = not used
 CLOCK = "00002a2b-0000-1000-8000-00805f9b34fb"               # the standard Bluetooth clock
 ZONE = "00002a0f-0000-1000-8000-00805f9b34fb"
+CLEAN = "e9bf509a-b1c5-4243-9514-352ad2d851f6"               # 1 while it cleans itself (it holds 75 °F then)
 SLOTS, UNUSED, MIN_F, MAX_F = 70, 255, 55, 115
+CLOCK_OFF_S = 180                                            # its clock, read back, may differ this much
 
 
 def to_f(c: float) -> int:
@@ -60,6 +62,10 @@ def unpack(times: bytes, temps: bytes) -> list[tuple[int, int]]:
     return [] if out == [(0, 0)] else out
 
 
+class _NotTaken(BleError):
+    """It was written, and reading it back shows something else."""
+
+
 class OolerBle(BleBed):
     id = "ooler"
     name = "OOLER"
@@ -67,6 +73,10 @@ class OolerBle(BleBed):
     untried = {Cap.ZONE_TEMP, Cap.ZONE_POWER}
     profile = profiles.WATER_DOCK
     poll_s = 20.0
+
+    def __init__(self, units, radio, poll_s: float | None = None) -> None:
+        super().__init__(units, radio, poll_s)
+        self._refused: set[str] = set()                      # addresses that took no plan even when switched on
 
     def temp_range_c(self) -> tuple[float, float]:
         return (round(to_c(MIN_F), 2), round(to_c(MAX_F), 2))
@@ -124,22 +134,50 @@ class OolerBle(BleBed):
             return unpack(await self.radio.read(a, PLAN_TIMES), await self.radio.read(a, PLAN_TEMPS))
 
     async def write_plan(self, side: str, events: list[tuple[int, int]], now: datetime) -> None:
-        """Set its clock, write the schedule and read it back: it drops what it doesn't like without a word."""
+        """Set its clock, write the schedule and read all of it back: it drops what it doesn't like without a word. Some say
+        it ignores everything but its power button while off, so one that is off and didn't take it is switched on for a
+        moment."""
         async with self._one:
             a = self._units[side]
-            await self._set_clock(a, now)
-            times, temps = pack(events)
-            no = (await self._byte(a, PLAN_NO) + 1) & 0xFFFF
-            await self.radio.write(a, PLAN_TIMES, swapped(times))
-            await self.radio.write(a, PLAN_TEMPS, temps)
-            await self.radio.write(a, PLAN_NO, swapped(no.to_bytes(2, "little")))
-            if unpack(await self.radio.read(a, PLAN_TIMES), await self.radio.read(a, PLAN_TEMPS)) != sorted(events):
-                raise BleError("The OOLER didn't take the schedule")
+            try:
+                await self._put_plan(a, events, now)
+            except _NotTaken:
+                if a in self._refused or await self._byte(a, POWER):
+                    raise
+                await self.radio.write(a, POWER, b"\x01")
+                try:
+                    await self._put_plan(a, events, now)
+                except _NotTaken:
+                    self._refused.add(a)                     # not that either: don't switch it on for this again
+                    raise
+                finally:
+                    await self.radio.write(a, POWER, b"\x00")
+            self._refused.discard(a)
 
-    async def _set_clock(self, address: str, now: datetime) -> None:
+    async def _put_plan(self, address: str, events: list[tuple[int, int]], now: datetime) -> None:
+        zone = await self._set_clock(address, now)
+        times, temps = pack(events)
+        no = (await self._byte(address, PLAN_NO) + 1) & 0xFFFF
+        await self.radio.write(address, PLAN_TIMES, swapped(times))
+        await self.radio.write(address, PLAN_TEMPS, temps)
+        await self.radio.write(address, PLAN_NO, swapped(no.to_bytes(2, "little")))
+        if unpack(await self.radio.read(address, PLAN_TIMES), await self.radio.read(address, PLAN_TEMPS)) != sorted(events):
+            raise _NotTaken("The OOLER didn't take the schedule")
+        clock = await self.radio.read(address, CLOCK)        # the schedule goes by its day of the week and time of day
+        want = now.weekday() * 86400 + now.hour * 3600 + now.minute * 60 + now.second
+        has = (clock[7] - 1) * 86400 + clock[4] * 3600 + clock[5] * 60 + clock[6] if len(clock) > 7 else None
+        if has is None or min((has - want) % 604800, (want - has) % 604800) > CLOCK_OFF_S:
+            raise _NotTaken("The OOLER didn't take the time")
+        if await self.radio.read(address, ZONE) != zone:
+            raise _NotTaken("The OOLER didn't take the time zone")
+
+    async def _set_clock(self, address: str, now: datetime) -> bytes:
+        """Returns the time zone as written."""
         off, dst = now.utcoffset(), now.dst()
         summer = int(dst.total_seconds() // 60) if dst is not None else 0
         base = int(off.total_seconds() // 60) - summer
         await self.radio.write(address, CLOCK, struct.pack("<HBBBBBBBB", now.year, now.month, now.day, now.hour, now.minute, now.second,
                                                            now.isoweekday(), 0, 1))
-        await self.radio.write(address, ZONE, struct.pack("<bB", base // 15, {0: 0, 30: 2, 60: 4, 120: 8}.get(summer, 255)))
+        zone = struct.pack("<bB", base // 15, {0: 0, 30: 2, 60: 4, 120: 8}.get(summer, 255))
+        await self.radio.write(address, ZONE, zone)
+        return zone

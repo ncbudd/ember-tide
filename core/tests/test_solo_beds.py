@@ -363,20 +363,74 @@ async def test_the_ooler_off_tonight_and_given_back(tmp_path, monkeypatch):
     assert [box(w).v[o.PLAN_TIMES], box(w).v[o.PLAN_TEMPS]] == own
 
 
-async def test_an_ooler_that_drops_the_schedule_is_moved_by_the_phone(tmp_path, monkeypatch):
-    """Some say an OOLER ignores what is written while it is off: nothing is called saved unless it can be read back."""
+async def deaf_ooler(tmp_path, mp):
+    """One that ignores everything but its power button while it is off."""
+    w = LiveWorld(tmp_path, mp, f"{D}T19:00", lambda c, s: PretendRadio(c, s, "ooler"))
+    box(w).deaf_when_off = True
+    return w
+
+
+async def test_an_ooler_that_takes_nothing_while_off(tmp_path, monkeypatch):
+    """It is switched on for a moment to take the plan, and off again."""
+    w = await deaf_ooler(tmp_path, monkeypatch)
+    await w.connect({"bed": "ooler"}, units={"left": "AA:00:00:00:00:00"})
+    await w.run("19:05")
+    assert w.k.kept_ok and not w.k.view(w.now())["error"] and not left(w)[0]
+    assert len(box(w).power_log) <= 4
+    w.crash()
+    await w.run("22:30")
+    assert left(w)[0]
+    await w.run("08:00")
+    assert left(w)[0] is False
+
+
+async def test_off_tonight_and_given_back_on_an_ooler_that_takes_nothing_while_off(tmp_path, monkeypatch):
+    w = await deaf_ooler(tmp_path, monkeypatch)
+    o = box(w).o
+    box(w).v[o.PLAN_TIMES], box(w).v[o.PLAN_TEMPS] = o.pack([(1320 + 1440, 66), (1320 + 1920, 0)])
+    own = [box(w).v[o.PLAN_TIMES], box(w).v[o.PLAN_TEMPS]]
+    await w.connect({"bed": "ooler"}, units={"left": "AA:00:00:00:00:00"})
+    await w.run("22:30")
+    assert left(w)[0]
+    n = len(box(w).power_log)
+    await w.press(lambda e, now: e.tonight(now, "skip"))
+    assert left(w)[0] is False and w.k.kept_ok
+    assert box(w).power_log[n:] == [b"\0"]                          # written while still on: no switching on again
+    w.crash()
+    await w.run("08:00")
+    assert not [d for t, d in w.trace if t > ts(f"{D}T22:31") and d["left"][0]]
+    w.boot()
+    await w.run("08:10")
+    async with w.k.turn:
+        await w.phone.turn_off()
+        await w.k.let_go()
+    assert [box(w).v[o.PLAN_TIMES], box(w).v[o.PLAN_TEMPS]] == own and not left(w)[0]
+
+
+async def test_an_ooler_that_never_takes_the_schedule_is_moved_by_the_phone(tmp_path, monkeypatch):
+    """Nothing is called saved unless it can be read back, and it isn't switched on again and again for it."""
     w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", lambda c, s: PretendRadio(c, s, "ooler"))
     b = box(w)
     took = b.write
-    b.write = lambda char, d: None if char in (b.o.PLAN_TIMES, b.o.PLAN_TEMPS, b.o.PLAN_NO) and b.v[b.o.POWER] == b"\0" else took(char, d)
+    b.write = lambda char, d: None if char in (b.o.PLAN_TIMES, b.o.PLAN_TEMPS, b.o.PLAN_NO) else took(char, d)
     await w.connect({"bed": "ooler"}, units={"left": "AA:00:00:00:00:00"})
     await w.run("21:00")
     assert not w.k.kept_ok and w.k.view(w.now())["error"] and w.k.view(w.now())["missing"]
-    await w.run("22:15")
-    assert left(w)[0] and w.k.kept_ok and not w.k.view(w.now())["error"]      # on now: it took the plan
-    w.crash()
-    await w.run("08:00")
-    assert left(w)[0] is False
+    assert b.power_log.count(b"\1") == 1 and not left(w)[0]
+    await w.run("23:00")
+    assert left(w)[0] and not w.k.kept_ok
+
+
+@pytest.mark.parametrize("what", ["CLOCK", "ZONE"])
+async def test_an_ooler_that_drops_the_clock(tmp_path, monkeypatch, what):
+    """Its plan goes by its own clock: unless that and the time zone read back right, the plan isn't called saved."""
+    w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", lambda c, s: PretendRadio(c, s, "ooler"))
+    b = box(w)
+    took = b.write
+    b.write = lambda char, d: None if char == getattr(b.o, what) else took(char, d)
+    await w.connect({"bed": "ooler"}, units={"left": "AA:00:00:00:00:00"})
+    await w.run("19:10")
+    assert not w.k.kept_ok and w.k.view(w.now())["error"]
 
 
 async def test_the_bedjet_ends_the_night_by_itself(tmp_path, monkeypatch):
