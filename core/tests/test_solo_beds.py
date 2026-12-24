@@ -11,7 +11,7 @@ import pytest
 from embertide.drivers.base import CommandError
 from embertide.solo import beds
 from embertide.solo import setup as S
-from otherbeds import LiveWorld, PretendHome, PretendPod, PretendRadio, PretendSleepme
+from otherbeds import LiveWorld, PretendBedJetHome, PretendHome, PretendPod, PretendRadio, PretendSleepme
 from solokit import ts
 
 D = "2026-12-22"
@@ -498,6 +498,29 @@ async def test_home_assistant_signs_the_phone_out(tmp_path, monkeypatch):
     w.maker.refresh.clear()                                         # taken away in Home Assistant
     await w.run("23:30")
     assert not w.phone.ha.saved and "reach" in w.k.phone_view(w.now())["line"]
+
+
+@pytest.mark.parametrize("shape", ["ha-bedjet", "esphome"])
+@pytest.mark.parametrize("unit", ["°F", "°C"])
+async def test_a_bedjet_in_home_assistant_cools_then_warms(tmp_path, monkeypatch, shape, unit):
+    w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", lambda c, s: PretendBedJetHome(c, s, shape, unit))
+    choice = {"bed": "ha-climate", "url": "http://homeassistant.local:8123"}
+    from urllib.parse import parse_qs, urlsplit
+    url = w.phone.ha.begin(choice["url"], w.phone.ha_redirect())
+    await w.phone.ha.finish({k: v[0] for k, v in parse_qs(urlsplit(w.maker.allow(url)).query).items()})
+    await w.connect(choice, units={"left": "climate.bed_left"}, feel="hot")
+    jet = w.maker.jets["climate.bed_left"]
+    assert w.phone.driver._kind_for("left") == "bedjet"             # known by its shape: it is called "Air left"
+    await w.run("23:30")
+    assert jet.mode in ("cool", "fan_only")
+    await w.press(lambda e, now: e.flash("cold", now))
+    assert jet.mode == "heat" and abs(jet.target - 40.0) < 0.3 and not jet.refused
+    await w.run("00:30")
+    assert jet.mode in ("cool", "fan_only") and not jet.refused
+    await w.press(lambda e, now: e.flash("cold", now))
+    assert jet.mode == "heat" and abs(jet.target - 40.0) < 0.3
+    await w.run("09:00")
+    assert jet.mode == "off" and not jet.refused
 
 
 # ---------- what the person gets wrong ----------

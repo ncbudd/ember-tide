@@ -21,6 +21,19 @@ DRIFT_GRACE_S = 90.0
 # Only a difference this big (°C) counts as a change from outside: unit conversion, the bed's own rounding and clamping
 # to an off-step limit can move the shown value by up to about a degree, and that must never loop as a resend.
 DRIFT_MIN_C = 1.2
+# What a BedJet can be asked for. Its climate entity only shows the limits of the mode it is in (cooling stops at about
+# 25 °C) or fixed ones that go further than it does, so they can't be the bed's range. 16 °C and below is the fan on full.
+BEDJET_RANGE_C = (16.0, 40.0)
+BEDJET_HEAT = {"°C": (22.0, 40.0), "°F": (72.0, 104.0)}          # its heat, as its manual says, in Home Assistant's unit
+BEDJET_FANS = {f"{i}%" for i in range(5, 101, 5)}
+
+
+def looks_like_bedjet(entity_id: str, attrs: dict) -> bool:
+    """By name, or (renamed) by shape: both BedJet integrations offer heat, cooling and 20 fan speeds from 5% to 100%."""
+    if "bedjet" in entity_id.lower() or "bedjet" in str(attrs.get("friendly_name") or "").lower():
+        return True
+    modes = set(attrs.get("hvac_modes") or [])
+    return "heat" in modes and bool(modes & {"cool", "fan_only"}) and BEDJET_FANS <= {str(f) for f in attrs.get("fan_modes") or []}
 
 
 def _now() -> float:
@@ -119,17 +132,21 @@ class HaClimateBed:
         return f
 
     def temp_range_c(self) -> tuple[float, float] | None:
-        """From the climate entities' own min_temp/max_temp (converted from °F when HA uses °F); both sides: the overlap."""
+        """From the climate entities' own min_temp/max_temp (converted from °F when HA uses °F); both sides: the overlap.
+        A BedJet has a fixed range instead (BEDJET_RANGE_C)."""
         if self._unit is None:
             return None
         lo = hi = None
         for side in self.zones:
             a = self._attrs.get(side) or {}
-            mn, mx = a.get("min_temp"), a.get("max_temp")
-            if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in (mn, mx)):
-                return None
-            if self._unit == "°F":
-                mn, mx = (mn - 32) * 5 / 9, (mx - 32) * 5 / 9
+            if self._kind_for(side) == "bedjet":
+                mn, mx = BEDJET_RANGE_C
+            else:
+                mn, mx = a.get("min_temp"), a.get("max_temp")
+                if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in (mn, mx)):
+                    return None
+                if self._unit == "°F":
+                    mn, mx = (mn - 32) * 5 / 9, (mx - 32) * 5 / 9
             lo = mn if lo is None else max(lo, mn)
             hi = mx if hi is None else min(hi, mx)
         if lo is None or hi is None or hi <= lo:
@@ -152,9 +169,7 @@ class HaClimateBed:
     def _kind_for(self, side: str) -> str:
         if self._kind in ("bedjet", "thermostat"):
             return self._kind
-        eid = self._entities[side].lower()
-        fn = str((self._attrs.get(side) or {}).get("friendly_name") or "").lower()
-        return "bedjet" if ("bedjet" in eid or "bedjet" in fn) else "thermostat"
+        return "bedjet" if looks_like_bedjet(self._entities[side], self._attrs.get(side) or {}) else "thermostat"
 
     def _to_c(self, val) -> float | None:
         if val is None or isinstance(val, bool):
@@ -214,7 +229,8 @@ class HaClimateBed:
         r.raise_for_status()
         data = r.json() or {}
         attrs = data.get("attributes") or {}
-        self._attrs[side] = {k: attrs.get(k) for k in _REMEMBERED_ATTRS}
+        if attrs.get("hvac_modes") or side not in self._attrs:        # an unavailable one says nothing about what it is
+            self._attrs[side] = {k: attrs.get(k) for k in _REMEMBERED_ATTRS}
         raw_state = str(data.get("state") or "").strip().lower()
         self._last_state[side] = raw_state
         return raw_state, attrs, self._build_zone_frame(side, raw_state, attrs)
@@ -262,7 +278,23 @@ class HaClimateBed:
     async def _send_heat(self, side: str, temp_c: float, attrs: dict) -> None:
         eid = self._entities[side]
         await self._post_service("set_hvac_mode", {"entity_id": eid, "hvac_mode": "heat"})
-        await self._set_temperature(side, temp_c, attrs)
+        # Only once it says it is heating are its limits those of heat: until then it holds what is sent to the old ones.
+        raw_state, now_attrs = await self._await_mode(side, "heat")
+        lo, hi = BEDJET_HEAT[self._unit or "°C"]
+        if raw_state == "heat":
+            mn, mx = now_attrs.get("min_temp"), now_attrs.get("max_temp")
+            lo = max(lo, mn) if isinstance(mn, (int, float)) else lo
+            hi = min(hi, mx) if isinstance(mx, (int, float)) else hi
+        await self._set_temperature(side, temp_c, {**now_attrs, "min_temp": lo, "max_temp": hi})
+
+    async def _await_mode(self, side: str, mode: str) -> tuple[str, dict]:
+        """Look until Home Assistant shows this mode, for as long as confirm_s: Bluetooth beds take a moment."""
+        deadline = _now() + self.confirm_s
+        while True:
+            raw_state, attrs, _ = await self._fetch_entity(side)
+            if raw_state == mode or _now() >= deadline:
+                return raw_state, attrs
+            await asyncio.sleep(1.0)
 
     async def _run(self) -> None:
         while True:

@@ -17,7 +17,7 @@ import httpx
 from ..drivers import bedjet_ble, ooler_ble
 from ..drivers.base import CommandError
 from ..drivers.free_sleep import FreeSleepBed
-from ..drivers.ha_climate import HaClimateBed
+from ..drivers.ha_climate import HaClimateBed, looks_like_bedjet
 from ..drivers.sleepme import SleepmeBed
 from .live import LiveKeeper
 from .pod import PodPlan
@@ -133,7 +133,8 @@ async def look(choice: dict, phone) -> dict:
                 r = await http.get("/api/states")
                 r.raise_for_status()
                 rows = [x for x in r.json() if isinstance(x, dict) and str(x.get("entity_id", "")).startswith("climate.")]
-            found = [{"id": x["entity_id"], "name": str((x.get("attributes") or {}).get("friendly_name") or x["entity_id"]), "sides": []} for x in rows]
+            found = [{"id": x["entity_id"], "name": str((x.get("attributes") or {}).get("friendly_name") or x["entity_id"]), "sides": [],
+                      "air": looks_like_bedjet(str(x["entity_id"]), x.get("attributes") or {})} for x in rows]
             found.sort(key=lambda x: (not BEDLIKE.search(x["name"] + " " + x["id"].replace("_", " ")), x["name"].lower()))
             if not found:
                 raise CommandError("Home Assistant has no thermostat this app could use for a bed. Add your bed to Home Assistant first.")
