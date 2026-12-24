@@ -215,3 +215,43 @@ async def test_the_pretend_orion_answers_as_the_docs_say(tmp_path):
     w.orion.bed_online = True
     w.orion.run()
     assert (w.sim.z["left"].on, w.sim.z["left"].setpoint) == (True, 20.0)
+
+
+def test_a_night_still_going_is_read_from_orion_again_after_a_time_out_of_bed(tmp_path, monkeypatch):
+    """At 03:00 Orion has closed the first session. The night isn't over, so the stages are asked for again later
+    (a second session follows once the person is back in bed); after the night's end they are asked for once more only."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from fastapi.testclient import TestClient
+
+    from embertide import studio_api
+    from embertide.app import create_app
+    from embertide.config import Config
+    from embertide.drivers.orion_cloud import Stages
+    cfg = Config()
+    cfg.data_dir, cfg.tz, cfg.bed, cfg.web_dir, cfg.llm_url, cfg.auth = tmp_path, "America/New_York", "sim", tmp_path / "noweb", None, False
+    mono = [1000.0]
+    monkeypatch.setattr(studio_api.time, "monotonic", lambda: mono[0])
+    start = datetime(2026, 11, 5, 23, 0, tzinfo=ZoneInfo("America/New_York")).timestamp()
+    asked = []
+
+    async def fetch(day, zone, win):
+        asked.append(day)
+        out = Stages([{"start": start, "end": start + 3600, "stage": "light"}])       # one finished session
+        return out
+    with TestClient(create_app(cfg)) as c:
+        drv = c.app.state.et_state.controller.driver
+        monkeypatch.setattr(drv, "id", "orion-cloud", raising=False)
+        monkeypatch.setattr(drv, "fetch_stages", fetch, raising=False)
+        clock = c.app.state.et_state.controller.clock
+        clock.jump_to(start + 4 * 3600)                     # 03:00
+        for _ in range(3):
+            assert c.get("/api/people/p1/stages?date=2026-11-05").status_code == 200
+            mono[0] += 16 * 60
+        assert len(asked) == 3                              # the night is still going: never "done"
+        clock.jump_to(start + 14 * 3600)                    # 13:00: over
+        for _ in range(3):
+            c.get("/api/people/p1/stages?date=2026-11-05")
+            mono[0] += 16 * 60
+        assert len(asked) == 4                              # over: read once more, then left alone
