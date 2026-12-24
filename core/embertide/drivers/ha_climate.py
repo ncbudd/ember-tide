@@ -350,7 +350,10 @@ class HaClimateBed:
                     else:
                         non_off = [m for m in hvac_modes if m != "off"]
                         mode = non_off[0] if non_off else want_mode
-                await self._post_service("set_hvac_mode", {"entity_id": eid, "hvac_mode": mode})
+                # Only when it isn't in that mode already: with Eight Sleep each mode command is a cloud write that turns
+                # the side on again and puts its old target back.
+                if self._last_state.get(zone) != mode:
+                    await self._post_service("set_hvac_mode", {"entity_id": eid, "hvac_mode": mode})
                 await self._set_temperature(zone, temp_c, attrs)
                 self._want[zone] = float(temp_c)
 
