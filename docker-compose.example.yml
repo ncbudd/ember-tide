@@ -1,7 +1,7 @@
 # Ember & Tide, with an optional MQTT broker for the bed (the "local-bed" profile).
 #
 #   cp docker-compose.example.yml docker-compose.yml
-#   set your time zone below, then:   docker compose up -d
+#   set your time zone below (or put TZ=Europe/London in a .env file next to it), then:   docker compose up -d
 #   open http://<this-machine>:8790 from a device on your home network
 #
 # It starts with the built-in simulator, so you can look around before touching the bed. The broker below only starts
@@ -46,15 +46,14 @@ services:
     environment:
       # CHANGE ME: your time zone, because schedules use local time. Examples: America/New_York, America/Chicago,
       # America/Denver, America/Los_Angeles, Europe/London, Australia/Sydney. Studio -> Your settings shows the zone in use.
-      TZ: Etc/UTC
+      # A line "TZ=..." in a .env file next to this one wins over the value after ":-".
+      TZ: ${TZ:-Etc/UTC}
 
       # --- Which bed? Easiest: leave this as it is and pick your bed in the app (Studio, Bed hub). ---
       # Or set it here, which then wins over the app. Pick ONE of A, B, C or D.
-      # A line that starts with "#" is switched off. To switch to another choice:
-      #   1. Put "# " (a hash and a space) in front of the lines you are using now.
-      #   2. Remove the "# " (just those two characters, keep the spaces before them) from the lines you want.
-      # A) Simulator: try everything without a bed.
-      ET_BED: sim
+      # A line that starts with "#" is switched off. To choose a bed here, remove the "# " (just those two characters,
+      # keep the spaces before them) from the lines you want.
+      # A) Simulator: try everything without a bed. This is what you get with every line below left off.
       # B) Orion cloud with a personal API key from the maker's web app (no broker, no network changes).
       # ET_BED: orion-cloud
       # ET_ORION_API_KEY: os_live_xxxxxxxx

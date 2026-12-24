@@ -159,7 +159,7 @@ firmware does not like, and the bed drops off now and then. The example file alr
 
 | I want... | In the file |
 |---|---|
-| The simulator (the default) | leave `ET_BED: sim` |
+| The simulator (the default) | nothing: add no `ET_BED` line |
 | The real bed, with a personal key from the maker's web app (easiest) | `ET_BED: orion-cloud` and `ET_ORION_API_KEY` (no broker needed) |
 | Advanced: the real bed, fully local | `ET_BED: orion-mqtt` and `ET_MQTT_URL: mqtt://mosquitto:1884`, then `docker compose --profile local-bed up -d` |
 | A BedJet or another bed that Home Assistant controls (new, not yet tried on a real unit) | `ET_BED: ha-climate`, `ET_HA_URL`, `ET_HA_TOKEN` and `ET_BED_ENTITIES` ([drivers.md](drivers.md#home-assistant-climate-bedjet-eight-sleep-and-others)) |
@@ -170,7 +170,7 @@ firmware does not like, and the bed drops off now and then. The example file alr
 | A bed of your own | `ET_BED: python:package.module:ClassName` ([drivers.md](drivers.md)) |
 | A different web port | change the **left** number in `"8790:8790"`, for example `"8791:8790"` |
 | Home Assistant | `ET_HA_MQTT_URL: mqtt://user:pass@<home-assistant-ip>:1883` ([details](#home-assistant)) |
-| Secrets out of the file | put them in a `.env` file and add `env_file: .env` ([details](configuration.md#environment-variables)) |
+| Secrets out of the file | put them in a `.env` file and add `env_file: .env`; a line under `environment:` wins over `.env` ([details](configuration.md#environment-variables)) |
 
 Every setting is described in [configuration.md](configuration.md).
 
@@ -675,7 +675,7 @@ Your network must be set to **Private** (Settings, Network). Find the computer's
 
 ## Try it without a bed
 
-You do not need the bed to look around. With the default `ET_BED: sim`, the server runs a simulated bed with scripted sleepers.
+You do not need the bed to look around. With no bed set (the default, `sim`), the server runs a simulated bed with scripted sleepers.
 
 1. Start the server with any method above.
 2. Open `http://<server-ip>:8790`, create the owner account and finish the short setup.

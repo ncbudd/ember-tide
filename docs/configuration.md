@@ -53,7 +53,9 @@ day-to-day settings (rhythms, notifications, devices, people) are in the app and
 | `TZ` | none | Standard time-zone variable; used by the container and as the fallback for `ET_TZ`. |
 
 That is 43 variables (42 `ET_` plus `TZ`). Settings that are secrets (`ET_ORION_API_KEY`, `ET_HA_TOKEN`, `ET_SLEEPME_TOKEN`, `ET_LLM_KEY`, URLs with passwords) are best
-kept in a `.env` file next to your Compose file with restricted permissions, which is git-ignored here (`.env.example` lists every variable to copy from):
+kept in a `.env` file next to your Compose file with restricted permissions, which is git-ignored here (`.env.example` lists every variable to copy from).
+Compose reads `TZ` and `COMPOSE_PROFILES` from that file by itself; every other setting reaches the app only with `env_file` (below), and a line under
+`environment:` in the Compose file wins over it:
 
 ```yaml
     env_file: .env

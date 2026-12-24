@@ -73,7 +73,7 @@ def test_first_install(box):
     code, out = box.run()
     assert code == 0, out
     assert "http://192.0.2.77:8790/#setup=ABCD-EFGH" in out
-    assert "      TZ: America/Chicago\n" in box.compose() and '"8790:8790"' in box.compose()
+    assert "      TZ: ${TZ:-America/Chicago}\n" in box.compose() and '"8790:8790"' in box.compose()
     assert "compose up -d" in box.asked()
     assert (box.dir / "install.sh").exists()
 
@@ -181,3 +181,22 @@ def test_local_broker_says_when_the_broker_does_not_answer(box):
     f.write_text(box.compose().replace('    user: "1883:1883"\n', ""), encoding="utf-8")
     code, out = box.run("local-broker")
     assert code == 1 and 'user: "1883:1883"' in out
+
+
+def test_settings_in_env_are_not_overridden_by_the_compose_file():
+    s = service("embertide")
+    assert "TZ: ${TZ:-Etc/UTC}" in s and not [l for l in s.splitlines() if l.strip().startswith(("ET_BED:", "TZ: Etc"))]
+
+
+def test_an_older_compose_file_and_a_time_zone_in_env_are_both_understood(box):
+    box.run()
+    f = box.dir / "docker-compose.yml"
+    new = box.compose()
+    f.write_text(new.replace("${TZ:-America/Chicago}", "Etc/UTC"), encoding="utf-8")       # written by an older installer
+    code, out = box.run("doctor")
+    assert code == 1 and "time zone is UTC" in out
+    f.write_text(new.replace("${TZ:-America/Chicago}", "${TZ:-Etc/UTC}"), encoding="utf-8")
+    assert box.run("doctor")[0] == 1
+    (box.dir / ".env").write_text("TZ=Europe/London\n", encoding="utf-8")
+    code, out = box.run("doctor")
+    assert code == 0, out

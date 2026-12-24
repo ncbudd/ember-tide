@@ -77,6 +77,19 @@ time_zone() {
 # curl's exit code 7 = nobody is listening there
 port_free() { curl -s -o /dev/null --max-time 3 "http://127.0.0.1:$1/"; [ $? = 7 ]; }
 healthy() { curl -fs --max-time 3 "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; }
+env_value() { sed -n "s/^$1=//p" "$DIR/.env" 2>/dev/null | tail -n 1 | tr -d "\"' \r"; }
+# The time zone the Compose file gives the app: a fixed value, or ${TZ:-default} filled in from .env. ET_TZ wins.
+used_zone() {
+  v="$(sed -n 's/^ *ET_TZ: *\([^ #]*\).*/\1/p' "$DIR/docker-compose.yml" | head -n 1)"
+  if [ -z "$v" ] && grep -q '^ *env_file:' "$DIR/docker-compose.yml"; then v="$(env_value ET_TZ)"; fi
+  [ -n "$v" ] || v="$(sed -n 's/^ *TZ: *\([^ #]*\).*/\1/p' "$DIR/docker-compose.yml" | head -n 1)"
+  v="$(printf '%s' "$v" | tr -d "\"'\r")"
+  case "$v" in
+    '${TZ:-'*'}') v="${v#??????}"; v="${v%?}"; e="$(env_value TZ)"; [ -n "$e" ] && v="$e" ;;
+    '${TZ}') v="$(env_value TZ)" ;;
+  esac
+  printf '%s' "$v"
+}
 compose() { (cd "$DIR" && $DOCKER compose "$@"); }
 used_port() { sed -n 's/^ *- *"\([0-9][0-9]*\):8790".*/\1/p' "$DIR/docker-compose.yml" 2>/dev/null | head -n 1; }
 
@@ -112,7 +125,7 @@ address() { printf 'http://%s:%s' "$(lan_ip)" "$PORT"; }
 # Add the "local-bed" profile to .env, so this and every later 'docker compose up' includes the broker.
 broker_profile_on() {
   env="$DIR/.env"
-  p="$(sed -n 's/^COMPOSE_PROFILES=//p' "$env" 2>/dev/null | tail -n 1 | tr -d "\"' \r")"
+  p="$(env_value COMPOSE_PROFILES)"
   case ",$p," in *,local-bed,*) return 0 ;; esac
   [ -f "$env" ] || (umask 077; : > "$env") || return 1
   { grep -v '^COMPOSE_PROFILES=' "$env"; printf 'COMPOSE_PROFILES=%s\n' "${p:+$p,}local-bed"; } > "$env.new" && cat "$env.new" > "$env"
@@ -200,7 +213,7 @@ install() {
     fi
     tz="$(time_zone)"
     curl -fsSL "$RAW/docker-compose.example.yml" -o "$DIR/.compose.new" || { rm -f "$DIR/.compose.new"; stop "Couldn't download the Compose file from GitHub." "Check this machine's internet connection and run the command again."; }
-    sed -e "s|^\( *TZ:\) .*|\1 $tz|" -e "s|\"8790:8790\"|\"$PORT:8790\"|" "$DIR/.compose.new" > "$DIR/docker-compose.yml"
+    sed -e 's|^\( *TZ:\) ${TZ:-[^}]*}|\1 ${TZ:-'"$tz"'}|' -e "s|^\( *TZ:\) [^\$ #][^ #]*|\1 $tz|" -e "s|\"8790:8790\"|\"$PORT:8790\"|" "$DIR/.compose.new" > "$DIR/docker-compose.yml"
     rm -f "$DIR/.compose.new"
     curl -fsSL "$RAW/scripts/install.sh" -o "$DIR/install.sh" 2>/dev/null || rm -f "$DIR/install.sh"
     say "Time zone: $tz"
@@ -231,7 +244,7 @@ doctor_body() {
   case "$log" in *"can't write to its data folder"*)
     hint "It can't write to its data folder." "Fix it with: sudo chown -R 1000:1000 $DIR/data" "Then: cd $DIR && $DOCKER compose up -d" ;; esac
   case "$log" in *" is required for the "*|*"isn't a known bed driver"*)
-    hint "A bed setting in docker-compose.yml isn't complete:" "$(printf '%s\n' "$log" | grep -e ' is required for the ' -e "isn't a known bed driver" | tail -n 1 | sed 's/^[^|]*| *//')" "Easiest: set it back to 'ET_BED: sim' and choose the bed in the app (Studio, Bed hub)." ;; esac
+    hint "A bed setting in docker-compose.yml isn't complete:" "$(printf '%s\n' "$log" | grep -e ' is required for the ' -e "isn't a known bed driver" | tail -n 1 | sed 's/^[^|]*| *//')" "Easiest: put '# ' in front of the ET_BED line in docker-compose.yml and choose the bed in the app (Studio, Bed hub)." ;; esac
   if [ -z "$state" ]; then
     hint "Ember & Tide hasn't been started on this machine." "Start it with: cd $DIR && $DOCKER compose up -d" "If that says a port is already allocated: change \"$PORT:8790\" to \"8791:8790\" in docker-compose.yml."
   elif [ "$state" != running ]; then
@@ -239,7 +252,7 @@ doctor_body() {
   elif ! healthy; then
     hint "It is running but not answering yet." "Give it a minute and run this again. A slow SD card can take a few minutes the first time."
   fi
-  z="$(sed -n 's/^ *TZ: *\([^ #]*\).*/\1/p' "$DIR/docker-compose.yml" | head -n 1)"
+  z="$(used_zone)"
   [ "$z" = "Etc/UTC" ] && hint "The time zone is UTC, so bedtimes are probably hours off." "Change the TZ line in $DIR/docker-compose.yml, for example America/New_York, then: cd $DIR && $DOCKER compose up -d"
   if [ "$bad" = 0 ]; then
     say "Everything looks fine on this machine."
