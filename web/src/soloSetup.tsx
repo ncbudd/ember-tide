@@ -302,9 +302,10 @@ export default function SoloSetup({ onDone, onStarted }: { onDone: () => void; o
     const w = seen.usual, unit = seen.beds.find(b => uid(b) === units[0]) ?? seen.beds[0];
     const line = (f?: Feel) => f && [["to fall asleep", f.fall], ["deep", f.deep], ["to wake", f.up]].filter(x => x[1] !== undefined).map(([n, c]) => `${temp(c as number, deg)} ${n}`).join(", ");
     return screen("feel", "How do you like it?", <>
-      <p className="mute">{!live && order.indexOf("side") < 0 ? `Found your bed. The ${side} side is yours. ` : ""}{!live && w ? `Bedtime ${hm12(w.bed)} and wake ${hm12(w.wake)} come from your Orion schedule. ` : ""}This is only the start. You can change everything later.</p>
+      <p className="mute">{s.practice ? `This is a practice bed: nothing here moves a real one. ${w ? `It starts with bedtime ${hm12(w.bed)} and wake ${hm12(w.wake)}. ` : ""}`
+        : <>{!live && order.indexOf("side") < 0 ? `Found your bed. The ${side} side is yours. ` : ""}{!live && w ? `Bedtime ${hm12(w.bed)} and wake ${hm12(w.wake)} come from your Orion schedule. ` : ""}</>}This is only the start. You can change everything later.</p>
       <div className="solo-picks" role="group" aria-label="Temperatures">
-        {w?.fall !== undefined && <Pick on={feel === "keep"} onClick={() => setFeel("keep")} title="Keep my Orion temperatures" note={line(w) ?? ""} />}
+        {w?.fall !== undefined && <Pick on={feel === "keep"} onClick={() => setFeel("keep")} title={s.practice ? "Keep the practice bed's temperatures" : "Keep my Orion temperatures"} note={line(w) ?? ""} />}
         {FEELS.map(([id, t, n]) => <Pick key={id} on={feel === id} onClick={() => setFeel(id)} title={t} note={line(unit?.feels?.[id]) ?? n} />)}
       </div>
       {live && <div className="wl-units"><span id="solo-deg">Temperatures in</span>
@@ -356,7 +357,8 @@ function Ready({ at, count, onDone }: { at: number; count: number; onDone: () =>
     <div className="au-step solo-step" data-dir="f" key="ready">
       <h2 className="au-title">Tonight is planned</h2>
       <PlanLine s={s} />
-      <p className="mute">{b.kind === "orion" ? "Orion holds about a week of your plan, so the bed follows it even if this phone is off. While the phone is on, it also notices when you get in and out of bed."
+      <p className="mute">{s.practice ? "The practice bed lives inside this phone and moves nothing real. It has someone getting in and out of bed, so you can see a whole night."
+        : b.kind === "orion" ? "Orion holds about a week of your plan, so the bed follows it even if this phone is off. While the phone is on, it also notices when you get in and out of bed."
         : b.keeps_plan ? `Your ${b.name} has the plan, so it follows it even if this phone is off. While the phone is ${b.kind === "ooler" ? "near your bed" : near}, your changes reach it right away.`
         : <><b className="solo-need">Put this phone on its charger {b.kind === "sleepme" ? "" : `${near} `}at night.</b> It moves your bed in the background: lock it, or use other apps. If it's switched off or empty, your bed stays at its last temperature.</>}</p>
       {!notes && <Ask title="Show what it's doing" note="One quiet line in your notifications while it looks after your bed." button="Allow" onClick={() => p!.askNotify()} />}
