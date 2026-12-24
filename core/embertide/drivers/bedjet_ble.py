@@ -31,6 +31,7 @@ MIN_C, MAX_C, LONG_MAX_C = 19.0, 40.0, 33.0                    # heat stops at 1
 COLDEST_C = 16.0                                                 # the fan is on full from here down
 STALE_S = 20.0                                                   # a status older than this says nothing any more
 QUIET_S = 2.0                                                    # running, it tells its state several times a second
+TIMER_AGAIN_S = 300.0                                            # its timer isn't set again sooner than this for the same end
 RELINK_S = 300.0                                                 # a silent one gets a new link this often, in case ours died
 
 
@@ -47,6 +48,7 @@ class BedJetBle(BleBed):
         self.neutral_c, self.confirm_s = neutral_c, confirm_s
         self._quiet: dict[str, float] = {}                   # address -> when a new link to it said nothing: it is off
         self._off_since: dict[str, float] = {}               # address -> when it went quiet after "off": older news is wrong
+        self._timed: dict[str, tuple[tuple, float]] = {}     # address -> ((mode, end of the night), when its timer was set)
 
     def temp_range_c(self) -> tuple[float, float]:
         return (COLDEST_C, MAX_C)
@@ -108,9 +110,14 @@ class BedJetBle(BleBed):
         if button is None or self.off_at is None:
             return
         want = min(LONGEST_S[button], max(60.0, self.off_at + 300 - _now()))
+        most = b[11] * 3600 + b[12] * 60                     # the longest this mode may run right now, as the unit says
+        if most:
+            want = min(want, most)
         have = b[4] * 3600 + b[5] * 60 + b[6]
-        if abs(want - have) > 480:
+        key, last = (button, self.off_at), self._timed.get(address)
+        if abs(want - have) > 480 and not (last and last[0] == key and _now() - last[1] < TIMER_AGAIN_S):
             await self._send(address, 2, int(want // 3600), int(want % 3600 // 60))
+            self._timed[address] = (key, _now())
 
     async def _send(self, address: str, *data: int) -> None:
         await self.radio.write(address, COMMAND, bytes(data))

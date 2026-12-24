@@ -520,6 +520,27 @@ async def test_a_quiet_bedjet_turned_off_at_night_stays_off(tmp_path, monkeypatc
     assert box(w).mode
 
 
+async def test_a_bedjet_with_a_shorter_timer_is_not_set_over_and_over(tmp_path, monkeypatch):
+    w = await bedjet(tmp_path, monkeypatch, feel="cold")
+    box(w).most[1] = box(w).most[3] = 2 * 3600                      # both heats run two hours here, no more
+    await w.run("22:30")
+    assert box(w).mode in (1, 3)
+    n = box(w).runtimes
+    await w.run("23:30")
+    assert box(w).runtimes - n <= 8
+
+
+async def test_a_bedjet_that_ignores_a_longer_timer_is_not_asked_all_the_time(tmp_path, monkeypatch):
+    w = await bedjet(tmp_path, monkeypatch, feel="cold")
+    b = box(w)
+    took = b.write
+    b.write = lambda char, d: None if d[0] == 2 else took(char, d)
+    await w.run("22:30")
+    n = len([x for x in w.maker.log if x[3][0] == 2])
+    await w.run("23:30")
+    assert len([x for x in w.maker.log if x[3][0] == 2]) - n <= 14
+
+
 async def test_two_bedjets_for_the_whole_bed(tmp_path, monkeypatch):
     w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", lambda c, s: PretendRadio(c, s, "bedjet", ("left", "right")))
     await w.connect({"bed": "bedjet"}, units={"left": "AA:00:00:00:00:00", "right": "AA:00:00:00:00:01"}, sides=["left", "right"])
