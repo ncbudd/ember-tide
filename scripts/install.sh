@@ -284,6 +284,38 @@ doctor_body() {
   return "$bad"
 }
 
+# Newer versions of this script, fetched whole and checked before it takes the old one's place.
+refresh_script() {
+  new="$DIR/.install.new"
+  if curl -fsSL "$RAW/scripts/install.sh" -o "$new" 2>/dev/null && [ "$(tail -n 1 "$new")" = 'main "$@"' ] && sh -n "$new" 2>/dev/null; then
+    mv "$new" "$DIR/install.sh"
+  fi
+  rm -f "$new"
+}
+
+# A Compose file without comments, the time zone and the web port: what is left is worth telling apart.
+plain_compose() {
+  sed -e '/^[[:space:]]*#/d' -e 's/[[:space:]]#.*$//' -e 's/[[:space:]]*$//' -e '/^$/d' -e 's/^\( *TZ:\).*/\1/' -e 's/"[0-9]*:8790"/"8790:8790"/' "$1"
+}
+compose_news() {
+  new="$DIR/.compose.new"
+  if curl -fsSL "$RAW/docker-compose.example.yml" -o "$new" 2>/dev/null && [ "$(plain_compose "$new")" != "$(plain_compose "$DIR/docker-compose.yml")" ]; then
+    say ""
+    say "Note: your docker-compose.yml is different from the current example. Yours was not changed."
+    say "To see what's new, compare it with $RAW/docker-compose.example.yml"
+  fi
+  rm -f "$new"
+}
+
+update() {
+  here
+  step "Getting the newest version"
+  compose pull || stop "Couldn't download the newest version (Docker's message is above), so nothing was changed." "The one you have keeps running. Check this machine's internet connection and run this again."
+  if compose up -d && wait_ready; then say "Up to date and running."; else doctor_body; exit 1; fi
+  refresh_script
+  compose_news
+}
+
 here() {
   [ -f "$DIR/docker-compose.yml" ] || { [ -f ./docker-compose.yml ] && grep -q ember-tide ./docker-compose.yml && DIR="$PWD"; }
   [ -f "$DIR/docker-compose.yml" ] || stop "Ember & Tide isn't set up in $DIR." "Run this from its folder, or put EMBERTIDE_DIR=/its/folder in front."
@@ -296,7 +328,7 @@ main() {
   case "${1:-install}" in
     install) install ;;
     doctor) here; doctor_body ;;
-    update) here; step "Getting the newest version"; compose pull && compose up -d && wait_ready && say "Up to date and running." || { doctor_body; exit 1; } ;;
+    update) update ;;
     code) here; show_link ;;
     local-broker) local_broker ;;
     *) stop "Unknown word '$1'." "Use: sh install.sh [doctor | update | code | local-broker]" ;;

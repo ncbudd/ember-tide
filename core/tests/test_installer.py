@@ -19,6 +19,7 @@ case "$*" in
   "ps -aq"*) cat "$FAKE/other" 2>/dev/null ;;
   "inspect -f"*) cat "$FAKE/state" 2>/dev/null ;;
   "compose up -d") echo running > "$FAKE/state"; [ -f "$FAKE/stuck" ] || touch "$FAKE/healthy" ;;
+  "compose pull") [ -f "$FAKE/offline" ] && exit 1 ;;
   "compose logs"*) cat "$FAKE/logs" 2>/dev/null ;;
   *"exec -T mosquitto"*) [ -f "$FAKE/broker_down" ] && exit 1 ;;
   *setup-code) [ -f "$FAKE/done" ] && echo "This home is already set up." || echo "First-time setup code: ABCD-EFGH" ;;
@@ -231,3 +232,24 @@ def test_no_terminal_means_no_question(box):
     zones(box, "UTC")
     code, out = box.run()
     assert code == 0 and "${TZ:-Etc/UTC}" in box.compose() and "may be wrong" in out
+
+
+def test_update_without_a_download_says_so_and_changes_nothing(box):
+    box.run()
+    (box.path / "offline").touch()
+    code, out = box.run("update")
+    assert code == 1 and "Couldn't download the newest version" in out
+    assert "Everything looks fine" not in out and "Up to date" not in out
+
+
+def test_update_refreshes_the_script_and_mentions_a_different_compose_file(box):
+    box.run()
+    (box.dir / "install.sh").write_text("#!/bin/sh\n# old\n", newline="\n")
+    code, out = box.run("update")
+    assert code == 0 and "Up to date" in out and "different from the current example" not in out, out
+    assert (box.dir / "install.sh").read_bytes() == (ROOT / "scripts" / "install.sh").read_bytes()
+    f = box.dir / "docker-compose.yml"
+    mine = box.compose().replace("restart: unless-stopped", "restart: always")
+    f.write_text(mine, encoding="utf-8")
+    code, out = box.run("update")
+    assert code == 0 and "different from the current example" in out and box.compose() == mine
