@@ -36,34 +36,49 @@ ask() {
 
 as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
 
+# What to type so the person who ran this may use Docker without sudo.
+docker_group() {
+  u="${SUDO_USER:-$(id -un)}"
+  if command -v sudo >/dev/null 2>&1; then printf 'sudo usermod -aG docker %s' "$u"; else printf "su -c '/usr/sbin/usermod -aG docker %s'" "$u"; fi
+}
+needs_64bit() { stop "This system is 32-bit, and Ember & Tide needs a 64-bit one." "On a Raspberry Pi 3, 4 or 5: put the 64-bit Raspberry Pi OS on the card, then run this command again."; }
+
 find_docker() {
   if ! command -v docker >/dev/null 2>&1; then
     if [ "$(uname -s)" = Darwin ]; then
       stop "Docker isn't installed on this Mac." "Install Docker Desktop from https://www.docker.com/products/docker-desktop/" "Open it once, wait until it says it is running, then run this command again."
     fi
+    # before anything is installed: a 32-bit system can't run it whatever we do
+    [ "$(getconf LONG_BIT 2>/dev/null)" = 32 ] && needs_64bit
+    case "$(uname -m)" in armv6l|armv7l|i386|i686) needs_64bit ;; esac
     say "Docker isn't installed yet. Ember & Tide runs inside it."
+    [ "$(id -u)" = 0 ] || command -v sudo >/dev/null 2>&1 || stop "Installing Docker needs an administrator, and this system has no 'sudo'." "Type 'su -' to become the administrator (root), then run this command again."
     if ask "Install Docker now, with Docker's own installer (get.docker.com)?"; then
       curl -fsSL https://get.docker.com -o "${TMPDIR:-/tmp}/get-docker.$$" || stop "Couldn't download Docker's installer." "Check this machine's internet connection and run the command again."
       as_root sh "${TMPDIR:-/tmp}/get-docker.$$"; got=$?
       rm -f "${TMPDIR:-/tmp}/get-docker.$$"
       [ "$got" = 0 ] || stop "Docker's installer didn't finish (its message is above)." "Follow https://docs.docker.com/engine/install/ for this system, then run this command again."
+      [ "$(id -u)" = 0 ] || say "To use Docker without 'sudo' later, run: $(docker_group) and then log out and in."
     else
       stop "Docker is needed first." "Install it from https://docs.docker.com/engine/install/ and run this command again."
     fi
   fi
-  if ! docker info >/dev/null 2>&1; then
+  if ! err="$(docker info 2>&1 >/dev/null)"; then
     if [ "$(uname -s)" != Darwin ] && command -v sudo >/dev/null 2>&1 && sudo docker info >/dev/null 2>&1; then
       DOCKER="sudo docker"
     elif [ "$(uname -s)" = Darwin ]; then
       stop "Docker is installed but not running." "Open Docker Desktop, wait until it says it is running, then run this command again."
     else
-      stop "Docker is installed but not running." "Start it with: sudo systemctl enable --now docker" "Then run this command again."
+      case "$err" in *"ermission denied"*)
+        stop "Your user isn't allowed to use Docker yet." "Run: $(docker_group)" "Then log out, log in again and run this command again. Or run it once with 'sudo sh' instead of 'sh'." ;; esac
+      if command -v systemctl >/dev/null 2>&1; then start="sudo systemctl enable --now docker"; else start="sudo service docker start"; fi
+      stop "Docker is installed but not running." "Start it with: $start" "Then run this command again."
     fi
   fi
   $DOCKER compose version >/dev/null 2>&1 || stop "This Docker is too old: it has no 'docker compose'." "Update Docker: https://docs.docker.com/compose/install/"
   case "$($DOCKER version --format '{{.Server.Arch}}' 2>/dev/null)" in
     amd64|arm64|"") ;;
-    *) stop "This system is 32-bit, and Ember & Tide needs a 64-bit one." "On a Raspberry Pi 3, 4 or 5: put the 64-bit Raspberry Pi OS on the card, then run this command again." ;;
+    *) needs_64bit ;;
   esac
 }
 

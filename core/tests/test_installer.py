@@ -14,7 +14,7 @@ pytestmark = pytest.mark.skipif(SH is None, reason="no sh here")
 DOCKER = r"""#!/bin/sh
 echo "$*" >> "$FAKE/docker.log"
 case "$*" in
-  info) exit ${DOCKER_INFO:-0} ;;
+  info) [ -z "${DOCKER_SAYS:-}" ] || echo "$DOCKER_SAYS" >&2; exit ${DOCKER_INFO:-0} ;;
   "version --format"*) echo "${DOCKER_ARCH:-arm64}" ;;
   "ps -aq"*) cat "$FAKE/other" 2>/dev/null ;;
   "inspect -f"*) cat "$FAKE/state" 2>/dev/null ;;
@@ -59,7 +59,10 @@ def box(tmp_path):
                  "EMBERTIDE_TTY": (fake / "tty").as_posix() if (fake / "tty").exists() else (fake / "no" / "tty").as_posix(),
                  "EMBERTIDE_ZONEINFO": (fake / "zoneinfo").as_posix(), **env}
             # the fakes come first inside the shell too (Git Bash puts its own folders in front of PATH)
-            cmd = 'PATH="$(cd "$FAKE" && pwd):$PATH"; export PATH; . "$ROOT_DIR/scripts/install.sh"'
+            cmd = 'PATH="$(cd "$FAKE" && pwd):$PATH"; export PATH; '
+            # NOT_HERE hides programs from the script's "command -v", as on a machine without them
+            cmd += 'if [ -n "${NOT_HERE:-}" ]; then command() { case " $NOT_HERE " in *" $2 "*) return 1 ;; esac; type "$2" >/dev/null 2>&1; }; fi'
+            cmd += '; . "$ROOT_DIR/scripts/install.sh"'
             r = subprocess.run([SH, "-c", cmd, "sh", *args], env=e, capture_output=True, text=True, encoding="utf-8", timeout=60,
                                stdin=subprocess.DEVNULL)
             return r.returncode, r.stdout + r.stderr
@@ -260,3 +263,32 @@ def test_the_doctor_ignores_old_log_lines_when_the_server_is_fine(box):
     (box.path / "logs").write_text("embertide  | can't write to its data folder\nembertide  | X is required for the y driver\n")
     code, out = box.run("doctor")
     assert code == 0 and "Everything looks fine" in out, out
+
+
+def fakes(box, **scripts):
+    for name, text in scripts.items():
+        (box.path / name).write_text("#!/bin/sh\n" + text + "\n", newline="\n")
+        (box.path / name).chmod(0o755)
+
+
+USER = 'case "$1" in -u) echo 1000 ;; *) echo sam ;; esac'
+
+
+def test_a_user_outside_the_docker_group_is_told_that(box):
+    fakes(box, id=USER, uname='case "$1" in -m) echo aarch64 ;; *) echo Linux ;; esac')
+    code, out = box.run(DOCKER_INFO="1", DOCKER_SAYS="permission denied while trying to connect to the Docker daemon socket")
+    assert code == 1 and "usermod -aG docker sam" in out and "not running" not in out, out
+
+
+def test_no_sudo_is_said_before_offering_docker(box):
+    fakes(box, id=USER, uname='case "$1" in -m) echo aarch64 ;; *) echo Linux ;; esac', getconf="echo 64")
+    code, out = box.run(NOT_HERE="docker sudo")
+    assert code == 1 and "no 'sudo'" in out and "su -" in out, out
+
+
+@pytest.mark.parametrize("bits, machine", [("32", "aarch64"), ("64", "armv7l"), ("32", "i686")])
+def test_a_32_bit_system_stops_before_docker_is_installed(box, bits, machine):
+    fakes(box, uname=f'case "$1" in -m) echo {machine} ;; *) echo Linux ;; esac', getconf=f"echo {bits}")
+    (box.path / "tty").write_text("y\n", newline="\n")
+    code, out = box.run(NOT_HERE="docker")
+    assert code == 1 and "64-bit" in out and "get.docker.com" not in out, out
