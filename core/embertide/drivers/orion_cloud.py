@@ -173,8 +173,8 @@ class OrionCloud:
             if isinstance(e, httpx.HTTPStatusError) and e.response.status_code in (400, 403, 404):
                 if self._other_id:                  # refused by one identifier: try the bed's other one
                     self._device_id, self._other_id = self._other_id, None
-                elif e.response.status_code == 404:
-                    self._device_id = None          # the bed was removed or re-paired: look it up again
+                else:
+                    self._device_id = None          # refused (or gone, or re-paired): look the bed up again, never stay stuck
             self._state = f"error ({_why(e)})"
             log.warning("orion cloud: %s%s", e, _orion_says(e))
         return wait
