@@ -13,6 +13,9 @@ interface Insight { id: string; kind?: string; title: string; detail: string; se
 // a change the assistant proposed (or made, when small changes are allowed); summary is written by the server
 interface Change { id: string; action: string; summary: string; status: "proposed" | "applied" | "undone" | "dismissed" | "failed" | "expired"; auto?: boolean; unprompted?: boolean; error?: string | null }
 interface Msg { role: "me" | "ai"; text: string; changes?: Change[]; model?: string | null }
+/** "2026-11-07: in bed 10:26 PM" reads better as "Sat, Nov 7: in bed 10:26 PM". */
+const dayWords = (e: string) => e.replace(/^(\d{4})-(\d{2})-(\d{2})\b/, (_m, y: string, mo: string, d: string) =>
+  new Date(Number(y), Number(mo) - 1, Number(d)).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }));
 const SUGGESTED = ["Why was last night restless?", "Should my Deep phase be cooler?", "When do my hot flashes happen, and what would help?", "Compare this week with last week."];
 
 export default function Insights() {
@@ -121,7 +124,7 @@ export default function Insights() {
                     ? <b style={{ fontWeight: 500, fontSize: 15 }}>{i.title}</b>
                     : <div className="row" style={{ alignItems: "flex-start" }}><b style={{ fontWeight: 500, fontSize: 15 }}>{i.title}</b><button type="button" className="pill" style={{ flex: "none", whiteSpace: "nowrap" }} onClick={() => dismiss(i)}>Not now</button></div>}
                   <span className="mute" style={{ fontSize: 13.5 }}>{i.detail}</span>
-                  {i.evidence.length > 0 && <div className="chips">{i.evidence.map((e, k) => <span key={k} className="chip" style={{ cursor: "default" }}>{e}</span>)}</div>}
+                  {i.evidence.length > 0 && <div className="chips">{i.evidence.map((e, k) => <span key={k} className="chip" style={{ cursor: "default" }}>{dayWords(e)}</span>)}</div>}
                   {i.proposal && <div className="row" style={{ marginTop: 4 }}><span style={{ fontSize: 13 }}>{fmtP(i.proposal)}</span>
                     <span className="pills"><button type="button" className="pill" onClick={() => dismiss(i)}>Not now</button><button className="btn pri" onClick={() => apply(i.proposal!, i.id)}>{i.proposal.schedule ? "Change it" : "Apply to rhythm"}</button></span></div>}
                   {i.applied && <div className="row" style={{ marginTop: 4 }}><span style={{ fontSize: 13, color: "var(--good)" }}>✓ Applied {new Date(i.applied.ts * 1000).toLocaleDateString([], { month: "short", day: "numeric", timeZone: snap.tz })} · {i.applied.proposal ? fmtP(i.applied.proposal) : i.applied.change}</span>

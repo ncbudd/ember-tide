@@ -232,7 +232,7 @@ export default function SettingsPage({ surface }: { surface: Surface }) {
         <Sect id="sharing" summary={sharingSummary(s)}>
           <div className="card list"><SharingRows s={s} partnerName={partner?.name} whose={mine || !studio ? "your" : `${person.name}'s`} onChange={save} /></div>
         </Sect>
-        {owner && <Sect id="pets"><PetsRow units={weightUnit(s)} /></Sect>}
+        {owner && <PetsSect units={weightUnit(s)} />}
         {owner && snap.layout && <Sect id="layout" summary={layoutSummary(snap.layout)}><BedLayoutEditor /></Sect>}
         {owner && <Sect id="guest" summary={guestSummary(snap.guest)}>
           <div className="card">
@@ -385,10 +385,16 @@ function SideRows({ p, partner, people, owner, profile, say }: {
   );
 }
 
-function PetsRow({ units }: { units: "kg" | "lb" }) {
+/** Pets: the closed row says how many there are, like every other row says its value. */
+function PetsSect({ units }: { units: "kg" | "lb" }) {
   const [count, setCount] = useState<number | null>(null);
+  const out = useLeftOut()("pets");
+  useEffect(() => { if (!out) api.get<{ pets: unknown[] }>("/api/pets").then(r => setCount(r.pets.length)).catch(() => {}); }, [out]);
+  return <Sect id="pets" summary={count == null ? undefined : count === 0 ? "None" : `${count} pet${count === 1 ? "" : "s"}`}><PetsRow units={units} count={count} setCount={setCount} /></Sect>;
+}
+
+function PetsRow({ units, count, setCount }: { units: "kg" | "lb"; count: number | null; setCount: (n: number) => void }) {
   const [open, setOpen] = useState(false);
-  useEffect(() => { api.get<{ pets: unknown[] }>("/api/pets").then(r => setCount(r.pets.length)).catch(() => {}); }, []);
   return <>
     <div className="card list">
       <button type="button" className="row rowbtn" onClick={() => setOpen(true)} data-keywords="dog cat pet weight ignore animal">

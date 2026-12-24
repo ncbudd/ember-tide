@@ -158,7 +158,7 @@ function Overview() {
       )}
       <div><div className="k">Live</div><h1 style={{ fontSize: 34 }}>Tonight</h1></div>
       <div className="grid2">
-        <div className="box"><span className="k">Both sides · rhythm (line), pad temperature (faint)</span>
+        <div className="box"><span className="k">Tonight's plan for both sides · the faint line is what the pad measured</span>
           <Horizon people={snap.people} now={snap.now} tz={snap.tz} units={u} width={window.innerWidth < 640 ? 360 : 760} height={window.innerWidth < 640 ? 190 : 300} />
         </div>
         <div style={{ display: "grid", gap: 16, alignContent: "start" }}>

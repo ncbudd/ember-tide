@@ -124,6 +124,21 @@ export function contextText(n: NightView, now: number, tz: string): string | nul
   return null;
 }
 
+/** Autopilot words its reasons in °C ("+0.4 °C", "24.1 °C (+2.5)", "33.1–34.0 °C", "±1.5 °C"); this shows them in the
+ *  household's units. A number with a sign is a difference, one without is a reading. */
+export function inUnits(text: string, units: "F" | "C"): string {
+  if (units === "C") return text;
+  const n = "(\\d+(?:\\.\\d+)?)";
+  const diff = (v: string) => { const f = parseFloat(v) * 9 / 5; return `${f < 0 ? "-" : "+"}${Math.abs(f).toFixed(1)}`; };
+  const at = (v: string) => cToF(parseFloat(v)).toFixed(1);
+  return text
+    .replace(new RegExp(`${n}–${n} °C`, "g"), (_m, a: string, b: string) => `${at(a)}–${at(b)} °F`)
+    .replace(new RegExp(`±${n} °C`, "g"), (_m, a: string) => `±${(parseFloat(a) * 9 / 5).toFixed(1)} °F`)
+    .replace(/([+-]\d+(?:\.\d+)?) °C/g, (_m, a: string) => `${diff(a)} °F`)
+    .replace(new RegExp(`${n} °C \\(([+-]\\d+(?:\\.\\d+)?)\\)`, "g"), (_m, a: string, b: string) => `${at(a)} °F (${diff(b)})`)
+    .replace(new RegExp(`${n} °C`, "g"), (_m, a: string) => `${at(a)} °F`);
+}
+
 /** Short calm note saying why tonight's wake moved from the usual rhythm, or null when it matches. */
 export function wakeSourceText(src?: "alarm" | "calendar" | "hand" | null): string | null {
   if (src === "alarm") return "from your alarm";

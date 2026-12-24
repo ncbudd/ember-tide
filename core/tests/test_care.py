@@ -55,7 +55,7 @@ def test_a_new_install_counts_from_the_first_day_and_asks_nothing_yet(tmp_path):
     t = by_id(r, "tablets")
     assert t["last_done"] is None and t["counting_from"] == "2026-11-10" and t["days_until"] == 180
     assert t["status_text"] == "Due in 180 days" and not t["due"] and t["source_label"] == "From the maker's instructions"
-    assert by_id(r, "hub_check")["source_label"] == "Suggested default"
+    assert by_id(r, "hub_check")["source_label"] == "Suggested by Ember & Tide"
     assert carelib.of(r.c).summary()["due_now"] == []
 
 
