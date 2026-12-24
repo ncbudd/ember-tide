@@ -46,17 +46,17 @@ ET_HA_NEUTRAL_C: "26.0"
 
 ### BedJet notes
 
-- **`ET_BED_KIND=auto`** (default) uses `bedjet` whenever `bedjet` appears in the entity ID or `friendly_name`, and `thermostat` otherwise. Set `bedjet` or `thermostat` explicitly if needed.
-- **Warm vs cool (`ET_HA_NEUTRAL_C`, default `26.0`)**: Requests warmer than `ET_HA_NEUTRAL_C` set `heat` with the target temperature. Requests at or below `ET_HA_NEUTRAL_C` set `cool` (room-air fan on a BedJet) and scale the fan speed linearly from `ET_HA_NEUTRAL_C` (~30% of `fan_modes`) up to the fastest fan speed at `16.0` °C or below, without sending a target temperature.
-- **Heat timer**: a BedJet ends heat by itself after about 4 hours. Ember & Tide sees that side switch off while the plan still wants it on and turns it back on, the same way it does for any bed. To stop it for the night, use Off tonight in the app rather than the BedJet's remote, or it will be switched back on.
-- **What it reports**: the temperature a BedJet reports is the air coming out of it, not the bed surface. There's no in-bed sensor, so the night starts from your other presence sensors (Studio, Devices) or the schedule.
+- **`ET_BED_KIND=auto`** (default) uses `bedjet` when `bedjet` appears in the entity ID or `friendly_name`, or when the entity looks like one (heat, cooling and fan speeds from 5% to 100% in steps of 5), and `thermostat` otherwise. Set `bedjet` or `thermostat` explicitly if needed.
+- **Warm vs cool (`ET_HA_NEUTRAL_C`, default `26.0`)**: Requests warmer than `ET_HA_NEUTRAL_C` set `heat` with the target temperature, at most 104 °F (40 °C), which is as far as a BedJet's heat goes. Requests at or below `ET_HA_NEUTRAL_C` set `cool` (room-air fan on a BedJet; ESPHome calls it `fan_only`) and scale the fan speed linearly from `ET_HA_NEUTRAL_C` (~30% of `fan_modes`) up to the fastest fan speed at `16.0` °C or below, without sending a target temperature.
+- **Heat timer**: a BedJet ends heat by itself, after a time that depends on fan speed and temperature (typically under 4 hours). Ember & Tide sees that side switch off while the plan still wants it on and turns it back on, the same way it does for any bed. To stop it for the night, use Off tonight in the app rather than the BedJet's remote, or it will be switched back on.
+- **What it reports**: a BedJet has no in-bed sensor. The community integration reports the temperature of the air coming out of it; ESPHome reports the room's unless you set `temperature_source: outlet`. The night starts from your other presence sensors (Studio, Devices) or the schedule.
 - **One Bluetooth connection**: a BedJet accepts one Bluetooth connection at a time, so close its phone app while Home Assistant is connected.
 
 ### OOLER (ChiliPad) through Home Assistant
 
 The [OOLER integration](https://github.com/PostLogical/ooler) (HACS, local Bluetooth, works with ESPHome Bluetooth
 proxies) shows each OOLER as a `climate` entity, so `ha-climate` can run it: one OOLER per side, `ET_BED_KIND=thermostat`.
-An OOLER takes its setpoint in whole °F (55 to 115) and ignores changes while it's off, which the driver handles by
+An OOLER takes its setpoint in whole °F (55 to 115 on the unit; the integration offers 54 to 116 °F, its ends meaning as cold or as warm as it goes) and ignores changes while it's off, which the driver handles by
 turning it on before setting the temperature. Like a BedJet, it accepts one Bluetooth connection at a time.
 
 ## Sleepme Dock Pro
