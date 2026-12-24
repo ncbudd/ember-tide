@@ -111,8 +111,9 @@ time_zone() {
 }
 
 # curl's exit code 7 = nobody is listening there
-port_free() { curl -s -o /dev/null --max-time 3 "http://127.0.0.1:$1/"; [ $? = 7 ]; }
-healthy() { curl -fs --max-time 3 "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; }
+# (--noproxy: a proxy set for this machine must not be asked about the machine itself)
+port_free() { curl --noproxy '*' -s -o /dev/null --max-time 3 "http://127.0.0.1:$1/"; [ $? = 7 ]; }
+healthy() { curl --noproxy '*' -fs --max-time 3 "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; }
 env_value() { sed -n "s/^$1=//p" "$DIR/.env" 2>/dev/null | tail -n 1 | tr -d "\"' \r"; }
 # The time zone the Compose file gives the app: a fixed value, or ${TZ:-default} filled in from .env. ET_TZ wins.
 used_zone() {
@@ -219,6 +220,12 @@ show_link() {
   fi
 }
 
+# How to run this script again: the copy in the folder, or (when it couldn't be fetched) straight from GitHub.
+again() {
+  if [ -f "$DIR/install.sh" ]; then printf 'cd "%s" && sh install.sh %s' "$DIR" "$1"
+  else printf 'curl -fsSL %s/scripts/install.sh | EMBERTIDE_DIR="%s" sh -s %s' "$RAW" "$DIR" "$1"; fi
+}
+
 wait_ready() {
   i=0
   while ! healthy; do
@@ -239,7 +246,7 @@ install() {
     say "Already set up here: keeping your docker-compose.yml and your data."
   else
     if [ -n "$($DOCKER ps -aq --filter 'name=^/?ember-tide$' 2>/dev/null)" ]; then
-      stop "Ember & Tide is already installed on this machine, in another folder." "Run this from that folder: EMBERTIDE_DIR=\"\$PWD\" sh install.sh doctor"
+      stop "Ember & Tide is already installed on this machine, in another folder." "Go to that folder (cd) and run: curl -fsSL $RAW/scripts/install.sh | sh -s doctor"
     fi
     if ! port_free "$PORT"; then
       old="$PORT"
@@ -251,12 +258,12 @@ install() {
     curl -fsSL "$RAW/docker-compose.example.yml" -o "$DIR/.compose.new" || { rm -f "$DIR/.compose.new"; stop "Couldn't download the Compose file from GitHub." "Check this machine's internet connection and run the command again."; }
     sed -e 's|^\( *TZ:\) ${TZ:-[^}]*}|\1 ${TZ:-'"$tz"'}|' -e "s|^\( *TZ:\) [^\$ #][^ #]*|\1 $tz|" -e "s|\"8790:8790\"|\"$PORT:8790\"|" "$DIR/.compose.new" > "$DIR/docker-compose.yml"
     rm -f "$DIR/.compose.new"
-    curl -fsSL "$RAW/scripts/install.sh" -o "$DIR/install.sh" 2>/dev/null || rm -f "$DIR/install.sh"
     say "Time zone: $tz"
     is_utc "$tz" && say "That may be wrong, and your bedtimes use it. To change it, put a line like TZ=Europe/London in $DIR/.env, then run: cd $DIR && $DOCKER compose up -d"
   fi
 
-  broker_files || say "Couldn't get the broker's settings. Only a fully local bed needs them: 'sh install.sh local-broker' tries again."
+  [ -f "$DIR/install.sh" ] || get_script
+  broker_files || say "Couldn't get the broker's settings. Only a fully local bed needs them; to try again: $(again local-broker)"
 
   step "Downloading and starting Ember & Tide (a few minutes the first time)"
   compose up -d || { say ""; doctor_body; exit 1; }
@@ -267,7 +274,7 @@ install() {
   step "Ember & Tide is running"
   show_link
   say ""
-  say "Something not working later?  cd $DIR && sh install.sh doctor"
+  say "Something not working later?  $(again doctor)"
 }
 
 # One plain answer for each thing that commonly goes wrong. Reads only.
@@ -302,8 +309,8 @@ doctor_body() {
   return "$bad"
 }
 
-# Newer versions of this script, fetched whole and checked before it takes the old one's place.
-refresh_script() {
+# A copy of this script next to the Compose file, fetched whole and checked before it takes an old one's place.
+get_script() {
   new="$DIR/.install.new"
   if curl -fsSL "$RAW/scripts/install.sh" -o "$new" 2>/dev/null && [ "$(tail -n 1 "$new")" = 'main "$@"' ] && sh -n "$new" 2>/dev/null; then
     mv "$new" "$DIR/install.sh"
@@ -330,12 +337,13 @@ update() {
   step "Getting the newest version"
   compose pull || stop "Couldn't download the newest version (Docker's message is above), so nothing was changed." "The one you have keeps running. Check this machine's internet connection and run this again."
   if compose up -d && wait_ready; then say "Up to date and running."; else doctor_body; exit 1; fi
-  refresh_script
+  get_script
   compose_news
 }
 
 here() {
-  [ -f "$DIR/docker-compose.yml" ] || { [ -f ./docker-compose.yml ] && grep -q ember-tide ./docker-compose.yml && DIR="$PWD"; }
+  # without EMBERTIDE_DIR, the folder you're standing in comes before ~/ember-tide
+  if [ -z "${EMBERTIDE_DIR:-}" ] && grep -Eq '^[[:space:]]+embertide:' ./docker-compose.yml 2>/dev/null; then DIR="$PWD"; fi
   [ -f "$DIR/docker-compose.yml" ] || stop "Ember & Tide isn't set up in $DIR." "Run this from its folder, or put EMBERTIDE_DIR=/its/folder in front."
   p="$(used_port)"; [ -n "$p" ] && PORT="$p"
   find_docker

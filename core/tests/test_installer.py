@@ -31,7 +31,7 @@ for a in "$@"; do last="$prev"; prev="$a"; case "$a" in http*) url="$a" ;; esac;
 case "$url" in
   */deploy/mosquitto/*) [ -f "$FAKE/offline" ] && exit 6; cp "$ROOT_DIR/deploy/mosquitto/${url##*/}" "$prev" ;;
   *docker-compose.example.yml) cp "$ROOT_DIR/docker-compose.example.yml" "$prev" ;;
-  *install.sh) cp "$ROOT_DIR/scripts/install.sh" "$prev" ;;
+  *install.sh) [ -f "$FAKE/no_script" ] && exit 22; cp "$ROOT_DIR/scripts/install.sh" "$prev" ;;
   *healthz) [ -f "$FAKE/healthy" ] || exit 7 ;;
   *:"${BUSY_PORT:-none}"/) exit 0 ;;
   *) exit 7 ;;
@@ -53,7 +53,7 @@ def box(tmp_path):
         dir = tmp_path / "home" / "ember-tide"
         path = fake
 
-        def run(self, *args, **env):
+        def run(self, *args, cwd=None, **env):
             e = {**os.environ, "FAKE": fake.as_posix(), "ROOT_DIR": ROOT.as_posix(), "HOME": (tmp_path / "home").as_posix(),
                  "EMBERTIDE_WAIT": "9",
                  "EMBERTIDE_TTY": (fake / "tty").as_posix() if (fake / "tty").exists() else (fake / "no" / "tty").as_posix(),
@@ -63,7 +63,7 @@ def box(tmp_path):
             # NOT_HERE hides programs from the script's "command -v", as on a machine without them
             cmd += 'if [ -n "${NOT_HERE:-}" ]; then command() { case " $NOT_HERE " in *" $2 "*) return 1 ;; esac; type "$2" >/dev/null 2>&1; }; fi'
             cmd += '; . "$ROOT_DIR/scripts/install.sh"'
-            r = subprocess.run([SH, "-c", cmd, "sh", *args], env=e, capture_output=True, text=True, encoding="utf-8", timeout=60,
+            r = subprocess.run([SH, "-c", cmd, "sh", *args], env=e, capture_output=True, text=True, encoding="utf-8", timeout=60, cwd=cwd,
                                stdin=subprocess.DEVNULL)
             return r.returncode, r.stdout + r.stderr
 
@@ -292,3 +292,23 @@ def test_a_32_bit_system_stops_before_docker_is_installed(box, bits, machine):
     (box.path / "tty").write_text("y\n", newline="\n")
     code, out = box.run(NOT_HERE="docker")
     assert code == 1 and "64-bit" in out and "get.docker.com" not in out, out
+
+
+def test_without_a_copy_of_the_script_the_messages_say_how_to_get_it(box):
+    (box.path / "no_script").touch()
+    code, out = box.run()
+    assert code == 0 and "install.sh | EMBERTIDE_DIR=" in out and "sh -s doctor" in out
+    assert not (box.dir / "install.sh").exists() and not (box.dir / ".install.new").exists()
+    (box.path / "no_script").unlink()
+    code, out = box.run()                                   # fetched on the next run
+    assert code == 0 and (box.dir / "install.sh").exists() and "sh install.sh doctor" in out
+
+
+def test_the_folder_you_are_in_comes_first(box, tmp_path):
+    box.run()
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "docker-compose.yml").write_text(box.compose().replace('"8790:8790"', '"9123:8790"'), encoding="utf-8")
+    assert ":9123" in box.run("code", cwd=other)[1]
+    assert ":8790" in box.run("code", cwd=tmp_path)[1]
+    assert ":8790" in box.run("code", cwd=other, EMBERTIDE_DIR=box.dir.as_posix())[1]
