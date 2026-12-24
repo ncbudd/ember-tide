@@ -139,8 +139,11 @@ function ReconnectSheet({ onClose }: { onClose: () => void }) {
   </Sheet>;
 }
 
-/** On Tonight: only when the person can do something about it. */
-export function SoloNote() {
+interface Note { text: ReactNode; button?: string; go?: () => Promise<void> | void; top?: boolean }
+
+/** On Tonight: only when the person can do something about it. `top`: the ones that mean this phone isn't moving the
+ * bed, shown above everything else there; without it, the rest, in the line of calm notes. */
+export function SoloNote({ top = false }: { top?: boolean }) {
   const solo = useSolo();
   const newer = useNewer();
   const [busy, setBusy] = useState(false);
@@ -151,19 +154,19 @@ export function SoloNote() {
   const p = phone(), kind = s.bed.kind;
   const act = async (fn: () => Promise<void>) => { setBusy(true); setErr(null); try { await fn(); } catch (e) { setErr((e as Error).message); } setBusy(false); };
   const signIn = () => act(async () => { const { url } = await api.post<{ url: string }>("/api/solo/sign-in", undefined, SLOW_MS); openPage(url); });
-  const note = kind === "sleepme" && s.ended ? { text: <><b>Sleepme needs a new token.</b> It no longer accepts the one you gave.</>, button: "Paste a new one", go: async () => setAgain(true) }
-    : kind === "ha-climate" && s.ended ? { text: <><b>Sign in with Home Assistant again.</b> It signed this phone out, so your bed isn't moved.</>, button: "Sign in", go: signIn }
-    : s.ended || !s.how ? { text: <><b>Sign in with Orion again.</b> {s.how === "key" ? "Your key stopped working." : "Your sign-in ended."} The bed follows the plan it already has.</>, button: "Sign in", go: signIn }
-    : s.plan.other_phone ? { text: <><b>Another phone looks after your side.</b> This one only watches.</>, button: "Use this phone", go: () => act(async () => set(await api.post<SoloState>("/api/solo/take-over", undefined, SLOW_MS))) }
+  const note: Note | "newer" | null = kind === "sleepme" && s.ended ? { top: true, text: <><b>Sleepme needs a new token.</b> It no longer accepts the one you gave.</>, button: "Paste a new one", go: async () => setAgain(true) }
+    : kind === "ha-climate" && s.ended ? { top: true, text: <><b>Sign in with Home Assistant again.</b> It signed this phone out, so your bed isn't moved.</>, button: "Sign in", go: signIn }
+    : s.ended || !s.how ? { top: true, text: <><b>Sign in with Orion again.</b> {s.how === "key" ? "Your key stopped working." : "Your sign-in ended."} The bed follows the plan it already has.</>, button: "Sign in", go: signIn }
+    : s.plan.other_phone ? { top: true, text: <><b>Another phone looks after your side.</b> This one only watches.</>, button: "Use this phone", go: () => act(async () => set(await api.post<SoloState>("/api/solo/take-over", undefined, SLOW_MS))) }
     : s.plan.away_in_orion ? { text: <><b>You're away in the Orion app.</b> Your nights start again when you come back from away there.</> }
     : s.practice ? { text: <><b>This is a practice bed.</b> Nothing here moves a real one.</>, button: "Connect your bed", go: () => act(async () => { await api.post("/api/solo/give-back"); set(await api.post<SoloState>("/api/solo/sign-out")); }) }
-    : (kind === "bedjet" || kind === "ooler") && p?.bluetoothOk && !p.bluetoothOk() ? { text: <><b>Bluetooth is off.</b> This phone needs it to reach your {BED_NAMES[kind]}.</>, button: "Turn on", go: async () => p.askBluetooth?.() }
+    : (kind === "bedjet" || kind === "ooler") && p?.bluetoothOk && !p.bluetoothOk() ? { top: true, text: <><b>Bluetooth is off.</b> This phone needs it to reach your {BED_NAMES[kind]}.</>, button: "Turn on", go: async () => p.askBluetooth?.() }
     : !s.bed.online && (kind === "free-sleep" || kind === "ha-climate") ? { text: <>Did your {kind === "free-sleep" ? "Pod" : "Home Assistant"} get a new address?</>, button: "Find it", go: async () => setAgain(true) }
     : newer && !s.asleep ? "newer"                              // (before the battery: that one stays for whoever says no to it)
     : p && !p.batteryOk() ? { text: <><b>Android may pause this app at night.</b> {kind === "orion" ? "Then it can't notice when you get up." : s.bed.keeps_plan ? "Your bed keeps to the plan by itself, but this app can't check on it." : "Then nothing moves your bed."}</>, button: "Allow", go: async () => p.askBattery() }
     : kind === "free-sleep" && s.plan.note ? { text: <>{s.plan.note}</> }      // (away mode, or a night longer than the Pod stays on)
     : null;
-  if (!note) return null;
+  if (!note || (note !== "newer" && !!note.top) !== top) return null;
   if (note === "newer") return <NewerBox n={newer!} />;
   return <><div className="box" role="status" style={{ padding: "10px 16px" }}>
     <div className="row" style={{ flexWrap: "wrap", gap: 10, border: 0 }}>
