@@ -500,6 +500,101 @@ async def test_home_assistant_signs_the_phone_out(tmp_path, monkeypatch):
     assert not w.phone.ha.saved and "reach" in w.k.phone_view(w.now())["line"]
 
 
+# ---------- what free-sleep does that the plan has to know ----------
+async def test_a_pod_side_that_is_away_is_not_set_up(tmp_path, monkeypatch):
+    w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", PretendPod)
+    w.maker.settings["left"]["awayMode"] = True
+    with pytest.raises(S.SetupError, match="Away mode is on for your side"):
+        await w.connect(POD)
+    assert w.maker.writes == 0 and not w.phone.setup.get("on") and w.maker.settings["left"]["awayMode"]
+
+
+async def test_away_mode_switched_on_later_is_said(tmp_path, monkeypatch):
+    w = await pod(tmp_path, monkeypatch)
+    await w.run("19:30")
+    assert w.k.view(w.now())["error"] is None and w.k.view(w.now())["note"] is None
+    w.maker.settings["left"]["awayMode"] = True
+    await w.run("19:45")
+    v = w.k.view(w.now())
+    assert "Away mode is on for your side" in v["error"] and v["note"] == v["error"] and v["missing"]
+    assert "Away mode" in w.k.phone_view(w.now())["line"]
+    await w.run("23:00")
+    assert left(w)[0]                                               # the phone still moves it
+    w.maker.settings["left"]["awayMode"] = False
+    await w.run("23:30")
+    assert w.k.view(w.now())["error"] is None and not w.k.view(w.now())["missing"]
+
+
+async def test_the_other_side_away_is_warned_about(tmp_path, monkeypatch, caplog):
+    w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", PretendPod)
+    w.maker.settings["right"]["awayMode"] = True
+    await w.connect(POD)
+    await w.run("23:00")
+    v = w.k.view(w.now())
+    assert "both sides together" in v["note"] and v["error"] is None and not v["missing"]
+    assert len([r for r in caplog.records if r.name == "embertide.solo" and "both sides" in r.getMessage()]) == 1
+
+
+@pytest.mark.parametrize("off", [False, True])
+async def test_an_alarm_changed_meanwhile_survives_giving_the_pod_back(tmp_path, monkeypatch, off):
+    w = await pod(tmp_path, monkeypatch)
+    await w.run("22:00")
+    w.maker.week["left"]["friday"]["alarm"].update(time="07:40", enabled=True)
+    async with w.k.turn:
+        await w.k.let_go(for_server=off)
+    assert w.maker.week["left"]["friday"]["alarm"]["time"] == "07:40" and w.maker.week["left"]["friday"]["alarm"]["enabled"]
+    assert not [b for _, m, p, b, _ in w.maker.log if p == "/api/schedules" and m == "POST" and "alarm" in json.dumps(b)]
+
+
+async def test_handing_the_pod_to_a_server_stops_its_own_temperatures(tmp_path, monkeypatch):
+    w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", PretendPod)
+    w.maker.week["left"]["monday"]["power"].update(enabled=True, on="21:30", off="07:15", onTemperature=70)
+    w.maker.week["left"]["monday"]["temperatures"] = {"02:00": 66}
+    own = json.loads(json.dumps(w.maker.week))
+    await w.connect(POD)
+    await w.run("22:00")
+    from embertide.solo import leave
+    w.phone.store.put(leave.MOVED, {"url": "http://192.168.1.20:8790", "at": w.now(), "say": {}, "left": False})
+    assert await leave.let_go(w.phone)
+    assert all(not d["temperatures"] and not d["power"]["enabled"] for d in w.maker.week["left"].values())
+    w.phone.store.put(leave.MOVED, None)                            # later: this phone takes the bed again, then gives it back
+    await w.connect(POD)
+    await w.run("23:00")
+    async with w.k.turn:
+        await w.phone.turn_off()
+        await w.k.let_go()
+    assert w.maker.week == own
+
+
+async def test_a_night_longer_than_the_pod_stays_on(tmp_path, monkeypatch):
+    w = await pod(tmp_path, monkeypatch, bed="19:30", wake="10:00")
+    await w.run("19:10")
+    assert "12 hours" in w.k.view(w.now())["note"]
+    for t in ("21:00", "03:00", "07:30", "09:30"):
+        await w.run(t)
+        assert left(w)[0], t                                        # with the phone there it is turned on again
+
+
+async def test_an_old_free_sleep_is_to_be_updated_first(tmp_path, monkeypatch):
+    w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", PretendPod)
+    w.maker.version = "2.1.5"
+    with pytest.raises(CommandError, match="Update free-sleep on the Pod first"):
+        await w.connect(POD)
+    w.maker.version = "3.0.1"
+    await w.connect(POD)
+
+
+async def test_sleepme_asking_for_a_break_during_setup(tmp_path, monkeypatch):
+    w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", PretendSleepme)
+    w.phone.store.put(beds.CHOICE, KEY)
+    w.maker.minute = [w.now()] * 10
+    with pytest.raises(S.SetupError, match="short break"):
+        await S.start_live(w.phone, units={"left": "dock-left"}, sides=["left"], feel="hot", bed="22:15", wake="06:30")
+    w.maker.minute = [w.now()] * 10
+    with pytest.raises(CommandError, match="short break"):
+        await beds.look(KEY, w.phone)
+
+
 # ---------- what the person gets wrong ----------
 async def test_setup_says_what_is_wrong(tmp_path, monkeypatch):
     w = LiveWorld(tmp_path, monkeypatch, f"{D}T19:00", PretendPod)

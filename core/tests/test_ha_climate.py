@@ -430,3 +430,29 @@ def test_finer_step_than_default_is_ignored():
             await d.stop()
 
     asyncio.run(run())
+
+
+def test_a_thermostat_already_in_the_mode_only_gets_the_temperature():
+    """Each set_hvac_mode is a cloud write with Eight Sleep: it turns the side on again and puts the old target back."""
+    ha = FakeHA(states={"climate.pad": _state("off", hvac_modes=["off", "heat_cool"], friendly_name="Mattress Pad")})
+    d = HaClimateBed("http://ha.test:8123", TOKEN, {"left": "climate.pad"}, transport=ha.transport)
+
+    async def run():
+        try:
+            await d._poll_once()
+            ha.calls.clear()
+            posts = lambda: [p.rsplit("/", 1)[1] for m, p, _ in ha.calls if m == "POST"]    # noqa: E731
+            assert await d.set_zone("left", on=True, temp_c=22.0) is True
+            assert posts() == ["set_hvac_mode", "set_temperature"]          # off: turned on first
+            ha.calls.clear()
+            assert await d.set_zone("left", on=True, temp_c=24.0) is True
+            assert posts() == ["set_temperature"]
+            ha.states["climate.pad"]["state"] = "off"                       # turned off elsewhere
+            await d._poll_once()
+            ha.calls.clear()
+            assert await d.set_zone("left", on=True, temp_c=24.0) is True
+            assert posts() == ["set_hvac_mode", "set_temperature"]
+        finally:
+            await d.stop()
+
+    asyncio.run(run())

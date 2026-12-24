@@ -23,7 +23,7 @@ export function worksWith(kind: Kind, feels: boolean | null): { yes: ReactNode[]
   ];
   const no: (ReactNode | false)[] = [
     !keeps && <><b>Phone off or empty.</b> Nothing moves the bed then: it stays at its last temperature. So keep the phone on its charger at night.</>,
-    kind === "orion" ? false : kind === "sleepme" && feels !== false ? <><b>Sleep stages and heart rate.</b> The Sleep Tracker doesn't share them.{feels === null ? ` Without a tracker the bed can't tell when you're in it. ${start}` : ""}</>
+    kind === "orion" ? false : kind === "sleepme" && feels !== false ? <><b>Sleep stages and heart rate.</b> Ember & Tide doesn't read them from Sleepme yet.{feels === null ? ` Without a tracker the bed can't tell when you're in it. ${start}` : ""}</>
       : <><b>Noticing you.</b> This bed can't tell when you're in it. {start} There's no sleep history.</>,
     kind === "bedjet" && <><b>Colder than your room.</b> A BedJet cools with the air of the room.</>,
     blue && <><b>From another room.</b> The phone has to be near the bed{kind === "ooler" ? " for changes" : ""}, and the {bed}'s own app closed.</>,

@@ -267,6 +267,10 @@ async def start_live(phone, *, units: dict[str, str], sides: list[str], feel: st
         said = driver.status().get("detail") or ""
         await driver.stop()
         raise SetupError(beds.say(choice["bed"], said))
+    away = getattr(driver, "away", {})                                # (a Pod: its schedule wouldn't run for a side that is away)
+    if away and all(away.get(s) for s in sides):
+        await driver.stop()
+        raise SetupError("Away mode is on for your side in free-sleep. Turn it off there, then try again.")
     feels = "occupancy" in {c.value for c in driver.capabilities}
     air = choice["bed"] == "bedjet" or choice["bed"] == "ha-climate" and driver._kind_for(sides[0]) == "bedjet"
     phone.store.put(beds.CHOICE, choice)

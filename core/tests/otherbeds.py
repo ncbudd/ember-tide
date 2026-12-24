@@ -107,6 +107,15 @@ class PretendPod(Pretend):
         self.settings = {"timeZone": tz, "left": {"name": "Left", "awayMode": False}, "right": {"name": "Right", "awayMode": False}}
         self.last = clock.now_ts()
         self.writes = 0
+        self.version, self.until = "3.0.4", {}
+
+    def update(self, side: str, on: bool | None, temp: float | None, at: float) -> None:
+        """free-sleep's updateDeviceStatus: with either side away, both are driven; turning on gives 12 hours."""
+        both = self.settings["left"]["awayMode"] or self.settings["right"]["awayMode"]
+        for s in ("left", "right") if both else (side,):
+            self.set(s, on, temp)
+            if on is not None:
+                self.until[s] = at + 43200 if on else at
 
     def run(self) -> None:
         now, tz = self.clock.now_ts(), ZoneInfo(self.settings["timeZone"])
@@ -114,18 +123,23 @@ class PretendPod(Pretend):
         while t <= now:
             d = datetime.fromtimestamp(t, tz)
             hm = d.strftime("%H:%M")
+            for side, until in self.until.items():
+                if self.sim.z[side].on and t >= until:
+                    self.set(side, False)
             for side, week in self.week.items():
+                if self.settings[side]["awayMode"]:                      # no jobs for a side that is away
+                    continue
                 for i, name in enumerate(DAYS):
                     p, temps = week[name]["power"], week[name]["temperatures"]
                     def due(at: str, p=p, i=i) -> bool:
                         return hm == at and d.weekday() == (i if at >= p["on"] else (i + 1) % 7)
                     if p["enabled"] and hm == p["on"] and d.weekday() == i:
-                        self.set(side, True, f2c(p["onTemperature"]))
-                    for at, f in temps.items():
+                        self.update(side, True, f2c(p["onTemperature"]), t)
+                    for at, f in temps.items():                        # (they run whether or not the day is enabled)
                         if due(at):
-                            self.set(side, None, f2c(f))
+                            self.update(side, None, f2c(f), t)
                     if p["enabled"] and due(p["off"]):
-                        self.set(side, False)
+                        self.update(side, False, None, t)
             t += 60
         self.last = now
 
@@ -150,10 +164,12 @@ class PretendPod(Pretend):
             if method == "POST":
                 for side in ("left", "right"):
                     v = body.get(side) or {}
-                    self.set(side, v.get("isOn"), None if "targetTemperatureF" not in v else f2c(v["targetTemperatureF"]))
+                    if v:
+                        self.update(side, v.get("isOn"), None if "targetTemperatureF" not in v else f2c(v["targetTemperatureF"]), self.clock.now_ts())
                 return 204, None
             return 200, {**{s: {"currentTemperatureF": round(c2f(z.measured)), "targetTemperatureF": round(c2f(z.setpoint)), "isOn": bool(z.on),
-                                "secondsRemaining": 43200 if z.on else 0} for s, z in self.sim.z.items()}, "waterLevel": "true", "isPriming": False}
+                                "secondsRemaining": max(0, int(self.until.get(s, 0) - self.clock.now_ts())) if z.on else 0} for s, z in self.sim.z.items()},
+                         "waterLevel": "true", "isPriming": False, "freeSleep": {"version": self.version, "branch": "main"}}
         return 404, {"error": {"message": "Not Found"}}
 
 
