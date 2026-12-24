@@ -194,7 +194,7 @@ export function SoloSettings() {
   return <>
     <div className="row"><span>{s.practice ? "Practice bed" : b.name}<small className="mute">{s.practice ? "A pretend bed inside this phone" : `${b.online ? "Connected with" : "Uses"} ${orion && s.how === "key" ? "your Orion key" : HOW[b.kind].replace("Your", "your")}`}</small></span>
       <span className="mute">{b.online ? "Working" : "Not reachable"}</span></div>
-    {b.keeps_plan ? <div className="row"><span>Tonight's plan<small className="mute">{orion ? "Orion moves the bed even when this phone is off." : `Your ${b.name} follows it even when this phone is off.`}</small></span>
+    {b.keeps_plan ? <div className="row"><span>Tonight's plan<small className="mute">{orion ? "Orion moves the bed even when this phone is off, for about a week ahead." : `Your ${b.name} follows it even when this phone is off.`}</small></span>
       <span className="mute">{!s.plan.missing ? "Up to date" : orion ? `${sent} of ${s.plan.tonight.length} sent` : "Not saved yet"}</span></div>
       : <div className="row"><span>At night<small className="mute">This phone moves your bed in the background, also with its screen off. Keep it on its charger{b.kind === "bedjet" ? " near your bed" : b.kind === "ha-climate" ? " on your home Wi-Fi" : ""}.</small></span></div>}
     <button type="button" className="row rowbtn" onClick={() => setWorks(true)}><span>What works with your bed<small className="mute">And what doesn't, without a server</small></span><span className="mute" aria-hidden>›</span></button>

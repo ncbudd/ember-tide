@@ -37,7 +37,7 @@ const FEELS = [
 
 type Step = "hello" | "which" | "connect" | "key" | "side" | "night" | "feel" | "ready";
 const uid = (b: Unit) => b.serial ?? b.id ?? "";
-const localUnits = (): "F" | "C" => (/^(en-(US|LR|KY|BS|BZ|PW)|es-(US|PR))/i.test(navigator.language) ? "F" : "C");
+const localUnits = (): "F" | "C" => (/^(en-(US|LR|KY|BS|BZ|PW|MM)|es-(US|PR)|my\b)/i.test(navigator.language) ? "F" : "C");
 
 export default function SoloSetup({ onDone, onStarted }: { onDone: () => void; onStarted: () => void }) {
   const nav = useNavigate();
@@ -132,7 +132,7 @@ export default function SoloSetup({ onDone, onStarted }: { onDone: () => void; o
     const v = await api.post<SoloState>("/api/solo/start", live
       ? { feel, unit: units[0], unit2: units[1], tracker, sides: whole ? ["left", "right"] : [side || "left"], bed: times.bed, wake: times.wake,
           late_bed: late ? times.lateBed : null, late_wake: late ? times.lateWake : null, start_by: startBy, degrees: deg }
-      : { feel, serial: units[0], sides: whole ? ["left", "right"] : [side], start_on_presence: startBy === "in_bed" }, SLOW_MS);
+      : { feel, serial: units[0], sides: whole ? ["left", "right"] : [side], start_on_presence: startBy === "in_bed", degrees: deg }, SLOW_MS);
     set(v); go("ready");
   });
 
@@ -356,7 +356,7 @@ function Ready({ at, count, onDone }: { at: number; count: number; onDone: () =>
     <div className="au-step solo-step" data-dir="f" key="ready">
       <h2 className="au-title">Tonight is planned</h2>
       <PlanLine s={s} />
-      <p className="mute">{b.kind === "orion" ? "Orion has your plan, so the bed follows it even if this phone is off. While the phone is on, it also notices when you get in and out of bed."
+      <p className="mute">{b.kind === "orion" ? "Orion holds about a week of your plan, so the bed follows it even if this phone is off. While the phone is on, it also notices when you get in and out of bed."
         : b.keeps_plan ? `Your ${b.name} has the plan, so it follows it even if this phone is off. While the phone is ${b.kind === "ooler" ? "near your bed" : near}, your changes reach it right away.`
         : <><b className="solo-need">Put this phone on its charger {b.kind === "sleepme" ? "" : `${near} `}at night.</b> It moves your bed in the background: lock it, or use other apps. If it's switched off or empty, your bed stays at its last temperature.</>}</p>
       {!notes && <Ask title="Show what it's doing" note="One quiet line in your notifications while it looks after your bed." button="Allow" onClick={() => p!.askNotify()} />}

@@ -26,7 +26,7 @@ On iPhone, use [a server](install.md) for now.
 
 | Bed | You need | If the phone is off or empty |
 |---|---|---|
-| **Orion** topper | Your Orion account (sign in on Orion's own page) or an Orion key | The bed follows your plan: Orion has it |
+| **Orion** topper | Your Orion account (sign in on Orion's own page) or an Orion key | The bed follows your plan for about a week: Orion has it |
 | **Sleepme Dock Pro** (ChiliPad) | A token from your Sleepme account | Nothing moves the bed |
 | **Eight Sleep Pod** with [free-sleep](https://github.com/throwaway31265/free-sleep) on it | The phone on your home Wi-Fi | The Pod follows your plan |
 | **BedJet 3** | Bluetooth, the phone near the bed | Nothing moves the bed |

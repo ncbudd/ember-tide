@@ -16,7 +16,7 @@ export function worksWith(kind: Kind, feels: boolean | null): { yes: ReactNode[]
     <><b>Your nights.</b> Your own temperatures from bedtime to waking, with other times at the weekend.</>,
     <><b>Changes at any moment.</b> Warmer, cooler, hot and cold flash, a nap, off for tonight.</>,
     <><b>Working in the background.</b> Lock the phone, turn its screen off or use other apps.</>,
-    keeps && <><b>Phone off or empty.</b> {kind === "orion" ? "Orion has your plan, so the bed carries on." : `The ${bed} has your plan and carries on.`}</>,
+    keeps && <><b>Phone off or empty.</b> {kind === "orion" ? "Orion holds about a week of your plan, so the bed carries on." : `The ${bed} has your plan and carries on.`}</>,
     !(kind === "orion" || kind === "sleepme" && feels !== false) && <><b>Autopilot.</b> It suggests small changes from what you press at night and how you say it felt.</>,
     kind === "orion" && <><b>Noticing you.</b> Late or early, your night starts when you get in. You see your sleep, heart rate and history, and Autopilot learns from them.</>,
     kind === "sleepme" && feels !== false && <><b>Noticing you{feels === null ? ", with a Sleep Tracker" : ""}.</b> Your night starts when you get in, you see when you were in bed, and Autopilot learns from it.</>,
