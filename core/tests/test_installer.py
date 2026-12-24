@@ -22,6 +22,7 @@ case "$*" in
   "inspect -f"*) cat "$FAKE/state" 2>/dev/null ;;
   "compose up -d") echo "${TZ:-none}" > "$FAKE/tz_seen"; echo running > "$FAKE/state"; [ -f "$FAKE/stuck" ] || touch "$FAKE/healthy" ;;
   "compose pull") [ -f "$FAKE/offline" ] && exit 1 ;;
+  "compose --profile local-bed up -d") [ -f "$FAKE/up_fails" ] && exit 1 ;;
   "compose logs"*) cat "$FAKE/logs" 2>/dev/null ;;
   *"exec -T mosquitto"*) [ -f "$FAKE/broker_down" ] && exit 1 ;;
   "compose exec -T embertide python -c"*|"compose run --rm --no-deps -T embertide python -c"*)
@@ -390,3 +391,49 @@ def test_a_failed_script_download_keeps_the_old_one_and_the_install_goes_on(box)
     code, out = box.run()
     assert code == 0 and "Ember & Tide is running" in out, out
     assert script.read_text() == "#!/bin/sh\n# old\n" and not (box.dir / ".install.new").exists()
+
+
+def profiles(box):
+    env = box.dir / ".env"
+    return [l for l in env.read_bytes().splitlines() if l.startswith(b"COMPOSE_PROFILES=")] if env.exists() else []
+
+
+@pytest.mark.parametrize("flag", ["broker_down", "up_fails"])
+def test_a_broker_that_does_not_start_is_not_left_switched_on(box, flag):
+    box.run()
+    (box.path / flag).touch()
+    code, out = box.run("local-broker")
+    assert code == 1, out
+    assert profiles(box) == []
+    assert "compose --profile local-bed rm -sf mosquitto" in box.asked()
+    (box.path / flag).unlink()
+    code, out = box.run("local-broker")
+    assert code == 0 and profiles(box) == [b"COMPOSE_PROFILES=local-bed"], out
+
+
+def test_a_failed_start_does_not_remove_a_broker_that_was_already_switched_on(box):
+    box.run()
+    assert box.run("local-broker")[0] == 0
+    (box.path / "up_fails").touch()
+    assert box.run("local-broker")[0] == 1
+    assert "compose --profile local-bed rm -sf mosquitto" not in box.asked()
+
+
+def test_an_older_compose_file_stops_before_the_broker_is_started(box):
+    box.run()
+    f = box.dir / "docker-compose.yml"
+    f.write_text(box.compose().replace('    user: "1883:1883"\n', ""), encoding="utf-8")
+    code, out = box.run("local-broker")
+    assert code == 1 and profiles(box) == [], out
+    assert not [l for l in box.asked() if "--profile local-bed" in l]
+    assert ('  Add this line under mosquitto:, with four spaces in front: user: "1883:1883"\n') in out
+
+
+def test_a_compose_file_from_before_the_broker_lost_its_rights_still_starts_it(box):
+    box.run()
+    f = box.dir / "docker-compose.yml"
+    head, broker = box.compose().split("\n  mosquitto:\n")
+    broker = broker.replace('    user: "1883:1883"\n', "").replace("    cap_drop: [ALL]\n", "")
+    f.write_text(head + "\n  mosquitto:\n" + broker, encoding="utf-8")
+    code, out = box.run("local-broker")
+    assert code == 0, out

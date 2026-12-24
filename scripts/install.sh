@@ -182,21 +182,34 @@ broker_answers() {
   done
 }
 
+# so that a broker that doesn't work isn't left restarting
+broker_remove() { compose --profile local-bed rm -sf mosquitto >/dev/null 2>&1; }
+
 local_broker() {
   here
   yml="$DIR/docker-compose.yml"
   grep -q '^  mosquitto:' "$yml" || stop "Your docker-compose.yml has no 'mosquitto' service." "Copy it from $RAW/docker-compose.example.yml"
+  # A broker with every right taken away (cap_drop) and started as root stops at once, so say it before starting it.
+  # (without cap_drop, an older file without the line still works)
+  broker="$(sed -n '/^  mosquitto:/,/^  [A-Za-z0-9_-]*:/p' "$yml")"
+  if printf '%s\n' "$broker" | grep -q '^ *cap_drop:' && ! printf '%s\n' "$broker" | grep -q '^ *user:'; then
+    stop "The broker can't start with this Compose file." "Your Compose file is an older one." 'Add this line under mosquitto:, with four spaces in front: user: "1883:1883"' "Then run this again."
+  fi
   step "Getting the broker's settings"
   broker_files || stop "Couldn't put the broker's settings in $DIR/deploy/mosquitto." "Check this machine's internet connection." "If Docker made that folder, take it back with: sudo chown -R $(id -u) $DIR/deploy" "Then run this again."
-  broker_profile_on || stop "Couldn't write $DIR/.env." "Add this line to it yourself: COMPOSE_PROFILES=local-bed"
+  # switched on in .env only once it answers: a broker that can't start must not come along with every later update
   step "Starting the broker"
-  compose --profile local-bed up -d || stop "The broker didn't start (Docker's message is above)." "If it says port 1883 is already in use, another MQTT broker is running on this machine."
+  if ! compose --profile local-bed up -d; then
+    case ",$(env_value COMPOSE_PROFILES)," in *,local-bed,*) ;; *) broker_remove ;; esac    # (one already in use stays)
+    stop "The broker didn't start (Docker's message is above)." "If it says port 1883 is already in use, another MQTT broker is running on this machine."
+  fi
   if ! broker_answers; then
     compose --profile local-bed logs --no-color --tail 20 mosquitto 2>&1
     [ -z "$why" ] || say "$why"
-    grep -Eq '^ *user: *"1883:1883"' "$yml" || stop "The broker isn't answering." "Your Compose file is an older one. Under 'mosquitto:' add this line, then run this again:" '    user: "1883:1883"'
+    broker_remove
     stop "The broker isn't answering (its last lines are above)." "See $RAW/docs/troubleshooting.md"
   fi
+  broker_profile_on || stop "Couldn't write $DIR/.env." "Add this line to it yourself: COMPOSE_PROFILES=local-bed"
   port=1884
   grep -q 'broker.conf' "$yml" || port=1883
   step "The broker is running"
