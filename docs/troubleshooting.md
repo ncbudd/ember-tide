@@ -24,6 +24,25 @@ words what the bed and each sensor are doing.
    inside the same Compose project, not `localhost` and not `1883`). If you have several beds, set `ET_ORION_SERIAL`.
 7. Watch for messages directly on the app's port: `docker compose exec mosquitto mosquitto_sub -p 1884 -t 'orion/+/out' -C 3`.
 
+## Securing the local broker (for setups from before 0.1.37)
+
+Older installs used `mosquitto.conf` and `acl`, where any device on your network could command the bed or read sleepers' heart rate and breathing. Old Compose files still start, and you can move to the split-port broker in a few minutes:
+
+1. Update your project folder (`git pull`, or unpack the new release over it) so `deploy/mosquitto/` has `broker.conf`, `acl-bed` and `acl-app`.
+2. In `docker-compose.yml`, under `mosquitto:`, replace the two file mounts with the folder mount and add the command line (on a pasted-in stack such as Unraid, Portainer or TrueNAS, use your full folder path):
+
+   ```yaml
+       command: ["mosquitto", "-c", "/mosquitto/config/broker.conf"]
+       volumes:
+         - ./deploy/mosquitto:/mosquitto/config:ro
+   ```
+
+3. Under `embertide:`, change `ET_MQTT_URL` from port `1883` to `1884` (`ET_MQTT_URL: mqtt://mosquitto:1884`). Do not publish port `1884`.
+4. Run `docker compose --profile local-bed up -d` (or redeploy your stack).
+5. Open **Studio, Bed hub** (or **Overview**) and check that the bed shows connected.
+
+**Extra network protection.** Devices on port 1883 can no longer command the bed or read its status, but they can still send fake status messages for the bed. Putting the bed on its own network (an IoT VLAN or guest network that can reach only the server on port 1883) is the best protection. Setting `ET_ORION_SERIAL` to your bed's serial number also stops Ember & Tide from following a different serial.
+
 ## Platform pitfalls
 
 ### Port 1883 is already in use
@@ -40,7 +59,7 @@ Symptoms: the app restarts over and over, and `docker compose logs embertide` me
 The container runs as an unprivileged user (uid and gid 1000), so the most common cause is ownership: a data folder created by root (by an older image, or by hand) cannot be written.
 The fix, once:
 
-- **Any system:** in the project folder, run `chown -R 1000:1000 ./data` (over SSH or a terminal). Or tell the container to run as the folder's owner by adding `user: "<uid>:<gid>"` under the `embertide:` service (find the numbers with `ls -ln ./data`) and removing the `data-init` service.
+- **Any system:** in the project folder, run `chown -R 1000:1000 ./data` (over SSH or a terminal). Or tell the container to run as the folder's owner by adding `user: "<uid>:<gid>"` under the `embertide:` service (find the numbers with `ls -ln ./data`) and removing the `data-init` service and the `depends_on:` lines that name it.
 - **Unraid:** use `user: "99:100"` (nobody:users, Unraid's own owner for shares), or from the terminal run `chown -R 1000:1000 /mnt/user/appdata/embertide/data`.
 - **Synology:** use the numbers of the user that owns the shared folder (often `1026:100`; `id <username>` over SSH shows them) in `user:`, or `chown` the folder to `1000:1000`.
 - Or keep the old behaviour by adding `user: "0:0"` to the service in the Compose file.
@@ -130,7 +149,7 @@ HTTPS address, entered as the server address at sign-in.
 
 ## Times are an hour out or the night starts at the wrong time
 
-`TZ` in the Compose file must be your real time zone (for example `America/New_York`). After changing it, run `docker compose up -d` again. (`ET_TZ` also works and wins if both are set.)
+`TZ` (the Compose file, or `TZ=` in `.env`) must be your real time zone (for example `America/New_York`). After changing it, run `docker compose up -d` again. (`ET_TZ` also works and wins if both are set.)
 
 ## Still stuck
 
