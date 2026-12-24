@@ -916,6 +916,8 @@ table.t.names td:first-child{overflow-wrap:break-word}
 .fold-head .k{font-size:12px;color:var(--mute)}
 /* Settings list: the row name is what you look for, so it reads as plain text; the value beside it stays quiet */
 .settings [data-section] > .fold > .fold-head > .k{font-size:15px;letter-spacing:0;text-transform:none;color:var(--text);font-weight:400}
+/* a long name wraps to a second line before its value is cut short */
+.settings [data-section] > .fold > .fold-head > .fold-sum{flex-shrink:0;max-width:55%}
 
 /* Folds in Studio: the card itself is the fold, header inside it (Devices, Autopilot, Help, People & access, Integrations) */
 .studio .fold.box{gap:0}
