@@ -383,8 +383,9 @@ Going back to an older version works unless the newer one added data the older o
 | `cloud-secret.key` | made on first start; encrypts the stored passwords, tokens and keys. Back it up with the database: if lost, those have to be entered again |
 | `fcm-service-account.json` | only if you set up Google push (your own file) |
 
-**Restoring by hand:** stop the app, delete `embertide.db-wal` and `embertide.db-shm` from `data`, copy your backup's files over it, give them back to
-the folder's owner (on Linux, `sudo chown -R 1000:1000 data`), and start the app. Phones stay signed in. Keep one copy on another computer. It holds
+**Restoring by hand:** stop the app. Keep the current database first: copy `data/embertide.db` to `data/embertide.db.before-restore` (and
+`embertide.db-wal`, if it is there, to `embertide.db.before-restore-wal`). Then delete `embertide.db-wal` and `embertide.db-shm` from `data`,
+copy your backup's files over it, give them back to the folder's owner (on Linux, `sudo chown -R 1000:1000 data`), and start the app. Phones stay signed in. Keep one copy on another computer. It holds
 sleep data, so keep it private.
 
 ## Every password you'll meet

@@ -423,10 +423,15 @@ backup() {
   say "It holds your sleep data and keys: keep a copy on another computer, and keep it private."
   say ""
   say "To put it back:"
-  say "  cd \"$DIR\" && $DOCKER compose stop embertide"
-  say "  sudo rm -f data/embertide.db-wal data/embertide.db-shm"
-  say "  sudo cp backups/$stamp/* data/"
-  say "  sudo chown -R ${owner:-1000:1000} data"
+  # each step only after the one before it worked. The current database is kept first. "cp -r folder/." also works when
+  # only root may look into backups (a backup made with sudo), where "folder/*" would not.
+  say "  cd \"$DIR\" && $DOCKER compose stop embertide &&"
+  say "  sudo cp data/embertide.db data/embertide.db.before-restore &&"
+  say "  sudo rm -f data/embertide.db.before-restore-wal &&"
+  say "  { [ ! -f data/embertide.db-wal ] || sudo cp data/embertide.db-wal data/embertide.db.before-restore-wal; } &&"
+  say "  sudo rm -f data/embertide.db-wal data/embertide.db-shm &&"
+  say "  sudo cp -r backups/$stamp/. data/ &&"
+  say "  sudo chown -R ${owner:-1000:1000} data &&"
   say "  $DOCKER compose start embertide"
 }
 

@@ -22,6 +22,7 @@ case "$*" in
   "inspect -f"*) cat "$FAKE/state" 2>/dev/null ;;
   "compose up -d") echo "${TZ:-none}" > "$FAKE/tz_seen"; echo running > "$FAKE/state"; [ -f "$FAKE/stuck" ] || touch "$FAKE/healthy" ;;
   "compose pull") [ -f "$FAKE/offline" ] && exit 1 ;;
+  "compose stop"*) [ -f "$FAKE/stop_fails" ] && exit 1 ;;
   "compose --profile local-bed up -d") [ -f "$FAKE/up_fails" ] && exit 1 ;;
   "compose logs"*) cat "$FAKE/logs" 2>/dev/null ;;
   *"exec -T mosquitto"*) [ -f "$FAKE/broker_down" ] && exit 1 ;;
@@ -515,3 +516,37 @@ def test_the_time_zone_advice_fits_the_compose_file(box):
     f.write_text(box.compose().replace("${TZ:-Etc/UTC}", "Etc/UTC"), encoding="utf-8")
     code, out = box.run("doctor")
     assert code == 1 and fix not in out and "Change the TZ line in " in out, out
+
+
+def restore_commands(out):
+    return out.split("To put it back:\n", 1)[1]
+
+
+@pytest.mark.parametrize("stops", [True, False])
+def test_the_printed_restore_steps_keep_the_current_database_and_stop_at_a_failure(box, stops):
+    box.run()
+    data = box.path / "data"
+    data.mkdir()
+    db = sqlite3.connect(data / "embertide.db")
+    db.execute("CREATE TABLE t (v)")
+    db.commit()
+    db.close()
+    code, out = box.run("backup")
+    assert code == 0, out
+    live = box.dir / "data"
+    live.mkdir()
+    (live / "embertide.db").write_bytes(b"current")
+    (live / "embertide.db-wal").write_bytes(b"newest")
+    if not stops:
+        (box.path / "stop_fails").touch()
+    e = {**os.environ, "FAKE": box.path.as_posix(), "STEPS": restore_commands(out)}
+    r = subprocess.run([SH, "-c", 'PATH="$(cd "$FAKE" && pwd):$PATH"; sudo() { "$@"; }; chown() { :; }; eval "$STEPS"'],
+                       env=e, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    if not stops:
+        assert r.returncode != 0 and (live / "embertide.db").read_bytes() == b"current" and (live / "embertide.db-wal").exists()
+        assert not (live / "embertide.db.before-restore").exists()
+        return
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (live / "embertide.db.before-restore").read_bytes() == b"current"
+    assert (live / "embertide.db.before-restore-wal").read_bytes() == b"newest"
+    assert (live / "embertide.db").read_bytes().startswith(b"SQLite format 3") and not (live / "embertide.db-wal").exists()
