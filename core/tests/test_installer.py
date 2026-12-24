@@ -457,3 +457,61 @@ def test_other_profiles_in_env_are_kept(box):
     env.write_bytes(b"COMPOSE_PROFILES=mine\nA=1")
     assert box.run("local-broker")[0] == 0
     assert env.read_bytes() == b"A=1\nCOMPOSE_PROFILES=mine,local-bed\n"
+
+
+TZ_LINE = "      TZ: ${TZ:-America/Chicago}\n"
+
+
+@pytest.mark.parametrize("line, env", [
+    ("      - TZ=America/New_York\n", None),
+    ('      - "TZ=America/New_York"\n', None),
+    ("      OTHER: x\n", "TZ=America/New_York\n"),          # only in .env, handed over by env_file
+    ("      OTHER: x\n", None),                             # not known at all
+    ("      TZ: ${TZ:-Etc/UTC}\n", "export TZ=America/New_York\n"),
+    ("      TZ: Etc/GMT+5\n", None),
+    ("      TZ: Etc/GMT-10\n", None),
+])
+def test_the_doctor_does_not_call_another_zone_utc(box, line, env):
+    box.run()
+    text = box.compose().replace(TZ_LINE, line)
+    if env is not None:
+        text = text.replace("    environment:\n", "    env_file: .env\n    environment:\n")
+        (box.dir / ".env").write_text(env, newline="\n")
+    (box.dir / "docker-compose.yml").write_text(text, encoding="utf-8")
+    code, out = box.run("doctor")
+    assert code == 0 and "time zone is UTC" not in out, out
+
+
+@pytest.mark.parametrize("zone", ["UTC", "UCT", "GMT", "Universal", "Zulu", "Etc/UTC", "Etc/UCT", "Etc/GMT", "Etc/GMT0", "Etc/GMT+0",
+                                  "Etc/GMT-0", "Etc/Universal", "Etc/Zulu", "Etc/Greenwich", "Greenwich"])
+def test_the_doctor_knows_every_name_of_utc(box, zone):
+    box.run()
+    (box.dir / "docker-compose.yml").write_text(box.compose().replace(TZ_LINE, f"      TZ: {zone}\n"), encoding="utf-8")
+    code, out = box.run("doctor")
+    assert code == 1 and "time zone is UTC" in out, out
+
+
+@pytest.mark.parametrize("line, env", [("      - TZ=Etc/UTC\n", None), ("      OTHER: x\n", "export TZ=UTC\n"),
+                                       ("      TZ: ${TZ}\n", None)])
+def test_the_doctor_sees_utc_written_other_ways(box, line, env):
+    box.run()
+    text = box.compose().replace(TZ_LINE, line)
+    if env is not None:
+        text = text.replace("    environment:\n", "    env_file: .env\n    environment:\n")
+        (box.dir / ".env").write_text(env, newline="\n")
+    (box.dir / "docker-compose.yml").write_text(text, encoding="utf-8")
+    code, out = box.run("doctor")
+    assert code == 1 and "time zone is UTC" in out, out
+
+
+def test_the_time_zone_advice_fits_the_compose_file(box):
+    zones(box, "UTC")
+    code, out = box.run()
+    fix = "To change it, put a line like TZ=America/New_York (your own zone) in "
+    assert fix in out and "docker compose up -d" in out, out
+    code, out = box.run("doctor")
+    assert code == 1 and fix in out and "/.env, then run: cd " in out, out
+    f = box.dir / "docker-compose.yml"                      # an older file with a fixed zone: .env would do nothing
+    f.write_text(box.compose().replace("${TZ:-Etc/UTC}", "Etc/UTC"), encoding="utf-8")
+    code, out = box.run("doctor")
+    assert code == 1 and fix not in out and "Change the TZ line in " in out, out

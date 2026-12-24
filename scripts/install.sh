@@ -83,8 +83,15 @@ find_docker() {
   esac
 }
 
-# UTC under any of its names, or no zone at all: almost never where the bed is.
-is_utc() { case "$1" in ""|UTC|UCT|GMT|Universal|Zulu|Etc/UTC|Etc/UCT|Etc/GMT*|Etc/Universal|Etc/Zulu) return 0 ;; *) return 1 ;; esac; }
+# UTC under any of its names: almost never where the bed is. (Etc/GMT+5 and the like are other zones.)
+is_utc() {
+  case "$1" in
+    UTC|UCT|GMT|Universal|Zulu|Greenwich|Etc/UTC|Etc/UCT|Etc/GMT|Etc/GMT0|Etc/GMT+0|Etc/GMT-0|Etc/Universal|Etc/Zulu|Etc/Greenwich) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+# How to change the zone in .env: said the same way after an install and by the doctor.
+zone_in_env() { printf 'To change it, put a line like TZ=America/New_York (your own zone) in %s/.env, then run: cd %s && %s compose up -d' "$DIR" "$DIR" "$DOCKER"; }
 zone_ok() {
   case "$1" in *[!A-Za-z0-9_+/-]*|""|/*) return 1 ;; esac
   [ ! -d "$ZONEINFO" ] || [ -f "$ZONEINFO/$1" ]
@@ -116,16 +123,22 @@ time_zone() {
 port_free() { curl --noproxy '*' -s -o /dev/null --max-time 3 "http://127.0.0.1:$1/"; [ $? = 7 ]; }
 healthy() { curl --noproxy '*' -fs --max-time 3 "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; }
 # (LC_ALL=C: a byte that isn't UTF-8 in .env is just a byte)
-env_value() { LC_ALL=C sed -n "s/^$1=//p" "$DIR/.env" 2>/dev/null | tail -n 1 | LC_ALL=C tr -d "\"' \r"; }
-# The time zone the Compose file gives the app: a fixed value, or ${TZ:-default} filled in from .env. ET_TZ wins.
+env_value() { LC_ALL=C sed -n "s/^export  *//; s/^$1=//p" "$DIR/.env" 2>/dev/null | tail -n 1 | LC_ALL=C tr -d "\"' \r"; }
+# A setting written in the Compose file, as "NAME: value" or "- NAME=value".
+compose_value() {
+  sed -n -e "s/^ *$1: *\([^ #]*\).*/\1/p" -e "s/^ *- *[\"']\{0,1\}$1=\([^ #\"']*\).*/\1/p" "$DIR/docker-compose.yml" | head -n 1 | tr -d "\"'\r"
+}
+# The time zone the app gets: a fixed value in the Compose file, ${TZ:-default} filled in from .env, or .env handed over
+# by env_file. ET_TZ wins. Nothing printed = not known from these two files.
 used_zone() {
-  v="$(sed -n 's/^ *ET_TZ: *\([^ #]*\).*/\1/p' "$DIR/docker-compose.yml" | head -n 1)"
-  if [ -z "$v" ] && grep -q '^ *env_file:' "$DIR/docker-compose.yml"; then v="$(env_value ET_TZ)"; fi
-  [ -n "$v" ] || v="$(sed -n 's/^ *TZ: *\([^ #]*\).*/\1/p' "$DIR/docker-compose.yml" | head -n 1)"
-  v="$(printf '%s' "$v" | tr -d "\"'\r")"
+  from_file=""; grep -q '^ *env_file:' "$DIR/docker-compose.yml" && from_file=1
+  v="$(compose_value ET_TZ)"
+  if [ -z "$v" ] && [ -n "$from_file" ]; then v="$(env_value ET_TZ)"; fi
+  [ -n "$v" ] || v="$(compose_value TZ)"
+  if [ -z "$v" ] && [ -n "$from_file" ]; then v="$(env_value TZ)"; fi
   case "$v" in
     '${TZ:-'*'}') v="${v#??????}"; v="${v%?}"; e="$(env_value TZ)"; [ -n "$e" ] && v="$e" ;;
-    '${TZ}') v="$(env_value TZ)" ;;
+    '${TZ}') v="$(env_value TZ)"; [ -n "$v" ] || v="Etc/UTC" ;;
   esac
   printf '%s' "$v"
 }
@@ -282,7 +295,7 @@ install() {
     sed -e 's|^\( *TZ:\) ${TZ:-[^}]*}|\1 ${TZ:-'"$tz"'}|' -e "s|^\( *TZ:\) [^\$ #][^ #]*|\1 $tz|" -e "s|\"8790:8790\"|\"$PORT:8790\"|" "$DIR/.compose.new" > "$DIR/docker-compose.yml"
     rm -f "$DIR/.compose.new"
     say "Time zone: $tz"
-    is_utc "$tz" && say "That may be wrong, and your bedtimes use it. To change it, put a line like TZ=Europe/London in $DIR/.env, then run: cd $DIR && $DOCKER compose up -d"
+    is_utc "$tz" && say "That may be wrong, and your bedtimes use it. $(zone_in_env)"
   fi
 
   get_script          # every time: an older copy in the folder does not know the newer words
@@ -322,7 +335,14 @@ doctor_body() {
     hint "It is running but not answering yet." "Give it a minute and run this again. A slow SD card can take a few minutes the first time."
   fi
   z="$(used_zone)"
-  is_utc "$z" && hint "The time zone is UTC, so bedtimes are probably hours off." "Change the TZ line in $DIR/docker-compose.yml, for example to America/New_York, then: cd $DIR && $DOCKER compose up -d"
+  if [ -n "$z" ] && is_utc "$z"; then
+    # a zone written into the Compose file wins over .env, so then that line is the one to change
+    line=""; [ -n "$(compose_value ET_TZ)" ] && line=ET_TZ
+    if [ -z "$line" ]; then case "$(compose_value TZ)" in ""|'${TZ'*) ;; *) line=TZ ;; esac; fi
+    if [ -z "$line" ]; then fix="$(zone_in_env)"
+    else fix="Change the $line line in $DIR/docker-compose.yml to your own zone, for example America/New_York, then run: cd $DIR && $DOCKER compose up -d"; fi
+    hint "The time zone is UTC, so bedtimes are probably hours off." "$fix"
+  fi
   if [ "$bad" = 0 ]; then
     say "Everything looks fine on this machine."
     show_link
