@@ -86,7 +86,7 @@ The bed works on its own. Add only what you already have:
 
 ## Connect other things
 
-- **Home Assistant:** a thermostat per person, flash buttons, in-bed sensor and more ([setup](install.md#home-assistant)).
+- **Home Assistant:** a thermostat per person, flash buttons, in-bed sensor and more ([setup](install.md#home-assistant-on-another-machine)).
 - **Voice:** Siri, Google Assistant, Alexa or Assist ([Talk to your bed](voice.md)).
 - **Ask:** questions about your nights in Studio → **Insights & Ask**, with an AI model you choose ([AI models](ai-models.md)).
   Without a model it uses the built-in analysis and nothing leaves your home.

@@ -5,7 +5,7 @@
 #   open http://<this-machine>:8790 from a device on your home network
 #
 # It starts with the built-in simulator, so you can look around before touching the bed. The broker below only starts
-# when you ask for it: to connect the bed locally, switch to option C below (after the DNS step in docs/install.md)
+# when you ask for it: to connect the bed locally, switch to option C below (after the DNS step in docs/bed-cutover.md)
 # and run `docker compose --profile local-bed up -d` (or put COMPOSE_PROFILES=local-bed in a .env file).
 # Simulator and cloud users do not need the broker and never start it.
 # Ember & Tide never updates itself: when you choose, run `docker compose pull && docker compose up -d`.
@@ -44,7 +44,7 @@ services:
     tmpfs:
       - /tmp:uid=1000,gid=1000
     ports:
-      - "8790:8790"                            # web app and Studio; put HTTPS in front before exposing it (docs/install.md)
+      - "8790:8790"                            # web app and Studio; put HTTPS in front before exposing it (docs/remote-access.md)
     volumes:
       - ./data:/data                           # everything lives in this folder next to this file: back it up by copying it
     depends_on:
@@ -66,7 +66,7 @@ services:
       # B) Orion cloud with a personal API key from the maker's web app (no broker, no network changes).
       # ET_BED: orion-cloud
       # ET_ORION_API_KEY: os_live_xxxxxxxx
-      # C) Advanced, fully local over MQTT, through the broker below (needs the DNS step in docs/install.md
+      # C) Advanced, fully local over MQTT, through the broker below (needs the DNS step in docs/bed-cutover.md
       #    and the "local-bed" profile: docker compose --profile local-bed up -d).
       # ET_BED: orion-mqtt
       # ET_MQTT_URL: mqtt://mosquitto:1884     # the app's own port on the broker (the bed uses 1883)

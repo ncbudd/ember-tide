@@ -204,7 +204,7 @@ local_broker() {
   say "  3. In the app: Studio, Bed hub, Bed connection, 'Orion topper, fully local', address mqtt://mosquitto:$port"
   say ""
   say "Step by step, and how to go back: https://github.com/Ncbudd/ember-tide/blob/main/docs/bed-cutover.md"
-  [ "$port" = 1884 ] || say "Your broker setup is an older one: see 'Securing the local broker' in docs/install.md."
+  [ "$port" = 1884 ] || say "Your broker setup is an older one: see 'Securing the local broker' in docs/troubleshooting.md."
 }
 
 show_link() {

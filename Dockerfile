@@ -18,7 +18,7 @@ WORKDIR /app
 # Debian security fixes published after the base image was built (the release scan fails on fixed HIGH/CRITICAL ones)
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
 # Run as an unprivileged user (uid/gid 1000). /data is created owned by it, so a fresh named volume just works;
-# an existing bind-mounted data folder written by the old root image needs a one-time `chown -R 1000:1000` (docs/install.md).
+# an existing bind-mounted data folder written by the old root image needs a one-time `chown -R 1000:1000` (docs/troubleshooting.md).
 RUN groupadd --system --gid 1000 embertide && useradd --system --uid 1000 --gid 1000 --no-create-home embertide     && mkdir -p /data && chown embertide:embertide /data
 
 # Dependencies first, from the hashed lock file (exact versions; any changed download fails the build), then the app

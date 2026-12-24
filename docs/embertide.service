@@ -1,4 +1,4 @@
-# Example systemd unit for running Ember & Tide without Docker (see "Without Docker" in docs/install.md).
+# Example systemd unit for running Ember & Tide without Docker (see "Without Docker" in docs/install-advanced.md).
 # Copy to /etc/systemd/system/embertide.service, adjust the paths, then:
 #   sudo systemctl daemon-reload && sudo systemctl enable --now embertide
 [Unit]
