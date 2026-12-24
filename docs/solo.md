@@ -39,6 +39,13 @@ On iPhone, use [a server](install.md) for now.
   charger at night.
 - **BedJet and OOLER talk to one phone at a time.** Close their own app. To let a new phone in, hold the OOLER's power button for
   about 5 seconds; it then has a minute. On Android 11 or older, Location has to be on for the phone to find them.
+- **An Orion and a phone that stays off for more than a week:** Orion holds about seven nights of your plan. After that it has
+  only your usual week from this app, without Autopilot's changes, and on days where your alarm in Orion's app is off the bed stays on
+  until you turn it off. Turning the phone on again brings everything back.
+- **Signing in with Orion** has not been tried on a real account by us yet. If Orion's page doesn't bring you back to the app, tap
+  **Use an Orion key instead**: you make the key on Orion's website and paste it once.
+- **An Eight Sleep Pod** needs free-sleep 3.0.1 or newer. A side in away mode follows no plan, so turn away mode off in free-sleep
+  first. free-sleep turns a side off by itself 12 hours after it was turned on.
 - **An Orion bed that you run locally** (with `orion-mqtt`) isn't on Orion's service, so this app can't reach it.
 - **An Eight Sleep Pod with its original software** works only through its Home Assistant integration.
 - After the phone restarts, the app carries on by itself once you have unlocked the phone the first time.
