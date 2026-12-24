@@ -262,10 +262,13 @@ doctor_body() {
   step "Checking"
   log="$(compose logs --no-color --tail 300 embertide 2>&1)"
   state="$($DOCKER inspect -f '{{.State.Status}}' ember-tide 2>/dev/null)"
-  case "$log" in *"can't write to its data folder"*)
-    hint "It can't write to its data folder." "Fix it with: sudo chown -R 1000:1000 $DIR/data" "Then: cd $DIR && $DOCKER compose up -d" ;; esac
-  case "$log" in *" is required for the "*|*"isn't a known bed driver"*)
-    hint "A bed setting in docker-compose.yml isn't complete:" "$(printf '%s\n' "$log" | grep -e ' is required for the ' -e "isn't a known bed driver" | tail -n 1 | sed 's/^[^|]*| *//')" "Easiest: put '# ' in front of the ET_BED line in docker-compose.yml and choose the bed in the app (Studio, Bed hub)." ;; esac
+  # Only a server that isn't up: in a healthy one these lines are left over from an earlier start.
+  if [ "$state" != running ] || ! healthy; then
+    case "$log" in *"can't write to its data folder"*)
+      hint "It can't write to its data folder." "Fix it with: sudo chown -R 1000:1000 $DIR/data" "Then: cd $DIR && $DOCKER compose up -d" ;; esac
+    case "$log" in *" is required for the "*|*"isn't a known bed driver"*)
+      hint "A bed setting in docker-compose.yml isn't complete:" "$(printf '%s\n' "$log" | grep -e ' is required for the ' -e "isn't a known bed driver" | tail -n 1 | sed 's/^[^|]*| *//')" "Easiest: put '# ' in front of the ET_BED line in docker-compose.yml and choose the bed in the app (Studio, Bed hub)." ;; esac
+  fi
   if [ -z "$state" ]; then
     hint "Ember & Tide hasn't been started on this machine." "Start it with: cd $DIR && $DOCKER compose up -d" "If that says a port is already allocated: change \"$PORT:8790\" to \"8791:8790\" in docker-compose.yml."
   elif [ "$state" != running ]; then

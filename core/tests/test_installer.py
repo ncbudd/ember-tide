@@ -253,3 +253,10 @@ def test_update_refreshes_the_script_and_mentions_a_different_compose_file(box):
     f.write_text(mine, encoding="utf-8")
     code, out = box.run("update")
     assert code == 0 and "different from the current example" in out and box.compose() == mine
+
+
+def test_the_doctor_ignores_old_log_lines_when_the_server_is_fine(box):
+    box.run()
+    (box.path / "logs").write_text("embertide  | can't write to its data folder\nembertide  | X is required for the y driver\n")
+    code, out = box.run("doctor")
+    assert code == 0 and "Everything looks fine" in out, out
