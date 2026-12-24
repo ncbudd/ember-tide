@@ -18,7 +18,7 @@ from datetime import date, timedelta
 import httpx
 
 from . import profiles
-from .base import BedFrame, Cap, CommandError, SensorFrame, ZoneFrame
+from .base import BedFrame, Cap, CommandError, HubHealth, SensorFrame, ZoneFrame
 
 log = logging.getLogger(__name__)
 API = "https://api.orionsleep.com"
@@ -38,7 +38,9 @@ def _int(v) -> bool:
 class OrionCloud:
     id = "orion-cloud"
     name = "Orion topper (cloud API key)"
-    capabilities = {Cap.ZONE_TEMP, Cap.ZONE_POWER, Cap.MEASURED_TEMP, Cap.OCCUPANCY, Cap.BIO_HR, Cap.BIO_BR, Cap.LED_DIM, Cap.FAN_QUIET}
+    capabilities = {Cap.ZONE_TEMP, Cap.ZONE_POWER, Cap.MEASURED_TEMP, Cap.OCCUPANCY, Cap.BIO_HR, Cap.BIO_BR, Cap.LED_DIM, Cap.FAN_QUIET,
+                    Cap.HUB_HEALTH, Cap.WATER_STATUS}
+    untried = {Cap.WATER_STATUS}      # as the API's docs describe it; never seen on a bed that is low
     zones = ["left", "right"]
     profile = profiles.ORION      # care tasks and the hub light guide (drivers/profiles.py)
 
@@ -220,7 +222,11 @@ class OrionCloud:
         fw = live.get("firmware") or st.get("firmware")
         fw = (fw.get("version") or fw.get("cb")) if isinstance(fw, dict) else None   # official: status.firmware.cb
         online = st.get("online")
+        # "Any value other than `unknown` means the bed is low on water or is being refilled." Nothing said: no opinion.
+        water = live.get("water_fill")
+        low = isinstance(water, str) and water.strip().lower() not in ("", "unknown")
         return BedFrame(ts=self._now(), zones=zones, firmware=fw if isinstance(fw, str) else None,
+                        hub=HubHealth(water_ok=False) if low else None,
                         quiet_mode=live.get("quiet_mode"), brightness=live.get("led_brightness"),
                         online=online if isinstance(online, bool) else True)
 
