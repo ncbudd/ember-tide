@@ -128,7 +128,8 @@ used_zone() {
   esac
   printf '%s' "$v"
 }
-compose() { (cd "$DIR" && $DOCKER compose "$@"); }
+# (unset TZ: one exported in this shell would otherwise win over the Compose file and .env)
+compose() { (cd "$DIR" && unset TZ && $DOCKER compose "$@"); }
 used_port() { sed -n 's/^ *- *"\([0-9][0-9]*\):8790".*/\1/p' "$DIR/docker-compose.yml" 2>/dev/null | head -n 1; }
 
 # The broker's settings, which the Compose file mounts from ./deploy/mosquitto. Only missing files are fetched, so your

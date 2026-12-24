@@ -20,7 +20,7 @@ case "$*" in
   "version --format"*) echo "${DOCKER_ARCH:-arm64}" ;;
   "ps -aq"*) cat "$FAKE/other" 2>/dev/null ;;
   "inspect -f"*) cat "$FAKE/state" 2>/dev/null ;;
-  "compose up -d") echo running > "$FAKE/state"; [ -f "$FAKE/stuck" ] || touch "$FAKE/healthy" ;;
+  "compose up -d") echo "${TZ:-none}" > "$FAKE/tz_seen"; echo running > "$FAKE/state"; [ -f "$FAKE/stuck" ] || touch "$FAKE/healthy" ;;
   "compose pull") [ -f "$FAKE/offline" ] && exit 1 ;;
   "compose logs"*) cat "$FAKE/logs" 2>/dev/null ;;
   *"exec -T mosquitto"*) [ -f "$FAKE/broker_down" ] && exit 1 ;;
@@ -358,3 +358,8 @@ def test_backup_with_nothing_to_copy_leaves_no_folder(box):
     (box.path / "data").mkdir()
     code, out = box.run("backup")
     assert code == 1 and "nothing to back up" in out and not list((box.dir / "backups").iterdir())
+
+
+def test_a_tz_exported_in_the_shell_does_not_reach_compose(box):
+    assert box.run(TZ=":/etc/localtime")[0] == 0
+    assert (box.path / "tz_seen").read_text().strip() == "none"
