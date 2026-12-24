@@ -356,7 +356,7 @@ function Ready({ at, count, onDone }: { at: number; count: number; onDone: () =>
     <div className="au-step solo-step" data-dir="f" key="ready">
       <h2 className="au-title">Tonight is planned</h2>
       <PlanLine s={s} />
-      <p className="mute">{b.kind === "orion" ? "Orion has your plan, so the bed follows it even if this phone is off. While the phone is on, it also notices when you get in and out of bed."
+      <p className="mute">{b.kind === "orion" ? "Orion holds about a week of your plan, so the bed follows it even if this phone is off. While the phone is on, it also notices when you get in and out of bed."
         : b.keeps_plan ? `Your ${b.name} has the plan, so it follows it even if this phone is off. While the phone is ${b.kind === "ooler" ? "near your bed" : near}, your changes reach it right away.`
         : <><b className="solo-need">Put this phone on its charger {b.kind === "sleepme" ? "" : `${near} `}at night.</b> It moves your bed in the background: lock it, or use other apps. If it's switched off or empty, your bed stays at its last temperature.</>}</p>
       {!notes && <Ask title="Show what it's doing" note="One quiet line in your notifications while it looks after your bed." button="Allow" onClick={() => p!.askNotify()} />}
