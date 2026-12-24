@@ -18,7 +18,7 @@ from ..drivers import bedjet_ble, ooler_ble
 from ..drivers.base import CommandError
 from ..drivers.free_sleep import FreeSleepBed
 from ..drivers.ha_climate import HaClimateBed
-from ..drivers.sleepme import SleepmeBed
+from ..drivers.sleepme import SLOW_DOWN, SleepmeBed
 from .live import LiveKeeper
 from .pod import PodPlan
 
@@ -67,7 +67,7 @@ def say(bed: str, detail: str) -> str:
     if re.search(r"\b(401|403)\b", d) or "refused" in d:
         return {"sleepme": "Sleepme didn't accept that token. Copy the whole token, or make a new one.",
                 "ha-climate": "Home Assistant signed this phone out. Sign in again."}.get(bed, "It didn't let this phone in.")
-    if "429" in d or "too many" in d:
+    if "429" in d or SLOW_DOWN in d:
         return "Sleepme asks for a short break. Wait a minute and try again."
     return {"sleepme": "Can't reach Sleepme. Check the internet on this phone.",
             "free-sleep": "Can't find the Pod there. Check the address, and that this phone is on your home Wi-Fi.",
@@ -149,5 +149,5 @@ async def look(choice: dict, phone) -> dict:
     except (ValueError, TypeError, KeyError, AttributeError):
         raise CommandError(say(bed, "")) from None
     except CommandError as e:
-        raise CommandError(say(bed, str(e)) if "refused" in str(e) else str(e)) from None
+        raise CommandError(say(bed, str(e)) if "refused" in str(e) or SLOW_DOWN in str(e) else str(e)) from None
     raise CommandError("Pick one of the beds.")
