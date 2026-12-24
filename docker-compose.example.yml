@@ -56,6 +56,7 @@ services:
       # CHANGE ME: your time zone, because schedules use local time. Examples: America/New_York, America/Chicago,
       # America/Denver, America/Los_Angeles, Europe/London, Australia/Sydney. Studio -> Your settings shows the zone in use.
       # A line "TZ=..." in a .env file next to this one wins over the value after ":-".
+      # A TZ set in your shell wins over both: run "unset TZ" first, or put your zone straight into this line.
       TZ: ${TZ:-Etc/UTC}
 
       # --- Which bed? Easiest: leave this as it is and pick your bed in the app (Studio, Bed hub). ---

@@ -151,6 +151,8 @@ HTTPS address, entered as the server address at sign-in.
 
 `TZ` (the Compose file, or `TZ=` in `.env`) must be your real time zone (for example `America/New_York`). After changing it, run `docker compose up -d` again. (`ET_TZ` also works and wins if both are set.)
 
+A `TZ` set in your shell wins over the file. Run `unset TZ` first, or put the zone straight into the Compose file.
+
 ## Still stuck
 
 Open an issue with the version (`/healthz` shows it), what you expected, what happened, and the relevant log lines. Please remove
