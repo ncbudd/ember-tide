@@ -10,6 +10,7 @@
 # Later, from the same folder:   sh install.sh doctor     what is wrong, in plain words
 #                                sh install.sh update     get the newest version
 #                                sh install.sh code       show the setup link again
+#                                sh install.sh local-broker   start the broker for a fully local bed
 #
 # EMBERTIDE_DIR=/some/folder and EMBERTIDE_PORT=8791 change where it goes and its port.
 set -u
@@ -79,13 +80,79 @@ healthy() { curl -fs --max-time 3 "http://127.0.0.1:$PORT/healthz" >/dev/null 2>
 compose() { (cd "$DIR" && $DOCKER compose "$@"); }
 used_port() { sed -n 's/^ *- *"\([0-9][0-9]*\):8790".*/\1/p' "$DIR/docker-compose.yml" 2>/dev/null | head -n 1; }
 
-address() {
+# The broker's settings, which the Compose file mounts from ./deploy/mosquitto. Only missing files are fetched, so your
+# own changes stay. The broker runs as its own user, so it has to be able to read them.
+broker_files() {
+  b="$DIR/deploy/mosquitto"
+  mkdir -p "$b" 2>/dev/null || return 1
+  for bf in acl acl-app acl-bed broker.conf mosquitto.conf; do
+    # an earlier start without the files leaves empty folders where Docker expected them
+    if [ -d "$b/$bf" ]; then rmdir "$b/$bf" 2>/dev/null || return 1; fi
+    if [ ! -s "$b/$bf" ]; then
+      if curl -fsSL "$RAW/deploy/mosquitto/$bf" -o "$b/.$bf.new" 2>/dev/null && mv "$b/.$bf.new" "$b/$bf"; then :
+      else rm -f "$b/.$bf.new"; return 1; fi
+    fi
+    chmod a+r "$b/$bf" 2>/dev/null
+  done
+  chmod a+rx "$DIR/deploy" "$b" 2>/dev/null
+  return 0
+}
+
+lan_ip() {
   ip=""
   command -v ip >/dev/null 2>&1 && ip="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n 1)"
   [ -n "$ip" ] || { command -v ipconfig >/dev/null 2>&1 && ip="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null)"; }
   [ -n "$ip" ] || ip="$(hostname -I 2>/dev/null | cut -d' ' -f1)"
   case "$ip" in *[!0-9.]*|"") ip="localhost" ;; esac
-  printf 'http://%s:%s' "$ip" "$PORT"
+  printf '%s' "$ip"
+}
+
+address() { printf 'http://%s:%s' "$(lan_ip)" "$PORT"; }
+
+# Add the "local-bed" profile to .env, so this and every later 'docker compose up' includes the broker.
+broker_profile_on() {
+  env="$DIR/.env"
+  p="$(sed -n 's/^COMPOSE_PROFILES=//p' "$env" 2>/dev/null | tail -n 1 | tr -d "\"' \r")"
+  case ",$p," in *,local-bed,*) return 0 ;; esac
+  [ -f "$env" ] || (umask 077; : > "$env") || return 1
+  { grep -v '^COMPOSE_PROFILES=' "$env"; printf 'COMPOSE_PROFILES=%s\n' "${p:+$p,}local-bed"; } > "$env.new" && cat "$env.new" > "$env"
+  got=$?
+  rm -f "$env.new"
+  return "$got"
+}
+
+broker_answers() {
+  n=0
+  while ! compose --profile local-bed exec -T mosquitto nc -z localhost 1883 >/dev/null 2>&1; do
+    n=$((n + 1)); [ "$n" -ge 10 ] && return 1
+    sleep 2
+  done
+}
+
+local_broker() {
+  here
+  yml="$DIR/docker-compose.yml"
+  grep -q '^  mosquitto:' "$yml" || stop "Your docker-compose.yml has no 'mosquitto' service." "Copy it from $RAW/docker-compose.example.yml"
+  step "Getting the broker's settings"
+  broker_files || stop "Couldn't put the broker's settings in $DIR/deploy/mosquitto." "Check this machine's internet connection." "If Docker made that folder, take it back with: sudo chown -R $(id -u) $DIR/deploy" "Then run this again."
+  broker_profile_on || stop "Couldn't write $DIR/.env." "Add this line to it yourself: COMPOSE_PROFILES=local-bed"
+  step "Starting the broker"
+  compose --profile local-bed up -d || stop "The broker didn't start (Docker's message is above)." "If it says port 1883 is already in use, another MQTT broker is running on this machine."
+  if ! broker_answers; then
+    compose --profile local-bed logs --no-color --tail 5 mosquitto 2>&1
+    grep -Eq '^ *user: *"1883:1883"' "$yml" || stop "The broker isn't answering." "Your Compose file is an older one. Under 'mosquitto:' add this line, then run this again:" '    user: "1883:1883"'
+    stop "The broker isn't answering (its last lines are above)." "See $RAW/docs/troubleshooting.md"
+  fi
+  port=1884
+  grep -q 'broker.conf' "$yml" || port=1883
+  step "The broker is running"
+  say "Next, to move the bed to it:"
+  say "  1. In your router or DNS server, point dev.orionbed.com at $(lan_ip)."
+  say "  2. Unplug the bed's control unit for ten seconds, then plug it in again."
+  say "  3. In the app: Studio, Bed hub, Bed connection, 'Orion topper, fully local', address mqtt://mosquitto:$port"
+  say ""
+  say "Step by step, and how to go back: https://github.com/Ncbudd/ember-tide/blob/main/docs/bed-cutover.md"
+  [ "$port" = 1884 ] || say "Your broker setup is an older one: see 'Securing the local broker' in docs/install.md."
 }
 
 show_link() {
@@ -139,6 +206,8 @@ install() {
     say "Time zone: $tz"
     [ "$tz" = "Etc/UTC" ] && say "That may be wrong. Your bedtimes use it: change the TZ line in $DIR/docker-compose.yml, then run this again."
   fi
+
+  broker_files || say "Couldn't get the broker's settings. Only a fully local bed needs them: 'sh install.sh local-broker' tries again."
 
   step "Downloading and starting Ember & Tide (a few minutes the first time)"
   compose up -d || { say ""; doctor_body; exit 1; }
@@ -195,7 +264,8 @@ main() {
     doctor) here; doctor_body ;;
     update) here; step "Getting the newest version"; compose pull && compose up -d && wait_ready && say "Up to date and running." || { doctor_body; exit 1; } ;;
     code) here; show_link ;;
-    *) stop "Unknown word '$1'." "Use: sh install.sh [doctor | update | code]" ;;
+    local-broker) local_broker ;;
+    *) stop "Unknown word '$1'." "Use: sh install.sh [doctor | update | code | local-broker]" ;;
   esac
 }
 

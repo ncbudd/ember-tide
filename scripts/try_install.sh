@@ -19,6 +19,11 @@ cp "$EMBERTIDE_DIR/docker-compose.yml" "$work/before.yml"
 sh "$root/scripts/install.sh"
 cmp "$work/before.yml" "$EMBERTIDE_DIR/docker-compose.yml"
 
+echo "--- the broker for a local bed: it starts with its rights dropped, and a message gets from the bed's port to the app's"
+(cd "$EMBERTIDE_DIR" && EMBERTIDE_DIR= sh install.sh local-broker)
+(cd "$EMBERTIDE_DIR" && docker compose exec -T mosquitto sh -c 'mosquitto_pub -p 1883 -t orion/test/out -r -m hello && mosquitto_sub -p 1884 -t orion/test/out -C 1 -W 10') | grep -q hello
+[ "$(docker inspect -f '{{.RestartCount}}' ember-tide-mosquitto)" = 0 ]
+
 call() { curl -fsS -b "$work/jar" -c "$work/jar" -H "X-Embertide: 1" -H "Content-Type: application/json" "$@"; }
 
 echo "--- an account with the code from the link, then a bed chosen in the app: the server starts itself again"

@@ -20,6 +20,7 @@ case "$*" in
   "inspect -f"*) cat "$FAKE/state" 2>/dev/null ;;
   "compose up -d") echo running > "$FAKE/state"; [ -f "$FAKE/stuck" ] || touch "$FAKE/healthy" ;;
   "compose logs"*) cat "$FAKE/logs" 2>/dev/null ;;
+  *"exec -T mosquitto"*) [ -f "$FAKE/broker_down" ] && exit 1 ;;
   *setup-code) [ -f "$FAKE/done" ] && echo "This home is already set up." || echo "First-time setup code: ABCD-EFGH" ;;
 esac
 exit 0
@@ -27,6 +28,7 @@ exit 0
 CURL = r"""#!/bin/sh
 for a in "$@"; do last="$prev"; prev="$a"; case "$a" in http*) url="$a" ;; esac; done
 case "$url" in
+  */deploy/mosquitto/*) [ -f "$FAKE/offline" ] && exit 6; cp "$ROOT_DIR/deploy/mosquitto/${url##*/}" "$prev" ;;
   *docker-compose.example.yml) cp "$ROOT_DIR/docker-compose.example.yml" "$prev" ;;
   *install.sh) cp "$ROOT_DIR/scripts/install.sh" "$prev" ;;
   *healthz) [ -f "$FAKE/healthy" ] || exit 7 ;;
@@ -145,3 +147,37 @@ def service(name):
 def test_the_broker_needs_no_extra_rights():
     s = service("mosquitto")
     assert 'user: "1883:1883"' in s and "cap_drop: [ALL]" in s and "cap_add" not in s
+
+
+def test_the_broker_settings_come_with_the_install_and_edits_stay(box):
+    assert box.run()[0] == 0
+    conf = box.dir / "deploy" / "mosquitto" / "broker.conf"
+    assert conf.read_bytes() == (ROOT / "deploy" / "mosquitto" / "broker.conf").read_bytes()
+    assert sorted(p.name for p in conf.parent.iterdir()) == ["acl", "acl-app", "acl-bed", "broker.conf", "mosquitto.conf"]
+    conf.write_text("# mine\n", encoding="utf-8")
+    (conf.parent / "acl-bed").unlink()
+    assert box.run()[0] == 0
+    assert conf.read_text(encoding="utf-8") == "# mine\n" and (conf.parent / "acl-bed").exists()
+
+
+def test_local_broker_turns_the_profile_on_once(box):
+    box.run()
+    env = box.dir / ".env"
+    env.write_text("ET_LLM_KEY=abc", encoding="utf-8")        # no newline at the end
+    for _ in range(2):
+        code, out = box.run("local-broker")
+        assert code == 0, out
+    assert env.read_text(encoding="utf-8") == "ET_LLM_KEY=abc\nCOMPOSE_PROFILES=local-bed\n"
+    assert "compose --profile local-bed up -d" in box.asked()
+    assert "mqtt://mosquitto:1884" in out and "bed-cutover.md" in out and "192.0.2.77" in out
+
+
+def test_local_broker_says_when_the_broker_does_not_answer(box):
+    box.run()
+    (box.path / "broker_down").touch()
+    code, out = box.run("local-broker")
+    assert code == 1 and "isn't answering" in out
+    f = box.dir / "docker-compose.yml"
+    f.write_text(box.compose().replace('    user: "1883:1883"\n', ""), encoding="utf-8")
+    code, out = box.run("local-broker")
+    assert code == 1 and 'user: "1883:1883"' in out
