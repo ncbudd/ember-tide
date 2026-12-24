@@ -175,7 +175,8 @@ broker_profile_on() {
 
 broker_answers() {
   n=0
-  while ! compose --profile local-bed exec -T mosquitto nc -z localhost 1883 >/dev/null 2>&1; do
+  # (127.0.0.1, not "localhost": inside the container that name can mean ::1, where the broker doesn't listen)
+  while ! why="$(compose --profile local-bed exec -T mosquitto nc -z 127.0.0.1 1883 2>&1)"; do
     n=$((n + 1)); [ "$n" -ge 10 ] && return 1
     sleep 2
   done
@@ -191,7 +192,8 @@ local_broker() {
   step "Starting the broker"
   compose --profile local-bed up -d || stop "The broker didn't start (Docker's message is above)." "If it says port 1883 is already in use, another MQTT broker is running on this machine."
   if ! broker_answers; then
-    compose --profile local-bed logs --no-color --tail 5 mosquitto 2>&1
+    compose --profile local-bed logs --no-color --tail 20 mosquitto 2>&1
+    [ -z "$why" ] || say "$why"
     grep -Eq '^ *user: *"1883:1883"' "$yml" || stop "The broker isn't answering." "Your Compose file is an older one. Under 'mosquitto:' add this line, then run this again:" '    user: "1883:1883"'
     stop "The broker isn't answering (its last lines are above)." "See $RAW/docs/troubleshooting.md"
   fi
