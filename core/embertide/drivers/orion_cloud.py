@@ -13,11 +13,12 @@ import copy
 import logging
 import math
 import time
+from datetime import date, timedelta
 
 import httpx
 
 from . import profiles
-from .base import BedFrame, Cap, CommandError, SensorFrame, ZoneFrame
+from .base import BedFrame, Cap, CommandError, HubHealth, SensorFrame, ZoneFrame
 
 log = logging.getLogger(__name__)
 API = "https://api.orionsleep.com"
@@ -37,7 +38,9 @@ def _int(v) -> bool:
 class OrionCloud:
     id = "orion-cloud"
     name = "Orion topper (cloud API key)"
-    capabilities = {Cap.ZONE_TEMP, Cap.ZONE_POWER, Cap.MEASURED_TEMP, Cap.OCCUPANCY, Cap.BIO_HR, Cap.BIO_BR, Cap.LED_DIM, Cap.FAN_QUIET}
+    capabilities = {Cap.ZONE_TEMP, Cap.ZONE_POWER, Cap.MEASURED_TEMP, Cap.OCCUPANCY, Cap.BIO_HR, Cap.BIO_BR, Cap.LED_DIM, Cap.FAN_QUIET,
+                    Cap.HUB_HEALTH, Cap.WATER_STATUS}
+    untried = {Cap.WATER_STATUS}      # as the API's docs describe it; never seen on a bed that is low
     zones = ["left", "right"]
     profile = profiles.ORION      # care tasks and the hub light guide (drivers/profiles.py)
 
@@ -172,8 +175,8 @@ class OrionCloud:
             if isinstance(e, httpx.HTTPStatusError) and e.response.status_code in (400, 403, 404):
                 if self._other_id:                  # refused by one identifier: try the bed's other one
                     self._device_id, self._other_id = self._other_id, None
-                elif e.response.status_code == 404:
-                    self._device_id = None          # the bed was removed or re-paired: look it up again
+                else:
+                    self._device_id = None          # refused (or gone, or re-paired): look the bed up again, never stay stuck
             self._state = f"error ({_why(e)})"
             log.warning("orion cloud: %s%s", e, _orion_says(e))
         return wait
@@ -219,7 +222,11 @@ class OrionCloud:
         fw = live.get("firmware") or st.get("firmware")
         fw = (fw.get("version") or fw.get("cb")) if isinstance(fw, dict) else None   # official: status.firmware.cb
         online = st.get("online")
+        # "Any value other than `unknown` means the bed is low on water or is being refilled." Nothing said: no opinion.
+        water = live.get("water_fill")
+        low = isinstance(water, str) and water.strip().lower() not in ("", "unknown")
         return BedFrame(ts=self._now(), zones=zones, firmware=fw if isinstance(fw, str) else None,
+                        hub=HubHealth(water_ok=False) if low else None,
                         quiet_mode=live.get("quiet_mode"), brightness=live.get("led_brightness"),
                         online=online if isinstance(online, bool) else True)
 
@@ -294,9 +301,13 @@ class OrionCloud:
 
     # -- Orion's own sleep staging, for the nights view
 
-    async def fetch_stages(self, day: str, zone: str | None = None) -> list[dict]:
-        """Orion's sleep stages for the night of `day` (YYYY-MM-DD), for the key owner's own sessions. With `zone`,
-        only sessions on that side. Empty while the night is still being scored."""
+    async def fetch_stages(self, day: str, zone: str | None = None, window: tuple[float, float] | None = None) -> "Stages":
+        """Orion's sleep stages for the night that starts on the evening of `day` (YYYY-MM-DD), for the key owner's own
+        sessions. With `zone`, only sessions on that side. Empty while the night is still being scored.
+
+        Orion files a night that starts in the evening under the next calendar day, and a nap or a bedtime after
+        midnight under the day it started: with the night's `window` (start and end, epoch seconds) both days are read
+        and only the sessions overlapping it are kept."""
         from ..engine.stages import parse_orion_hypnogram
         if not self._device_id:
             raise CommandError("bed not found yet")
@@ -306,16 +317,17 @@ class OrionCloud:
                         for s in (d.get("sessions") or []) if isinstance(s, dict)]
             want = self.zone_map.get(zone) if zone else None
             if zone and want is None:
-                return []
-            segs: list[dict] = []
+                return Stages()
+            segs = Stages()
             for s in sessions:
                 if want and s.get("zone_id") not in (None, want):
                     continue
                 segs += parse_orion_hypnogram((s.get("sleep_summary") or {}).get("hypnogram") or s.get("hypnogram"))
             return segs
-        body = await self._req("GET", "/v1/insights", params={"granularity": "day", "anchor": day, "count": 1,
+        after = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
+        body = await self._req("GET", "/v1/insights", params={"granularity": "day", "anchor": after, "count": 2 if window else 1,
                                                               "include_all_sessions": "true"})
-        return official_stages(body, day, self.zone_map.get(zone) if zone else None, bool(zone))
+        return official_stages(body, [day, after] if window else [after], self.zone_map.get(zone) if zone else None, bool(zone), window)
 
 
 ORION_STAGE = {0: "awake", 1: "light", 2: "deep", 3: "rem"}   # hypnogram codes, matched to Orion's own stage totals
@@ -330,32 +342,44 @@ def _iso(v) -> float | None:
         return None
 
 
-def official_stages(body: dict, day: str, want: str | None, by_zone: bool) -> list[dict]:
+class Stages(list):
+    """Stage segments; `in_progress` while Orion is still recording one of the sessions they come from."""
+    in_progress = False
+
+
+def official_stages(body: dict, days: list[str], want: str | None, by_zone: bool, window: tuple[float, float] | None = None) -> Stages:
     """Sleep stages from the official insights answer. The side of each session is in `data[day].sessions[]`
-    (`zone_id`); the stages are in `data[day].metrics.sleep_duration.sessions[]`: `start_time` and a `hypnogram`
-    of one code every 30 s (0 awake, 1 light, 2 deep, 3 REM, null no reading), checked against a real account."""
-    d = (((body.get("granularities") or {}).get("day") or {}).get("data") or {}).get(day)
-    if not isinstance(d, dict):
-        return []
-    zone_of = {s.get("session_id"): s.get("zone_id") for s in d.get("sessions") or [] if isinstance(s, dict)}
+    (`zone_id`); the stages are in `data[day].metrics.sleep_duration.sessions[]`: `start_time` and a `hypnogram` of one
+    code per epoch, usually 30 s (0 awake, 1 light, 2 deep, 3 REM, null no reading), checked against a real account."""
+    data = ((body.get("granularities") or {}).get("day") or {}).get("data") or {}
+    found = [d for d in (data.get(x) for x in days) if isinstance(d, dict)]
+    info = {s.get("session_id"): s for d in found for s in d.get("sessions") or [] if isinstance(s, dict)}
+    out = Stages()
     if by_zone and want is None:
-        return []
-    out: list[dict] = []
+        return out
+    sessions: list[tuple[float, float, list, bool]] = []
     seen: set = set()
-    for s in (((d.get("metrics") or {}).get("sleep_duration") or {}).get("sessions") or []):
+    for s in (s for d in found for s in ((d.get("metrics") or {}).get("sleep_duration") or {}).get("sessions") or []):
         if not isinstance(s, dict) or s.get("session_id") in seen:
             continue
         seen.add(s.get("session_id"))
-        if want and zone_of.get(s.get("session_id")) != want:
+        meta = info.get(s.get("session_id")) or {}
+        if want and meta.get("zone_id") != want:
             continue                                    # another side, or a session whose side isn't known
         t0, hyp = _iso(s.get("start_time")), s.get("hypnogram")
         if t0 is None or not isinstance(hyp, list):
             continue
+        step = next((v for v in (s.get("epoch_seconds"), meta.get("epoch_seconds")) if _num(v) and v > 0), EPOCH_S)
+        if window and not (t0 < window[1] and t0 + len(hyp) * step > window[0]):
+            continue                                    # another night, or a nap
+        sessions.append((t0, step, hyp, meta.get("is_in_progress") is True))
+    for t0, step, hyp, going in sorted(sessions, key=lambda x: x[0]):
+        out.in_progress = out.in_progress or going
         for i, code in enumerate(hyp):
             st = ORION_STAGE.get(code) if _int(code) else None
             if st is None:
                 continue
-            a, b = t0 + i * EPOCH_S, t0 + (i + 1) * EPOCH_S
+            a, b = t0 + i * step, t0 + (i + 1) * step
             if out and out[-1]["stage"] == st and abs(out[-1]["end"] - a) < 1:
                 out[-1]["end"] = b
             else:

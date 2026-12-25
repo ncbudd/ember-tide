@@ -12,6 +12,15 @@ def ctl(c):
     return c.app.state.notifier.c
 
 
+LAST_NIGHT = "/api/people/p1/stages?date=2026-11-05"
+
+
+def afternoon(c) -> None:
+    """The afternoon after that night: it is over, so what Orion has for it is final."""
+    from datetime import datetime
+    ctl(c).clock.jump_to(datetime(2026, 11, 6, 13, 0, tzinfo=ctl(c).clock.tz).timestamp())
+
+
 def test_bad_dates_are_400_not_500(tmp_path):
     with make(tmp_path) as c:
         assert c.get("/api/people/p1/night?date=garbage", headers=H).status_code == 400
@@ -84,7 +93,7 @@ def test_empty_orion_fetch_is_retried_later(tmp_path, monkeypatch):
     class Drv:
         id = "orion-cloud"
 
-        async def fetch_stages(self, day, zone=None):
+        async def fetch_stages(self, day, zone=None, window=None):
             calls.append((day, zone))
             return [] if len(calls) == 1 else [{"start": 1.0, "end": 2.0, "stage": "deep"}]
 
@@ -92,13 +101,39 @@ def test_empty_orion_fetch_is_retried_later(tmp_path, monkeypatch):
     monkeypatch.setattr(SA.time, "monotonic", lambda: clock[0])
     with make(tmp_path) as c:
         ctl(c).driver = Drv()
-        assert c.get("/api/people/p1/stages", headers=H).status_code == 200
+        afternoon(c)
+        assert c.get(LAST_NIGHT, headers=H).status_code == 200
         assert len(calls) == 1
-        c.get("/api/people/p1/stages", headers=H)
+        c.get(LAST_NIGHT, headers=H)
         assert len(calls) == 1                       # too soon to ask again
         clock[0] += 16 * 60
-        c.get("/api/people/p1/stages", headers=H)
+        c.get(LAST_NIGHT, headers=H)
         assert len(calls) == 2                       # asked again: the night had stages by now
         clock[0] += 16 * 60
-        c.get("/api/people/p1/stages", headers=H)
+        c.get(LAST_NIGHT, headers=H)
         assert len(calls) == 2                       # got them: done
+
+
+def test_a_night_orion_is_still_recording_is_read_again(tmp_path, monkeypatch):
+    import embertide.studio_api as SA
+    from embertide.drivers.orion_cloud import Stages
+    calls = []
+
+    class Drv:
+        id = "orion-cloud"
+
+        async def fetch_stages(self, day, zone=None, window=None):
+            calls.append((day, zone))
+            out = Stages([{"start": window[0] + 10, "end": window[0] + 40, "stage": "deep"}])
+            out.in_progress = len(calls) == 1
+            return out
+
+    clock = [1000.0]
+    monkeypatch.setattr(SA.time, "monotonic", lambda: clock[0])
+    with make(tmp_path) as c:
+        ctl(c).driver = Drv()
+        afternoon(c)
+        for n in (1, 2, 2):                      # still going: asked again; finished: done
+            assert c.get(LAST_NIGHT, headers=H).status_code == 200
+            assert len(calls) == n
+            clock[0] += 16 * 60
