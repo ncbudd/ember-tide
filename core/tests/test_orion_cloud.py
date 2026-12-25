@@ -20,7 +20,8 @@ STATE = {"serial_number": "SN0012345", "zones": [{"id": "zone_a", "temp": 19, "o
 
 
 # the layout a real account returns (2026-12-05): sides in data[day].sessions, stages in metrics.sleep_duration.sessions,
-# one code every 30 s: 0 awake, 1 light, 2 deep, 3 REM, null no reading
+# one code every 30 s: 0 awake, 1 light, 2 deep, 3 REM, null no reading. A night that starts in the evening is filed under
+# the next calendar day: these are the night of 2 December (docs.orionsleep.com/api/reference/get-insights).
 INSIGHTS = {"granularities": {"day": {"data": {"2026-12-03": {
     "sessions": [{"session_id": "s1", "zone_id": "zone_a"}, {"session_id": "s2", "zone_id": "zone_b"}, {"session_id": "s3"}],
     "metrics": {"sleep_duration": {"sessions": [
@@ -121,16 +122,16 @@ def test_stages_come_from_insights_for_that_side():
     seen = []
     d = make(official(seen))
     run(connect(d))
-    segs = run(d.fetch_stages("2026-12-03", "left"))
+    segs = run(d.fetch_stages("2026-12-02", "left"))
     assert [(s["stage"], s["end"] - s["start"]) for s in segs] == [("awake", 30), ("light", 60), ("deep", 90), ("rem", 60)]
     from datetime import datetime
     assert segs[0]["start"] == datetime.fromisoformat("2026-12-03T04:00:00+00:00").timestamp()
     assert segs[3]["start"] - segs[2]["end"] == 30                   # the null epoch is a gap
-    assert [s["stage"] for s in run(d.fetch_stages("2026-12-03", "right"))] == ["light"]
+    assert [s["stage"] for s in run(d.fetch_stages("2026-12-02", "right"))] == ["light"]
     q = httpx.URL(seen[-1][1]).params
     assert q["granularity"] == "day" and q["anchor"] == "2026-12-03" and q["include_all_sessions"] == "true"
-    assert len(run(d.fetch_stages("2026-12-03"))) == 6                # every side: s1 once (4), s2 and s3
-    assert run(d.fetch_stages("2026-12-04", "left")) == []
+    assert len(run(d.fetch_stages("2026-12-02"))) == 6                # every side: s1 once (4), s2 and s3
+    assert run(d.fetch_stages("2026-12-03", "left")) == []
 
 
 def test_rate_limit_holds_every_request_until_the_time_is_up(monkeypatch):
@@ -180,8 +181,8 @@ def test_a_serial_that_is_not_on_the_account_is_an_error():
 def test_a_session_with_no_side_is_not_given_to_anyone():
     d = make(official([]))
     run(d._find_device())
-    left = run(d.fetch_stages("2026-12-03", "left"))
-    right = run(d.fetch_stages("2026-12-03", "right"))
+    left = run(d.fetch_stages("2026-12-02", "left"))
+    right = run(d.fetch_stages("2026-12-02", "right"))
     from datetime import datetime
     six = datetime.fromisoformat("2026-12-03T06:00:00+00:00").timestamp()
     assert left and right and all(g["start"] < six for g in left + right)   # nothing from s3 (06:00, no side)

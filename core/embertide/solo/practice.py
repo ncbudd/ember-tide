@@ -1,6 +1,6 @@
 """A pretend Orion cloud with a simulated bed behind it, for the practice bed and for the tests.
 
-It answers the way docs.orionsleep.com/api describes (checked 2026-12-22): the same paths, limits and refusals. It runs
+It answers the way docs.orionsleep.com/api describes (checked 2026-12-23): the same paths, limits and refusals. It runs
 on the app's clock, so a night can pass in a second. Used as an httpx transport: nothing goes over the network."""
 
 from __future__ import annotations
@@ -45,6 +45,7 @@ class PracticeOrion(httpx.AsyncBaseTransport):
         # who sleeps where: zone -> user id
         self.owners = owners or {"zone_a": "user-a", "zone_b": "user-b"}
         users = list(dict.fromkeys(self.owners.values()))
+        self.roles = {u: "guest" if i else "owner" for i, u in enumerate(users)}     # a second person is a guest
         self.week = {u: _week("22:15", "23:00", "05:45", "06:30") for u in users}
         self.nights: dict[str, dict[str, dict]] = {u: {} for u in users}
         self.away: dict[str, dict] = {u: {"is_away": False, "returns_at": None} for u in users}
@@ -76,7 +77,7 @@ class PracticeOrion(httpx.AsyncBaseTransport):
         self._n = 0
         self._done_steps: set = set()
         self._moved: dict[tuple[str, str], float] = {}
-        self._waiting: dict[str, list[tuple]] = {}
+        self._waiting: dict[str, dict] = {}            # zone -> set while the bed was offline
         self._last = clock.now_ts()
 
     # ---------- the bed ----------
@@ -89,7 +90,7 @@ class PracticeOrion(httpx.AsyncBaseTransport):
 
     def _zone(self, zone: str) -> dict:
         z = self.bed.z[ZONES[zone]]
-        return {"id": zone, "temp": z.setpoint, "on": bool(z.on)}
+        return {"id": zone, "temp": z.setpoint, "on": bool(z.on), **self._waiting.get(zone, {})}
 
     def _apply(self, t: float, what: str, zone: str, temp: float | None, on: bool | None) -> None:
         """Something due by itself. While relief runs it waits, and becomes what relief goes back to."""
@@ -141,6 +142,10 @@ class PracticeOrion(httpx.AsyncBaseTransport):
             t = min(now, (int(t) // 60 + 1) * 60)
             self._due(t)
         self._last = now
+        if self.bed_online:
+            for zone in list(self._waiting):                   # what was set while it was offline reaches the bed
+                w = self._waiting.pop(zone)
+                self._set(zone, w.get("temp"), w.get("on"))
         self.bed._tick()
         self._record(now)
 
@@ -198,6 +203,9 @@ class PracticeOrion(httpx.AsyncBaseTransport):
         now = self.clock.now_ts()
         data = None
         try:
+            if path == "/.well-known/oauth-authorization-server":
+                return 200, {"issuer": self.iss, "token_endpoint": self.iss + "/oauth/token", "registration_endpoint": self.iss + "/oauth/register",
+                             "revocation_endpoint": self.iss + "/oauth/token"}, {}
             if path.startswith("/oauth/"):
                 return 200, self._oauth(path, {k: v[0] for k, v in parse_qs(body.decode()).items()} if b"{" not in body[:1]
                                         else json.loads(body)), {}
@@ -252,8 +260,7 @@ class PracticeOrion(httpx.AsyncBaseTransport):
                     self.bed.quiet = bool(b["quiet_mode"])
                 return {"success": True, "led_brightness": self.bed.brightness, "quiet_mode": self.bed.quiet}
         if what == "sleep-configuration" and not rest:
-            return {"configuration": {"away": {**self.away[user], "return_device_id": None}, "zone_split_mode": "split",
-                                      "temperature_unit": "fahrenheit"}}
+            return {"configuration": {"away": {**self.away[user], "return_device_id": None}, "zone_split_mode": "split"}}
         if what == "sleep-configuration" and rest == ["away"]:
             self.away[user] = {"is_away": bool(b["is_away"]), "returns_at": b.get("return_date")}
             if b["is_away"]:
@@ -266,7 +273,7 @@ class PracticeOrion(httpx.AsyncBaseTransport):
         if what == "timeline-events":
             return self._timeline(method, params, b, user)
         if what == "insights":
-            return self._insights(params, mine)
+            return self._insights(params, user, mine)
         if what == "intelligence":
             if method == "GET":
                 return {"changes": list(self.intelligence), "next": None}
@@ -279,13 +286,14 @@ class PracticeOrion(httpx.AsyncBaseTransport):
 
     def _mine(self, device_id: str) -> None:
         if device_id != self.device_id:
-            raise Refused(400, "invalid_input", f"{device_id} is not a device id")
+            raise Refused(400, "invalid", f"{device_id} is not a device id")
 
     def _devices(self, user: str) -> dict:
-        others = [u for u in dict.fromkeys(self.owners.values()) if u != user]
+        role = self.roles.get(user, "owner")
+        others = [u for u in dict.fromkeys(self.owners.values()) if u != user and role != "guest"]
         return {"devices": [{"id": self.device_id, "serial_number": self.serial, "name": "Practice bed",
                              "zones": [{"id": z, "user": {"id": u}} for z, u in self.owners.items()],
-                             "temperature_range": {"min": self.range[0], "max": self.range[1]}, "permissions": {"role": "owner"}}],
+                             "temperature_range": {"min": self.range[0], "max": self.range[1]}, "permissions": {"role": role}}],
                 "shared_with": [{"user": {"id": u}, "is_away": self.away[u]["is_away"]} for u in others]}
 
     def _live(self) -> dict:
@@ -297,7 +305,7 @@ class PracticeOrion(httpx.AsyncBaseTransport):
                             "timestamp": int(self.clock.now_ts()) if self.bed_online else 0,
                             "uptime": sum((v or 0) << (8 * i) for i, v in enumerate(s.clock or (0,)))}
         out = {"serial_number": self.serial, "zones": [self._zone(z) for z in ZONES], "led_brightness": self.bed.brightness,
-               "quiet_mode": self.bed.quiet, "water_fill": "idle",
+               "quiet_mode": self.bed.quiet, "water_fill": "low" if self.bed.low_water else "unknown",
                "status": {"online": self.bed_online, "firmware": {"cb": "practice"},
                           "zones": [{"id": z, "temp": f.zones[s].measured_c} for z, s in ZONES.items()], "sensors": sensors}}
         if self.relief:
@@ -306,17 +314,21 @@ class PracticeOrion(httpx.AsyncBaseTransport):
         return out
 
     def _put_zones(self, ups: list[dict], user: str) -> dict:
-        if not self.bed_online:
-            raise Refused(503, "device_offline", "The bed is offline")
         for u in ups:
             z = u.get("id")
             if z not in ZONES:
-                raise Refused(400, "invalid_input", f"{z} is not a zone of this bed")
+                raise Refused(400, "invalid", f"{z} is not a zone of this bed")
             if u.get("temp") is None and u.get("on") is None:
-                raise Refused(400, "invalid_input", "Provide at least one of temp / on")
+                raise Refused(400, "invalid", "Provide at least one of temp / on")
             self.relief.pop(z, None)
-            before = self.bed.z[ZONES[z]].setpoint
-            self._set(z, u.get("temp"), u.get("on"))
+            before = self._zone(z)["temp"]
+            if self.bed_online:
+                self._set(z, u.get("temp"), u.get("on"))
+            else:                                               # taken all the same; the bed gets it when it is back
+                temp = u.get("temp")
+                if temp is not None:
+                    temp = min(self.range[1], max(self.range[0], temp))
+                self._waiting.setdefault(z, {}).update({k: v for k, v in (("temp", temp), ("on", u.get("on"))) if v is not None})
             if self.set_zone_moves_night and u.get("temp") is not None:
                 key = (self.owners[z], self.sleep_day(self.clock.now_ts()).isoformat())
                 self._moved[key] = self._moved.get(key, 0.0) + (float(u["temp"]) - before)
@@ -331,7 +343,7 @@ class PracticeOrion(httpx.AsyncBaseTransport):
         else:
             m = b.get("duration_minutes", 30)
             if b.get("type") not in ("heat", "cool") or not 1 <= m <= 120:
-                raise Refused(400, "invalid_input", "type heat or cool, 1 to 120 minutes")
+                raise Refused(400, "invalid", "type heat or cool, 1 to 120 minutes")
             for z in zones:
                 cur = self._zone(z)
                 back = self.relief[z]["back"] if z in self.relief else (cur["temp"], cur["on"])
@@ -345,14 +357,14 @@ class PracticeOrion(httpx.AsyncBaseTransport):
         today = self.sleep_day(now)
         if method == "PUT" and not rest:
             if not b.get("week"):
-                raise Refused(400, "invalid_input", "week needs at least one day")
+                raise Refused(400, "invalid", "week needs at least one day")
             for d in b["week"]:
                 _check(d)
                 _merge(next(w for w in self.week[user] if w["day"] == d["day"]), d)
         elif rest == ["nights"]:
             day = b.get("sleep_day") or today.isoformat()
             if day < today.isoformat():
-                raise Refused(400, "invalid_input", "sleep_day is in the past")
+                raise Refused(400, "invalid", "sleep_day is in the past")
             if method == "DELETE":
                 self.nights[user].pop(day, None)
             else:
@@ -372,10 +384,13 @@ class PracticeOrion(httpx.AsyncBaseTransport):
                     self._done_steps |= {(zone, at, name) for at, name, _, _ in self.steps(u, today) if at <= now}
         days = int(params.get("days") or 1)
         only = params.get("user_id")
+        see = [u for u in self.week if u == user or self.roles.get(user, "owner") != "guest"]
+        if only is not None and only not in see:
+            raise Refused(403, "forbidden", "You may not see this person's schedule")
         return {"schedules": {u: {"user_id": u, "timezone": str(self.tz), "today": today.isoformat(),
                                   "week": json.loads(json.dumps(self.week[u])),
                                   "nights": [self.night_of(u, today + timedelta(days=i)) for i in range(days)]}
-                              for u in self.week if only in (None, u)}}
+                              for u in see if only in (None, u)}}
 
     # ---------- timeline events ----------
     def _timeline(self, method: str, params: dict, b: dict, user: str) -> dict:
@@ -386,55 +401,58 @@ class PracticeOrion(httpx.AsyncBaseTransport):
         if method == "DELETE":
             ids = b.get("event_ids") or [b.get("event_id")]
             if len(ids) > 200:
-                raise Refused(400, "invalid_input", "at most 200 event ids")
+                raise Refused(400, "invalid", "at most 200 event ids")
             have = {e["id"] for e in self.events if e["user"] == user}
             self.events = [e for e in self.events if e["id"] not in ids or e["user"] != user]
             return {"results": [{"event_id": i, "ok": i in have, "status": "cancelled" if i in have else "not_found"} for i in ids]}
         if self.away[user]["is_away"]:
-            raise Refused(400, "invalid_input", "You are away from this bed")
+            raise Refused(400, "invalid", "You are away from this bed")
         try:
             dt = datetime.fromisoformat(b["at"])
         except (KeyError, ValueError):
-            raise Refused(400, "invalid_input", "at must be an ISO 8601 time") from None
+            raise Refused(400, "invalid", "at must be an ISO 8601 time") from None
         if dt.tzinfo is None:
-            raise Refused(400, "invalid_input", "at needs a timezone offset")
+            raise Refused(400, "invalid", "at needs a timezone offset")
         at = int(dt.timestamp()) // 60 * 60
         label = b.get("label") or "manual"
         if label in OWN_LABELS or not (1 <= len(label) <= 40) or not all(c.islower() or c.isdigit() or c == "_" for c in label):
-            raise Refused(400, "invalid_input", f"label {label!r} can't be used")
+            raise Refused(400, "invalid", f"label {label!r} can't be used")
         if at <= now:
-            raise Refused(400, "invalid_input", "The event must be in the future")
+            raise Refused(400, "invalid", "The event must be in the future")
         if at > now + 7 * 86400:
-            raise Refused(400, "invalid_input", "The event is more than 7 days away")
+            raise Refused(400, "invalid", "The event is more than 7 days away")
         for z in b.get("zones") or []:
             if z.get("id") not in ZONES or (z.get("temp") is None and z.get("on") is None):
-                raise Refused(400, "invalid_input", "each zone needs an id and temp or on")
+                raise Refused(400, "invalid", "each zone needs an id and temp or on")
             if z.get("temp") is not None and not self.range[0] <= z["temp"] <= self.range[1]:
-                raise Refused(400, "invalid_input", "temp is outside the bed's range")
-            for e in self.events:
+                raise Refused(400, "invalid", "temp is outside the bed's range")
+            for e in (e for e in self.events if e["user"] == user):
                 for o in e["zones"]:
                     if o["id"] != z["id"]:
                         continue
-                    if e["at"] == at and e["user"] == user and o == z and e["label"] == label:
+                    if e["at"] == at and o == z and e["label"] == label:
                         return _shown(e)                       # the same event again: not added twice
                     if abs(e["at"] - at) < 300:
-                        raise Refused(400, "invalid_input", "Events on the same zone must be at least 5 minutes apart")
+                        raise Refused(400, "invalid", "Events on the same zone must be at least 5 minutes apart")
         self._n += 1
         ev = {"id": f"ev{self._n}", "user": user, "at": at, "label": label, "zones": [dict(z) for z in b["zones"]]}
         self.events.append(ev)
         return _shown(ev)
 
     # ---------- sleep ----------
-    def _insights(self, params: dict, mine: list[str]) -> dict:
-        anchor = params.get("anchor") or self.sleep_day(self.clock.now_ts()).isoformat()
+    def _insights(self, params: dict, user: str, mine: list[str]) -> dict:
+        now = self.clock.now_ts()
+        anchor = date.fromisoformat(params.get("anchor") or datetime.fromtimestamp(now, self.tz).date().isoformat())
+        want = int(params.get("count") or 14)
+        every = params.get("include_all_sessions") == "true"
         days: dict[str, dict] = {}
         for zone in mine:
             groups: dict[str, list] = {}
             for t, code in self.history[zone]:
-                if code is not None:
+                if code is not None:                            # a night is filed under the next calendar day
                     groups.setdefault((self.sleep_day(t) + timedelta(days=1)).isoformat(), []).append((t, code))
             for day, pts in groups.items():
-                if day > anchor or len(pts) < 20:
+                if not 0 <= (anchor - date.fromisoformat(day)).days < want or len(pts) < 20:
                     continue
                 hyp, i, t = [], 0, pts[0][0]
                 while t <= pts[-1][0]:
@@ -443,12 +461,15 @@ class PracticeOrion(httpx.AsyncBaseTransport):
                     hyp.append(pts[i][1])
                     t += 30
                 d = days.setdefault(day, {"sessions": [], "metrics": {"sleep_duration": {"sessions": []}}})
+                if not every and day != anchor.isoformat():
+                    continue
                 sid = f"{day}-{zone}"
-                d["sessions"].append({"session_id": sid, "zone_id": zone})
-                d["metrics"]["sleep_duration"]["sessions"].append(
-                    {"session_id": sid, "start_time": datetime.fromtimestamp(pts[0][0], self.tz).isoformat(), "hypnogram": hyp})
-        want = int(params.get("count") or 1)
-        return {"granularities": {"day": {"data": {k: days[k] for k in sorted(days)[-want:]}}}}
+                start = datetime.fromtimestamp(pts[0][0], self.tz).isoformat()
+                d["sessions"].append({"session_id": sid, "zone_id": zone, "start_time": start,
+                                      "is_in_progress": now - pts[-1][0] < 300,
+                                      "end_time": datetime.fromtimestamp(pts[-1][0] + 30, self.tz).isoformat()})
+                d["metrics"]["sleep_duration"]["sessions"].append({"session_id": sid, "start_time": start, "hypnogram": hyp})
+        return {"user_id": user, "timezone": str(self.tz), "granularities": {"day": {"data": {k: days[k] for k in sorted(days)}}}}
 
     # ---------- sign-in ----------
     def register(self, b: dict) -> dict:
@@ -482,13 +503,13 @@ class PracticeOrion(httpx.AsyncBaseTransport):
         now = self.clock.now_ts()
         if path == "/oauth/register":
             return self.register(b)
-        if path == "/oauth/revoke":
-            r = self.refresh.pop(b.get("token", ""), None)
-            if r:
-                self.refresh = {k: v for k, v in self.refresh.items() if v["session"] != r["session"]}
-            return {}
         if path != "/oauth/token":
             raise Refused(404, "not_found", "No such page")
+        if "token" in b and "grant_type" not in b:              # revoking: the published revocation address is this one
+            r = self.refresh.get(b["token"])
+            if r and r["client"] == b.get("client_id"):
+                self.refresh = {k: v for k, v in self.refresh.items() if v["session"] != r["session"]}
+            return {}
         if b.get("grant_type") == "authorization_code":
             c = self.codes.pop(b.get("code", ""), None)
             made = urlsafe_b64encode(hashlib.sha256(b.get("code_verifier", "").encode()).digest()).rstrip(b"=").decode()
@@ -522,19 +543,19 @@ class PracticeOrion(httpx.AsyncBaseTransport):
 
 def _shown(e: dict) -> dict:
     return {"id": e["id"], "label": e["label"], "scheduledTime": datetime.fromtimestamp(e["at"], ZoneInfo("UTC")).isoformat().replace("+00:00", "Z"),
-            "status": "pending", "zones": [dict(z) for z in e["zones"]]}
+            "status": "pending", "zones": [{"id": z["id"]} for z in e["zones"]]}
 
 
 def _check(d: dict) -> None:
     if d.get("day") is not None and d["day"] not in DAYS:
-        raise Refused(400, "invalid_input", "unknown day")
+        raise Refused(400, "invalid", "unknown day")
     for p in d.get("phases") or []:
         if p.get("phase") not in PHASES:
-            raise Refused(400, "invalid_input", "unknown phase")
+            raise Refused(400, "invalid", "unknown phase")
         if p.get("remove") and (p["phase"] in ("bedtime", "alarm") or len(p) > 2):
-            raise Refused(400, "invalid_input", "only night and dawn can be removed, with nothing else sent")
+            raise Refused(400, "invalid", "only night and dawn can be removed, with nothing else sent")
         if p.get("temp_c") is not None and not 10 <= p["temp_c"] <= 45:
-            raise Refused(400, "invalid_input", "temp_c is outside the bed's range")
+            raise Refused(400, "invalid", "temp_c is outside the bed's range")
 
 
 def _merge(into: dict, change: dict) -> None:

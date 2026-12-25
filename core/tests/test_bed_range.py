@@ -49,6 +49,7 @@ def test_each_driver_reports_its_bed():
 def _ha(unit, attrs):
     d = _bare(HaClimateBed)
     d._unit, d._attrs, d.zones = unit, attrs, list(attrs)
+    d._entities, d._kind = {s: f"climate.{s}" for s in attrs}, "auto"
     return d
 
 
@@ -59,6 +60,8 @@ def test_a_bed_through_home_assistant_reports_its_climate_entities_range():
     lo, hi = _ha("°F", {"left": {"min_temp": 55, "max_temp": 115}}).temp_range_c()
     assert lo == pytest.approx(12.78, abs=0.01) and hi == pytest.approx(46.11, abs=0.01)
     assert _ha("°C", {"left": {"min_temp": None, "max_temp": 40}}).temp_range_c() is None
+    jet = {"friendly_name": "BedJet", "min_temp": 19, "max_temp": 25.5}                    # its limits while cooling
+    assert _ha("°C", {"left": jet}).temp_range_c() == (16.0, 40.0)
 
 
 async def test_a_wider_bed_runs_past_the_old_cap(tmp_path):

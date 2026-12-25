@@ -1,14 +1,17 @@
 """Eight Sleep Pod running free-sleep (github.com/throwaway31265/free-sleep), over its local HTTP API.
 
-free-sleep replaces the Pod's own software (Pod 3 without SD card, Pod 4, Pod 5; installing it means opening the Pod,
-see its README) and serves a small API on the home network, with no cloud and no sign-in:
+free-sleep replaces the Pod's own software (Pod 3, 4 and 5; installing it means opening the Pod, see its README) and
+serves a small API on the home network, with no cloud and no sign-in:
 
   GET  /api/deviceStatus   -> {left: {currentTemperatureF, targetTemperatureF, isOn, secondsRemaining}, right: {...},
-                               waterLevel, isPriming, ...}
+                               waterLevel, isPriming, freeSleep: {version}, ...}
   POST /api/deviceStatus   <- a partial of the same shape, e.g. {"left": {"targetTemperatureF": 68, "isOn": true}} -> 204
+  GET  /api/settings       -> {timeZone, left: {name, awayMode}, right: {...}}
 
-Temperatures are whole °F, 55-110. Turning a side on gives it free-sleep's 12-hour run time, so a night never stops
-early by itself. Anyone who can reach the Pod can control it: keep it on a trusted network.
+Temperatures are whole °F, 55-110. Turning a side on gives it 12 hours of run time, then the Pod turns it off; a
+temperature change doesn't add to that. On a longer night the engine sees the side off and turns it on again. With
+away mode on for either side, free-sleep applies every change to both sides, and runs no schedule or alarm for the side
+that is away. Anyone who can reach the Pod can control it: keep it on a trusted network.
 """
 
 from __future__ import annotations
@@ -26,6 +29,17 @@ from .base import BedFrame, Cap, CommandError, HubHealth, ZoneFrame
 log = logging.getLogger(__name__)
 
 MIN_F, MAX_F = 55, 110
+SETTINGS_S = 300.0                     # away mode is looked at this often
+# The first version that surely puts times after midnight on the right day (the fix came in during 3.0.1).
+RIGHT_DAYS = (3, 0, 1)
+
+
+def too_old(status: dict) -> bool:
+    """Is this a free-sleep that puts after-midnight schedule times on the wrong day? False when it doesn't say."""
+    try:
+        return tuple(int(x) for x in str(status["freeSleep"]["version"]).split(".")) < RIGHT_DAYS
+    except (KeyError, TypeError, ValueError):
+        return False
 
 
 def _now() -> float:
@@ -59,6 +73,9 @@ class FreeSleepBed:
         self._frame: BedFrame | None = None
         self._task: asyncio.Task | None = None
         self._state = "starting"
+        self.old = False                              # free-sleep needs an update (too_old)
+        self.away: dict[str, bool] = {}               # side -> away mode in free-sleep; empty until read
+        self._away_at = float("-inf")
 
     async def start(self) -> None:
         self._task = asyncio.create_task(self._run())
@@ -81,9 +98,34 @@ class FreeSleepBed:
     def status(self) -> dict:
         f = self._frame
         now = _now()
-        return {"driver": self.id, "name": self.name, "detail": self._state,
+        detail = self._state
+        if detail == "connected" and self.away_note():
+            detail += f". {self.away_note()}"
+        return {"driver": self.id, "name": self.name, "detail": detail,
                 "online": bool(f and f.online and now - f.ts < 3 * self.poll_s + 10),
                 "age_s": round(now - f.ts, 1) if f else None}
+
+    def away_note(self) -> str | None:
+        sides = [s for s in self.zones if self.away.get(s)]
+        if not sides:
+            return None
+        which = "both sides" if len(sides) == 2 else f"the {sides[0]} side"
+        return f"In free-sleep, away mode is on for {which}: no schedule runs there, and a change to one side moves both"
+
+    async def _look_at_settings(self) -> None:
+        """Away mode, now and then. Never switched off from here: that is the person's choice."""
+        if _now() - self._away_at < SETTINGS_S:
+            return
+        self._away_at, before = _now(), self.away_note()
+        try:
+            r = await self._http.get("/api/settings")
+            r.raise_for_status()
+            d = r.json()
+            self.away = {s: bool((d.get(s) or {}).get("awayMode")) for s in self.zones}
+        except (httpx.HTTPError, ValueError, AttributeError):
+            return
+        if (note := self.away_note()) and note != before:
+            log.warning("free-sleep: %s", note)
 
     def _frame_from(self, d: dict) -> BedFrame:
         zones: dict[str, ZoneFrame] = {}
@@ -103,13 +145,18 @@ class FreeSleepBed:
     async def _read(self) -> BedFrame:
         r = await self._http.get("/api/deviceStatus")
         r.raise_for_status()
-        f = self._frame_from(r.json() or {})
+        d = r.json() or {}
+        f = self._frame_from(d)
+        if too_old(d) and not self.old:
+            log.warning("free-sleep: Update free-sleep on the Pod. This version can put times after midnight on the wrong day.")
+        self.old = too_old(d)
         self._frame = f
         return f
 
     async def _poll_once(self) -> None:
         try:
             await self._read()
+            await self._look_at_settings()
             self._state = "connected"
         except asyncio.CancelledError:
             raise

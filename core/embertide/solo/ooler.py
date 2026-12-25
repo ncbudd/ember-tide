@@ -23,6 +23,8 @@ def thin(steps: list[tuple[int, int]], n: int) -> list[tuple[int, int]]:
 
 
 class OolerPlan:
+    write_first = True            # it may ignore writes while off: a new plan goes to it before it is switched off
+
     def __init__(self, bed) -> None:
         self.bed = bed
 
