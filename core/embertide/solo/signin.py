@@ -14,7 +14,7 @@ import logging
 import secrets
 import time
 from base64 import urlsafe_b64encode
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import httpx
 
@@ -150,10 +150,22 @@ class OrionSignIn:
         self.store.put(KEY, None)
         if t.get("refresh_token"):
             try:
-                await self._http.post(self._auth + "/oauth/revoke", data={
-                    "token": t["refresh_token"], "client_id": (self.store.get(APP) or {}).get("client_id", "")})
+                await self._http.post(await self._revocation(), data={
+                    "token": t["refresh_token"], "token_type_hint": "refresh_token",
+                    "client_id": (self.store.get(APP) or {}).get("client_id", "")})
             except httpx.HTTPError:
                 pass                                         # signed out here either way
+
+    async def _revocation(self) -> str:
+        """Where a session is ended, as Orion publishes it (today the token address). Never another host."""
+        usual = self._auth + "/oauth/token"
+        try:
+            r = await self._http.get(self._auth + "/.well-known/oauth-authorization-server")
+            r.raise_for_status()
+            url = str(r.json().get("revocation_endpoint") or "")
+        except (httpx.HTTPError, ValueError, AttributeError):
+            return usual
+        return url if urlsplit(url)[:2] == urlsplit(self._auth)[:2] else usual
 
 
 def _error(r: httpx.Response) -> str:

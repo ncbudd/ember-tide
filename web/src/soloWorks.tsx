@@ -16,14 +16,16 @@ export function worksWith(kind: Kind, feels: boolean | null): { yes: ReactNode[]
     <><b>Your nights.</b> Your own temperatures from bedtime to waking, with other times at the weekend.</>,
     <><b>Changes at any moment.</b> Warmer, cooler, hot and cold flash, a nap, off for tonight.</>,
     <><b>Working in the background.</b> Lock the phone, turn its screen off or use other apps.</>,
-    keeps && <><b>Phone off or empty.</b> {kind === "orion" ? "Orion has your plan, so the bed carries on." : `The ${bed} has your plan and carries on.`}</>,
+    keeps && <><b>Phone off or empty.</b> {kind === "orion" ? "Orion holds about a week of your plan, so the bed carries on." : `The ${bed} has your plan and carries on.`}</>,
     !(kind === "orion" || kind === "sleepme" && feels !== false) && <><b>Autopilot.</b> It suggests small changes from what you press at night and how you say it felt.</>,
     kind === "orion" && <><b>Noticing you.</b> Late or early, your night starts when you get in. You see your sleep, heart rate and history, and Autopilot learns from them.</>,
     kind === "sleepme" && feels !== false && <><b>Noticing you{feels === null ? ", with a Sleep Tracker" : ""}.</b> Your night starts when you get in, you see when you were in bed, and Autopilot learns from it.</>,
   ];
   const no: (ReactNode | false)[] = [
     !keeps && <><b>Phone off or empty.</b> Nothing moves the bed then: it stays at its last temperature. So keep the phone on its charger at night.</>,
-    kind === "orion" ? false : kind === "sleepme" && feels !== false ? <><b>Sleep stages and heart rate.</b> The Sleep Tracker doesn't share them.{feels === null ? ` Without a tracker the bed can't tell when you're in it. ${start}` : ""}</>
+    kind === "orion" && <><b>More than a week with the phone off.</b> Orion then has only your usual week from this app: no changes from Autopilot, and on days with your Orion alarm off the bed stays on until you turn it off.</>,
+    kind === "free-sleep" && <><b>A side in away mode.</b> The Pod runs no plan for it. Turn away mode off in free-sleep first.</>,
+    kind === "orion" ? false : kind === "sleepme" && feels !== false ? <><b>Sleep stages and heart rate.</b> Ember & Tide doesn't read them from Sleepme yet.{feels === null ? ` Without a tracker the bed can't tell when you're in it. ${start}` : ""}</>
       : <><b>Noticing you.</b> This bed can't tell when you're in it. {start} There's no sleep history.</>,
     kind === "bedjet" && <><b>Colder than your room.</b> A BedJet cools with the air of the room.</>,
     blue && <><b>From another room.</b> The phone has to be near the bed{kind === "ooler" ? " for changes" : ""}, and the {bed}'s own app closed.</>,

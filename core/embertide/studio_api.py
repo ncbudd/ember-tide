@@ -659,10 +659,15 @@ def build_studio_router(state) -> APIRouter:
         if fetch is None:
             return
         try:
-            segs = await fetch(d.isoformat(), p.zone)
+            segs = await fetch(d.isoformat(), p.zone, win)
             if segs:
-                ctl().store.put_stages(p.id, "orion", "Orion · cloud sleep staging", segs, *win)
-                _orion_done.add(key)
+                # a session may begin before the night's window: it is replaced too when the night is read again
+                ctl().store.put_stages(p.id, "orion", "Orion · cloud sleep staging", segs, min(win[0], segs[0]["start"]),
+                                       max(win[1], segs[-1]["end"]))
+                # still being recorded, or the night isn't over (after a time out of bed Orion starts another
+                # session): read it again later
+                if not getattr(segs, "in_progress", False) and ctl().clock.now_ts() - win[1] > 60:
+                    _orion_done.add(key)
         except Exception:  # noqa: BLE001
             pass
 
