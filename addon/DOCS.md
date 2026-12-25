@@ -21,7 +21,7 @@ This app (Home Assistant called these add-ons until 2026) runs the Ember & Tide 
 
 - **`sim` (default):** Built-in simulator, a pretend bed to try everything on. Nothing extra to fill in.
 - **`orion-cloud`:** Orion Sleep topper through Orion's official cloud API. No broker or network changes needed. Sign in at https://docs.orionsleep.com/api-keys with your Orion app account, create an API key (starts with `os_`), and paste it into **`orion_api_key`**.
-- **`orion-mqtt`:** Orion Sleep topper in fully local mode. Set **`mqtt_url`** to the address of the bed's dedicated broker. **Important:** Orion local mode needs its own separate anonymous MQTT broker on port 1883. Do **not** point the bed at Home Assistant's Mosquitto broker add-on. See [Keep two brokers](https://github.com/ncbudd/ember-tide/blob/main/docs/install.md#home-assistant) and [Bed cutover](https://github.com/ncbudd/ember-tide/blob/main/docs/bed-cutover.md).
+- **`orion-mqtt`:** Orion Sleep topper in fully local mode. Set **`mqtt_url`** to the address of the bed's dedicated broker. **Important:** Orion local mode needs its own separate anonymous MQTT broker on port 1883. Do **not** point the bed at Home Assistant's Mosquitto broker add-on. See [Keep two brokers](https://github.com/ncbudd/ember-tide/blob/main/docs/install.md#keep-two-brokers) and [Bed cutover](https://github.com/ncbudd/ember-tide/blob/main/docs/bed-cutover.md).
 - **`sleepme`:** Sleepme Dock Pro (ChiliPad). Create a developer token in your Sleepme account and paste it into **`sleepme_token`**.
 - **`ha-climate`:** Any bed Home Assistant already controls as `climate` entities (BedJet, OOLER, or an Eight Sleep Pod through the Eight Sleep integration). Fill in **`bed_entities`** with `left=climate.<left>,right=climate.<right>`, or a single `climate.<bed>` for one side. The add-on connects to Home Assistant's API automatically; no long-lived token is needed.
 - **`free-sleep`:** An Eight Sleep Pod (Pod 3, 4 or 5) running free-sleep locally. Set **`free_sleep_url`** to the Pod's address, such as `http://192.168.1.60:3000`.
@@ -42,7 +42,7 @@ On your home network, open Ember & Tide at:
 
 (for example `http://homeassistant.local:8790` or `http://192.168.1.10:8790`). The add-on does not use Ingress because the web app and phone app expect the server at the root of its own address.
 
-For away-from-home access and iPhone Home Screen notifications, put HTTPS in front of port 8790 (for example Tailscale Serve or a reverse proxy) and set **`public_url`** to your `https://` address. See [HTTPS: phones away from home and iPhone notifications](https://github.com/ncbudd/ember-tide/blob/main/docs/install.md#d-https-phones-away-from-home-and-iphone-notifications).
+For away-from-home access and iPhone Home Screen notifications, put HTTPS in front of port 8790 (for example Tailscale Serve or a reverse proxy) and set **`public_url`** to your `https://` address. See [HTTPS: phones away from home and iPhone notifications](https://github.com/ncbudd/ember-tide/blob/main/docs/remote-access.md).
 
 ## Forgot your password?
 

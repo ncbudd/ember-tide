@@ -431,3 +431,13 @@ def test_a_role_change_reaches_an_open_live_feed(tmp_path, monkeypatch):
         assert who.role == "sleeper"
         a.update_user(uid, role="viewer")
         assert a.recheck(who).role == "viewer"
+
+
+@pytest.mark.parametrize("hint, said", [(None, "docker compose logs embertide"), ("Look in the add-on's Log tab.", "Log tab")])
+def test_a_wrong_setup_code_says_where_this_install_keeps_it(tmp_path, monkeypatch, hint, said):
+    if hint:
+        monkeypatch.setenv("ET_LOG_HINT", hint)
+    with make(tmp_path) as c:
+        r = c.post("/api/auth/setup", json={"username": "owner", "password": PW, "setup_code": "WRONG-CODE"}, headers=H)
+        assert r.status_code == 403 and said in r.json()["detail"]
+        assert hint is None or "docker" not in r.json()["detail"]

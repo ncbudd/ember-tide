@@ -12,13 +12,27 @@ This is unofficial and not supported by the maker. Read the [disclaimer](../READ
 
 ## Before you start
 
-- Ember & Tide and a broker are running (the [Compose file](install.md#a-the-compose-file-and-the-broker) does both), and the machine
-  has a fixed address, for example `192.168.1.20`. Set a DHCP reservation for it.
+- Ember & Tide is [installed](install.md), and the machine has a fixed address, for example `192.168.1.20`. Set a DHCP reservation for it.
 - Give the **bed hub** a DHCP reservation too (it makes it easy to find in your router and to block its internet later).
-- `ET_BED=orion-mqtt` and `ET_MQTT_URL=mqtt://mosquitto:1884` (or your broker's address) are set on the server.
-- The broker accepts anonymous bed connections on port 1883 (read `orion/+/in`, write `orion/+/out`) and serves Ember & Tide
-  on unpublished port 1884 inside Compose (write `orion/+/in`, read `orion/+/out`). The example in `deploy/mosquitto/` does
-  this. Use Mosquitto 2.0.20 (see [install](install.md#a-the-compose-file-and-the-broker)).
+- The local broker is running. With the one-command install, run `sh install.sh local-broker`. By hand, run
+  `docker compose --profile local-bed up -d`. On a NAS or a pasted stack, delete the line `profiles: ["local-bed"]` from the `mosquitto`
+  service and start the stack again.
+- In the app, **Studio, Bed hub, Bed connection**, pick **Orion topper, fully local (advanced)** with the address `mqtt://mosquitto:1884`
+  (or your broker's). It says nothing has been heard from the bed until you finish the steps below; you can save it anyway.
+
+## How the broker works
+
+The bed can only use port **1883**, and it cannot log in. So the example broker (`deploy/mosquitto/broker.conf`) separates the bed and
+Ember & Tide by port instead of by password:
+
+- **Port 1883** is published on your home network for the bed. Clients there can only act as the bed: read commands sent to it
+  (`orion/+/in`) and report status (`orion/+/out`), set in `acl-bed`. Other devices cannot command the bed or read heart rate and breathing.
+- **Port 1884** stays inside the Compose project and is never published. Ember & Tide sends commands and reads status there (`acl-app`).
+
+The `+` matches any serial number, so you do not need to edit these files. Port 1883 must be free on the machine
+([fix](troubleshooting.md#port-1883-is-already-in-use)). Never forward it on your router. Keep Mosquitto at **2.0.20**: 2.0.21 changed
+keep-alive handling in a way the bed's firmware does not like, and the bed drops off now and then. The example file already pins it.
+If the broker keeps restarting, check that everyone can read the files in `deploy/mosquitto`.
 
 ## 1. Add the DNS record
 

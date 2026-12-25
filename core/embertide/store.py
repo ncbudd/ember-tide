@@ -40,7 +40,8 @@ def cant_write_message(folder) -> str:
     gid = os.getgid() if hasattr(os, "getgid") else "?"
     return (f"Ember & Tide can't write to its data folder {folder} (running as uid {uid}). "
             f"Fix it once on the host with: sudo chown -R {uid}:{gid} <your data folder>  "
-            "(the example Compose file's data-init helper does this for a new folder). See docs/install.md, Folder permissions.")
+            "(the example Compose file's data-init helper does this for a new folder). "
+            "See docs/troubleshooting.md, The data folder cannot be written.")
 
 
 # kv rows that hold credentials (API keys, tokens, passwords, webhook secrets) are sealed at rest with AES-GCM

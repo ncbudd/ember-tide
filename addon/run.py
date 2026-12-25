@@ -235,6 +235,12 @@ def _load_options(path: Path = OPTIONS_PATH) -> tuple[dict, list[str]]:
     return data, []
 
 
+def needs_setup(data_dir: Path) -> bool:
+    """A first start (no database yet), or the server is still waiting for the setup code (it keeps it in a file until
+    the owner account exists)."""
+    return not (data_dir / "embertide.db").exists() or (data_dir / "setup-code").exists()
+
+
 def main(argv: list[str] | None = None) -> None:
     args = sys.argv[1:] if argv is None else argv
     if "--backup" in args:
@@ -249,11 +255,12 @@ def main(argv: list[str] | None = None) -> None:
     for note in (*load_notes, *notes):
         print(f"[ember-tide] {note}", flush=True)
 
-    print(
-        "[ember-tide] First time setting up? The one-time setup code appears in this log a few lines below; "
-        "click Open Web UI on the add-on page and enter it there.",
-        flush=True,
-    )
+    if needs_setup(DATA_DIR):
+        print(
+            "[ember-tide] First time setting up? The one-time setup code appears in this log a few lines below; "
+            "click Open Web UI on the add-on page and enter it there.",
+            flush=True,
+        )
 
     chown_tree(DATA_DIR, APP_UID, APP_GID)
     merged_env = {**os.environ, **additions}
