@@ -144,6 +144,23 @@ used_zone() {
 }
 # (unset TZ: one exported in this shell would otherwise win over the Compose file and .env)
 compose() { (cd "$DIR" && unset TZ && $DOCKER compose "$@"); }
+# The zone first-run setup took from the browser, kept in the database. The app uses it when its own is UTC and ET_TZ
+# isn't set. Nothing printed = none, or not known (server not running, or one from before this was added).
+ZONE_PY='import json, os, sqlite3
+db = os.path.join(os.environ.get("ET_DATA_DIR", "/data"), "embertide.db")
+try:
+    row = sqlite3.connect(db, timeout=5).execute("SELECT value FROM kv WHERE key=?", ("tz_choice",)).fetchone() if os.path.exists(db) else None
+    zone = json.loads(row[0]) if row else ""
+    print(zone if isinstance(zone, str) else "")
+except Exception:
+    pass'
+setup_zone() {
+  v="$(compose_value ET_TZ)"
+  if [ -z "$v" ] && grep -q '^ *env_file:' "$DIR/docker-compose.yml"; then v="$(env_value ET_TZ)"; fi
+  [ -z "$v" ] || return 0
+  v="$(compose exec -T embertide python -c "$ZONE_PY" 2>/dev/null | head -n 1 | tr -d '\r')"
+  case "$v" in ""|*[!A-Za-z0-9_+/-]*) ;; *) printf '%s' "$v" ;; esac
+}
 used_port() { sed -n 's/^ *- *"\([0-9][0-9]*\):8790".*/\1/p' "$DIR/docker-compose.yml" 2>/dev/null | head -n 1; }
 
 # The broker's settings, which the Compose file mounts from ./deploy/mosquitto. Only missing files are fetched, so your
@@ -335,13 +352,16 @@ doctor_body() {
     hint "It is running but not answering yet." "Give it a minute and run this again. A slow SD card can take a few minutes the first time."
   fi
   z="$(used_zone)"
+  # a server left on UTC takes the zone from the browser at first-run setup: then that one counts
+  if [ -n "$z" ] && is_utc "$z" && [ "$state" = running ]; then picked="$(setup_zone)"; [ -z "$picked" ] || z="$picked"; fi
   if [ -n "$z" ] && is_utc "$z"; then
     # a zone written into the Compose file wins over .env, so then that line is the one to change
     line=""; [ -n "$(compose_value ET_TZ)" ] && line=ET_TZ
     if [ -z "$line" ]; then case "$(compose_value TZ)" in ""|'${TZ'*) ;; *) line=TZ ;; esac; fi
     if [ -z "$line" ]; then fix="$(zone_in_env)"
     else fix="Change the $line line in $DIR/docker-compose.yml to your own zone, for example America/New_York, then run: cd $DIR && $DOCKER compose up -d"; fi
-    hint "The time zone is UTC, so bedtimes are probably hours off." "$fix"
+    if [ "$line" = ET_TZ ]; then hint "The time zone is UTC, so bedtimes are probably hours off." "$fix"
+    else hint "The time zone is UTC, so bedtimes are probably hours off." "$fix" "(Not set up in the browser yet? Setup takes the zone from your phone or computer, and this goes away.)"; fi
   fi
   if [ "$bad" = 0 ]; then
     say "Everything looks fine on this machine."

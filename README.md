@@ -166,7 +166,7 @@ Studio on a computer or tablet:
 - **Accounts and roles:** The owner account is created from home with a one-time setup code; sleepers control their own side and viewers can only look.
 - **Safe limits:** Temperatures stay inside the bed's own range (10–45 °C on Orion) with rate limits; firmware and low-level hardware commands are blocked.
 - **Nothing leaves unless you turn it on:** Data only goes out if you enable push notifications (Google push or ntfy), wearable clouds, or an external AI model.
-- **Away from home:** Use HTTPS for remote access, and keep the bed's local network connection inside your home. See [SECURITY.md](SECURITY.md).
+- **Away from home:** Use HTTPS for remote access, and keep the bed's local network connection inside your home. See [Remote access](docs/remote-access.md) and [SECURITY.md](SECURITY.md).
 
 ## Help and documentation
 
@@ -175,7 +175,8 @@ Studio on a computer or tablet:
 | Guide | What it covers |
 |---|---|
 | **[Using Ember & Tide](docs/using.md)** | Start here after installing: your first week, how to do each thing, the dial, watch and Autopilot |
-| [Install](docs/install.md) | NAS, PC, Pi, Windows, Mac, and Home Assistant setup, HTTPS, backups |
+| [Install](docs/install.md) | NAS, PC, Pi, Windows, Mac, and Home Assistant setup, updating, backups |
+| [Remote access](docs/remote-access.md) | HTTPS, away from home, iPhone notifications, sign-in portals |
 | [Ember & Tide Solo](docs/solo.md) | The experimental phone app that needs no server |
 | [Bed drivers](docs/drivers.md) | Setup for each bed and adding new ones |
 | [Bed cutover](docs/bed-cutover.md) | Orion local setup, rollback, and firmware updates |
