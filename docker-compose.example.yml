@@ -1,11 +1,11 @@
 # Ember & Tide, with an optional MQTT broker for the bed (the "local-bed" profile).
 #
 #   cp docker-compose.example.yml docker-compose.yml
-#   set your time zone below, then:   docker compose up -d
+#   set your time zone below (or put TZ=Europe/London in a .env file next to it), then:   docker compose up -d
 #   open http://<this-machine>:8790 from a device on your home network
 #
 # It starts with the built-in simulator, so you can look around before touching the bed. The broker below only starts
-# when you ask for it: to connect the bed locally, switch to option C below (after the DNS step in docs/install.md)
+# when you ask for it: to connect the bed locally, switch to option C below (after the DNS step in docs/bed-cutover.md)
 # and run `docker compose --profile local-bed up -d` (or put COMPOSE_PROFILES=local-bed in a .env file).
 # Simulator and cloud users do not need the broker and never start it.
 # Ember & Tide never updates itself: when you choose, run `docker compose pull && docker compose up -d`.
@@ -19,6 +19,9 @@ services:
     image: busybox:1.37
     user: "0:0"
     command: ["sh", "-c", "if [ -z \"$$(ls -A /data)\" ] || [ \"$$(stat -c %u /data)\" = 0 ]; then chown -R 1000:1000 /data; fi"]
+    network_mode: none
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE]             # change owners, and look inside folders only their owner may read
     volumes:
       - ./data:/data
     restart: "no"
@@ -32,10 +35,16 @@ services:
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
+    pids_limit: 200
+    logging:                                   # keep the logs from filling the disk (an SD card especially)
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     tmpfs:
       - /tmp:uid=1000,gid=1000
     ports:
-      - "8790:8790"                            # web app and Studio; put HTTPS in front before exposing it (docs/install.md)
+      - "8790:8790"                            # web app and Studio; put HTTPS in front before exposing it (docs/remote-access.md)
     volumes:
       - ./data:/data                           # everything lives in this folder next to this file: back it up by copying it
     depends_on:
@@ -46,19 +55,19 @@ services:
     environment:
       # CHANGE ME: your time zone, because schedules use local time. Examples: America/New_York, America/Chicago,
       # America/Denver, America/Los_Angeles, Europe/London, Australia/Sydney. Studio -> Your settings shows the zone in use.
-      TZ: Etc/UTC
+      # A line "TZ=..." in a .env file next to this one wins over the value after ":-".
+      # A TZ set in your shell wins over both: run "unset TZ" first, or put your zone straight into this line.
+      TZ: ${TZ:-Etc/UTC}
 
       # --- Which bed? Easiest: leave this as it is and pick your bed in the app (Studio, Bed hub). ---
       # Or set it here, which then wins over the app. Pick ONE of A, B, C or D.
-      # A line that starts with "#" is switched off. To switch to another choice:
-      #   1. Put "# " (a hash and a space) in front of the lines you are using now.
-      #   2. Remove the "# " (just those two characters, keep the spaces before them) from the lines you want.
-      # A) Simulator: try everything without a bed.
-      ET_BED: sim
+      # A line that starts with "#" is switched off. To choose a bed here, remove the "# " (just those two characters,
+      # keep the spaces before them) from the lines you want.
+      # A) Simulator: try everything without a bed. This is what you get with every line below left off.
       # B) Orion cloud with a personal API key from the maker's web app (no broker, no network changes).
       # ET_BED: orion-cloud
       # ET_ORION_API_KEY: os_live_xxxxxxxx
-      # C) Advanced, fully local over MQTT, through the broker below (needs the DNS step in docs/install.md
+      # C) Advanced, fully local over MQTT, through the broker below (needs the DNS step in docs/bed-cutover.md
       #    and the "local-bed" profile: docker compose --profile local-bed up -d).
       # ET_BED: orion-mqtt
       # ET_MQTT_URL: mqtt://mosquitto:1884     # the app's own port on the broker (the bed uses 1883)
@@ -88,11 +97,19 @@ services:
     image: eclipse-mosquitto:2.0.20
     container_name: ember-tide-mosquitto
     restart: unless-stopped
+    # Run as the image's own mosquitto user. Started as root it would try to switch to that user itself, which needs
+    # permissions that cap_drop below takes away, and it would stop with "Error setting groups".
+    user: "1883:1883"
     read_only: true
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
     command: ["mosquitto", "-c", "/mosquitto/config/broker.conf"]
+    logging:                                   # keep the logs from filling the disk (an SD card especially)
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "1883:1883"                            # the bed connects here. LAN only: never forward this port on your router
       # 1884 is Ember & Tide's port and stays inside this project: don't publish it. Devices on 1883 can only act as

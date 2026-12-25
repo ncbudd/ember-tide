@@ -9,3 +9,5 @@
 **/.ruff_cache/
 web/dist/
 core/uv.lock
+# made by `sh install.sh backup`: sleep data and keys
+backups/

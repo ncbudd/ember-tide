@@ -62,7 +62,20 @@ class RedactTokens(logging.Filter):
         return True
 
 
+class QuietHealthcheck(logging.Filter):
+    """The container's own health check asks for /healthz every 30 seconds; those lines only push useful ones out of
+    the log. A failed one, or one from another machine, is still written."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        a = record.args                  # uvicorn.access: (client, method, path, http version, status)
+        if not isinstance(a, tuple) or len(a) != 5:
+            return True
+        client = str(a[0]).rsplit(":", 1)[0].strip("[]")
+        return not (a[2] == "/healthz" and a[4] == 200 and client in ("127.0.0.1", "::1"))
+
+
 def redact_uvicorn_logs() -> None:
+    logging.getLogger("uvicorn.access").addFilter(QuietHealthcheck())
     f = RedactTokens()
     for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
         lg = logging.getLogger(name)

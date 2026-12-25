@@ -16,6 +16,17 @@ Built in:
 | `free-sleep` | An Eight Sleep Pod running [free-sleep](https://github.com/throwaway31265/free-sleep), fully local (`ET_FREE_SLEEP_URL`). |
 | `python:package.module:ClassName` | Your own driver, loaded from any installed Python package (below). |
 
+## Using the Orion app as well
+
+This is for `orion-cloud`. It checks the bed about every 10 seconds.
+
+Both can stay connected, but Ember & Tide is in charge: a temperature changed in the Orion app is set
+back to Ember & Tide's plan within a few seconds, and a side the Orion app turns on outside a night is turned off again. In the Orion app,
+turn off the schedule and Orion Intelligence so the two don't take turns, and make temperature changes in Ember & Tide (app, widget,
+Home Assistant or dial). The Orion app stays useful for water, firmware updates and its sleep reports.
+
+A key made earlier on Orion's older API keys page still works for now, but Orion is retiring that API. Studio says "old API key" when it sees one: make a new key when you can.
+
 ## Home Assistant climate (BedJet, Eight Sleep and others)
 
 > **New driver:** `ha-climate` has not yet been tried on a real BedJet. If you run it on real hardware, please open an issue and report how it goes.

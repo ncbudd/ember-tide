@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from . import config as conf
 from .auth import COOKIE, PUBLIC, PUBLIC_PATTERNS, SESSION_DAYS, Auth, Principal, authorize
+from .config import DEFAULT_LOG_HINT
 
 log = logging.getLogger("embertide.auth")
 
@@ -249,8 +250,9 @@ def from_home(req_headers: dict[str, str], peer: str | None, trust_proxy: bool) 
 SETUP_VIA_PROXY = ("First-time setup has to be done from your home network. On a device at home, open the server's "
                    "local address (like http://192.168.1.20:8790) and create the owner account there, then use this "
                    "address.")
-SETUP_BAD_CODE = ("That setup code isn't right. Find it in the server log (docker compose logs embertide) "
-                  "or run: docker compose exec embertide python -m embertide setup-code")
+SETUP_BAD_CODE = "That setup code isn't right. It is in the server log."       # followed by where that is (cfg.log_hint)
+# only where the hint is the general one: the Home Assistant app has no command line to run this in
+SETUP_CODE_COMMAND = "Or run: docker compose exec embertide python -m embertide setup-code"
 FORGOT_OUTSIDE = ("Ask for a reset code from your home network: open the server's local address "
                   "(like http://192.168.1.20:8790) on a phone or computer at home.")
 
@@ -381,7 +383,8 @@ def build_auth_router(state) -> APIRouter:
         if not a.check_setup_code(b.setup_code):
             a.failed(key, now)
             _log_setup_code(a)
-            raise HTTPException(403, SETUP_BAD_CODE)
+            own = state.cfg.log_hint != DEFAULT_LOG_HINT
+            raise HTTPException(403, f"{SETUP_BAD_CODE} {state.cfg.log_hint}" + ("" if own else f" {SETUP_CODE_COMMAND}"))
         if b.person is not None and b.person not in people_ids():
             raise HTTPException(422, "unknown person")
         try:

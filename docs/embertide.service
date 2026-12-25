@@ -1,5 +1,5 @@
-# Example systemd unit for running Ember & Tide without Docker (see "Without Docker" in docs/install.md).
-# Copy to /etc/systemd/system/embertide.service, adjust the paths and time zone, then:
+# Example systemd unit for running Ember & Tide without Docker (see "Without Docker" in docs/install-advanced.md).
+# Copy to /etc/systemd/system/embertide.service, adjust the paths, then:
 #   sudo systemctl daemon-reload && sudo systemctl enable --now embertide
 [Unit]
 Description=Ember & Tide
@@ -13,7 +13,7 @@ WorkingDirectory=/opt/embertide
 Environment=ET_WEB_DIR=/opt/embertide/src/web/dist
 Environment=ET_DATA_DIR=/var/lib/embertide
 Environment=ET_PORT=8790
-Environment=ET_TZ=America/New_York
+# The machine's own time zone is used; add Environment=ET_TZ=Europe/London here if the bed is somewhere else.
 # Secrets and the rest of the settings (ET_PUBLIC_URL, ET_BED, ...) can live in a file only the service user can read:
 EnvironmentFile=-/etc/embertide.env
 ExecStart=/opt/embertide/venv/bin/python -m embertide
