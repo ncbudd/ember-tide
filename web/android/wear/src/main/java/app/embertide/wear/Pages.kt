@@ -14,10 +14,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -33,10 +36,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
@@ -108,14 +113,21 @@ fun WatchPages(m: BedModel, hrTick: Int, onHr: () -> Unit) {
     }
 }
 
-/** Keeps content inside the round screen: more room at the top (the clock) and the bottom (the page dots). */
+/** Keeps content inside the round screen: more room at the top (the clock) and the bottom (the page dots).
+ *  With a large system font the watch's clock grows, so the page moves down a little, and its own text follows the
+ *  font only as far as a page that cannot scroll can hold it. */
 @Composable
 private fun RoundPage(modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     val h = LocalConfiguration.current.screenHeightDp
     val w = LocalConfiguration.current.screenWidthDp
-    Column(modifier.fillMaxSize().padding(top = (h * 0.075f).dp, bottom = (h * 0.115f).dp, start = (w * 0.07f).dp, end = (w * 0.07f).dp),
-        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally, content = content)
+    val d = LocalDensity.current
+    val down = ((d.fontScale - 1f).coerceIn(0f, 0.3f) * 20f).dp
+    CompositionLocalProvider(LocalDensity provides Density(d.density, minOf(d.fontScale, PAGE_FONT_MAX))) {
+        Column(modifier.fillMaxSize().padding(top = (h * 0.075f).dp + down, bottom = (h * 0.115f).dp - down, start = (w * 0.07f).dp, end = (w * 0.07f).dp),
+            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally, content = content)
+    }
 }
+private const val PAGE_FONT_MAX = 1.15f
 
 // ---------- page 1: the bed ----------
 
@@ -165,14 +177,13 @@ private fun MainPage(m: BedModel, since: Long) {
             WatchLogic.isStale(since) -> WatchLogic.ageText(since) to MUTE
             else -> WatchLogic.timesLine(me, snap)?.let { it.replace(" · ", "\n") to MUTE }   // two short lines, never a stray "PM"
         }
-        Box(Modifier.fillMaxWidth().height(30.dp), contentAlignment = Alignment.Center) {
-            info?.let { Text(it.first, color = it.second, fontSize = 11.sp, lineHeight = 13.sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        Box(Modifier.fillMaxWidth().heightIn(min = 30.dp), contentAlignment = Alignment.Center) {   // two lines, also at a large font
+            info?.let { Text(it.first, color = it.second, fontSize = 12.sp, lineHeight = 14.sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
         // temperature: big number, - and +; tap the number to use the crown (only while the side is on)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             StepButton("−", canDown) { m.nudge(-1) }
-            Column(Modifier.weight(1f).height(52.dp)
-                .clip(CircleShape).clickable(enabled = on) { crown = !crown }
+            Box(Modifier.weight(1f).height(52.dp)
                 .onRotaryScrollEvent { e ->
                     if (!crown || !on) false else {
                         crownAcc += e.verticalScrollPixels
@@ -182,12 +193,16 @@ private fun MainPage(m: BedModel, since: Long) {
                         true
                     }
                 }
-                .focusRequester(focus).focusable(),
-                verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(WatchLogic.shownTemp(me, m.pending, m.preset, snap), color = if (on) accent else MUTE.copy(alpha = 0.8f), fontSize = 32.sp, lineHeight = 34.sp,
-                    fontWeight = FontWeight.Medium, maxLines = 1)
-                if (!on) Text("Off", color = MUTE, fontSize = 10.sp, lineHeight = 11.sp, maxLines = 1)
-                else if (crown) Text("Turn the crown", color = MUTE, fontSize = 10.sp, lineHeight = 11.sp, maxLines = 1)
+                .focusRequester(focus).focusable(), contentAlignment = Alignment.Center) {
+                // the round touch area lies under the words, so its curve never cuts the hint at the bottom
+                Box(Modifier.matchParentSize().clip(CircleShape).clickable(enabled = on) { crown = !crown })
+                Column(verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(WatchLogic.shownTemp(me, m.pending, m.preset, snap), color = if (on) accent else MUTE.copy(alpha = 0.8f), fontSize = 32.sp, lineHeight = 34.sp,
+                        fontWeight = FontWeight.Medium, maxLines = 1)
+                    if (!on) Text("Off", color = MUTE, fontSize = 12.sp, lineHeight = 13.sp, maxLines = 1)
+                    else if (crown) Text("Turn the crown", color = MUTE, fontSize = 12.sp, lineHeight = 13.sp, maxLines = 1, softWrap = false,
+                        modifier = Modifier.wrapContentWidth(unbounded = true))
+                }
             }
             StepButton("+", canUp) { m.nudge(1) }
         }
@@ -239,8 +254,8 @@ private fun InBedPage(m: BedModel, since: Long, flashOn: Boolean) {
             true
         }
         .focusRequester(focus).focusable()) {
-        Box(Modifier.fillMaxWidth().height(16.dp), contentAlignment = Alignment.Center) {
-            status?.let { Text(it.first, color = if (it.second) ERR.copy(alpha = 0.6f) else dim, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        Box(Modifier.fillMaxWidth().heightIn(min = 16.dp), contentAlignment = Alignment.Center) {
+            status?.let { Text(it.first, color = if (it.second) ERR.copy(alpha = 0.6f) else dim, fontSize = 12.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
             if (flashOn && flash != null) {
@@ -297,7 +312,7 @@ private fun FlashPage(m: BedModel, since: Long, flashOn: Boolean) {
                 modifier = Modifier.size(28.dp), tint = Color(WatchLogic.colorArgb(snap.me.color)))
             Spacer(Modifier.height(2.dp))
             Text(WatchLogic.flashLabel(f.kind, left), color = TEXT, fontSize = 16.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
-            Text(if (hot) "Cooling you down" else "Warming you up", color = MUTE, fontSize = 11.sp)
+            Text(if (hot) "Cooling you down" else "Warming you up", color = MUTE, fontSize = 12.sp)
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Button(onClick = { m.extendFlash() }, enabled = !m.busy, modifier = Modifier.weight(1f).height(48.dp),
@@ -306,12 +321,12 @@ private fun FlashPage(m: BedModel, since: Long, flashOn: Boolean) {
                     colors = ButtonDefaults.filledTonalButtonColors()) { Text("Stop", maxLines = 1) }
             }
         } else {
-            Text("Flash relief", color = MUTE, fontSize = 11.sp)
+            Text("Flash relief", color = MUTE, fontSize = 12.sp)
             Spacer(Modifier.height(4.dp))
             Wide("Hot flash", icon = R.drawable.ic_stat_flash, enabled = !m.busy, fraction = 0.92f) { m.flash("hot") }
             Spacer(Modifier.height(6.dp))
             Wide("Cold flash", icon = R.drawable.ic_sun, enabled = !m.busy, fraction = 0.92f) { m.flash("cold") }
-            m.toast?.let { Spacer(Modifier.height(4.dp)); Text(it.first, color = if (it.second) Color(WatchLogic.colorArgb(snap.me.color)) else ERR, fontSize = 11.sp, textAlign = TextAlign.Center) }
+            m.toast?.let { Spacer(Modifier.height(4.dp)); Text(it.first, color = if (it.second) Color(WatchLogic.colorArgb(snap.me.color)) else ERR, fontSize = 12.sp, textAlign = TextAlign.Center) }
         }
     }
 }
@@ -329,9 +344,9 @@ private fun PartnerPage(m: BedModel) {
         Text(p.name, color = color, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(WatchLogic.stateLine(p, snap), color = TEXT, fontSize = 14.sp, textAlign = TextAlign.Center, maxLines = 2)
         p.targetC?.let { Text(WatchLogic.degrees(it, p.fahrenheit), color = color, fontSize = 32.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
-        WatchLogic.nextLine(p, snap)?.let { Text(it, color = MUTE, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 2) }
+        WatchLogic.nextLine(p, snap)?.let { Text(it, color = MUTE, fontSize = 12.sp, textAlign = TextAlign.Center, maxLines = 2) }
         Spacer(Modifier.height(4.dp))
-        Text("Their side, view only", color = MUTE, fontSize = 10.sp)
+        Text("Their side, view only", color = MUTE, fontSize = 12.sp)
     }
 }
 
@@ -379,11 +394,11 @@ private fun SettingsPage(m: BedModel, hrTick: Int, onHr: () -> Unit) {
                 }
                 Column(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(line, color = TEXT, fontSize = 13.sp, textAlign = TextAlign.Center)
-                    if (host.isNotEmpty() && WearApi.ready(ctx)) Text(host, color = MUTE, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (host.isNotEmpty() && WearApi.ready(ctx)) Text(host, color = MUTE, fontSize = 12.sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (m.snap == null && m.problem != Problem.Unreachable) item {
-                Text("Sign in on your phone. Open Ember & Tide there and this watch follows.", color = MUTE, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 14.dp))
+                Text("Sign in on your phone. Open Ember & Tide there and this watch follows.", color = MUTE, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 14.dp))
             }
             val offer = m.update
             if (offer != null) {
@@ -398,7 +413,7 @@ private fun SettingsPage(m: BedModel, hrTick: Int, onHr: () -> Unit) {
             val msg = m.updateMsg
             if (!msg.isNullOrEmpty()) {
                 item {
-                    Text(msg, color = MUTE, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 14.dp))
+                    Text(msg, color = MUTE, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 14.dp))
                 }
             }
             item {
@@ -407,7 +422,7 @@ private fun SettingsPage(m: BedModel, hrTick: Int, onHr: () -> Unit) {
                     m.updateUpToDate && offer == null -> "Version $version · up to date"
                     else -> "Version $version"
                 }
-                Text(versionText, color = MUTE, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 18.dp))
+                Text(versionText, color = MUTE, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 18.dp))
             }
         }
     }
