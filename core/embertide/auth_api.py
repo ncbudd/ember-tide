@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 import logging
 import time
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
+from . import config as conf
 from .auth import COOKIE, PUBLIC, PUBLIC_PATTERNS, SESSION_DAYS, Auth, Principal, authorize
 from .config import DEFAULT_LOG_HINT
 
@@ -21,6 +22,7 @@ class SetupBody(BaseModel):
     password: str = Field(min_length=1, max_length=200)
     person: str | None = None
     setup_code: str = Field(min_length=1, max_length=64)
+    tz: Any = None                                      # the browser's zone; checked in take_zone, never a 422
 
 
 class LoginBody(BaseModel):
@@ -318,6 +320,22 @@ def build_auth_router(state) -> APIRouter:
     def home(request: Request) -> bool:
         return from_home(hdrs(request), request.client.host if request.client else None, state.cfg.trust_proxy)
 
+    def take_zone(name: object) -> None:
+        """The owner's browser says where this home is: used only when the server has no zone of its own."""
+        cfg = conf.with_zone(state.cfg, name)
+        if cfg is state.cfg:
+            return
+        from .engine.night import NightState
+        from .solo.setup import use_tz
+        c = state.controller
+        c.store.put(conf.TZ_KEY, cfg.tz)
+        use_tz(c, cfg.tz)                               # the clock, and the night engines' own copies
+        for e in c.engines.values():                    # a night begun on UTC's hours isn't tonight's: each side looks again
+            e.s = NightState()
+        c._persist()
+        state.cfg, state.base_cfg = cfg, conf.with_zone(state.base_cfg, name)
+        log.info("time zone set to %s at first-run setup", cfg.tz)
+
     def me_view(p: Principal | None) -> dict | None:
         if p is None:
             return None
@@ -340,7 +358,7 @@ def build_auth_router(state) -> APIRouter:
             else:
                 p = who
         return {"enabled": a.enabled, "setup_needed": a.setup_needed(), "demo": False, "solo": state.cfg.solo, "me": me_view(p),
-                "proxy_denied": denied,
+                "proxy_denied": denied, "tz_missing": a.setup_needed() and conf.zone_missing(state.cfg),
                 "people": [{"id": x.id, "name": x.name, "taken": any(u["person"] == x.id for u in a.users())}
                            for x in state.controller.household.people] if a.setup_needed() else None}
 
@@ -375,6 +393,10 @@ def build_auth_router(state) -> APIRouter:
             raise HTTPException(409, str(e))
         except ValueError as e:
             raise HTTPException(422, str(e))
+        try:
+            take_zone(b.tz)
+        except Exception:  # noqa: BLE001  (the account exists by now: never answer its making with an error)
+            log.exception("time zone from first-run setup not taken")
         tok = a.new_session(u["id"], request.headers.get("user-agent"), ip(request))
         set_cookie(response, request, tok)
         app_token = tok if request.headers.get("x-embertide-client") == "app" else None
