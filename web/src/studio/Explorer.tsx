@@ -40,7 +40,7 @@ function momentLabel(m: Moment): string {
   if (m.kind === "pet" || m.kind === "active" || m.kind === "room_cold" || m.kind === "corrected_stretch") return m.text ?? MOMENT_TEXT[m.kind] ?? m.kind.replace(/_/g, " ");
   return MOMENT_TEXT[m.kind] ?? m.text ?? m.kind.replace(/_/g, " ");
 }
-const MOMENT_TEXT: Record<string, string> = { hot_flash: "Hot flash", cold_flash: "Cold flash", adjust: "Manual change", rhythm_started: "Rhythm started (in bed)", rhythm_restarted: "Started again", sleep: "Night timed from here", out_of_bed: "Out of bed", tonight_skip: "Turned off for the night", tonight_end: "Ended for the night", tonight_resume: "Resumed", tonight_pause: "Paused", rhythm_changed: "Rhythm edited", adjust_cleared: "Back to rhythm", tonight_start_now: "Started manually", home_changed: "Home / away", room_cold: "The room was cold", pet: "Looked like a pet", active: "Active, not sleeping yet", corrected_stretch: "Marked a stretch" };
+const MOMENT_TEXT: Record<string, string> = { hot_flash: "Hot flash", cold_flash: "Cold flash", adjust: "Manual change", rhythm_started: "Rhythm started (in bed)", rhythm_restarted: "Started again", sleep: "Night timed from here", out_of_bed: "Out of bed", tonight_skip: "Turned off for the night", tonight_end: "Ended for the night", tonight_resume: "Resumed", tonight_pause: "Paused", rhythm_changed: "Rhythm edited", adjust_cleared: "Back to rhythm", tonight_start_now: "Started by hand", home_changed: "Home / away", room_cold: "The room was cold", pet: "Looked like a pet", active: "Active, not sleeping yet", corrected_stretch: "Marked a stretch" };
 
 /** How long a silence still counts as "the same line": 3x the series' usual reporting interval, at least 5 min.
  *  Sensors that report every 10-15 minutes (many room sensors) would otherwise never draw a line. */
@@ -283,6 +283,8 @@ export default function Explorer() {
       </div>
 
       <div className="grid2 explore-grid">
+        {/* the chart and what follows it share the wide column, so nothing is left empty beside the long list of sources */}
+        <div className="explore-main">
         <div className="box" style={{ padding: "12px 12px 8px", position: "relative" }}>
           <div className="row" style={{ fontSize: 12.5 }}>
             <span className="mute">{fmtT(x0)} – {fmtT(x1)}{zoom ? " · zoomed" : ""}</span>
@@ -356,8 +358,23 @@ export default function Explorer() {
             )}
           </div></div>
         </div>
+        {ring && <RingCard ring={ring} units={units} date={data.date} />}
+        {naps.list.length > 0 && <NapsCard naps={naps.list} nightMin={naps.night} />}
+        <Sleep14 person={person.id} />
+        <NightFix key={`${person.id}:${data.date}`} person={person.id} date={data.date} tz={data.tz} pets={pets}
+          ups={data.moments.filter(m => m.kind === "out_of_bed" && !m.corrected).map(m => ({ ts: m.ts, minutes: m.minutes }))}
+          onChanged={() => setBump(b => b + 1)} />
+        <PetQuestions person={person.id} tz={data.tz} start={data.start} end={data.end} />
+        <div className="box"><span className="k">Moments · click to zoom</span>
+          <div className="moments" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            <ShowMore items={[...data.moments].sort((a, b) => a.ts - b.ts || (a.kind === "sleep" ? 1 : 0) - (b.kind === "sleep" ? 1 : 0))} limit={12} noun="moments" render={shown => shown.map((m, i) => <button key={i} className="pill" title={m.text} onClick={() => setZoom([m.ts - 1800, m.ts + 2400])}>
+              {MOMENT_GLYPH[m.kind]} {clock(m.ts, data.tz)} · {momentLabel(m)}{m.minutes ? `${m.kind === "pet" ? " · for" : ""} ${Math.round(m.minutes)} min` : ""}{m.count && m.count > 1 ? ` ×${m.count}` : ""}</button>)} />
+            {!data.moments.length && <span className="mute">Nothing happened this night: no flashes, changes or trips out of bed.</span>}
+          </div>
+        </div>
+        </div>
 
-        <div style={{ display: "grid", gap: 12, alignContent: "start" }}>
+        <div className="explore-side" style={{ display: "grid", gap: 12, alignContent: "start" }}>
           <div className="box"><span className="k">Data sources</span>
             {groups.map(g => (
               <div key={g.lane} style={{ display: "grid", gap: 4 }}>
@@ -385,30 +402,15 @@ export default function Explorer() {
             <label className="row" style={{ fontSize: 13 }}><span>Show unfiltered sensor readings</span><input type="checkbox" className="toggle" checked={showRaw} onChange={e => setShowRaw(e.target.checked)} /></label>
           </div>
           <div className="box"><span className="k">{zoom ? "Selected range" : "Whole night"}</span>
-            <table className="t"><thead><tr><th>Series</th><th>avg</th><th>min</th><th>max</th></tr></thead>
+            <table className="t names"><thead><tr><th>Series</th><th>avg</th><th>min</th><th>max</th></tr></thead>
               <tbody>{stats.map(({ s, avg, min, max }) => <tr key={s.id}><td><span style={{ display: "inline-block", width: 8, height: 8, borderRadius: 2, background: s.color, marginRight: 6 }} />{s.label}</td>
                 <td className="num">{avg.toFixed(1)}</td><td className="num">{min.toFixed(1)}</td><td className="num">{max.toFixed(1)}</td></tr>)}</tbody></table>
-            {stageSrcs.length > 0 && <table className="t"><thead><tr><th>Stages</th><th>deep</th><th>light</th><th>REM</th><th>awake</th></tr></thead>
+            {stageSrcs.length > 0 && <table className="t names"><thead><tr><th>Stages</th><th>deep</th><th>light</th><th>REM</th><th>awake</th></tr></thead>
               <tbody>{stageSrcs.map(src => { const tt: Record<string, number> = { deep: 0, light: 0, rem: 0, awake: 0 };
                 src.segments.forEach(g => { const a2 = Math.max(g.start, x0), b2 = Math.min(g.end, x1); if (b2 > a2) tt[g.stage] += (b2 - a2) / 60; });
                 return <tr key={src.id}><td>{src.kind === "estimate" ? "Bed estimate" : src.label.split(" · ")[0]}</td>{["deep", "light", "rem", "awake"].map(k => <td key={k} className="num">{Math.round(tt[k])}m</td>)}</tr>; })}</tbody></table>}
             <span className="faint" style={{ fontSize: 11 }}>Temperatures in °{units}{cmp ? `. Dashed lines are ${new Date(`${cmp.date}T12:00:00`).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}, aligned by clock time.` : ""}</span>
           </div>
-        </div>
-      </div>
-
-      {ring && <RingCard ring={ring} units={units} date={data.date} />}
-      {naps.list.length > 0 && <NapsCard naps={naps.list} nightMin={naps.night} />}
-      <Sleep14 person={person.id} />
-      <NightFix key={`${person.id}:${data.date}`} person={person.id} date={data.date} tz={data.tz} pets={pets}
-        ups={data.moments.filter(m => m.kind === "out_of_bed" && !m.corrected).map(m => ({ ts: m.ts, minutes: m.minutes }))}
-        onChanged={() => setBump(b => b + 1)} />
-      <PetQuestions person={person.id} tz={data.tz} start={data.start} end={data.end} />
-      <div className="box"><span className="k">Moments · click to zoom</span>
-        <div className="moments" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-          <ShowMore items={[...data.moments].sort((a, b) => a.ts - b.ts || (a.kind === "sleep" ? 1 : 0) - (b.kind === "sleep" ? 1 : 0))} limit={12} noun="moments" render={shown => shown.map((m, i) => <button key={i} className="pill" title={m.text} onClick={() => setZoom([m.ts - 1800, m.ts + 2400])}>
-            {MOMENT_GLYPH[m.kind]} {clock(m.ts, data.tz)} · {momentLabel(m)}{m.minutes ? `${m.kind === "pet" ? " · for" : ""} ${Math.round(m.minutes)} min` : ""}{m.count && m.count > 1 ? ` ×${m.count}` : ""}</button>)} />
-          {!data.moments.length && <span className="mute">Nothing happened this night: no flashes, changes or trips out of bed.</span>}
         </div>
       </div>
     </>

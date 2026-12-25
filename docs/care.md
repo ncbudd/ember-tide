@@ -9,7 +9,7 @@ phone's Settings → Care (a compact list), and as one calm line on Tonight when
   generic code (`care.py`, `care_api.py`) knows nothing about any maker. A driver says which profile it wears with
   `profile = ...`; the simulator wears a small generic one.
 - Each job has a title, a short "why", ordered steps, an optional supplies note, an interval in days (the household can
-  change it), and a source label: "From the maker's instructions" or "Suggested default" (or "Added by you").
+  change it), and a source label: "From the maker's instructions" or "Suggested by Ember & Tide" (or "Added by you").
 - Due dates count from "last done". A brand-new install counts from the first day the list is opened, so it asks
   nothing for a whole interval unless the owner enters "I last did this on…". That date can be set in Studio or by the
   API (`PUT /api/care/<id> {"last_done": "YYYY-MM-DD"}`); nothing personal is stored in the code.

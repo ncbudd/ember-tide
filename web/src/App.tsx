@@ -107,7 +107,8 @@ function PhoneApp() {
   const lay = layoutProps(useLayout());
   const compact = useHardwareKeyboard();                     // Minimal Phone 2 keyboard (or any hardware keyboard / short square screen)
   useEffect(() => { nativeBars(look === "light" ? "#f3ece3" : look === "amoled" ? "#000000" : "#100e12", look === "light"); }, [look]);
-  if (!snap) return <div className="app"><div className="screen" style={{ justifyContent: "center", textAlign: "center" }}><h1 style={{ fontFamily: "var(--brand)" }}>Ember &amp; Tide</h1><p className="mute">Connecting…</p></div></div>;
+  // (the same light or dark as the system bars above: never a dark page inside cream bars)
+  if (!snap) return <div className={`app${theme === "light" ? " light" : ""}`}><div className="screen" style={{ justifyContent: "center", textAlign: "center" }}><h1 style={{ fontFamily: "var(--brand)" }}>Ember &amp; Tide</h1><p className="mute">Connecting…</p></div></div>;
   return (
     <div className={`app ${lay.className}${compact ? " compact" : ""}${arrive ? " arrive" : ""} ${simpleOn && !easy ? (me?.settings.simple_red ? "amoled night" : "amoled") : theme === "light" ? "light" : ""}`} style={lay.style}>
       {compact && me && !easy && !simpleOn && (welcomeDone || !needsWelcome(me, auth.state.enabled, auth.me?.person)) && (

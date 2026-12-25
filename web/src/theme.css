@@ -200,7 +200,7 @@ a{color:var(--acc)}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
 .chip{border:1px solid var(--line2);border-radius:99px;padding:5px 11px;font-size:12.5px;background:none;cursor:pointer;color:var(--mute)}
 .chip[aria-pressed="true"],.chip[aria-checked="true"]{border-color:var(--acc);color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent)}
-select,input[type=text],input[type=password],input[type=search],input[type=number],input[type=time],input[type=datetime-local]{background:var(--bg);color:var(--text);border:1px solid var(--line2);border-radius:10px;padding:8px 10px;font:inherit;box-sizing:border-box;min-height:38px}
+select,input[type=text],input[type=password],input[type=search],input[type=number],input[type=time],input[type=date],input[type=datetime-local]{background:var(--bg);color:var(--text);border:1px solid var(--line2);border-radius:10px;padding:8px 10px;font:inherit;box-sizing:border-box;min-height:38px}
 .banner{font-size:12.5px;border-radius:12px;padding:8px 12px;margin:10px 16px 0;background:color-mix(in srgb,var(--warn) 14%,transparent);border:1px solid color-mix(in srgb,var(--warn) 40%,transparent)}
 .demo-banner{font-size:12.5px;border-radius:12px;padding:7px 12px;margin:10px 16px 0;background:color-mix(in srgb,var(--acc) 10%,transparent);border:1px solid color-mix(in srgb,var(--acc) 30%,transparent);color:var(--text)}
 /* a banner at the very top sits below the camera and status bar (the screen under it then needs no room of its own) */
@@ -521,7 +521,7 @@ body:has(.app.tab){background:var(--bg)}
   .studio .seg button,.studio .chip,.studio .pill,.studio .btn{min-height:44px}
   .studio .snav a{padding:12px 12px}
   .studio input[type=checkbox].toggle{transform:scale(1.15)}
-  .studio select,.studio input[type=text],.studio input[type=password],.studio input[type=search],.studio input[type=number],.studio input[type=time],.studio input[type=datetime-local]{min-height:44px}
+  .studio select,.studio input[type=text],.studio input[type=password],.studio input[type=search],.studio input[type=number],.studio input[type=time],.studio input[type=date],.studio input[type=datetime-local]{min-height:44px}
 }
 .gl-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 12px;padding:14px 16px}
 .gl-stat{display:grid;gap:1px}
@@ -585,8 +585,10 @@ body:has(.app.tab){background:var(--bg)}
   .authcard>p{text-align:left}
 }
 .pill:disabled{opacity:.4;cursor:default}
-.explore-grid{grid-template-columns:minmax(0,1fr) 300px}
-@media (max-width:1100px){.explore-grid{grid-template-columns:1fr}}
+.explore-grid{grid-template-columns:minmax(0,1fr) 300px;align-items:start}
+.explore-main{display:grid;gap:16px;align-content:start;min-width:0}
+/* one column: the chart, then its sources and numbers, then the rest, as before */
+@media (max-width:1100px){.explore-grid{grid-template-columns:1fr}.explore-main{display:contents}.explore-main > :not(:first-child){order:2}.explore-side{order:1}}
 .grid2.even{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .grid2.wide{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}
 @media (max-width:900px){.grid2.even,.grid2.wide{grid-template-columns:1fr}}
@@ -594,6 +596,8 @@ body:has(.app.tab){background:var(--bg)}
 .tscroll{overflow-x:auto;max-width:100%}
 .btn{white-space:nowrap}
 table.t td{overflow-wrap:anywhere}
+/* a name column next to short numbers keeps its words whole ("Simulated watch", not "Simulate / d watch") */
+table.t.names td:first-child{overflow-wrap:break-word}
 @media (max-width:1000px){
   .devmain{grid-template-columns:minmax(0,1fr) auto;row-gap:6px}
   .devmain>:nth-child(3){grid-column:1;justify-self:start}
@@ -650,7 +654,7 @@ table.t td{overflow-wrap:anywhere}
 .studio .ap-num .stepper .v{min-width:84px;font-size:13px;white-space:nowrap}
 @media (pointer:coarse){.studio .stepper button{width:44px;height:44px}}
 /* Studio · rhythm editor: the phase table needs the full width on laptop-size windows */
-@media (max-width:1320px){.studio .re-grid{grid-template-columns:1fr}}
+@media (max-width:1640px){.studio .re-grid{grid-template-columns:1fr}}
 .studio .re-phases td:first-child{min-width:130px;overflow-wrap:normal;word-break:normal}
 .studio .devchip{cursor:default;font-size:11px;white-space:nowrap;padding:2px 8px}
 .studio .moments .pill{white-space:normal;text-align:left;max-width:100%}
@@ -910,6 +914,10 @@ table.t td{overflow-wrap:anywhere}
 @media (prefers-reduced-motion:reduce){.fold-chev{transition:none}.fold-body{animation:none}}
 .app.tab .settings-flow > .fold{break-inside:avoid}
 .fold-head .k{font-size:12px;color:var(--mute)}
+/* Settings list: the row name is what you look for, so it reads as plain text; the value beside it stays quiet */
+.settings [data-section] > .fold > .fold-head > .k{font-size:15px;letter-spacing:0;text-transform:none;color:var(--text);font-weight:400}
+/* a long name wraps to a second line before its value is cut short */
+.settings [data-section] > .fold > .fold-head > .fold-sum{flex-shrink:0;max-width:55%}
 
 /* Folds in Studio: the card itself is the fold, header inside it (Devices, Autopilot, Help, People & access, Integrations) */
 .studio .fold.box{gap:0}
