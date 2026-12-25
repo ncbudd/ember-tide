@@ -22,7 +22,7 @@ The examples use two made-up sleepers, Alex (left side) and Sam (right side), an
 
 ### What Ember & Tide puts in Home Assistant
 
-Connect Home Assistant first ([install guide, Home Assistant](install.md#home-assistant)). Each person's side then appears as one
+Connect Home Assistant first ([install guide, Home Assistant](install.md#home-assistant-on-another-machine)). Each person's side then appears as one
 device, "Ember & Tide · Alex", with these entities (the IDs use the person's name the first time the side was published, and never change):
 
 | Entity | What it is | What it does |
@@ -168,7 +168,7 @@ curl -X POST http://192.168.1.20:8790/api/auth/tokens \
 ### 2. Which address
 
 At home, `http://192.168.1.20:8790` (your server's address) works. Away from home you need your HTTPS address, for example
-`https://sleep.example.com` (see [HTTPS](install.md#d-https-phones-away-from-home-and-iphone-notifications)). The first time a shortcut runs,
+`https://sleep.example.com` (see [HTTPS](remote-access.md)). The first time a shortcut runs,
 iOS asks whether Shortcuts may connect to that address (and, for a home address, to devices on your local network): allow it.
 
 ### 3. The shortcuts
