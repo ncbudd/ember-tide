@@ -519,6 +519,42 @@ def test_the_time_zone_advice_fits_the_compose_file(box):
     assert code == 1 and fix not in out and "Change the TZ line in " in out, out
 
 
+def picked_at_setup(box, zone):
+    """The zone first-run setup keeps in the database, as the server stores it."""
+    import json
+    (box.path / "data").mkdir(exist_ok=True)
+    db = sqlite3.connect(box.path / "data" / "embertide.db")
+    db.execute("CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    db.execute("INSERT OR REPLACE INTO kv(key,value) VALUES('tz_choice',?)", (json.dumps(zone),))
+    db.commit()
+    db.close()
+
+
+def test_the_doctor_counts_the_time_zone_taken_at_first_run_setup(box):
+    box.run()
+    (box.dir / "docker-compose.yml").write_text(box.compose().replace(TZ_LINE, "      TZ: Etc/UTC\n"), encoding="utf-8")
+    code, out = box.run("doctor")
+    assert code == 1 and "time zone is UTC" in out and "Not set up in the browser yet?" in out, out
+    picked_at_setup(box, "America/Denver")
+    code, out = box.run("doctor")
+    assert code == 0 and "time zone is UTC" not in out and "Everything looks fine" in out, out
+    (box.path / "state").write_text("exited")               # not running: nothing to ask, the file's UTC is all that is known
+    (box.path / "healthy").unlink()
+    code, out = box.run("doctor")
+    assert code == 1 and "time zone is UTC" in out, out
+
+
+@pytest.mark.parametrize("line, zone", [("      ET_TZ: Etc/UTC\n", "America/Denver"),      # ET_TZ wins in the app too
+                                        ("      TZ: Etc/UTC\n", "UTC"), ("      TZ: Etc/UTC\n", "x; rm -rf"), ("      TZ: Etc/UTC\n", None)])
+def test_the_doctor_still_says_utc_when_setup_gave_no_usable_zone(box, line, zone):
+    box.run()
+    (box.dir / "docker-compose.yml").write_text(box.compose().replace(TZ_LINE, line), encoding="utf-8")
+    picked_at_setup(box, zone)
+    code, out = box.run("doctor")
+    assert code == 1 and "time zone is UTC" in out, out
+    assert ("Not set up in the browser yet?" in out) == ("ET_TZ" not in line), out
+
+
 def restore_commands(out):
     return out.split("To put it back:\n", 1)[1]
 
