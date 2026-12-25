@@ -2,7 +2,7 @@
 # The web app is plain files, the same on every CPU, so it's built once on the build machine's own platform: building it
 # under arm64 emulation made `npm ci` crawl or hang (an hour, then cancelled, on the v0.1.30 release).
 # Base images are pinned by digest (Dependabot's docker updates move them); the tag stays for readability.
-FROM --platform=$BUILDPLATFORM node:22-alpine@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694 AS web
+FROM --platform=$BUILDPLATFORM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS web
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
