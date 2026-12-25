@@ -374,9 +374,9 @@ export default function Devices() {
       })}
 
       <div className="grid2 even devgrid">
-        <Fold id="devices.votes" className="box" title="In-bed vote · how much each signal counts" keepSummary
+        <Fold id="devices.votes" className="box" title="In-bed vote" keepSummary
           summary={(["left", "right"] as const).map(z => { const fz = side(z)?.presence.fusion; return `${sideWord(z)} ${fz?.present == null ? "unknown" : fz.present ? "in bed" : "empty"}`; }).join(" · ")}>
-          <p className="faint" style={{ fontSize: 12 }}>Turn a device up if it's right more often than the others, down if it misfires. Recommended: bed strip 0.50, radar 0.35, bed scale 0.60.
+          <p className="faint" style={{ fontSize: 12 }}>How much each device counts towards “in bed”. Turn a device up if it's right more often than the others, down if it misfires. Recommended: bed strip 0.50, radar 0.35, bed scale 0.60.
             <Tip label="How the weighted vote works" text="Each side counts as in bed when the weighted vote reaches 50% (the line on the bar). Only that side's devices take part; one with nothing to say is left out, and the others share its part." /></p>
           {(["left", "right"] as const).map(z => {
             const voters = sources.filter(s => s.zone === z && s.votes && s.enabled);
@@ -405,8 +405,8 @@ export default function Devices() {
               value={cal.person_kg[p.id] == null ? "" : wu === "kg" ? cal.person_kg[p.id] : Math.round(kgTo(cal.person_kg[p.id], "lb"))} placeholder="—"
               onChange={e => { const { [p.id]: _, ...rest } = cal.person_kg; setCal({ ...cal, person_kg: e.target.value.trim() ? { ...rest, [p.id]: Math.round(toKg(Number(e.target.value), wu) * 100) / 100 } : rest }); }} onBlur={() => saveCal(cal)} /> {wu}</span></label>)}
         </Fold>
-        <Fold id="devices.agree" className="box" title="Agreement with the combined answer · this night" keepSummary summary={people.map(p => `${p.name}: ${(agree[p.id] ?? []).length ? `${(agree[p.id] ?? []).length} signals` : "needs a night"}`).join(" · ")}>
-          <p className="faint" style={{ fontSize: 12 }}>How often each device matched the side's final in-bed answer.<Tip label="What to do about a low score" text="A device that often disagrees is either placed badly or needs tuning. For a radar, a longer hold usually fixes it." /></p>
+        <Fold id="devices.agree" className="box" title="How often each device was right" keepSummary summary={people.map(p => `${p.name}: ${(agree[p.id] ?? []).length ? `${(agree[p.id] ?? []).length} signals` : "needs a night"}`).join(" · ")}>
+          <p className="faint" style={{ fontSize: 12 }}>How often each device matched the side's final in-bed answer on this night.<Tip label="What to do about a low score" text="A device that often disagrees is either placed badly or needs tuning. For a radar, a longer hold usually fixes it." /></p>
           {people.map(p => (
             <div key={p.id} style={{ display: "grid", gap: 4 }}>
               <span style={{ fontSize: 13 }}>{p.name}</span>

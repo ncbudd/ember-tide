@@ -171,7 +171,7 @@ class Care:
             "id": d["id"], "title": d["title"], "why": d.get("why", ""), "steps": list(d.get("steps", [])),
             "supplies": d.get("supplies"), "note": d.get("note"), "reminder": d.get("reminder"),
             "interval_days": interval, "default_interval_days": d.get("interval_days"),
-            "source": d["source"], "source_label": {"maker": "From the maker's instructions", "default": "Suggested default",
+            "source": d["source"], "source_label": {"maker": "From the maker's instructions", "default": "Suggested by Ember & Tide",
                                                     "custom": "Added by you"}[d["source"]],
             "url": d.get("url"), "custom": d["custom"], "trigger": d.get("trigger", "interval"),
             "enabled": enabled, "last_done": last.isoformat() if last else None, "counting_from": (last or since).isoformat(),

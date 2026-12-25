@@ -55,6 +55,7 @@ export default function Hub() {
       {practice && <BedConnection snap={snap} />}
 
       <div className="grid2">
+        <div style={{ display: "grid", gap: 14, alignContent: "start" }}>
         <div className="box"><span className="k">Status</span>
           {!d?.available ? <span className="mute">{d ? "This bed doesn't report hub details." : hubFailed ? "Couldn't reach the hub details. Trying again…" : "Loading…"}</span> : <>
             <div className="row"><strong style={{ fontSize: 20 }}>{d.line}</strong>
@@ -81,6 +82,15 @@ export default function Hub() {
           </>}
           <LightGuide guide={care?.hub_guide} id="hub.lightguide.studio" />
         </div>
+          <div className="box"><span className="k">Firmware</span>
+            <table className="t"><tbody>
+              <tr><td>Installed</td><td>{d?.firmware?.version ?? snap.system.firmware ?? "—"}</td></tr>
+              {d?.firmware?.build && <tr><td>Build</td><td>{d.firmware.build}</td></tr>}
+              {d?.firmware?.panel && <tr><td>Light panel</td><td>{d.firmware.panel}</td></tr>}
+            </tbody></table>
+            <p className="mute" style={{ fontSize: 13.5, margin: 0 }}>Updates aren't installed automatically while the hub is kept on the home network, so it stays on the version it has. There's nothing to install from here.</p>
+          </div>
+        </div>
 
         <div style={{ display: "grid", gap: 14, alignContent: "start" }}>
           <div className="box"><span className="k">Light</span>
@@ -97,14 +107,6 @@ export default function Hub() {
             {!caps.includes("reboot") && !caps.includes("water_fill") && <span className="mute">This bed has no maintenance actions here.</span>}
           </div>
 
-          <div className="box"><span className="k">Firmware</span>
-            <table className="t"><tbody>
-              <tr><td>Installed</td><td>{d?.firmware?.version ?? snap.system.firmware ?? "—"}</td></tr>
-              {d?.firmware?.build && <tr><td>Build</td><td>{d.firmware.build}</td></tr>}
-              {d?.firmware?.panel && <tr><td>Light panel</td><td>{d.firmware.panel}</td></tr>}
-            </tbody></table>
-            <p className="mute" style={{ fontSize: 13.5, margin: 0 }}>Updates aren't installed automatically while the hub is kept on the home network, so it stays on the version it has. There's nothing to install from here.</p>
-          </div>
         </div>
       </div>
 

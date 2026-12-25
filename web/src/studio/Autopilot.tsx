@@ -8,7 +8,7 @@ import LeftOutNights from "../components/LeftOutNights";
 import { HelpLink } from "./Help";
 import { useApp } from "../ctx";
 import { useAuth, useOwnPerson } from "../auth";
-import { clock, cToF, h12, limitPhaseNote } from "../format";
+import { clock, cToF, h12, inUnits, limitPhaseNote } from "../format";
 import type { AutopilotPolicy, Band, Baseline, Learning, Suggestions } from "../types";
 
 interface Reason { signal: string; label: string; value: string; detail: string; push: number }
@@ -301,7 +301,7 @@ function PersonAutopilot({ pid, setPid }: { pid: string; setPid: (id: string) =>
             {!live ? <span className="mute" style={{ fontSize: 13 }}>Not watching: it starts once the night is running and {person.name} is in bed.</span> : <>
               <ScoreBar d={live} />
               <SignalTiles s={live.signals ?? {}} u={u} hasSkin={!!st?.has_skin} />
-              <DecisionText d={live} dd={dd} deg={deg} />
+              <DecisionText d={live} dd={dd} deg={deg} u={u} />
             </>}
           </div>
 
@@ -315,12 +315,12 @@ function PersonAutopilot({ pid, setPid }: { pid: string; setPid: (id: string) =>
               <span className="chip" style={{ cursor: "default" }}>◆ Autopilot</span><span className="chip" style={{ cursor: "default" }}>◇ replay</span>{(night?.recheck?.moments?.length ?? 0) > 0 && <span className="chip" style={{ cursor: "default" }}>↺ re-check</span>}
               <span className="chip" style={{ cursor: "default" }}>▲ too hot · ▼ too cold</span><span className="chip" style={{ cursor: "default" }}>❄ hot · ☼ cold flash · ± your change</span>
             </div>
-            {sel && <div className="box" style={{ borderColor: STATUS_COLOR[sel.status] }}><DecisionText d={sel} dd={dd} deg={deg} full /></div>}
+            {sel && <div className="box" style={{ borderColor: STATUS_COLOR[sel.status] }}><DecisionText d={sel} dd={dd} deg={deg} u={u} full /></div>}
             {night && night.decisions.length > 0 && <ShowMore items={night.decisions} limit={8} noun="moments" render={shown => <table className="t"><thead><tr><th>Time</th><th>Stage</th><th>What</th><th>Why</th></tr></thead><tbody>
               {shown.map((d, i) => <tr key={i} onClick={() => setSel(d)} style={{ cursor: "pointer" }}>
                 <td className="num">{clock(d.ts, snap.tz)}</td><td>{night.phases.find(p => p.id === d.phase)?.name ?? d.phase}</td>
                 <td style={{ color: STATUS_COLOR[d.status] }}>{STATUS_TEXT[d.status]} {d.direction !== "none" ? `${dd(d.delta_c)} ${d.direction}` : ""}</td>
-                <td className="mute" style={{ fontSize: 12 }}>{d.reasons.map(r => r.label.toLowerCase()).join(", ")}{d.blocked_by.length ? ` · held back: ${d.blocked_by[0]}` : ""}</td></tr>)}
+                <td className="mute" style={{ fontSize: 12 }}>{d.reasons.map(r => r.label.toLowerCase()).join(", ")}{d.blocked_by.length ? ` · held back: ${inUnits(d.blocked_by[0], u)}` : ""}</td></tr>)}
             </tbody></table>} />}
             {night && night.rows.length > 1 && <div className="row" style={{ justifyContent: "flex-start", gap: 8, flexWrap: "wrap" }}>
               <button className="pill" disabled={rechecking} onClick={recheck}>{rechecking ? "Looking again…" : "Re-check this night"}</button><Tip label="What does re-check do?" text={TIPS.recheck} />
@@ -468,7 +468,7 @@ function SignalTiles({ s, u, hasSkin }: { s: Record<string, number | string | nu
   </div>;
 }
 
-function DecisionText({ d, dd, deg, full }: { d: Decision; dd: (c: number) => string; deg: (c: number | null | undefined, n?: number) => string; full?: boolean }) {
+function DecisionText({ d, dd, deg, u, full }: { d: Decision; dd: (c: number) => string; deg: (c: number | null | undefined, n?: number) => string; u: "F" | "C"; full?: boolean }) {
   const head = d.direction === "none" ? (d.reasons.length ? "Noticed something, not enough to act on." : "Nothing to act on. Temperature looks right.")
     : d.status === "applied" ? `Made it ${dd(d.delta_c)} ${d.direction} (${deg(d.target_before)} → ${deg(d.target_after)}).`
     : d.status === "suggested" ? `Would make it ${dd(d.delta_c)} ${d.direction}${d.target_after != null ? ` (${deg(d.target_before)} → ${deg(d.target_after)})` : ""}.`
@@ -478,10 +478,10 @@ function DecisionText({ d, dd, deg, full }: { d: Decision; dd: (c: number) => st
       <b style={{ fontWeight: 500, fontSize: 14, color: STATUS_COLOR[d.status] }}>{full && <span className="mute num" style={{ fontWeight: 400 }}>{new Date(d.ts * 1000).toLocaleTimeString([], { ...h12(), hour: "numeric", minute: "2-digit" })} · </span>}{head}</b>
       {d.reasons.length > 0 && <div style={{ display: "grid", gap: 3 }}>
         {d.reasons.map((r, i) => <div key={i} className="row" style={{ fontSize: 12.5, gap: 8 }}>
-          <span><b style={{ fontWeight: 500 }}>{r.label}</b> <span className="mute">· {r.value} · {r.detail}</span></span>
+          <span><b style={{ fontWeight: 500 }}>{r.label}</b> <span className="mute">· {inUnits(r.value, u)} · {inUnits(r.detail, u)}</span></span>
           <span className="num" style={{ color: r.push > 0 ? "var(--cool)" : "var(--warm)", whiteSpace: "nowrap" }}>{r.push > 0 ? "warm" : "cold"} {Math.abs(r.push).toFixed(2)}</span></div>)}
       </div>}
-      {d.blocked_by.length > 0 && <div style={{ fontSize: 12.5, color: "var(--warm)" }}>{d.blocked_by.map((b, i) => <div key={i}>• {b}</div>)}</div>}
+      {d.blocked_by.length > 0 && <div style={{ fontSize: 12.5, color: "var(--warm)" }}>{d.blocked_by.map((b, i) => <div key={i}>• {inUnits(b, u)}</div>)}</div>}
     </div>
   );
 }
