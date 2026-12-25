@@ -134,6 +134,11 @@ class PhoneBed:
         if self.keeper.shelf is not None and z is not None and z.on == on and (not on or temp_c is None or (
                 z.setpoint_c is not None and abs(z.setpoint_c - temp_c) < self.keeper.near_c)):
             return True                                  # the bed's own plan has done it
+        if not on and z is not None and z.on and getattr(self.keeper.shelf, "write_first", False):
+            try:
+                await self.keeper.sync(self.keeper.clock.now_ts())   # while it is still on (Off tonight changed the plan)
+            except Exception:  # noqa: BLE001  (a plan that can't be written must never keep the bed from turning off)
+                log.info("the plan wasn't written before turning off", exc_info=True)
         return await self.inner.set_zone(zone, on=on, temp_c=temp_c)
 
 
@@ -181,7 +186,8 @@ class LiveKeeper(Planner):
                     except (httpx.HTTPError, CommandError, ValueError, KeyError, TypeError, asyncio.TimeoutError) as ex:
                         self.fails += 1
                         self.kept_ok = False
-                        self.error = "Couldn't save tonight's plan on the bed"
+                        why = getattr(self.shelf, "blocked", None)
+                        self.error = why or "Couldn't save tonight's plan on the bed"
                         self.retry_at = now + min(600, 15 * 2 ** min(self.fails, 6))
                         log.warning("the plan was not saved on the bed: %s", type(ex).__name__)
             self.persist()
@@ -212,6 +218,8 @@ class LiveKeeper(Planner):
         f = self.bed.latest()
         if f is None or not f.online:
             return "Can't reach your bed. Trying again"
+        if blocked := getattr(self.shelf, "blocked", None):
+            return blocked
         n = self.c.engines[self.person().id].night
         if self.shelf is None and self.charging is False and n is not None and n.bedtime - 1800 <= now < n.wake - 1800:
             return "Put this phone on its charger: it moves your bed tonight"
@@ -243,4 +251,5 @@ class LiveKeeper(Planner):
         ahead = [s for s in self.steps if s.at > now + 45]
         return {"on": self.on(), "waiting": len(ahead), "missing": 0 if self.shelf is None or self.kept_ok else len(ahead),
                 "tonight": [{"at": s.at, "temp_c": s.temp, "sent": self.shelf is not None and self.kept_ok} for s in self.coming(now)],
-                "nights": sorted(self.later), "away_in_orion": False, "other_phone": False, "error": self.error, "now_c": self.now_c(now)}
+                "nights": sorted(self.later), "away_in_orion": False, "other_phone": False, "error": self.error, "now_c": self.now_c(now),
+                "note": getattr(self.shelf, "note", None)}

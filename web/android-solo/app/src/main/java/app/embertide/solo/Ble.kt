@@ -15,6 +15,7 @@ import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.pm.PackageManager
+import android.location.LocationManager
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
@@ -46,6 +47,7 @@ class Ble(private val c: Context) {
     /** What is around, strongest first: [{address, name, paired}]. */
     fun scan(prefixes: String, services: String, seconds: Double): String {
         able()
+        if (!locationOn()) throw BleTrouble("Turn on Location on this phone: Android needs it to look for Bluetooth devices.")
         val starts = prefixes.split(",").filter { it.isNotEmpty() }
         val wanted = services.split(",").filter { it.isNotEmpty() }.map { UUID.fromString(it) }
         val seen = ConcurrentHashMap<String, Triple<String, Int, BluetoothDevice>>()
@@ -58,6 +60,13 @@ class Ble(private val c: Context) {
         val before = adapter?.bondedDevices.orEmpty()                     // by name too: one that was reset can come back with another address
         seen.values.sortedByDescending { it.second }.forEach { known[it.third.address] = it.third; out.put(JSONObject().put("address", it.third.address).put("name", it.first).put("paired", before.any { b -> b.address == it.third.address || b.name == it.first })) }
         return out.toString()
+    }
+
+    /** Android 11 and older find nothing over Bluetooth while Location is off, and don't say why. */
+    private fun locationOn(): Boolean {
+        if (Build.VERSION.SDK_INT >= 31) return true
+        val l = c.getSystemService(LocationManager::class.java) ?: return true
+        return if (Build.VERSION.SDK_INT >= 28) l.isLocationEnabled else l.isProviderEnabled(LocationManager.GPS_PROVIDER) || l.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
     }
 
     /** Listen for a while, or until `hit` says it has what it wants. */

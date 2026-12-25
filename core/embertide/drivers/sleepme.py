@@ -31,6 +31,7 @@ log = logging.getLogger(__name__)
 
 API = "https://api.developer.sleep.me/v1"
 MIN_C, MAX_C = 13.0, 48.0          # the API's own range for set_temperature_c (half-degree steps)
+SLOW_DOWN = "Sleepme asked us to slow down"        # how a 429 is told apart, also by the phone's setup
 
 
 def _now() -> float:
@@ -184,7 +185,7 @@ class SleepmeBed:
 
     async def _call(self, method: str, path: str, **kw) -> httpx.Response:
         if _now() < self._backoff_until:
-            raise CommandError("Sleepme asked us to slow down; trying again shortly.")
+            raise CommandError(f"{SLOW_DOWN}; trying again shortly.")
         r = await self._http.request(method, path, **kw)
         if r.status_code == 429:
             try:
@@ -192,7 +193,7 @@ class SleepmeBed:
             except ValueError:
                 wait = 60.0
             self._backoff_until = _now() + max(10.0, min(wait, 600.0))
-            raise CommandError("Sleepme asked us to slow down; trying again shortly.")
+            raise CommandError(f"{SLOW_DOWN}; trying again shortly.")
         if r.status_code == 401:
             raise CommandError("Sleepme refused the API token. Make a new one in your Sleepme account.")
         r.raise_for_status()

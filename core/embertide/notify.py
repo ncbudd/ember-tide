@@ -567,7 +567,12 @@ class Notifier:
         steps_txt = str(task.get("supplies", "")) + " " + " ".join(task.get("steps", []))
         kind = "distilled water" if "distilled" in steps_txt.lower() else "the water the maker asks for"
         why = (task.get("why") or "Low water means the topper cools and heats less well.").strip()
-        advice = f"Top up the hub with {kind} using Studio → Bed hub → Add water."
+        from .drivers.base import Cap
+        caps = getattr(getattr(self.c, "driver", None), "capabilities", None)
+        if caps is not None and Cap.WATER_FILL not in caps:        # no fill mode from here (a maker's cloud)
+            advice = f"Top up the hub with {kind}, following the steps in the maker's app."
+        else:
+            advice = f"Top up the hub with {kind} using Studio → Bed hub → Add water."
         if pulse:
             advice += f" ({pulse.rstrip('.')}.)"
         if why and why.lower() not in advice.lower():

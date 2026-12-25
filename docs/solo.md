@@ -26,10 +26,10 @@ On iPhone, use [a server](install.md) for now.
 
 | Bed | You need | If the phone is off or empty |
 |---|---|---|
-| **Orion** topper | Your Orion account (sign in on Orion's own page) or an Orion key | The bed follows your plan: Orion has it |
+| **Orion** topper | Your Orion account (sign in on Orion's own page) or an Orion key | The bed follows your plan for about a week: Orion has it |
 | **Sleepme Dock Pro** (ChiliPad) | A token from your Sleepme account | Nothing moves the bed |
 | **Eight Sleep Pod** with [free-sleep](https://github.com/throwaway31265/free-sleep) on it | The phone on your home Wi-Fi | The Pod follows your plan |
-| **BedJet 3** | Bluetooth, the phone near the bed | Nothing moves the bed |
+| **BedJet 3** (the older V2 isn't supported over Bluetooth) | Bluetooth, the phone near the bed | Nothing moves the bed |
 | **OOLER** | Bluetooth, the phone near the bed | The OOLER follows your plan |
 | **Any other bed in your Home Assistant** | The phone on your home Wi-Fi | Nothing moves the bed |
 
@@ -38,7 +38,14 @@ On iPhone, use [a server](install.md) for now.
 - **"Nothing moves the bed"** means it stays at its last temperature until the phone is back. With those beds, leave the phone on its
   charger at night.
 - **BedJet and OOLER talk to one phone at a time.** Close their own app. To let a new phone in, hold the OOLER's power button for
-  about 5 seconds; it then has a minute.
+  about 5 seconds; it then has a minute. On Android 11 or older, Location has to be on for the phone to find them.
+- **An Orion and a phone that stays off for more than a week:** Orion holds about seven nights of your plan. After that it has
+  only your usual week from this app, without Autopilot's changes, and on days where your alarm in Orion's app is off the bed stays on
+  until you turn it off. Turning the phone on again brings everything back.
+- **Signing in with Orion** has not been tried on a real account by us yet. If Orion's page doesn't bring you back to the app, tap
+  **Use an Orion key instead**: you make the key on Orion's website and paste it once.
+- **An Eight Sleep Pod** needs free-sleep 3.0.1 or newer. A side in away mode follows no plan, so turn away mode off in free-sleep
+  first. free-sleep turns a side off by itself 12 hours after it was turned on.
 - **An Orion bed that you run locally** (with `orion-mqtt`) isn't on Orion's service, so this app can't reach it.
 - **An Eight Sleep Pod with its original software** works only through its Home Assistant integration.
 - After the phone restarts, the app carries on by itself once you have unlocked the phone the first time.
@@ -51,6 +58,17 @@ you get into bed. Other beds start at your bedtime, or when you put the phone on
 
 One person per phone: your side, or the whole bed if you sleep alone. Two people on one Orion bed can each use their own phone
 with their own Orion account.
+
+**At a glance**
+
+| | Orion | Sleepme | Pod with free-sleep | BedJet 3 | OOLER | Home Assistant |
+|---|---|---|---|---|---|---|
+| Your nights, flashes, warmer and cooler | Yes | Yes | Yes | Yes | Yes | Yes |
+| Carries on with the phone off | About a week | No | Yes | No | Yes | No |
+| Starts when you get into bed | Yes | With a Sleep Tracker | No | No | No | No |
+| Sleep history | Sleep, heart rate | When you were in bed, with a Sleep Tracker | No | No | No | No |
+| Changes from away from home | Yes | Yes | No, home Wi-Fi | No, near the bed | No, near the bed | No, home Wi-Fi |
+| Autopilot | Learns from your sleep | Learns from your sleep with a Sleep Tracker, else from what you press | From what you press | From what you press | From what you press | From what you press |
 
 **Beds that can't tell when you're in them** (a Pod with free-sleep, BedJet, OOLER, Home Assistant, and a Sleepme dock without a Sleep Tracker)
 have no sleep history, and Autopilot goes only by what you press and how you say the night felt. In the app, **Settings → Your bed → What works with your bed** lists what
