@@ -30,7 +30,7 @@ day-to-day settings (rhythms, notifications, devices, people) are in the app and
 | `ET_TRUST_PROXY` | `off` | `on` (or `1`, `true`, `yes`) behind a reverse proxy or tunnel, so rate limits see real visitor addresses. Forwarding headers (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`) are believed only from a trusted proxy peer. |
 | `ET_PROXY_CLOUDFLARE` | `off` | `on` only when traffic comes through Cloudflare (Tunnel or CDN). Believes `CF-Connecting-IP` from a trusted proxy peer; leave `off` behind non-Cloudflare proxies so visitors cannot spoof it. |
 | `ET_TRUSTED_PROXIES` | none | Comma-separated addresses or CIDR ranges of your reverse proxy / tunnel, for example `172.18.0.0/16`. With `ET_TRUST_PROXY=on`, forwarding headers are believed only from these (empty falls back to any private or loopback peer). **Required** whenever `ET_AUTH_HEADER` or `ET_AUTH_HEADER_EMAIL` is set. |
-| `ET_AUTH_HEADER` | none | Forward-auth: the header your sign-in proxy sets to the username (`Remote-User`, `X-Authentik-Username`, ...). Needs `ET_TRUST_PROXY=on` **and** `ET_TRUSTED_PROXIES` set. Matches an existing account only; see docs/install.md. |
+| `ET_AUTH_HEADER` | none | Forward-auth: the header your sign-in proxy sets to the username (`Remote-User`, `X-Authentik-Username`, ...). Needs `ET_TRUST_PROXY=on` **and** `ET_TRUSTED_PROXIES` set. Matches an existing account only; see [remote-access.md](remote-access.md). |
 | `ET_AUTH_HEADER_EMAIL` | none | Same, for a header carrying an email address (`Remote-Email`, `Cf-Access-Authenticated-User-Email`); matched against usernames. Needs `ET_TRUST_PROXY=on` and `ET_TRUSTED_PROXIES`. |
 | `ET_HA_MQTT_URL` | none | Home Assistant's MQTT broker, for example `mqtt://user:password@192.168.1.10:1883`. Can also be set in Studio, Integrations. |
 | `ET_MQTT_CA_FILE` | none | Path (inside the container) to the CA certificate that signed your bed broker's certificate, when `ET_MQTT_URL` is `mqtts://` (TLS, default port 8883). Empty = the system's trusted CAs. Note: the Orion hub itself only speaks plain MQTT on 1883, so the usual bed broker stays `mqtt://`; use TLS only if you put your own TLS broker or bridge in between. |
@@ -48,12 +48,14 @@ day-to-day settings (rhythms, notifications, devices, people) are in the app and
 | `ET_SIM_SPEED` | `1` | Clock speed for the simulator only (`ET_BED=sim`). For example `60` runs a minute per second. Also changeable in Studio, Simulator. |
 | `ET_DEMO` | `off` | Interactive public demo mode (`docs/demo.md`): forces `ET_BED=sim`, seeds a simulated household and past nights, blocks external/account/security routes with `403`, blocks all outbound network requests, and resets state every hour. Never point a demo instance at a real bed. |
 | `ET_TRACE` | `on` | A compact JSON line every 15 seconds in `<data dir>/traces/`, kept 14 days, for tuning presence on real nights (no names). `off`, `0` or `false` disables it. |
-| `ET_UPDATE_CHECK` | `on` | Checks once a day whether a new release is out (can also be switched off in Studio, Help). Sends one plain HTTPS GET a day to GitHub and nothing about your household. `off`, `0`, `false` or `no` disables it. |
+| `ET_UPDATE_CHECK` | `on` | Checks about every 6 hours, and when you open the update screen, whether a new release is out (can also be switched off in Studio, Help). Each check is one plain HTTPS GET to GitHub and sends nothing about your household. `off`, `0`, `false` or `no` disables it. |
 | `ET_UPDATE_URL` | `https://github.com/Ncbudd/ember-tide/releases/latest/download/latest.json` | Address of the release manifest checked for updates. |
 | `TZ` | none | Standard time-zone variable; used by the container and as the fallback for `ET_TZ`. |
 
 That is 43 variables (42 `ET_` plus `TZ`). Settings that are secrets (`ET_ORION_API_KEY`, `ET_HA_TOKEN`, `ET_SLEEPME_TOKEN`, `ET_LLM_KEY`, URLs with passwords) are best
-kept in a `.env` file next to your Compose file with restricted permissions, which is git-ignored here (`.env.example` lists every variable to copy from):
+kept in a `.env` file next to your Compose file with restricted permissions, which is git-ignored here (`.env.example` lists every variable to copy from).
+Compose reads `TZ` and `COMPOSE_PROFILES` from that file by itself; every other setting reaches the app only with `env_file` (below), and a line under
+`environment:` in the Compose file wins over it:
 
 ```yaml
     env_file: .env

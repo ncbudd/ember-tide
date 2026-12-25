@@ -47,3 +47,5 @@ scripts/screenshots/edge-profile/
 # wrangler local state
 relay/.wrangler/
 relay/node_modules/
+# made by `sh install.sh backup`: sleep data and keys
+backups/
