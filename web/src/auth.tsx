@@ -6,7 +6,7 @@ import { BrandMark, PersonaScene, useKeyboardRoom, usePauseWhenHidden } from "./
 import { nativeBars, nativeSignedOut, pushBeforeSignOut } from "./native";
 
 interface Principal { kind: "user" | "token" | "open"; id: string; name: string; role: "owner" | "sleeper" | "viewer"; person: string | null }
-interface AuthState { enabled: boolean; setup_needed: boolean; demo?: boolean; solo?: boolean; me: Principal | null; people: { id: string; name: string; taken: boolean }[] | null }
+interface AuthState { enabled: boolean; setup_needed: boolean; demo?: boolean; solo?: boolean; tz_missing?: boolean; me: Principal | null; people: { id: string; name: string; taken: boolean }[] | null }
 interface AuthCtx { state: AuthState; me: Principal | null; isOwner: boolean; signOut: () => Promise<void>; refresh: () => Promise<void> }
 
 const A = createContext<AuthCtx | null>(null);
@@ -207,7 +207,13 @@ function Login({ done }: { done: () => void }) {
   );
 }
 
-function Setup({ people, done }: { people: { id: string; name: string }[]; done: () => void }) {
+/** This device's time zone, unless it can't say or only says UTC (no better than what a server without one has). */
+function deviceZone(): string | null {
+  const z = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return !z || /^(etc\/)?(utc|uct|gmt([+-]?0)?|greenwich|universal|zulu|unknown|factory)$/i.test(z) ? null : z;
+}
+
+function Setup({ people, tzMissing, done }: { people: { id: string; name: string }[]; tzMissing?: boolean; done: () => void }) {
   // the installer prints a link with the setup code in it (after the #, so it never reaches a server log)
   const [fromLink] = useState(() => { try { return decodeURIComponent(location.hash.match(/^#setup=([^&]{4,40})$/)?.[1] ?? ""); } catch { return ""; } });
   const [code, setCode] = useState(fromLink), [u, setU] = useState(""), [p, setP] = useState(""), [p2, setP2] = useState("");
@@ -215,13 +221,14 @@ function Setup({ people, done }: { people: { id: string; name: string }[]; done:
   // follows asks which side is theirs ("This is you") and moves them there, so it isn't asked twice. An owner who
   // doesn't sleep in the bed can unlink their account later in Studio → Settings → People and access.
   const person = people[0]?.id ?? null;
+  const zone = tzMissing ? deviceZone() : null;             // the server has no time zone of its own: send ours
   const [step, setStep] = useState(0);
   const [dir, setDir] = useState<"f" | "b">("f");
   const go = (to: number) => { setDir(to > step ? "f" : "b"); setStep(to); };
   useEffect(() => (step > 0 ? pushBack(() => go(step - 1)) : undefined), [step]);   // eslint-disable-line react-hooks/exhaustive-deps     // Android back: one screen at a time
   const { busy, err, submit } = useSubmit(async () => {
     if (p !== p2) throw new Error("The two passwords don't match.");
-    const r = await api.post<{ token?: string }>("/api/auth/setup", { username: u.trim(), password: p, person, setup_code: code.trim() });
+    const r = await api.post<{ token?: string }>("/api/auth/setup", { username: u.trim(), password: p, person, setup_code: code.trim(), ...(zone ? { tz: zone } : {}) });
     if (r.token) setAppSession(null, r.token);
     if (fromLink) history.replaceState(null, "", location.pathname + location.search);
     done();
@@ -250,6 +257,7 @@ function Setup({ people, done }: { people: { id: string; name: string }[]; done:
           <Field label="Password" type="password" value={p} set={setP} auto="new-password" hint="At least 8 characters. A short sentence works well." enter="next" />
           <Field label="Password again" type="password" value={p2} set={setP2} auto="new-password" enter="go" />
           {err && <p className="err" role="alert">{err}</p>}
+          {zone && <p className="mute" style={{ fontSize: 13 }}>Times will use {zone.replace(/_/g, " ")}, this device's time zone.</p>}
           <button className="btn pri big" disabled={busy || !code.trim() || !u || !p || !p2}>{busy ? "Setting up…" : "Create account"}</button>
         </form>
       </div>
@@ -446,7 +454,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         Server: {appServer().replace(/^https?:\/\//, "")} · change
       </button>}
     </Shell>;
-    if (state.setup_needed) return <Setup people={state.people ?? []} done={refresh} />;
+    if (state.setup_needed) return <Setup people={state.people ?? []} tzMissing={state.tz_missing} done={refresh} />;
     if (!state.me) return location.pathname === "/join" ? <Join done={refresh} /> : <Login done={refresh} />;
     const signOut = async () => { await pushBeforeSignOut(); try { await api.post("/api/auth/logout"); } finally { if (isApp()) { setAppSession(null, null); await nativeSignedOut(); } await refresh(); } };
     return <A.Provider value={{ state, me: state.me, isOwner: state.me.role === "owner", signOut, refresh }}>{children}</A.Provider>;
