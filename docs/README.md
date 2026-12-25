@@ -7,7 +7,9 @@
 | Guide | What it covers |
 |---|---|
 | [Using Ember & Tide](using.md) | Everything it can do and where to find it |
-| [Install](install.md) | NAS, PC, Pi, Windows, Mac, Home Assistant, HTTPS, backups, iPhone |
+| [Install](install.md) | NAS, PC, Pi, Windows, Mac, Home Assistant, updating and backups |
+| [Remote access](remote-access.md) | HTTPS, away from home, iPhone notifications, sign-in portals |
+| [Advanced install](install-advanced.md) | Without Docker, from source, settings in the Compose file |
 | [Without a server](solo.md) | Ember & Tide Solo, the experimental phone app that needs no server |
 | [Bed drivers](drivers.md) | Which beds work, and the settings for each |
 | [Bed cutover](bed-cutover.md) | Running an Orion bed fully locally, and going back |
