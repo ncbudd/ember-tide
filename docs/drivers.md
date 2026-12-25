@@ -46,17 +46,17 @@ ET_HA_NEUTRAL_C: "26.0"
 
 ### BedJet notes
 
-- **`ET_BED_KIND=auto`** (default) uses `bedjet` whenever `bedjet` appears in the entity ID or `friendly_name`, and `thermostat` otherwise. Set `bedjet` or `thermostat` explicitly if needed.
-- **Warm vs cool (`ET_HA_NEUTRAL_C`, default `26.0`)**: Requests warmer than `ET_HA_NEUTRAL_C` set `heat` with the target temperature. Requests at or below `ET_HA_NEUTRAL_C` set `cool` (room-air fan on a BedJet) and scale the fan speed linearly from `ET_HA_NEUTRAL_C` (~30% of `fan_modes`) up to the fastest fan speed at `16.0` °C or below, without sending a target temperature.
-- **Heat timer**: a BedJet ends heat by itself after about 4 hours. Ember & Tide sees that side switch off while the plan still wants it on and turns it back on, the same way it does for any bed. To stop it for the night, use Off tonight in the app rather than the BedJet's remote, or it will be switched back on.
-- **What it reports**: the temperature a BedJet reports is the air coming out of it, not the bed surface. There's no in-bed sensor, so the night starts from your other presence sensors (Studio, Devices) or the schedule.
+- **`ET_BED_KIND=auto`** (default) uses `bedjet` when `bedjet` appears in the entity ID or `friendly_name`, or when the entity looks like one (heat, cooling and fan speeds from 5% to 100% in steps of 5), and `thermostat` otherwise. Set `bedjet` or `thermostat` explicitly if needed.
+- **Warm vs cool (`ET_HA_NEUTRAL_C`, default `26.0`)**: Requests warmer than `ET_HA_NEUTRAL_C` set `heat` with the target temperature, at most 104 °F (40 °C), which is as far as a BedJet's heat goes. Requests at or below `ET_HA_NEUTRAL_C` set `cool` (room-air fan on a BedJet; ESPHome calls it `fan_only`) and scale the fan speed linearly from `ET_HA_NEUTRAL_C` (~30% of `fan_modes`) up to the fastest fan speed at `16.0` °C or below, without sending a target temperature.
+- **Heat timer**: a BedJet ends heat by itself, after a time that depends on fan speed and temperature (typically under 4 hours). Ember & Tide sees that side switch off while the plan still wants it on and turns it back on, the same way it does for any bed. To stop it for the night, use Off tonight in the app rather than the BedJet's remote, or it will be switched back on.
+- **What it reports**: a BedJet has no in-bed sensor. The community integration reports the temperature of the air coming out of it; ESPHome reports the room's unless you set `temperature_source: outlet`. The night starts from your other presence sensors (Studio, Devices) or the schedule.
 - **One Bluetooth connection**: a BedJet accepts one Bluetooth connection at a time, so close its phone app while Home Assistant is connected.
 
 ### OOLER (ChiliPad) through Home Assistant
 
 The [OOLER integration](https://github.com/PostLogical/ooler) (HACS, local Bluetooth, works with ESPHome Bluetooth
 proxies) shows each OOLER as a `climate` entity, so `ha-climate` can run it: one OOLER per side, `ET_BED_KIND=thermostat`.
-An OOLER takes its setpoint in whole °F (55 to 115) and ignores changes while it's off, which the driver handles by
+An OOLER takes its setpoint in whole °F (55 to 115 on the unit; the integration offers 54 to 116 °F, its ends meaning as cold or as warm as it goes) and ignores changes while it's off, which the driver handles by
 turning it on before setting the temperature. Like a BedJet, it accepts one Bluetooth connection at a time.
 
 ## Sleepme Dock Pro
@@ -79,8 +79,11 @@ ET_SLEEPME_TOKEN: your-sleepme-token
   left and right. If they come out swapped, set `ET_SLEEPME_DEVICES`; the server log lists each dock's name and id when it starts.
 - Sleepme allows 10 requests a minute per account, so Ember & Tide reads each dock once a minute and sends one request
   per change. Changes made in the Sleepme app show up within a minute.
-- It reports the water temperature and low water (Care reminds you). There's no in-bed sensor on the dock, so the night
-  starts from your other presence sensors (a Sleepme Sleep Tracker isn't read yet) or the schedule.
+- It reports the water temperature and low water (Care reminds you). The dock has no in-bed sensor. A Sleep Tracker on the
+  same account can say whether someone is in bed, as long as Sleepme's answer includes that (their published API doesn't
+  list it). One dock and one tracker are matched by themselves. With two docks the server can't tell which tracker is
+  whose, unless you moved over from the phone app, which brings that choice along. Without a tracker the night starts
+  from your other presence sensors or the schedule.
 
 ## Eight Sleep Pod
 
@@ -102,7 +105,9 @@ No changes to the Pod. The [Eight Sleep integration](https://github.com/lukas-cl
 your Eight Sleep account inside Home Assistant and shows each side as a thermostat. Ember & Tide controls those
 thermostats and never sees your Eight Sleep password.
 
-1. Install the Eight Sleep integration from HACS and sign in, following its README.
+1. In HACS, add [the Eight Sleep integration's repository](https://github.com/lukas-clarke/eight_sleep) as a custom
+   repository, install **Eight Sleep**, restart Home Assistant and add the integration (see its README). Its README says
+   to make sure neither side is in away mode while you set it up.
 2. In Home Assistant, open **Settings → Devices & services → Eight Sleep** and note each side's `climate.` entity
    (names follow the sleeper, such as `climate.alex_s_eight_sleep_side_climate`).
 3. Make a long-lived access token (your profile → Security), then set:
@@ -128,7 +133,7 @@ ET_BED_ENTITIES: left=climate.<left side>,right=climate.<right side>
 ### Pod 3, 4 or 5 with free-sleep (fully local)
 
 [free-sleep](https://github.com/throwaway31265/free-sleep) is a community project that replaces the Pod's software so it
-runs without Eight Sleep's cloud. It works on the Pod 3 (without SD card), Pod 4 and Pod 5, and installing it means
+runs without Eight Sleep's cloud. It works on the Pod 3 (with or without SD card), Pod 4 and Pod 5, and installing it means
 opening the Pod and connecting to its board: follow its README, and know that it may affect your warranty. Once it runs,
 it serves a small web page and API on your home network, and Ember & Tide talks to that directly:
 
@@ -140,8 +145,9 @@ ET_FREE_SLEEP_URL: http://192.168.1.60:3000     # the Pod's address
 - Both sides are controlled; temperatures go in whole °F, 55 to 110 (about 13 to 43 °C).
 - free-sleep has no sign-in: anyone on your network can control the Pod. Keep it on a trusted network (free-sleep also
   has a script to block the Pod's internet access).
-- If away mode is on for one side in free-sleep's own settings, free-sleep applies changes to both sides. Leave away mode
-  off and use Ember & Tide's away instead.
+- If away mode is on for either side in free-sleep's own settings, free-sleep applies every change to both sides, and
+  runs no schedule or alarm for the side that is away. Leave it off and use Ember & Tide's away instead.
+- A side stays on for 12 hours at most. On a longer night Ember & Tide turns it on again while it is running.
 - Heart rate and presence from the Pod aren't read yet; add your other presence sensors in Studio, Devices.
 - Already use free-sleep in Home Assistant (the hass-free-sleep integration)? You can keep it for your dashboards, but
   point Ember & Tide at the Pod directly as above, so only one thing is controlling it.

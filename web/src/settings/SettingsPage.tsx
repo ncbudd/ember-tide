@@ -191,7 +191,7 @@ export default function SettingsPage({ surface }: { surface: Surface }) {
         <Sect id="autopilot" summary={`${s.autopilot.mode === "off" ? "Off" : s.autopilot.mode === "suggest" ? "Suggests only" : "Makes small changes"}${s.autopilot.mode !== "off" && learning && !learning.done ? ` · learning ${learning.have} of ${learning.need}${learning.paused ? " (paused, away)" : ""}` : ""}`}>
           <AutopilotRows s={s} save={save} learning={learning} setLearning={setLearning} person={person} partner={partner} studio={studio} say={say} />
         </Sect>
-        <Sect id="sleepdata" summary={sleepDataSummary(s)}>
+        <Sect id="sleepdata" summary={solo ? (s.in_bed_after_min === 0 ? "In bed at once" : `In bed after ${s.in_bed_after_min ?? 3} min`) : sleepDataSummary(s)}>
           <div className="card list"><SleepDataRows s={s} upd={save} /></div>
         </Sect>
         <Sect id="rhythm" summary={person.schedule ? `${clock(person.schedule.bedtime, snap.tz)} – ${clock(person.schedule.wake, snap.tz)}` : undefined}>
@@ -271,7 +271,7 @@ export default function SettingsPage({ surface }: { surface: Surface }) {
             {app && <KeyboardLayout />}
           </div>
         </Sect>
-        <Sect id="tonight" summary={`${(s.app_mode ?? "full") === "simple" ? "Simple app" : `Opens on ${s.default_view === "me" ? person.name : s.default_view === "both" ? "both" : partner?.name ?? "partner"}`}`}>
+        <Sect id="tonight" summary={`${(s.app_mode ?? "full") === "simple" ? "Simple app" : solo ? "Full app" : `Opens on ${s.default_view === "me" ? person.name : s.default_view === "both" ? "both" : partner?.name ?? "partner"}`}`}>
           <div className="card list">
             <div className="row"><span>Simple app<Tip label="Simple or Full" text={`Just the temperature, hot and cold flashes and an easy schedule. ${solo ? "You can change back any time." : "Everything else stays in Studio."}`} /></span>
               <input type="checkbox" className="toggle" checked={s.app_mode === "simple"} onChange={e => save({ app_mode: e.target.checked ? "simple" : "full" })} aria-label="Simple app" /></div>

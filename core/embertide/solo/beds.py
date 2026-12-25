@@ -16,9 +16,9 @@ import httpx
 
 from ..drivers import bedjet_ble, ooler_ble
 from ..drivers.base import CommandError
-from ..drivers.free_sleep import FreeSleepBed
-from ..drivers.ha_climate import HaClimateBed
-from ..drivers.sleepme import SleepmeBed
+from ..drivers.free_sleep import FreeSleepBed, too_old
+from ..drivers.ha_climate import HaClimateBed, looks_like_bedjet
+from ..drivers.sleepme import SLOW_DOWN, SleepmeBed
 from .live import LiveKeeper
 from .pod import PodPlan
 
@@ -67,7 +67,7 @@ def say(bed: str, detail: str) -> str:
     if re.search(r"\b(401|403)\b", d) or "refused" in d:
         return {"sleepme": "Sleepme didn't accept that token. Copy the whole token, or make a new one.",
                 "ha-climate": "Home Assistant signed this phone out. Sign in again."}.get(bed, "It didn't let this phone in.")
-    if "429" in d or "too many" in d:
+    if "429" in d or SLOW_DOWN in d:
         return "Sleepme asks for a short break. Wait a minute and try again."
     return {"sleepme": "Can't reach Sleepme. Check the internet on this phone.",
             "free-sleep": "Can't find the Pod there. Check the address, and that this phone is on your home Wi-Fi.",
@@ -78,6 +78,8 @@ def say(bed: str, detail: str) -> str:
 
 HOLD = ("Can't connect to the OOLER. Hold its power button for about 5 seconds until the Bluetooth sign blinks, close its own app, "
         "and look again.")
+OLD_BEDJET = ("Can't use this BedJet. Only the BedJet 3 works here over Bluetooth. A BedJet V2 can be used through Home Assistant. "
+              "If yours is a BedJet 3, stand close to it, close its own app and look again.")
 OLD_PAIR = ("This phone was paired with the OOLER before, and the OOLER doesn't let it in any more. In your phone's Bluetooth settings, "
             "forget the OOLER. Then hold its power button until the Bluetooth sign blinks, and look again.")
 
@@ -88,7 +90,7 @@ async def _nearby(bed: str, radio, now: datetime) -> list[dict]:
     found = await radio.scan(["BEDJET"] if bed == "bedjet" else ["OOLER"], [m.SERVICE] if bed == "bedjet" else [], 8.0)
     if not found:
         raise CommandError(HOLD if bed == "ooler" else "No BedJet found. Check that it has power, stand close to it, and close its own app: it talks to one phone at a time.")
-    out = []
+    out, old = [], False
     for x in found[:4]:
         name = x["name"] or NAMES[bed]
         try:
@@ -97,9 +99,12 @@ async def _nearby(bed: str, radio, now: datetime) -> list[dict]:
             else:
                 await ooler_ble.OolerBle({"left": x["address"]}, radio).meet("left", now)
         except CommandError:
+            old = old or bed == "bedjet" and x["name"] == "BEDJET"   # the V2 advertises as just that, and has no name to read
             continue
         out.append({"id": x["address"], "name": name[:40], "sides": []})
     if not out:
+        if old:
+            raise CommandError(OLD_BEDJET)
         raise CommandError(OLD_PAIR if bed == "ooler" and any(x.get("paired") for x in found[:4]) else say(bed, ""))
     return out
 
@@ -127,13 +132,16 @@ async def look(choice: dict, phone) -> dict:
                 await plan._http.aclose()
             if any(z.on is None for z in f.zones.values()):
                 raise CommandError("That address answers, but not like a Pod with free-sleep. Check the address.")
+            if d.old:
+                raise CommandError("Update free-sleep on the Pod first (in free-sleep's settings), then try again.")
             return {"beds": [{"id": "pod", "name": "Eight Sleep Pod", "sides": ["left", "right"]}], "names": names, "trackers": []}
         if bed == "ha-climate":
             async with httpx.AsyncClient(base_url=choice["url"], timeout=10.0, transport=phone.ha_link()) as http:
                 r = await http.get("/api/states")
                 r.raise_for_status()
                 rows = [x for x in r.json() if isinstance(x, dict) and str(x.get("entity_id", "")).startswith("climate.")]
-            found = [{"id": x["entity_id"], "name": str((x.get("attributes") or {}).get("friendly_name") or x["entity_id"]), "sides": []} for x in rows]
+            found = [{"id": x["entity_id"], "name": str((x.get("attributes") or {}).get("friendly_name") or x["entity_id"]), "sides": [],
+                      "air": looks_like_bedjet(str(x["entity_id"]), x.get("attributes") or {})} for x in rows]
             found.sort(key=lambda x: (not BEDLIKE.search(x["name"] + " " + x["id"].replace("_", " ")), x["name"].lower()))
             if not found:
                 raise CommandError("Home Assistant has no thermostat this app could use for a bed. Add your bed to Home Assistant first.")
@@ -149,5 +157,5 @@ async def look(choice: dict, phone) -> dict:
     except (ValueError, TypeError, KeyError, AttributeError):
         raise CommandError(say(bed, "")) from None
     except CommandError as e:
-        raise CommandError(say(bed, str(e)) if "refused" in str(e) else str(e)) from None
+        raise CommandError(say(bed, str(e)) if "refused" in str(e) or SLOW_DOWN in str(e) else str(e)) from None
     raise CommandError("Pick one of the beds.")
