@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .api import build_router
 from .clock import Clock
-from .config import Config
+from .config import TZ_KEY, Config, with_zone
 from .engine.controller import Controller
 from .models import Household, load_household
 from .move import TOTAL_MAX as MOVE_MAX
@@ -190,14 +190,15 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         store = Store(base_cfg.db_path)
         from .bed_setup import driver_at_start, leave_practice
-        clock = Clock(base_cfg.tz)
+        base = with_zone(base_cfg, store.get(TZ_KEY))     # the zone picked at setup, if the server still has none
+        clock = Clock(base.tz)
         solo = None
-        if base_cfg.solo:                                 # inside the phone app, without a server (solo/phone.py)
+        if base.solo:                                     # inside the phone app, without a server (solo/phone.py)
             from .solo.phone import SoloPhone
-            solo = SoloPhone(base_cfg, store, clock)
-            driver, cfg = solo.driver, base_cfg
+            solo = SoloPhone(base, store, clock)
+            driver, cfg = solo.driver, base
         else:
-            driver, cfg = driver_at_start(base_cfg, store, clock, make_driver)
+            driver, cfg = driver_at_start(base, store, clock, make_driver)
         if driver.id == "sim":
             clock.set_speed(cfg.sim_speed)
         if cfg.demo:
@@ -221,7 +222,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
                 store.put("household", household.model_dump())
         await sources.start()
         state.sources = sources
-        state.cfg, state.base_cfg = cfg, base_cfg
+        state.cfg, state.base_cfg = cfg, base
         state.controller = Controller(household, driver, store, clock, sources, demo=cfg.demo)
         if sources.migrate(household.people):              # older setups → "who is it for" (sources.migrate)
             sources.save()
