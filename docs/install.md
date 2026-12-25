@@ -371,7 +371,7 @@ or **Compose Up** with "re-pull image" on.
 
 **Home Assistant app:** update it in Home Assistant. See [addon/DOCS.md](../addon/DOCS.md) for backups.
 
-If you pinned a version such as `:0.1.49` in the Compose file, change the number first. Read [CHANGELOG.md](../CHANGELOG.md) before you update.
+If you pinned a version such as `:0.1.50` in the Compose file, change the number first. Read [CHANGELOG.md](../CHANGELOG.md) before you update.
 Going back to an older version works unless the newer one added data the older one cannot read.
 
 **What is in the data folder** (`./data`, or `/data` inside the container):
