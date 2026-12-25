@@ -330,6 +330,7 @@ def test_mixed_votes_combine_and_phone_zone_means_away(world):
     for x in c.get("/api/sources").json()["sources"]:                            # start from the bed strip alone
         c.delete(f"/api/sources/{x['id']}", headers=H)
     ctl.driver.scripted = False
+    ctl.driver.blips = False                                                     # (the simulated strip's stray "someone there" frames are for other tests)
     ctl.driver.set_presence("left", False)                                       # the bed strip says empty
     rad = add(c, "binary_sensor.radar_left", "radar", "presence", zone="left", tuning={"min_on_s": 0, "hold_s": 0}).json()["id"]
     sc = add(c, "sensor.bed_scale_left", "scale", "weight", zone="left", tuning={"min_on_s": 0}).json()["id"]
