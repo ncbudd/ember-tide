@@ -5,6 +5,42 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.50
+
+Fixes for every kind of bed, an easier install, and screens that are easier to read. Update the server, the phone app and
+the watch app.
+
+**Beds** (each bed was checked against what its maker and the open-source projects publish today)
+- **Orion:** sleep stages land on the right night, and a night that is still being recorded is read again when it is over.
+  "Check the water" shows when Orion says the water is low or filling. A bed that refused both of its ids is looked up again
+  instead of staying stuck until a restart.
+- **Eight Sleep Pod (free-sleep):** a side in away mode runs no schedule, and that is now said plainly. A free-sleep older
+  than 3.0.1 is asked to update, because it loses schedule changes.
+- **BedJet:** heat stops at 40 °C (104 °F), which is all the unit does. It can be warmed again after cooling, the timer is
+  set once, a unit that is off can be set up, and a BedJet V2 gets a plain message.
+- **OOLER:** gets its plan before it is switched off, its clock and time zone are checked, and its clean cycle is left alone.
+- **Home Assistant thermostats:** the mode is only set when it differs, so an Eight Sleep side is no longer turned on again
+  at its old temperature.
+- **Sleepme:** "please slow down" from Sleepme is no longer reported as "can't be reached".
+
+**Setting up**
+- **A server without a time zone** takes it from your browser at first-run setup, so bedtimes are no longer hours off after
+  an install by hand. The installer asks for your zone when the machine only knows UTC.
+- **New:** `sh install.sh backup` makes a consistent copy of the database and keys and prints how to put it back.
+  `sh install.sh local-broker` turns on the local broker for an Orion bed and checks that it answers.
+- `sh install.sh update` stops cleanly when a download fails and says when your Compose file differs from the current example
+  (yours is never changed). `sh install.sh doctor` gives advice that fits your files and counts a time zone taken at
+  first-run setup.
+- **The install guide is half as long:** pick your machine in one table and follow one section. Remote access (HTTPS) and
+  advanced setups have their own pages, and the README starts with what it is and four numbered steps.
+- Home Assistant app: the setup code is only mentioned while setup is still to be done, and a wrong code says where to find
+  the right one.
+
+**App, Studio and watch**
+- **Studio and Settings are easier to read:** sentence-case rows, a Rhythm editor that fits smaller screens, a tidier Nights
+  explorer, a key under the Studio overview chart, and Autopilot reasons in your own degrees.
+- **Watch:** the small text is larger, and with a large system font nothing is cut off or runs into the clock any more.
+
 ## 0.1.49
 
 A small update. Update the server, the phone app and the watch app. Dials: save the shared file from Studio again and
