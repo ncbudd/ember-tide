@@ -270,6 +270,9 @@ class PersonSettings(BaseModel):
     wake_with_calendar: bool = True      # an early first event tomorrow morning (phone or HA calendar) moves the warm wake earlier
     wifi_off_away: bool = True           # the phone off the home Wi-Fi for 30 min counts as not home when nothing better says so
     wake_with_alarm: bool = True         # the warm wake lines up with the phone's next alarm (shared from the phone), earlier or a bit later
+    # Sleep shows the bed's own estimate of sleep stages (engine/stages.py) on nights with nothing better. Off: only
+    # stages from a watch, a ring or the bed's maker are shown
+    bed_stage_estimate: bool = True
     pet_questions: bool = True           # ask "was the pet on the bed?" after something lay on your side that didn't look like you
     # in / out of bed tuning (None = recommended): minutes lying down before the night starts, and minutes out of
     # bed before it counts as getting up (shorter trips, like the bathroom, are left out of the story)

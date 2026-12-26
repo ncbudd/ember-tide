@@ -296,8 +296,10 @@ def lean_on(summary: dict, cmp: dict | None, stages: dict | None, now: float) ->
                 summary["settled_min"] = asleep
         summary["times_from"] = "watch"
         return summary
-    if not cmp or not cmp.get("available") or not cmp.get("has_wearable") or cmp.get("trust") == "bed":
+    if not cmp or not cmp.get("available") or cmp.get("trust") == "bed":
         return summary
+    if not cmp.get("has_wearable"):
+        return _lean_on_maker(summary, stages)
     t = cmp.get("times") or {}
     used = {k: t[k]["ts"] for k in LEAN_FIELDS if (t.get(k) or {}).get("source") in ("watch", "both")}
     if summary.get("in_progress"):
@@ -321,6 +323,33 @@ def lean_on(summary: dict, cmp: dict | None, stages: dict | None, now: float) ->
         if asleep:
             summary["settled_min"] = asleep
     summary["times_from"] = "watch"
+    return summary
+
+
+MAKER_MIN_ASLEEP = 30          # minutes of sleep in the maker's staging before it is taken as the night
+
+
+def _lean_on_maker(summary: dict, stages: dict | None) -> dict:
+    """No watch or ring, but the bed's maker scored the night (Orion's own staging): when sleep began and how long it
+    lasted come from that rather than from the bed's stillness-and-heart-rate estimate. In and out of bed stay the
+    bed's own, a time the person corrected stays theirs, and a night still running is left alone (the maker scores it
+    afterwards). The bed's values stay in summary["bed_times"]."""
+    if summary.get("in_progress") or not stages or stages.get("kind") != "orion":
+        return summary
+    sleep = [g for g in sorted(stages.get("segments") or [], key=lambda g: g["start"]) if g["stage"] != "awake"]
+    tot = stages.get("totals") or {}
+    asleep = sum(tot.get(k) or 0 for k in ("light", "deep", "rem"))
+    if not sleep or asleep < MAKER_MIN_ASLEEP:
+        return summary
+    summary["bed_times"] = {f: summary.get(f) for f in (*LEAN_FIELDS.values(), "in_bed_min", "settled_min", "time_to_settle_min")}
+    a = summary.get("in_bed_at")
+    if "fell_asleep_est" not in (summary.get("corrected") or []):
+        summary["fell_asleep_est"] = max(sleep[0]["start"], a) if a else sleep[0]["start"]
+    fell = summary.get("fell_asleep_est")
+    if a and fell and fell >= a:
+        summary["time_to_settle_min"] = round((fell - a) / 60)
+    summary["settled_min"] = asleep
+    summary["times_from"] = "orion"
     return summary
 
 
