@@ -374,6 +374,10 @@ def test_collect_ranks_summary_last_and_skips_summary_for_agreement(tmp_path):
         store.put_stages("p1", "health-connect", "Watch · Health Connect", segs, start, start + 14 * 1800)
         store.put_stages("p1", "orion", "Orion · cloud", segs, start, start + 14 * 1800)
         st_all = c.get("/api/people/p1/stages?date=2026-11-05", headers=H).json()
+        assert [x["kind"] for x in st_all] == ["wearable", "orion", "summary"]       # the bed's estimate steps aside
+        c.app.state.notifier.c.person("p1").settings.autopilot.trust_more = "bed"    # ... unless the bed is trusted more
+        st_all = c.get("/api/people/p1/stages?date=2026-11-05", headers=H).json()
+        c.app.state.notifier.c.person("p1").settings.autopilot.trust_more = "wearable"
         assert [x["kind"] for x in st_all] == ["wearable", "orion", "estimate", "summary"]
         assert st_all[0].get("agree_with_first") is None
         assert st_all[1]["agree_with_first"] == 1.0
