@@ -46,6 +46,7 @@ function describe(p: PersonView, snap: Snapshot): { big: string; line: string; o
     case "paused": return { big: "Off", line: n.pause_until ? `Paused until ${clock(n.pause_until, tz)}` : "Paused", on: false };
     case "away": return { big: "Away", line: n.away ? "See you when you're back" : "It will wait until you're home", on: false };
     case "done": return { big: "Off", line: "All done · see you tonight", on: false };
+    case "out_of_bed": return { big: "Off", line: "Off while you're out of bed", on: false };
     case "missed": return { big: "Off", line: "It starts when you get into bed", on: false };
     case "not_set_up": return { big: "Off", line: "Not set up yet", on: false };
     case "no_rhythm": return { big: "Off", line: "No schedule yet", on: false };
