@@ -5,6 +5,25 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.52
+
+Lying in that survives a short trip out of bed, clearer sleep stages, and Orion's own sleep staging fetched by itself.
+Update the server and the phone app. The watch app has no changes of its own.
+
+- **Lying in: a short trip out of bed no longer ends your night.** Your side turns off after 3 minutes out of bed and
+  comes back if you are in bed again within 15 minutes. Still out after that, the night ends as before. The 3 minutes
+  can be changed under Settings, Sleep data. After a lie-in, the morning summary now arrives up to 15 minutes later,
+  because the night stays open in case you come back.
+- **Sleep: better stage sources first.** Stages from your watch, your ring or the bed's maker are shown first, and the
+  bed's own estimate only on nights with nothing better (or when you chose to trust the bed more). The estimate is
+  labelled for what it is, a rough guide worked out from the bed's heart rate, breathing and movement, and can be
+  turned off under Settings, Sleep data.
+- **Sleep: the numbers follow Orion's own staging.** With Orion's sleep staging and no watch or ring, the time you fell
+  asleep, the time to drift off and the time asleep now come from it, so they match the stages shown.
+- **Orion's sleep staging arrives by itself.** It is fetched once each night is over. You no longer need to open the
+  Sleep screen for it. Needs the Orion cloud connection with an API key, as before.
+- The simple view says "Off while you're out of bed" instead of the next start time.
+
 ## 0.1.51
 
 Fixes from two reports: a side that could not be turned off in the morning, a lie-in that ended by itself, and a "fell
