@@ -115,6 +115,7 @@ class NightEngine:
         self.sleep_sign: tuple[float, str] | None = None
         self.awake: str | None = None              # what shows they're still awake: "moving", "light" or None
         self.quiet_since: float | None = None      # since when nothing has (a late night, _late_tick)
+        self._not_live_since: float | None = None  # lying in with nothing live from the bed or their devices, since when
         self.pet_here = False                      # a pet on this side now or lately (PET_RECENT_S): movement may be the pet's
         # the person's own devices this tick, set by the controller: {"voting": the phone by the bed or the watch says
         # they are in bed, "disagree": the watch and the pad clearly don't match}; None = no information
@@ -225,6 +226,10 @@ class NightEngine:
                 action = "end"
             elif self.s.ended or (self.night is not None and now >= self.night.end):
                 self.s.skip_next = True              # this morning's night is over; "tonight" means the next one
+                o = self.s.override
+                if o and o.manual:                   # ... but a side turned back on by hand after it ended goes off now
+                    self.clear_override(now, source)
+                self._end_flash(now, source)
             else:
                 self.s.skip = True
                 self._end_flash(now, source)         # "off" means off, even mid-flash
@@ -387,6 +392,10 @@ class NightEngine:
     # ... but only on live evidence (the bed strip reading them, or their watch/phone): with nothing but a frozen
     # "occupied" left behind (a broker down, the pad dead) it stops this long past the end, as before
     LIE_IN_FROZEN_S = 45 * 60
+    # ... and only once the live evidence has been missing this long in a row: a reading that drops out for a few
+    # seconds (the strip's clock standing still for one poll) is not "nothing live" (reported: a lie-in ended at 9:17
+    # on such a dropout with its sleeper still in bed, and the side went off)
+    LIE_IN_FROZEN_GRACE_S = 5 * 60
     LIE_IN_AFTER_ALARM_S = 15 * 60
     LIE_IN_UP_S = 3 * 60        # out of bed this long = got up, the night is over (short: the side must not heat an empty bed)
     LIE_IN_UP_SNOOZE_S = 10 * 60  # while a snoozed alarm is still to come, a longer break (a bathroom trip) doesn't end it
@@ -406,13 +415,14 @@ class NightEngine:
         """Past the night's end but still in bed: keep the wake target going until they get up. Needs positive presence
         when the night ends; unknown presence, away, an empty side: the night ends on time as always."""
         s = self.s
-        if not s.started or s.skip or away or now < n.end or (s.pause_until and now < s.pause_until):
-            return False
-        if s.lie_in_over:
+        if not s.started or s.skip or away or now < n.end or (s.pause_until and now < s.pause_until) or s.lie_in_over:
+            self._not_live_since = None                  # (not lying in: an old count never carries into the next one)
             return False
         live = getattr(self, "live_in_bed", True)       # (engines driven without a controller: tests, tools)
+        since = None if live else (self._not_live_since or now)
+        self._not_live_since = since
         cap = n.end + self.LIE_IN_MAX_S
-        if not live and now >= n.end + self.LIE_IN_FROZEN_S:
+        if since is not None and now - since >= self.LIE_IN_FROZEN_GRACE_S and now >= n.end + self.LIE_IN_FROZEN_S:
             cap = now                                    # nothing live says they're there: end it as before
         sn = s.snoozed_until
         if not s.lie_in:
