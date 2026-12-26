@@ -23,12 +23,68 @@ async def test_lie_in_keeps_side_on_until_they_get_up(tmp_path):
     assert e.s.state == "rhythm" and e.s.phase_id == "wake" and n.side("left").on
     assert not n.events("night_done") and n.events("lie_in_started")
     n.present("left", False)
-    await n.until(iso(end + 600 + 120))
-    assert e.s.state != "done"
-    await n.until(iso(end + 600 + 300))
+    up = n.clock.now_ts()
+    await n.until(iso(up + 120))
+    assert e.s.state != "done" and n.side("left").on
+    await n.until(iso(up + 300))
+    assert not n.side("left").on and e.s.state == "out_of_bed"               # 3 minutes out: off, an empty bed isn't heated
+    assert e.s.lie_in and not n.events("night_done")                         # ... but not over: they may be back
+    await n.until(iso(up + 17 * 60))
+    assert e.s.lie_in and not n.events("night_done")
+    await n.until(iso(up + 19 * 60))                                         # still out 15 minutes after that: they got up
     assert e.s.state == "done" and not n.side("left").on
     nd = n.events("night_done")
-    assert len(nd) == 1 and end + 600 + 150 <= nd[0]["ts"] <= end + 600 + 300
+    assert len(nd) == 1 and up + 18 * 60 - 30 <= nd[0]["ts"] <= up + 19 * 60
+    ended = n.events("lie_in_ended")
+    assert len(ended) == 1 and ended[0]["reason"] == "got up" and abs(ended[0]["up_since"] - up) <= 60
+
+
+async def test_back_in_bed_soon_carries_the_lie_in_on(tmp_path):
+    # the bathroom, a look at a child: the side goes off after 3 minutes and comes back with them
+    n, e, end, _ = await _to_end(tmp_path)
+    await n.until(iso(end + 600))
+    warm = n.side("left").setpoint
+    n.present("left", False)
+    up = n.clock.now_ts()
+    await n.until(iso(up + 10 * 60))
+    assert not n.side("left").on and e.s.lie_in and len(n.events("lie_in_paused")) == 1
+    n.present("left", True)
+    await n.step(3)
+    assert n.side("left").on and n.side("left").setpoint == warm and e.s.state == "rhythm" and e.s.phase_id == "wake"
+    assert len(n.events("lie_in_resumed")) == 1 and not n.events("night_done") and not n.events("lie_in_ended")
+    await n.until(iso(up + 40 * 60))
+    assert e.s.lie_in and n.side("left").on                                  # and it lasts while they're in bed, as before
+    n.present("left", False)                                                 # up for good this time
+    await n.until(iso(up + 40 * 60 + 19 * 60))
+    assert e.s.state == "done" and len(n.events("night_done")) == 1
+
+
+async def test_back_too_late_does_not_start_it_again(tmp_path):
+    n, e, end, _ = await _to_end(tmp_path)
+    await n.until(iso(end + 600))
+    n.present("left", False)
+    up = n.clock.now_ts()
+    await n.until(iso(up + 20 * 60))
+    assert e.s.state == "done"
+    n.present("left", True)
+    await n.step(10)
+    assert e.s.state == "done" and not n.side("left").on and not n.events("lie_in_resumed")
+
+
+async def test_their_own_minutes_out_of_bed(tmp_path):
+    n, e, end, _ = await _to_end(tmp_path)
+    n.p1.settings.lie_in_up_min = 10
+    await n.until(iso(end + 600))
+    n.present("left", False)
+    up = n.clock.now_ts()
+    await n.until(iso(up + 9 * 60))
+    assert n.side("left").on and not n.events("lie_in_paused")               # 10 minutes of their own, not 3
+    await n.until(iso(up + 11 * 60))
+    assert not n.side("left").on and e.s.lie_in
+    await n.until(iso(up + 24 * 60))
+    assert e.s.lie_in and not n.events("night_done")                         # the 15 minutes to come back follow it
+    await n.until(iso(up + 26 * 60))
+    assert e.s.state == "done"
 
 
 async def test_lie_in_runs_while_in_bed_with_a_safety_cap(tmp_path):
@@ -69,6 +125,8 @@ async def test_snooze_extends_lie_in_through_flicker(tmp_path):
     assert e.s.state == "rhythm" and e.s.lie_in                # still in bed: carries on
     n.present("left", False)
     await n.until(iso(end + 46 * 60 + 300))
+    assert not n.side("left").on and not n.events("night_done")   # the snooze is past: off after the usual 3 minutes
+    await n.until(iso(end + 46 * 60 + 19 * 60))
     assert e.s.state == "done" and len(n.events("night_done")) == 1
 
 
@@ -97,6 +155,8 @@ async def test_noon_rollover_waits_for_lie_in_to_finish(tmp_path):
     assert e.s.key == "2026-11-05" and e.s.started and e.s.lie_in and e.s.state == "rhythm" and n.side("left").on
     n.present("left", False)
     await n.until("2026-11-06T12:12", dt=60)
+    assert e.s.key == "2026-11-05" and not n.side("left").on                 # off, and it may still carry on
+    await n.until("2026-11-06T12:25", dt=60)
     assert e.s.key == "2026-11-06" and not e.s.started and not n.side("left").on
 
 
@@ -140,3 +200,39 @@ async def test_nothing_live_since_the_night_ended_stops_at_the_first_stretch(tmp
     await n.until(iso(end + 46 * 60))
     assert e.s.state == "done" and len(n.events("lie_in_ended")) == 1
 
+
+
+async def test_a_wake_moved_later_while_up_does_not_leave_the_side_off(tmp_path):
+    # up during the lie-in (side off), then the wake moves later (a new alarm): the night runs on, and back in bed
+    # the side must be on, not held off by the lie-in that is no longer running
+    n, e, end, _ = await _to_end(tmp_path)
+    await n.until(iso(end + 600))
+    n.present("left", False)
+    up = n.clock.now_ts()
+    await n.until(iso(up + 5 * 60))
+    assert not n.side("left").on and e.s.lie_in
+    e.s.wake_override = up + 2 * 3600
+    n.present("left", True)
+    await n.step(6)
+    assert n.side("left").on and e.s.state == "rhythm"
+
+
+async def test_a_snooze_running_out_while_up_keeps_the_full_time_to_come_back(tmp_path):
+    n, e, end, _ = await _to_end(tmp_path)
+    await n.until(iso(end - 60))
+    alarm = end - 15 * 60
+    e.s.wake_override = e.s.wake_from_alarm = alarm
+    later = alarm + 25 * 60                                    # snoozed to 10 min past the end: it counts until end + 25
+    assert not e.follow_alarm(n.clock.now_ts(), later)
+    await n.until(iso(end + 12 * 60))
+    n.present("left", False)
+    up = n.clock.now_ts()
+    await n.until(iso(up + 9 * 60))
+    assert n.side("left").on                                   # a snooze to come: on through 10 minutes out of bed
+    await n.until(iso(up + 11 * 60))
+    assert not n.side("left").on and e.s.lie_in                # off at end + 22
+    await n.until(iso(up + 21 * 60))                           # 10 minutes after it went off (the snooze window is past)
+    assert e.s.lie_in and not n.events("night_done")
+    n.present("left", True)
+    await n.step(3)
+    assert n.side("left").on and len(n.events("lie_in_resumed")) == 1
