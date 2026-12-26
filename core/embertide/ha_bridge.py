@@ -409,7 +409,8 @@ class HaBridge:
             return done
         try:
             if what == "mode":
-                if payload == "off" and e.s.override is not None and e.s.override.manual and not e.s.skip:
+                if (payload == "off" and e.s.override is not None and e.s.override.manual and not e.s.skip
+                        and e.s.target_c is not None):
                     # on by hand outside the night (a nap, a morning turn-on): "off" ends that, and the coming night
                     # stays as planned, as "Turn off" does in the app and on the watch
                     e.clear_override(now, "ha")
