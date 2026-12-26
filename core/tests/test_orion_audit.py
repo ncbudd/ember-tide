@@ -233,6 +233,7 @@ def test_a_night_still_going_is_read_from_orion_again_after_a_time_out_of_bed(tm
     cfg.data_dir, cfg.tz, cfg.bed, cfg.web_dir, cfg.llm_url, cfg.auth = tmp_path, "America/New_York", "sim", tmp_path / "noweb", None, False
     mono = [1000.0]
     monkeypatch.setattr(studio_api.time, "monotonic", lambda: mono[0])
+    monkeypatch.setattr("embertide.bed_sleep.FIRST_S", 1e9)   # opening the night is what's tested here (the read by itself: test_bed_sleep_auto)
     start = datetime(2026, 11, 5, 23, 0, tzinfo=ZoneInfo("America/New_York")).timestamp()
     asked = []
 

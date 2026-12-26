@@ -325,6 +325,9 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         housekeeping_task = _asyncio.get_running_loop().create_task(housekeeping())
         from . import trace as _trace                 # night trace for tuning (data dir/traces, ET_TRACE=off to stop)
         trace_task = None if cfg.demo else _asyncio.get_running_loop().create_task(_trace.run(state.controller, cfg.data_dir))
+        from .bed_sleep import BedSleep               # the bed maker's own sleep staging, read once each night is over
+        state.controller.bed_sleep = BedSleep(state.controller)
+        bed_sleep_task = None if cfg.demo else _asyncio.get_running_loop().create_task(state.controller.bed_sleep.run())
         from .updates import update_loop
         update_task = None if cfg.demo else _asyncio.get_running_loop().create_task(update_loop(cfg, store))
         demo_reset_task = _asyncio.get_running_loop().create_task(demo_reset_loop(state)) if cfg.demo else None
@@ -339,6 +342,8 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             trace_task.cancel()
         if update_task is not None:
             update_task.cancel()
+        if bed_sleep_task is not None:
+            bed_sleep_task.cancel()
         await state.ha.stop()
         state.cloud.stop()
         state.notifier.stop()

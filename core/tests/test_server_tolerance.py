@@ -99,6 +99,7 @@ def test_empty_orion_fetch_is_retried_later(tmp_path, monkeypatch):
 
     clock = [1000.0]
     monkeypatch.setattr(SA.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr("embertide.bed_sleep.FIRST_S", 1e9)   # opening the night is what's tested here (the read by itself: test_bed_sleep_auto)
     with make(tmp_path) as c:
         ctl(c).driver = Drv()
         afternoon(c)
@@ -130,6 +131,7 @@ def test_a_night_orion_is_still_recording_is_read_again(tmp_path, monkeypatch):
 
     clock = [1000.0]
     monkeypatch.setattr(SA.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr("embertide.bed_sleep.FIRST_S", 1e9)   # opening the night is what's tested here (the read by itself: test_bed_sleep_auto)
     with make(tmp_path) as c:
         ctl(c).driver = Drv()
         afternoon(c)
