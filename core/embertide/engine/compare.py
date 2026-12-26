@@ -548,9 +548,12 @@ def compare_night(controller, p, d: str) -> dict:
             using.append(f"Using your {wear_name.lower()} for stages")
         using.append(f"Slept away · times from your {(wear_name or 'watch').lower()}")
     else:
+        maker = trust != "bed" and bool((store.get_stages(p.id, start, end).get("orion") or {}).get("segments"))
         if wear and trust != "bed":
             using.append(f"Using your {wear_name.lower()} for stages")
-        elif est:
+        elif maker:
+            using.append("Using Orion's own sleep staging for sleep and stages")
+        elif est and getattr(p.settings, "bed_stage_estimate", True):
             using.append("Using the bed for stages")
         t_in, t_out = out["times"].get("in_bed_at"), out["times"].get("out_at")
         if t_in and t_out:

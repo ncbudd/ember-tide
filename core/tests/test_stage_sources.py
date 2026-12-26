@@ -125,6 +125,7 @@ def test_the_sleep_screen_gets_the_makers_night_and_the_setting(tmp_path):
         ctl.store.event((base + timedelta(minutes=1)).timestamp(), "rhythm_started", person=p1.id)
         night = c.get("/api/people/p1/night?date=2026-11-05").json()
         assert night["stages"]["kind"] == "estimate" and night.get("times_from") != "orion"
+        assert "Using the bed for stages" in night["compare"]["using"]
         assert [x["kind"] for x in c.get("/api/people/p1/stages?date=2026-11-05").json()] == ["estimate"]
 
         asleep = (base + timedelta(minutes=95)).timestamp()                     # 00:55, as the maker scored it
@@ -137,6 +138,7 @@ def test_the_sleep_screen_gets_the_makers_night_and_the_setting(tmp_path):
         assert night["fell_asleep_est"] == asleep and night["settled_min"] == 330
         assert night["bed_times"]["fell_asleep_est"] != asleep
         assert [x["kind"] for x in c.get("/api/people/p1/stages?date=2026-11-05").json()] == ["orion"]
+        assert "Using Orion's own sleep staging for sleep and stages" in night["compare"]["using"]
         bar = next(x for x in c.get("/api/people/p1/nights?count=7").json() if x["date"] == "2026-11-05")
         assert bar["settled_min"] == night["settled_min"]
 
@@ -144,3 +146,4 @@ def test_the_sleep_screen_gets_the_makers_night_and_the_setting(tmp_path):
         ctl.store.put_stages(p1.id, "orion", "Orion · cloud sleep staging", [], base.timestamp(), end)   # the maker has nothing
         night = c.get("/api/people/p1/night?date=2026-11-05").json()
         assert night["stages"] is None and c.get("/api/people/p1/stages?date=2026-11-05").json() == []
+        assert not any("for stages" in u for u in night["compare"]["using"])

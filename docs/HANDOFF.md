@@ -246,6 +246,11 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
 - Fusion (controller._watch_vote): watch agrees with the pad → `watch:me` vote; clearly apart (or footsteps while the pad
   is steady) held 5 min, early in the stretch, never after it agreed → "not me" vote; radar/scale seeing a person wins.
   Weights follow "Which to trust more" (AutopilotPolicy.trust_more). fused[zone]["watch"] has the verdict.
+- Sleep stages on the Sleep screen (engine/stages.py `shown`): a watch or ring first, then the bed maker's own staging
+  (source id `orion`), and the bed's own estimate only on nights with neither (it stays next to them when the person
+  trusts the bed more). `PersonSettings.bed_stage_estimate` off leaves the estimate out altogether. Studio's night
+  explorer keeps every source. With the maker's staging and no watch, the night's fell-asleep time, time to drift off
+  and time asleep come from it (compare.py `_lean_on_maker`, `times_from` = `orion`; the bed's values in `bed_times`).
 - Pets: watch mismatch, far outside the learned range (Autopilot band hr/br, after the learning week) and learned pet
   signatures (kv pet_sigs) on an otherwise empty side ("otherwise empty" comes from the strip's own stretch, watch or
   not). Sleeper marked away (not a guest's side): the strip occupied 3 min = the pet, evidence "away" ("you're away,
