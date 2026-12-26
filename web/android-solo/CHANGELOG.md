@@ -3,6 +3,30 @@
 Versions of the phone app that works without a server (tags `solo-v…`). The server and the normal app have their own
 [CHANGELOG](../../CHANGELOG.md).
 
+## 0.1.2
+
+Still **experimental**: tested on simulated beds only so far. Keep your bed's own app or remote at hand. Coming from 0.1.1? The update
+comes in the app.
+
+- **What your bed can do without a server** is in one table at the top of [the guide](https://github.com/Ncbudd/ember-tide/blob/main/docs/solo.md):
+  whether it carries on with the phone off, starts when you get into bed, has sleep history, and takes changes from away from home.
+  "What works with your bed" in the app says the same, and what happens after a week without the phone (Orion).
+- **Orion:** sleep stages land on the right night. A guest's phone takes only its own side. Signing out also ends the session at
+  Orion. Degrees follow your phone. A wrong key says "Orion didn't accept that key", and low water says "Check the water".
+- **Eight Sleep Pod:** a side in away mode is said plainly, and the Pod's own alarms are left alone. After a move to a server the
+  Pod no longer keeps Solo's temperatures, and its own schedule survives a move to a server and back.
+- **BedJet:** heat stops at 40 °C (104 °F), it can be warmed again after cooling, a unit that is off can be set up, and a BedJet V2
+  gets a plain message.
+- **OOLER:** gets its plan before it is switched off, is switched off at the end of the night even when the last plan could not be
+  written, and is left alone while it cleans.
+- **Home Assistant thermostats and Sleepme:** an Eight Sleep side is no longer turned on again at its old temperature, and "please
+  slow down" from Sleepme is no longer reported as "can't be reached".
+- **Android 11 and older:** the app says to turn on Location when it looks for a Bluetooth bed.
+- When this phone is not the one moving your bed, the note saying so stands at the top of Tonight.
+- Back from a server and set up again, the app opens on Tonight (it opened on the "Move to a server" page).
+
+[Full version or Solo?](https://github.com/Ncbudd/ember-tide#which-version) · [What each bed needs, limits, and how to move to a server](https://github.com/Ncbudd/ember-tide/blob/main/docs/solo.md).
+
 ## 0.1.1
 
 Still **experimental**: tested on simulated beds only so far. Keep your bed's own app or remote at hand.
