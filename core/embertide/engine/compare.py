@@ -357,6 +357,12 @@ def _times_context(store, p, dd: date, tz, now: float) -> dict | None:
             "times": times, "rows": rows, "away_first": away_first}
 
 
+def _asleep_from(ctx: dict) -> float | None:
+    """When the bed's stage estimate may begin to show sleep: their own correction ("Fix this night"), else the bed's
+    "fell asleep" (as summarize() gives it)."""
+    return (ctx["fix"] or {}).get("asleep_at") or ctx["bed"].get("fell_asleep_est")
+
+
 def lean_summary(store, p, s: dict, tz, now: float) -> dict:
     """Apply the person's "Which to trust more" times and duration to a /nights list entry so week bars match /night."""
     if not s or not s.get("has_data") or s.get("away"):
@@ -366,7 +372,7 @@ def lean_summary(store, p, s: dict, tz, now: float) -> dict:
     if not ctx:
         return s
     cmp = {"available": True, "has_wearable": bool(ctx["wear"]), "trust": ctx["trust"], "times": ctx["times"]}
-    st = collect(store, p, *ctx["win"])
+    st = collect(store, p, *ctx["win"], asleep_from=_asleep_from(ctx))
     stages = next((x for x in st if x.get("kind") != "summary"), None)
     if ctx["trust"] == "bed" and not s.get("slept_away"):
         stages = next((x for x in st if x.get("kind") == "estimate"), stages)
@@ -403,7 +409,9 @@ def compare_night(controller, p, d: str) -> dict:
     slept_away = bool(bed.get("slept_away"))
     out = {"date": d, "available": True, "trust": trust, "has_wearable": bool(wear) or slept_away, "corrected": bool(fix),
            "fix": fix, "offset": off, "slept_away": slept_away}
-    est = [] if slept_away else estimate(rows)
+    from .summary import awake_moments
+    est = [] if slept_away else estimate(rows, awake_moments(store.events_between(start, end, person=p.id), p.id),
+                                         _asleep_from(ctx))
     lines, disagree = [], []
 
     def pair(label_w, label_b, tw, tb, what):

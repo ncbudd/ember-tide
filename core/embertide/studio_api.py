@@ -566,8 +566,8 @@ def build_studio_router(state) -> APIRouter:
         from .engine.stages import collect
         from .engine.summary import summarize
         await _maybe_fetch_orion(p, d, win)
-        stages = collect(c.store, p, start, end)
         s = summarize(c.store, p, d, tz, now)
+        stages = collect(c.store, p, start, end, asleep_from=(s or {}).get("fell_asleep_est"))
         moments = s["moments"] if s else _moments(events, tz, zone=p.zone, pets=household_pets(c.store), until=end)
         return {"date": d.isoformat(), "start": start, "end": end, "now": now, "tz": str(tz), "person": p.id, "zone": p.zone, "stages": stages,
                 "series": out, "moments": moments,
@@ -584,7 +584,9 @@ def build_studio_router(state) -> APIRouter:
         if not win:
             return []
         await _maybe_fetch_orion(p, d, win)
-        return collect(c.store, p, *win)
+        from .engine.summary import summarize
+        s = summarize(c.store, p, d, c.clock.tz, c.clock.now_ts())
+        return collect(c.store, p, *win, asleep_from=(s or {}).get("fell_asleep_est"))
 
     @r.post("/people/{pid}/stages")
     async def import_stages(pid: str, b: StagesBody):
