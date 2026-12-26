@@ -98,3 +98,45 @@ async def test_noon_rollover_waits_for_lie_in_to_finish(tmp_path):
     n.present("left", False)
     await n.until("2026-11-06T12:12", dt=60)
     assert e.s.key == "2026-11-06" and not e.s.started and not n.side("left").on
+
+
+def _dropouts(e, spans):
+    """The live evidence (the strip reporting, or their watch or phone) missing during these stretches: the controller
+    sets `live_in_bed` just before each tick."""
+    tick = e.tick
+
+    def ticked(now, *a, **k):
+        if any(a_ <= now < b_ for a_, b_ in spans):
+            e.live_in_bed = False
+        return tick(now, *a, **k)
+    e.tick = ticked
+
+
+async def test_a_reading_that_drops_out_for_seconds_does_not_end_the_lie_in(tmp_path):
+    # reported: a lie-in ended at 9:17 with "cap" on a dropout of a few seconds, and the side went off under its sleeper
+    n, e, end, _ = await _to_end(tmp_path)
+    _dropouts(e, [(end + 50 * 60, end + 50 * 60 + 45), (end + 70 * 60, end + 70 * 60 + 240)])
+    await n.until(iso(end + 2 * 3600))
+    assert e.s.lie_in and n.side("left").on and not n.events("lie_in_ended")
+
+
+async def test_live_evidence_gone_for_minutes_still_ends_the_lie_in(tmp_path):
+    n, e, end, _ = await _to_end(tmp_path)
+    gone = end + 50 * 60
+    _dropouts(e, [(gone, gone + 3600)])
+    await n.until(iso(gone + 4 * 60))
+    assert e.s.lie_in and n.side("left").on                                  # not yet: it may come back
+    await n.until(iso(gone + 6 * 60))
+    assert e.s.state == "done" and not n.side("left").on
+    ended = n.events("lie_in_ended")
+    assert len(ended) == 1 and gone + 5 * 60 <= ended[0]["ts"] <= gone + 6 * 60
+
+
+async def test_nothing_live_since_the_night_ended_stops_at_the_first_stretch(tmp_path):
+    n, e, end, _ = await _to_end(tmp_path)
+    _dropouts(e, [(end - 600, end + 4 * 3600)])                              # a broker down, the pad dead
+    await n.until(iso(end + 44 * 60))
+    assert e.s.lie_in and n.side("left").on
+    await n.until(iso(end + 46 * 60))
+    assert e.s.state == "done" and len(n.events("lie_in_ended")) == 1
+
