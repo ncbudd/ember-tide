@@ -33,7 +33,6 @@ class AppState:
     restart = None                       # () -> None: start the server again (set by __main__.serve); None = can't
     move = None                          # move_api.Invite: the code for someone moving in from a phone
     solo = None                          # solo.phone.SoloPhone inside the phone app that runs without a server
-    bed_sleep = None                     # bed_sleep.BedSleep: the bed maker's own sleep staging, read night by night
     bed_try_s: float = 25.0              # how long a newly chosen bed gets to answer (bed_setup.try_bed)
 
 
@@ -327,8 +326,8 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         from . import trace as _trace                 # night trace for tuning (data dir/traces, ET_TRACE=off to stop)
         trace_task = None if cfg.demo else _asyncio.get_running_loop().create_task(_trace.run(state.controller, cfg.data_dir))
         from .bed_sleep import BedSleep               # the bed maker's own sleep staging, read once each night is over
-        state.bed_sleep = BedSleep(state.controller)
-        bed_sleep_task = None if cfg.demo else _asyncio.get_running_loop().create_task(state.bed_sleep.run())
+        state.controller.bed_sleep = BedSleep(state.controller)
+        bed_sleep_task = None if cfg.demo else _asyncio.get_running_loop().create_task(state.controller.bed_sleep.run())
         from .updates import update_loop
         update_task = None if cfg.demo else _asyncio.get_running_loop().create_task(update_loop(cfg, store))
         demo_reset_task = _asyncio.get_running_loop().create_task(demo_reset_loop(state)) if cfg.demo else None

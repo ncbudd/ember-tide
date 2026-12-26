@@ -646,9 +646,9 @@ def build_studio_router(state) -> APIRouter:
         """The bed maker's own staging for that night (Orion's needs Orion Intelligence): read when someone opens the
         night, as well as by itself once the night is over (bed_sleep.py)."""
         from .bed_sleep import BedSleep
-        bs = getattr(state, "bed_sleep", None)
-        if bs is None or bs.c is not ctl():
-            bs = state.bed_sleep = BedSleep(ctl())
+        bs = ctl().bed_sleep
+        if bs is None:
+            bs = ctl().bed_sleep = BedSleep(ctl())
         await bs.fetch(p, d, win)
 
     @r.get("/presence/agreement")

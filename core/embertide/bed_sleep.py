@@ -30,6 +30,12 @@ class BedSleep:
         self.done: set[str] = set()              # nights whose staging is complete
         self.last: dict[str, float] = {}         # when each other night was last asked for
         self.tries: dict[str, int] = {}          # how often the automatic read came back without a complete night
+        self.asking: dict[str, asyncio.Future] = {}   # nights being read right now
+
+    def forget(self) -> None:
+        """Another bed or another account from here on: nothing read so far says anything about it."""
+        for seen in (self.done, self.last, self.tries):
+            seen.clear()
 
     def _fetcher(self):
         return getattr(self.c.driver, "fetch_stages", None)
@@ -40,11 +46,25 @@ class BedSleep:
         key = f"{p.id}:{d.isoformat()}"
         if fetch is None or key in self.done:
             return False
+        if key in self.asking:                    # being read this moment (the loop, or someone else looking): wait
+            return await asyncio.shield(self.asking[key])    # for it, so what is shown next has it
         mono = time.monotonic()
         wait = AUTO_WAITS_S[min(self.tries.get(key, 0), len(AUTO_WAITS_S) - 1)] if auto else RETRY_S
         if mono - self.last.get(key, -1e9) < wait:
             return False
         self.last[key] = mono
+        mine = self.asking[key] = asyncio.get_running_loop().create_future()
+        try:
+            got = await self._read(fetch, key, p, d, win, auto)
+        except BaseException:
+            got = False
+            raise
+        finally:
+            del self.asking[key]
+            mine.set_result(got)
+        return got
+
+    async def _read(self, fetch, key: str, p, d, win, auto: bool) -> bool:
         try:
             segs = await fetch(d.isoformat(), p.zone, win)
         except Exception as e:  # noqa: BLE001
@@ -84,6 +104,10 @@ class BedSleep:
                 del seen[k]
         out = []
         for p in self.c.household.people:
+            # a side lent to a guest, left alone, or not slept on (one person has the whole bed): whoever lay there,
+            # it wasn't this person's night
+            if p.zone in self.c.household.guest or self.c.hands_off(p.id) or self.c.engine_for(p.id).s.state == "whole_bed":
+                continue
             for d in (d0, d0 - timedelta(days=1)):
                 if f"{p.id}:{d.isoformat()}" in self.done or not self.over(p, d):
                     continue

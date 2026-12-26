@@ -228,6 +228,8 @@ def clean(c) -> None:
         x.clear()
     for e in c.engines.values():
         e.s = NightState()
+    if c.bed_sleep is not None:
+        c.bed_sleep.forget()                           # (the maker's sleep staging read so far was the other bed's)
     for o in (c, c.autopilot):                         # what was worked out from the nights so far
         for k in [k for k in vars(o) if k.endswith("_cache")]:
             delattr(o, k)

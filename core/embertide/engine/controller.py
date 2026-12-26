@@ -35,6 +35,7 @@ class Controller:
         self.demo = demo
         self.household = household
         self.driver = driver
+        self.bed_sleep = None            # bed_sleep.BedSleep: the bed maker's own sleep staging, read night by night
         self.store = store
         self.clock = clock
         self.presence = PresenceFilter()

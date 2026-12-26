@@ -109,3 +109,34 @@ async def test_opening_the_night_and_the_automatic_read_share_one_record(tmp_pat
     mono[0] += 24 * 3600
     await bs.sweep()
     assert asked.count(("2026-11-05", "left")) == 1
+
+
+async def test_someone_looking_while_it_is_being_read_waits_for_it(tmp_path, monkeypatch):
+    import asyncio
+    n = await _night(tmp_path, "2026-11-06T13:00")
+    bs, asked, _ = _maker(n, monkeypatch, [6])
+    win = night_window(n.p1, D, n.c.clock.tz, n.clock.now_ts())
+    slow, real = asyncio.Event(), n.c.driver.fetch_stages
+
+    async def fetch_stages(day, zone=None, window=None):
+        await slow.wait()
+        return await real(day, zone, window)
+    monkeypatch.setattr(n.c.driver, "fetch_stages", fetch_stages, raising=False)
+    first = asyncio.ensure_future(bs.fetch(n.p1, D, win, auto=True))             # the loop is reading it
+    await asyncio.sleep(0)
+    second = asyncio.ensure_future(bs.fetch(n.p1, D, win))                       # ... and someone opens that night
+    await asyncio.sleep(0)
+    assert not second.done()                                                     # not turned away with nothing
+    slow.set()
+    assert await first is True and await second is True
+    assert asked.count(("2026-11-05", "left")) == 1 and n.store.get_stages("p1", *win)["orion"]["segments"]
+
+
+async def test_a_guests_side_and_a_side_left_alone_are_not_read(tmp_path, monkeypatch):
+    n = await _night(tmp_path, "2026-11-06T13:00")
+    bs, asked, _ = _maker(n, monkeypatch, [6])
+    n.c.leave_alone("p2")
+    await bs.sweep()
+    assert asked and not [a for a in asked if a[1] == "right"]
+    bs.forget()
+    assert not bs.done and not bs.last
