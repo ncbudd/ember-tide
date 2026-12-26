@@ -426,6 +426,11 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
   off press in the morning never cancels tonight. During a lie-in only, the phone and watch both vanishing from the
   votes for `LIE_IN_PERSONAL_GONE_S` (after having voted earlier), with the pad empty `LIE_IN_GAP_S` or the watch and pad
   disagreeing, end it ("your phone and watch left the bed"), even while a pet keeps the pad and radar present.
+- The bed maker's own sleep staging (bed_sleep.py `BedSleep`; today only the Orion cloud driver has `fetch_stages`): read
+  by itself once a night is over (they got up, or the night passed), for last night and the one before, every 10 min
+  with waits that grow while the maker has nothing (15 min up to 6 h), and also whenever someone opens that night.
+  Stored as stage source `orion`; a night counts as complete once it is no longer being recorded and its window is past.
+  Not in the demo.
 - In bed early, waiting for sleep (night.py `_sleep_tick`, engine/sleepsign.py; `Schedule.wait_for_sleep`, default on,
   phone Rhythm tab + Studio Rhythm editor under "Start when I'm in bed on my side"): a night started by getting in before
   the usual bedtime runs as always but the in-bed phases after the first ("Deep" at in-bed + 40) count from the sleep
