@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from datetime import date as _date
 import re
-import time
+import time  # noqa: F401  (tests patch studio_api.time.monotonic)
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
@@ -642,36 +642,14 @@ def build_studio_router(state) -> APIRouter:
         # the WebSocket), one import at a time; they write only through the Store, which has its own lock
         return await asyncio.to_thread(_locked, work)
 
-    _orion_done: set[str] = set()              # nights Orion's staging was fetched for
-    _orion_last: dict[str, float] = {}         # when each other night was last tried (empty or failed: try again later)
-    ORION_RETRY_S = 15 * 60
-
     async def _maybe_fetch_orion(p, d, win):
-        """With the cloud driver, pull Orion's own staging for that night (needs Orion Intelligence). Done once it has
-        returned stages; an empty or failed fetch (the night is still being scored) is tried again after a while."""
-        drv = ctl().driver
-        key = f"{p.id}:{d.isoformat()}"
-        if getattr(drv, "id", "") not in ("orion-cloud", "orion-solo") or key in _orion_done:
-            return
-        mono = time.monotonic()
-        if mono - _orion_last.get(key, -1e9) < ORION_RETRY_S:
-            return
-        _orion_last[key] = mono
-        fetch = getattr(drv, "fetch_stages", None)
-        if fetch is None:
-            return
-        try:
-            segs = await fetch(d.isoformat(), p.zone, win)
-            if segs:
-                # a session may begin before the night's window: it is replaced too when the night is read again
-                ctl().store.put_stages(p.id, "orion", "Orion · cloud sleep staging", segs, min(win[0], segs[0]["start"]),
-                                       max(win[1], segs[-1]["end"]))
-                # still being recorded, or the night isn't over (after a time out of bed Orion starts another
-                # session): read it again later
-                if not getattr(segs, "in_progress", False) and ctl().clock.now_ts() - win[1] > 60:
-                    _orion_done.add(key)
-        except Exception:  # noqa: BLE001
-            pass
+        """The bed maker's own staging for that night (Orion's needs Orion Intelligence): read when someone opens the
+        night, as well as by itself once the night is over (bed_sleep.py)."""
+        from .bed_sleep import BedSleep
+        bs = getattr(state, "bed_sleep", None)
+        if bs is None or bs.c is not ctl():
+            bs = state.bed_sleep = BedSleep(ctl())
+        await bs.fetch(p, d, win)
 
     @r.get("/presence/agreement")
     async def agreement(request: Request, person_id: str, date: str | None = None):
