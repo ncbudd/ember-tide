@@ -411,12 +411,11 @@ class NightEngine:
         """Past the night's end but still in bed: keep the wake target going until they get up. Needs positive presence
         when the night ends; unknown presence, away, an empty side: the night ends on time as always."""
         s = self.s
-        if not s.started or s.skip or away or now < n.end or (s.pause_until and now < s.pause_until):
-            return False
-        if s.lie_in_over:
+        if not s.started or s.skip or away or now < n.end or (s.pause_until and now < s.pause_until) or s.lie_in_over:
+            self._not_live_since = None                  # (not lying in: an old count never carries into the next one)
             return False
         live = getattr(self, "live_in_bed", True)       # (engines driven without a controller: tests, tools)
-        since = None if live else (getattr(self, "_not_live_since", None) or now)
+        since = None if live else (self._not_live_since or now)
         self._not_live_since = since
         cap = n.end + self.LIE_IN_MAX_S
         if since is not None and now - since >= self.LIE_IN_FROZEN_GRACE_S and now >= n.end + self.LIE_IN_FROZEN_S:

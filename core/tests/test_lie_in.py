@@ -139,3 +139,4 @@ async def test_nothing_live_since_the_night_ended_stops_at_the_first_stretch(tmp
     assert e.s.lie_in and n.side("left").on
     await n.until(iso(end + 46 * 60))
     assert e.s.state == "done" and len(n.events("lie_in_ended")) == 1
+
