@@ -278,6 +278,9 @@ class PersonSettings(BaseModel):
     # bed before it counts as getting up (shorter trips, like the bathroom, are left out of the story)
     in_bed_after_min: int | None = Field(None, ge=0, le=30)
     up_after_min: int | None = Field(None, ge=1, le=30)
+    # lying in past the night's end: minutes out of bed before the side goes off (None = recommended, 3). Back in bed
+    # within 15 minutes after that, it carries on (engine/night.py)
+    lie_in_up_min: int | None = Field(None, ge=1, le=30)
 
     @field_validator("work_days")
     @classmethod

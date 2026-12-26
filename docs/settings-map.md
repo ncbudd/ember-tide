@@ -34,6 +34,7 @@ Notifications → Where they're sent); their old addresses open those sections.
 | `work_days` | Phone (Work days), Me (Your week), Setup | Person |
 | `wearable` (setup's brand pick) | Phone (Watch or ring, browser/iPhone), Setup; Me shows it | Person |
 | `in_bed_after_min`, `up_after_min` | Phone (Sleep data), Me (Sleep data and Autopilot). Overrides each rhythm's "In bed this long before starting"; the rhythm editor says so | Person |
+| `lie_in_up_min` | Phone (Sleep data), Me (Sleep data and Autopilot). Minutes out of bed before the side turns off while lying in (recommended 3); back within 15 minutes after that and it carries on | Person |
 | `night_colors` | Legacy, unused: kept in the model so old saves load, shown nowhere | — |
 
 ## Autopilot (AutopilotPolicy, per person)
