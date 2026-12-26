@@ -109,6 +109,49 @@ async def test_turning_on_in_the_morning_after_night_done_means_on_by_hand(tmp_p
     assert not n.events("adjust_ended")
 
 
+async def test_off_after_a_morning_turn_on_switches_the_side_off_and_keeps_the_coming_night(tmp_path):
+    """Reported: the night ended, an automation turned the side back on, and four "off" commands were logged but the
+    bed stayed on until noon. Off must reach the bed at once, and it is about what is on now, not about tonight."""
+    n = Night(tmp_path, "2026-11-05T22:20")
+    n.present("left", True)
+    await n.until("2026-11-06T06:00")
+    n.present("left", False)
+    await n.until("2026-11-06T09:48")
+    e = n.e(n.p1)
+    assert e.s.state == "done" and not n.side("left").on
+    n.present("left", True)
+    b = HaBridge(n.c, "mqtt://x")
+    assert await b.handle("embertide/p1/set/mode", "heat_cool") == "side on by hand"
+    assert await b.handle("embertide/p1/set/target", "104")
+    await n.step(2)
+    assert n.side("left").on and b.states(n.c.snapshot())["embertide/p1/mode"] == "heat_cool"
+    assert await b.handle("embertide/p1/set/mode", "off") == "side off"
+    await n.step(2)
+    assert not n.side("left").on and b.states(n.c.snapshot())["embertide/p1/mode"] == "off"
+    assert e.s.override is None and not e.s.skip and not e.s.skip_next
+    assert [x.get("source") for x in n.events("adjust_cleared")] == ["ha"]
+    n.present("left", False)
+    await n.until("2026-11-06T22:25")                  # the coming night runs as planned
+    n.present("left", True)
+    await n.step(15)
+    assert n.side("left").on and e.s.state == "rhythm" and not n.events("tonight_skip")
+
+
+async def test_off_after_a_daytime_turn_on_keeps_the_coming_night(tmp_path):
+    n = Night(tmp_path, "2026-11-05T14:00")
+    await n.step(1)
+    b = HaBridge(n.c, "mqtt://x")
+    e = n.e(n.p1)
+    assert await b.handle("embertide/p1/set/mode", "heat_cool") == "side on by hand"
+    await n.step(2)
+    assert n.side("left").on
+    assert await b.handle("embertide/p1/set/mode", "off") == "side off"
+    await n.step(2)
+    assert not n.side("left").on and not e.s.skip
+    assert await b.handle("embertide/p1/set/mode", "off") == "side off tonight"    # nothing on by hand now: this one is about tonight
+    assert e.s.skip and [x.get("source") for x in n.events("tonight_skip")] == ["ha"]
+
+
 async def test_live_broker_round_trip(tmp_path):
     """Against a real MQTT broker: discovery is retained, states arrive, a command comes back in."""
     amqtt = pytest.importorskip("amqtt.broker")
