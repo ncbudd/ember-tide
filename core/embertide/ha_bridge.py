@@ -409,12 +409,18 @@ class HaBridge:
             return done
         try:
             if what == "mode":
-                if payload == "off":
-                    e.tonight(now, "skip")
+                if payload == "off" and e.s.override is not None and e.s.override.manual and not e.s.skip:
+                    # on by hand outside the night (a nap, a morning turn-on): "off" ends that, and the coming night
+                    # stays as planned, as "Turn off" does in the app and on the watch
+                    e.clear_override(now, "ha")
+                    e._end_flash(now, "ha")
+                    done = "side off"
+                elif payload == "off":
+                    e.tonight(now, "skip", source="ha")
                     done = "side off tonight"
                 elif payload in ("heat_cool", "auto", "cool", "heat"):
                     self.c.take_on(p.id)
-                    e.tonight(now, "resume")
+                    e.tonight(now, "resume", source="ha")
                     done = "side on"
                     if e.tick(now, self.c.fuse(p.zone), self.c.home.get(p.id)) is None:
                         # nothing scheduled right now: turning it on means "on, at the last temperature"
@@ -438,19 +444,19 @@ class HaBridge:
                 if payload in ("hot", "cold"):
                     e.flash(payload, now, source="ha")
                 elif payload == "stop":
-                    e.stop_flash(now)
+                    e.stop_flash(now, "ha")
                 elif payload == "extend":
                     if not e.s.flash:
                         return None
-                    e.extend_flash(now)
+                    e.extend_flash(now, source="ha")
                 else:
                     return None
                 done = f"flash {payload}"
             elif what == "tonight":
                 if payload == "pause":
-                    e.tonight(now, "pause", 60)
+                    e.tonight(now, "pause", 60, "ha")
                 elif payload in ("skip", "resume"):
-                    e.tonight(now, payload)
+                    e.tonight(now, payload, source="ha")
                 else:
                     return None
                 done = f"tonight {payload}"
