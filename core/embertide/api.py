@@ -605,7 +605,7 @@ def build_router(app_state) -> APIRouter:
         from .engine.stages import collect
         from .engine.summary import night_window
         win = night_window(p, d, c.clock.tz, c.clock.now_ts())
-        st = collect(c.store, p, *win) if win else []
+        st = collect(c.store, p, *win, asleep_from=s.get("fell_asleep_est")) if win else []
         # Summary-only providers do not have a timestamped source to drive the night timeline or story.
         s["stages"] = next((x for x in st if x["kind"] != "summary"), None)
         s["stage_sources"] = [{"id": x["id"], "label": x["label"], "kind": x["kind"]} for x in st]

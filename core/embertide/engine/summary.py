@@ -33,6 +33,29 @@ def night_window(person: Person, d: date, tz: ZoneInfo, now: float) -> tuple[flo
 
 PET_KINDS = ("pet_suspected", "pet_cleared")
 ACTIVE_KINDS = ("active_started", "active_ended")
+# What a person does to the bed themselves (a tap in the app, on the watch, a widget or a dial, a word to a voice
+# assistant): they were awake then. What Ember & Tide does on its own (Autopilot, a pet, away, a schedule) says nothing.
+BY_HAND_KINDS = ("adjust", "adjust_cleared", "hot_flash", "cold_flash", "flash_extended", "flash_stopped", "tonight_skip",
+                 "tonight_resume", "tonight_pause", "tonight_start_now", "tonight_end")
+NOT_BY_HAND = frozenset(("autopilot", "system", "pet", "away", "guest", "partner", "schedule", "leak", "alarm", "charger",
+                         "calendar", "demo", "env", "maker"))
+AWAKE_AFTER_S = 5 * 60       # asleep no sooner than this after doing something
+AWAKE_BEFORE_S = 30 * 60     # ... and not in the half hour before it: lying still and then reaching for the bed is not
+                             # having slept (the reported night: 21 minutes still, then 36 taps)
+
+
+def awake_moments(events: list[dict], person_id: str) -> list[float]:
+    """When this person showed they were awake: they changed the bed themselves, or switched the bedroom light off
+    (the "lights went off" sign, engine/sleepsign.py: until then the light was on)."""
+    out = []
+    for e in events:
+        if e.get("person") != person_id:
+            continue
+        if e["kind"] in BY_HAND_KINDS and e.get("source") and e["source"] not in NOT_BY_HAND:
+            out.append(e["ts"])
+        elif e["kind"] == "sleep_anchor" and e.get("why") == "lights_off" and e.get("at"):
+            out.append(float(e["at"]))
+    return sorted(out)
 
 
 def _pet_label(e: dict, zone: str, pets: list[dict]) -> str | None:
@@ -485,9 +508,11 @@ def _summarize(store: Store, person: Person, d: date, tz: ZoneInfo, now: float, 
     brs = [r["br"] for r in occ_calm if r["br"]]
     med = median(hrs) if hrs else None
     settled = [r for r in occ_calm if r["status"] == 0 and r["hr"] and med and r["hr"] <= med + 2]
-    settled_s = sum(dur[id(r)] for r in settled)
     # fell asleep (est.): first 10-minute window after getting in with ≥ 85% settled rows (after any active
-    # stretch: that was before sleep)
+    # stretch: that was before sleep). Lying still and awake looks the same to the bed, so what they did themselves
+    # counts too: no such window near a moment they changed the bed or switched the light off (reported: 1 minute to
+    # drift off on a night with the side turned off and on and 36 taps warmer twenty minutes after getting in)
+    hand = awake_moments(events, person.id)
     fell = None
     if occ_calm and med:
         good = [1 if (x["status"] == 0 and x["hr"] and x["hr"] <= med + 2) else 0 for x in occ_calm]
@@ -498,10 +523,13 @@ def _summarize(store: Store, person: Person, d: date, tz: ZoneInfo, now: float, 
                 j += 1
             n = j - i
             span = occ_calm[j - 1]["ts"] - r["ts"] if j > i else 0
-            if n >= 3 and span >= 480 and acc / n >= 0.85 and not any(a <= r["ts"] + 600 and r["ts"] <= b for a, b in act):
+            if (n >= 3 and span >= 480 and acc / n >= 0.85 and not any(a <= r["ts"] + 600 and r["ts"] <= b for a, b in act)
+                    and not any(r["ts"] - AWAKE_AFTER_S <= t <= r["ts"] + AWAKE_BEFORE_S for t in hand)):
                 fell = r["ts"]
                 break
             acc -= good[i]
+    # asleep (about): the settled time from then on. The still minutes before it were spent awake
+    settled_s = sum(dur[id(r)] for r in settled if fell is None or r["ts"] >= fell)
     # settling is counted from the end of an active stretch that came before falling asleep
     settle_from = first_in
     for a, b in act:

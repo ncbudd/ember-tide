@@ -3,6 +3,9 @@
 - "estimate": computed here from the bed's own heart rate, breathing and movement (5-minute epochs). An estimate,
   labeled as such: deep = still and heart rate near the night's low, awake = moving or heart rate well above
   the night's median, REM = still but heart rate restless and above baseline (after the first hour), light = the rest.
+  Lying still and awake reads as light sleep to the bed alone, so two things it cannot see are passed in: the time
+  before the night's "fell asleep" (engine/summary.py) is awake, and so is a block in which they changed the bed
+  themselves (summary.awake_moments).
 - imported sources (watch via Health Connect, Oura, Orion cloud, anything that POSTs segments) are stored as-is.
 """
 
@@ -14,7 +17,7 @@ STAGES = ("awake", "rem", "light", "deep")
 CODE = {s: i for i, s in enumerate(STAGES)}
 
 
-def estimate(rows: list[dict]) -> list[dict]:
+def estimate(rows: list[dict], awake_at: list[float] | tuple = (), asleep_from: float | None = None) -> list[dict]:
     occ = [r for r in rows if r.get("occupied") == 1 and r.get("hr")]
     if len(occ) < 6:
         return []
@@ -30,7 +33,9 @@ def estimate(rows: list[dict]) -> list[dict]:
         hr = sum(x["hr"] for x in e) / len(e)
         jitter = pstdev([x["hr"] for x in e]) if len(e) > 1 else 0.0
         moving = sum(1 for x in e if x.get("status") in (4, 6, 7)) / len(e)
-        if moving >= 0.25 or hr >= med + 6:
+        a = start + k * 300
+        if (moving >= 0.25 or hr >= med + 6 or (asleep_from is not None and a + 150 <= asleep_from)
+                or any(a <= t < a + 300 for t in awake_at)):
             st = "awake"
         elif hr <= low + 2 and moving == 0:
             st = "deep"
@@ -38,7 +43,6 @@ def estimate(rows: list[dict]) -> list[dict]:
             st = "rem"
         else:
             st = "light"
-        a = start + k * 300
         if segs and segs[-1]["stage"] == st and abs(segs[-1]["end"] - a) < 1:
             segs[-1]["end"] = a + 300
         else:
@@ -127,9 +131,10 @@ def parse_orion_hypnogram(hyp) -> list[dict]:
     return [g for g in out if g["end"] > g["start"]]
 
 
-def collect(store, person, start: float, end: float) -> list[dict]:
-    """All imported timelines and provider summaries for a night, then the bed estimate."""
-    from .summary import mask_pet_rows
+def collect(store, person, start: float, end: float, asleep_from: float | None = None) -> list[dict]:
+    """All imported timelines and provider summaries for a night, then the bed estimate. `asleep_from`: when that night's sleep
+    began (summarize(...)["fell_asleep_est"]: the bed's estimate, or the person's own correction)."""
+    from .summary import awake_moments, mask_pet_rows
     rows = mask_pet_rows(store, person, store.history(person.zone, start, end, person=person.id), start, end)
     out = []
     for src, d in store.get_stages(person.id, start, end).items():
@@ -138,7 +143,7 @@ def collect(store, person, start: float, end: float) -> list[dict]:
     # Summary-only sources publish stage durations without stage timestamps; show totals without inventing a timeline.
     from .sleeps import stage_summaries_for
     out.extend(stage_summaries_for(store, person.id, start, end))
-    est = estimate(rows)
+    est = estimate(rows, awake_moments(store.events_between(start, end, person=person.id), person.id), asleep_from)
     if est:
         out.append({"id": "estimate", "label": "Ember & Tide estimate · bed heart rate + movement", "kind": "estimate", "segments": est, "totals": totals(est)})
     rank = {"wearable": 0, "orion": 1, "estimate": 2, "summary": 3}
