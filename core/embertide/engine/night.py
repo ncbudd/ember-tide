@@ -75,6 +75,7 @@ class NightState:
     # lying in past the night's end: still in bed when the night ended, the wake target keeps running until they get up
     lie_in: bool = False
     lie_in_over: bool = False            # it ended (got up / cap): getting back in doesn't start another
+    lie_in_off_since: float | None = None   # up during the lie-in: the side went off then; back in bed soon, it carries on
     snoozed_until: float | None = None   # a later alarm after the followed one rang (a snooze or an extended alarm)
     alarms_seen: list = field(default_factory=list)  # later alarms the phone showed after the followed one rang, still in bed
     ended: bool = False                  # "I'm up": the night was ended by hand (the dial, the app, a watch)
@@ -211,7 +212,7 @@ class NightEngine:
         s = self.s
         if s.lie_in:
             self._ev(now, "lie_in_ended", reason=reason)
-        s.lie_in, s.lie_in_over, s.ended = False, True, True
+        s.lie_in, s.lie_in_over, s.lie_in_off_since, s.ended = False, True, None, True
         s.skip, s.pause_until = False, None      # a pause or "off" pressed earlier mustn't hide the end (or hold the morning summary)
         self._end_flash(now, source)
 
@@ -385,7 +386,7 @@ class NightEngine:
         return False
 
     # ---------- lying in ----------
-    # the wake target runs on while they're still in bed (getting up ends it: LIE_IN_UP_S), up to this long past the
+    # the wake target runs on while they're still in bed (getting up ends it: LIE_IN_UP_S, LIE_IN_BACK_S), up to this long past the
     # night's end only as a safety net for a sensor stuck on "occupied" (2026-11-15: a 45-minute cap turned the side off
     # at 10:30 while its sleeper was still asleep until 11:42)
     LIE_IN_MAX_S = 4 * 3600
@@ -397,8 +398,19 @@ class NightEngine:
     # on such a dropout with its sleeper still in bed, and the side went off)
     LIE_IN_FROZEN_GRACE_S = 5 * 60
     LIE_IN_AFTER_ALARM_S = 15 * 60
-    LIE_IN_UP_S = 3 * 60        # out of bed this long = got up, the night is over (short: the side must not heat an empty bed)
-    LIE_IN_UP_SNOOZE_S = 10 * 60  # while a snoozed alarm is still to come, a longer break (a bathroom trip) doesn't end it
+    # out of bed this long: the side goes off (short: it must not heat an empty bed). The person's own number of
+    # minutes, if they set one (settings.lie_in_up_min), takes its place
+    LIE_IN_UP_S = 3 * 60
+    # ... and it is not over yet: back in bed within this long after that, the wake temperature carries on (the
+    # bathroom, a look at a child). Still out when it has passed: they got up, the night is done
+    LIE_IN_BACK_S = 15 * 60
+    LIE_IN_UP_SNOOZE_S = 10 * 60  # while a snoozed alarm is still to come, the side stays on through a longer break
+
+    def _lie_in_up_s(self, now: float) -> float:
+        own = getattr(self.person.settings, "lie_in_up_min", None)
+        up = own * 60 if own else self.LIE_IN_UP_S
+        sn = self.s.snoozed_until
+        return max(up, self.LIE_IN_UP_SNOOZE_S) if sn and now < sn + self.LIE_IN_AFTER_ALARM_S else up
 
     # The person's phone (by the bed) and watch (matching the pad's heart rate) both stop vouching for this side, after
     # having done so earlier in the night, while something stays on the pad (a dog on the warm side: the pad still reads
@@ -417,6 +429,7 @@ class NightEngine:
         s = self.s
         if not s.started or s.skip or away or now < n.end or (s.pause_until and now < s.pause_until) or s.lie_in_over:
             self._not_live_since = None                  # (not lying in: an old count never carries into the next one)
+            s.lie_in_off_since = None
             return False
         live = getattr(self, "live_in_bed", True)       # (engines driven without a controller: tests, tools)
         since = None if live else (self._not_live_since or now)
@@ -424,7 +437,6 @@ class NightEngine:
         cap = n.end + self.LIE_IN_MAX_S
         if since is not None and now - since >= self.LIE_IN_FROZEN_GRACE_S and now >= n.end + self.LIE_IN_FROZEN_S:
             cap = now                                    # nothing live says they're there: end it as before
-        sn = s.snoozed_until
         if not s.lie_in:
             if not (present or active is not None) or now >= cap:
                 s.lie_in_over = True
@@ -434,14 +446,24 @@ class NightEngine:
             if s.personal_gone_since is not None:        # in the night must not end it the moment it starts)
                 s.personal_gone_since = now
             self._ev(now, "lie_in_started", end=n.end, until=cap)
-        up_s = self.LIE_IN_UP_SNOOZE_S if sn and now < sn + self.LIE_IN_AFTER_ALARM_S else self.LIE_IN_UP_S
-        if now >= cap or (s.absent_since is not None and now - s.absent_since >= up_s):
-            s.lie_in, s.lie_in_over = False, True
-            self._ev(now, "lie_in_ended", reason="cap" if now >= cap else "got up")
+        out = None if s.absent_since is None else now - s.absent_since
+        if out is None:
+            if s.lie_in_off_since is not None:
+                self._ev(now, "lie_in_resumed")                           # back in bed: the wake temperature again
+            s.lie_in_off_since = None
+        elif s.lie_in_off_since is None and out >= self._lie_in_up_s(now):
+            s.lie_in_off_since = now                                      # the side goes off (tick: "out_of_bed")
+            self._ev(now, "lie_in_paused", up_since=s.absent_since)
+        # (the time to come back runs from when the side went off, whatever a snooze did to the minutes before that)
+        gone = s.lie_in_off_since is not None and now - s.lie_in_off_since >= self.LIE_IN_BACK_S
+        if now >= cap or gone:
+            up_since = s.absent_since if now < cap else None
+            s.lie_in, s.lie_in_over, s.lie_in_off_since = False, True, None
+            self._ev(now, "lie_in_ended", reason="cap" if now >= cap else "got up", **({"up_since": up_since} if up_since else {}))
             return False
         if (s.personal_seen and s.personal_gone_since is not None and now - s.personal_gone_since >= self.LIE_IN_PERSONAL_GONE_S
                 and (s.personal_gap or (self.personal or {}).get("disagree"))):
-            s.lie_in, s.lie_in_over = False, True
+            s.lie_in, s.lie_in_over, s.lie_in_off_since = False, True, None
             self._ev(now, "lie_in_ended", reason="your phone and watch left the bed")
             return False
         return True
@@ -606,7 +628,9 @@ class NightEngine:
         elif away:
             state, base = "away", None
         elif self.s.started:
-            if self.s.absent_since and now - self.s.absent_since > sched.absent_hold_min * 60 and self._short_start(now, n, sched):
+            if self.s.lie_in and self.s.lie_in_off_since is not None and now >= n.end:
+                state, base = "out_of_bed", None         # up during a lie-in (see _lie_in): off until they're back
+            elif self.s.absent_since and now - self.s.absent_since > sched.absent_hold_min * 60 and self._short_start(now, n, sched):
                 # up soon after the night started (a pet that started it, a short rest in the evening), still inside the
                 # bedtime window: keep the side ready for bed at the getting-in temperature instead of turning it off.
                 # Coming back follows the usual rules (back within the hour resumes, later starts afresh)

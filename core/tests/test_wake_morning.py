@@ -44,6 +44,8 @@ async def test_getting_up_after_the_alarm_ends_the_night(tmp_path):
     await n.step(2)
     n.present("left", False)
     await n.step(16)                                                                  # 8 min out of bed
+    assert not n.side("left").on and e.s.state == "out_of_bed", e.s.state             # off, and back soon it would carry on
+    await n.step(24)                                                                  # 20 min: they got up
     assert e.s.state == "done", e.s.state
     assert not n.side("left").on
     PC.update(n.store, n.p1.id, {"next_alarm": alarm + 150 * 60}, n.clock.now_ts())  # the same backup alarm: no reopen
@@ -150,7 +152,7 @@ async def test_backup_alarm_first_seen_after_getting_up_is_not_followed_out_of_b
     PC.update(n.store, n.p1.id, {"next_alarm": alarm}, n.clock.now_ts())
     await n.until(_at(n, alarm + 20 * 60))
     n.present("left", False)
-    await n.step(16)
+    await n.step(40)                                                                  # 20 min out of bed
     assert e.s.state == "done"
     PC.update(n.store, n.p1.id, {"next_alarm": alarm + 150 * 60}, n.clock.now_ts())  # appears only now
     await n.step(4)
