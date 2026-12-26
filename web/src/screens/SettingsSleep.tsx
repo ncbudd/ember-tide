@@ -22,9 +22,10 @@ export function TrustPicker({ value, onChange }: { value: TrustMore; onChange: (
 
 const IN_BED = [0, 1, 3, 5, 10, 15];
 const UP = [1, 3, 5, 10, 15];
+const LIE_UP = [1, 3, 5, 10, 15, 20, 30];
 
 export const sleepDataSummary = (s: PersonSettings) =>
-  `${TRUST.find(t => t.key === (s.autopilot.trust_more ?? "wearable"))?.key === "balanced" ? "Bed and watch count the same" : `${TRUST.find(t => t.key === (s.autopilot.trust_more ?? "wearable"))?.label} counts more`}${s.in_bed_after_min != null || s.up_after_min != null ? " · own timings" : ""}`;
+  `${TRUST.find(t => t.key === (s.autopilot.trust_more ?? "wearable"))?.key === "balanced" ? "Bed and watch count the same" : `${TRUST.find(t => t.key === (s.autopilot.trust_more ?? "wearable"))?.label} counts more`}${s.in_bed_after_min != null || s.up_after_min != null || s.lie_in_up_min != null ? " · own timings" : ""}`;
 
 /** Watch or ring vs the bed, pet questions, and how quickly "in bed" / "got up" count. Phone Settings fold. */
 export default function SettingsSleep({ s, upd }: { s: PersonSettings; upd: (p: Partial<PersonSettings>) => void }) {
@@ -39,7 +40,8 @@ export default function SettingsSleep({ s, upd }: { s: PersonSettings; upd: (p: 
 export function SleepDataRows({ s, upd }: { s: PersonSettings; upd: (p: Partial<PersonSettings>) => void }) {
   const out = useLeftOut();
   const trust = s.autopilot.trust_more ?? "wearable";
-  const tuned = s.in_bed_after_min != null || s.up_after_min != null;
+  const tuned = s.in_bed_after_min != null || s.up_after_min != null || s.lie_in_up_min != null;
+  const lieUp = s.lie_in_up_min ?? 3;
   const inBed = s.in_bed_after_min ?? 3;
   const up = s.up_after_min ?? 3;
   return (
@@ -65,8 +67,12 @@ export function SleepDataRows({ s, upd }: { s: PersonSettings; upd: (p: Partial<
           <select aria-label="Minutes out of bed before it counts as getting up" value={up} onChange={e => upd({ up_after_min: Number(e.target.value) })}>
             {UP.map(m => <option key={m} value={m}>{m} min</option>)}
           </select></div>
+        <div className="row"><span>Lying in: out of bed before your side turns off<br /><span className="mute" style={{ fontSize: 12 }}>Recommended: 3 min. Back in bed within 15 minutes after that and it carries on. Longer, and your night ends.</span></span>
+          <select aria-label="Minutes out of bed before your side turns off while lying in" value={lieUp} onChange={e => upd({ lie_in_up_min: Number(e.target.value) })}>
+            {LIE_UP.map(m => <option key={m} value={m}>{m} min</option>)}
+          </select></div>
         {tuned && <div className="row"><span className="mute" style={{ fontSize: 13 }}>You changed these from the recommended times</span>
-          <button className="btn" onClick={() => upd({ in_bed_after_min: null, up_after_min: null })}>Back to recommended</button></div>}
+          <button className="btn" onClick={() => upd({ in_bed_after_min: null, up_after_min: null, lie_in_up_min: null })}>Back to recommended</button></div>}
       </>
   );
 }
