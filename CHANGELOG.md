@@ -5,6 +5,23 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.51
+
+Fixes from two reports: a side that could not be turned off in the morning, a lie-in that ended by itself, and a "fell
+asleep" time an hour too early. Update the server. The phone and watch apps have no changes of their own.
+
+- **Off works after a side was turned back on by hand.** Once the night had ended and a side was turned back on (by a
+  Home Assistant automation, a dial or a voice assistant), "off" from there was recorded but the side stayed on until
+  noon. It now goes off right away, and the coming night stays as planned.
+- **Lying in:** a bed sensor that drops out for a few seconds no longer ends the lie-in and turns the side off while you
+  are still in bed. A bed that stops reporting for 5 minutes or more still ends it, as before.
+- **Sleep: changing the bed yourself counts as being awake.** A change from the app, the watch, a dial or a voice
+  assistant, or the bedroom light going off, means you were awake then. "Fell asleep" is no longer placed before it,
+  "asleep" counts from then on, and the bed's stage estimate shows that time as awake instead of light sleep. Earlier
+  nights are worked out the same way when you open them.
+- Off, on, pause and flash commands from Home Assistant are listed in the night's story with where they came from.
+- Updated libraries, including security fixes in urllib3.
+
 ## 0.1.50
 
 Fixes for every kind of bed, an easier install, and screens that are easier to read. Update the server, the phone app and
