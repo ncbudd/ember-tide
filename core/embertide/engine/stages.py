@@ -34,7 +34,7 @@ def estimate(rows: list[dict], awake_at: list[float] | tuple = (), asleep_from: 
         jitter = pstdev([x["hr"] for x in e]) if len(e) > 1 else 0.0
         moving = sum(1 for x in e if x.get("status") in (4, 6, 7)) / len(e)
         a = start + k * 300
-        if (moving >= 0.25 or hr >= med + 6 or (asleep_from is not None and a + 300 <= asleep_from)
+        if (moving >= 0.25 or hr >= med + 6 or (asleep_from is not None and a + 150 <= asleep_from)
                 or any(a <= t < a + 300 for t in awake_at)):
             st = "awake"
         elif hr <= low + 2 and moving == 0:

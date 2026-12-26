@@ -36,7 +36,7 @@ ACTIVE_KINDS = ("active_started", "active_ended")
 # What a person does to the bed themselves (a tap in the app, on the watch, a widget or a dial, a word to a voice
 # assistant): they were awake then. What Ember & Tide does on its own (Autopilot, a pet, away, a schedule) says nothing.
 BY_HAND_KINDS = ("adjust", "adjust_cleared", "hot_flash", "cold_flash", "flash_extended", "flash_stopped", "tonight_skip",
-                 "tonight_resume", "tonight_pause", "tonight_start_now", "tonight_end", "alarm_snoozed")
+                 "tonight_resume", "tonight_pause", "tonight_start_now", "tonight_end")
 NOT_BY_HAND = frozenset(("autopilot", "system", "pet", "away", "guest", "partner", "schedule", "leak", "alarm", "charger",
                          "calendar", "demo", "env", "maker"))
 AWAKE_AFTER_S = 5 * 60       # asleep no sooner than this after doing something
@@ -51,7 +51,7 @@ def awake_moments(events: list[dict], person_id: str) -> list[float]:
     for e in events:
         if e.get("person") != person_id:
             continue
-        if e["kind"] in BY_HAND_KINDS and e.get("source") not in NOT_BY_HAND:
+        if e["kind"] in BY_HAND_KINDS and e.get("source") and e["source"] not in NOT_BY_HAND:
             out.append(e["ts"])
         elif e["kind"] == "sleep_anchor" and e.get("why") == "lights_off" and e.get("at"):
             out.append(float(e["at"]))

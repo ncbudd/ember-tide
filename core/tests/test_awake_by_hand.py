@@ -56,8 +56,9 @@ def test_taps_push_fell_asleep_past_them(tmp_path):
     assert before["settled_min"] - s["settled_min"] >= 26                    # that half hour is no longer "asleep"
     est = _stages(store, p, s)
     assert _stage_at(est, IN_BED + 60) == "awake" and _stage_at(est, ts("2026-11-06T01:00")) == "awake"
-    assert _stage_at(est, ts("2026-11-06T01:30")) != "awake"
-    assert est["totals"]["awake"] >= 25
+    assert _stage_at(est, s["fell_asleep_est"] - 160) == "awake"             # right up to the block sleep began in
+    assert _stage_at(est, s["fell_asleep_est"] + 300) != "awake" and _stage_at(est, ts("2026-11-06T01:30")) != "awake"
+    assert 25 <= est["totals"]["awake"] <= 30
 
 
 def test_still_between_two_taps_is_not_sleep(tmp_path):
@@ -83,6 +84,7 @@ def test_what_ember_and_tide_does_on_its_own_says_nothing(tmp_path):
     _taps(store, p, ts("2026-11-06T00:50"), n=3, source="autopilot")
     store.event(ts("2026-11-06T00:52"), "flash_stopped", p.id, "pet")
     store.event(ts("2026-11-06T00:53"), "adjust", "p2", "app", delta_c=0.5)   # the other side's sleeper
+    store.event(ts("2026-11-06T00:54"), "adjust_cleared", p.id, None)         # no word on who did it
     assert awake_moments(store.events_between(IN_BED, NOW), p.id) == []
     s = summarize(store, p, D, TZ, NOW)
     assert s["fell_asleep_est"] - IN_BED <= 120
