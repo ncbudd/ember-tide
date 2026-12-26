@@ -200,3 +200,39 @@ async def test_nothing_live_since_the_night_ended_stops_at_the_first_stretch(tmp
     await n.until(iso(end + 46 * 60))
     assert e.s.state == "done" and len(n.events("lie_in_ended")) == 1
 
+
+
+async def test_a_wake_moved_later_while_up_does_not_leave_the_side_off(tmp_path):
+    # up during the lie-in (side off), then the wake moves later (a new alarm): the night runs on, and back in bed
+    # the side must be on, not held off by the lie-in that is no longer running
+    n, e, end, _ = await _to_end(tmp_path)
+    await n.until(iso(end + 600))
+    n.present("left", False)
+    up = n.clock.now_ts()
+    await n.until(iso(up + 5 * 60))
+    assert not n.side("left").on and e.s.lie_in
+    e.s.wake_override = up + 2 * 3600
+    n.present("left", True)
+    await n.step(6)
+    assert n.side("left").on and e.s.state == "rhythm"
+
+
+async def test_a_snooze_running_out_while_up_keeps_the_full_time_to_come_back(tmp_path):
+    n, e, end, _ = await _to_end(tmp_path)
+    await n.until(iso(end - 60))
+    alarm = end - 15 * 60
+    e.s.wake_override = e.s.wake_from_alarm = alarm
+    later = alarm + 25 * 60                                    # snoozed to 10 min past the end: it counts until end + 25
+    assert not e.follow_alarm(n.clock.now_ts(), later)
+    await n.until(iso(end + 12 * 60))
+    n.present("left", False)
+    up = n.clock.now_ts()
+    await n.until(iso(up + 9 * 60))
+    assert n.side("left").on                                   # a snooze to come: on through 10 minutes out of bed
+    await n.until(iso(up + 11 * 60))
+    assert not n.side("left").on and e.s.lie_in                # off at end + 22
+    await n.until(iso(up + 21 * 60))                           # 10 minutes after it went off (the snooze window is past)
+    assert e.s.lie_in and not n.events("night_done")
+    n.present("left", True)
+    await n.step(3)
+    assert n.side("left").on and len(n.events("lie_in_resumed")) == 1

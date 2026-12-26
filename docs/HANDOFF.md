@@ -422,7 +422,7 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
   "Started again from the beginning (you'd been up since …)". A next-phase change from the given-up night ends; a
   whole-night change carries. A 3 AM hour up after hours asleep resumes as always.
 - Lie-in, up and back (night.py `_lie_in`): out of bed `LIE_IN_UP_S` (3 min, or the person's `lie_in_up_min`) turns the
-  side off (state `out_of_bed`, `NightState.lie_in_off`, event `lie_in_paused`) without ending the night; back in bed
+  side off (state `out_of_bed`, `NightState.lie_in_off_since`, event `lie_in_paused`) without ending the night; back in bed
   within `LIE_IN_BACK_S` (15 min) after that, the wake temperature carries on (`lie_in_resumed`); still out, the lie-in
   ends ("got up", `up_since`) and the night is done. The morning summary therefore comes up to 18 min after getting up.
 - Lie-in and "I'm up" (night.py): `tonight` action `end` ends the current night now (lie-in stops, `night_done`, side off;

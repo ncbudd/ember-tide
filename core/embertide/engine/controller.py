@@ -90,6 +90,8 @@ class Controller:
                 continue
             if e.s.absent_since is not None and down > 0:
                 e.s.absent_since += down
+            if e.s.lie_in_off_since is not None and down > 0:
+                e.s.lie_in_off_since += down
             if e.s.empty_on_since is not None and down > 0:
                 e.s.empty_on_since += down
             e.s.unknown_since = None                         # presence is unknown afresh from now, not from before
