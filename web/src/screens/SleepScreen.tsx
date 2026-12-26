@@ -230,14 +230,22 @@ export default function SleepScreen() {
       .catch(() => setNightsErr(true));
   }, [me?.id, liveTick, retry]);
   const [nightErr, setNightErr] = useState(false);
+  const [late, setLate] = useState("");
+  const shownNight = useRef<Night | null>(null);
   useEffect(() => {
     if (!me || !date) return;
     setNightErr(false);
     api.get<Night>(`/api/people/${me.id}/night?date=${date}`)
-      .then(x => { setNight(x); setNightErr(false); })
+      .then(x => { shownNight.current = x; setNight(x); setNightErr(false); })
       .catch(() => { setNight(x => (x && x.date === date ? x : null)); setNightErr(true); });
-  }, [me?.id, date, liveTick, retry]);
-  useEffect(() => { if (me && date) api.get<StageSrc[]>(`/api/people/${me.id}/stages?date=${date}`).then(setAllStages).catch(() => setAllStages([])); }, [me?.id, date, liveTick, retry]);
+  }, [me?.id, date, liveTick, retry, late]);
+  // asking for the stages can bring in the bed maker's staging for that night; the night's numbers, read at the same
+  // moment, are then read once more so they follow it too
+  useEffect(() => { if (me && date) api.get<StageSrc[]>(`/api/people/${me.id}/stages?date=${date}`).then(st => {
+    setAllStages(st);
+    const n = shownNight.current;
+    if (st.some(x => x.kind === "orion") && !(n?.date === date && (n.stages?.kind === "orion" || n.stages?.kind === "wearable"))) setLate(date);
+  }).catch(() => setAllStages([])); }, [me?.id, date, liveTick, retry]);
   if (!me || !snap) return null;
   const blind = solo?.s.bed.feels_you === false;               // this bed can't tell when someone is in it: only what it did
   const u = me.settings.units;
@@ -353,7 +361,7 @@ export default function SleepScreen() {
           const t = src.totals; const tot = Object.values(t).reduce((p, q) => p + q, 0) || 1;
           return <Fold id="sleep.stages" title="Sleep stages" defaultOpen
             summary={`deep ${hm(t.deep ?? 0)} · REM ${hm(t.rem ?? 0)}`}><div className="card">
-            {src.kind === "estimate" && <span className="faint" style={{ fontSize: 12 }}>Bed estimate: a rough guide, worked out from the bed's heart rate, breathing and movement readings<Tip label="What the bed estimate is" text="Ember & Tide works these stages out itself from what the bed senses. Lying still and awake can look like light sleep, so take it as a rough guide, not a measurement. When something better has stages for a night (your watch or ring, or the bed maker's own sleep staging), that is shown instead. You can turn the bed estimate off in Settings, under Sleep data." /></span>}
+            {src.kind === "estimate" && <span className="faint" style={{ fontSize: 12 }}>Bed estimate: a rough guide, worked out from the bed's heart rate, breathing and movement readings<Tip label="What the bed estimate is" text="Ember & Tide works these stages out itself from what the bed senses. Lying still and awake can look like light sleep, so take it as a rough guide, not a measurement. When something better has stages for a night (your watch or ring, or the bed maker's own sleep staging), that is shown instead, unless you chose to trust the bed more. You can turn the bed estimate off in Settings, under Sleep data." /></span>}
             {src.kind === "summary" && <span className="faint" style={{ fontSize: 12 }}>{src.label.split(" · ")[0]} reports minutes per stage, but not when each stage happened, so there's no timeline.</span>}
             {src.kind === "wearable" && <span className="faint" style={{ fontSize: 12 }}>From your {/ring|oura/i.test(src.label) ? "ring" : "watch"} ({src.label.split(" · ")[0]})</span>}
             <div style={{ display: "flex", height: 8, borderRadius: 4, overflow: "hidden" }}>{["deep", "light", "rem", "awake"].map(k => <span key={k} style={{ width: `${(t[k] ?? 0) / tot * 100}%`, background: STAGE_COLOR[k] }} />)}</div>

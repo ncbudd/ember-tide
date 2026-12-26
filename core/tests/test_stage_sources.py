@@ -105,6 +105,12 @@ async def test_a_few_minutes_of_staging_are_not_a_night(tmp_path):
     n.store.put_stages("p1", "orion", "Orion · cloud sleep staging", short, short[0]["start"], short[-1]["end"])
     got = C.lean_summary(n.store, n.p1, summarize(n.store, n.p1, D, tz, now), tz, now)
     assert got.get("times_from") != "orion" and got["settled_min"] == bed["settled_min"]
+    # ... and neither is the second half alone, while the maker hasn't scored the first yet
+    half = [{"start": ts("2026-11-06T04:30"), "end": ts("2026-11-06T06:20"), "stage": "light"}]
+    n.store.put_stages("p1", "orion", "Orion · cloud sleep staging", half, half[0]["start"], half[-1]["end"])
+    assert bed["settled_min"] > 220
+    got = C.lean_summary(n.store, n.p1, summarize(n.store, n.p1, D, tz, now), tz, now)
+    assert got.get("times_from") != "orion" and got["fell_asleep_est"] == bed["fell_asleep_est"]
 
 
 def test_the_sleep_screen_gets_the_makers_night_and_the_setting(tmp_path):
