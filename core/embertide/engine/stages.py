@@ -50,6 +50,18 @@ def estimate(rows: list[dict], awake_at: list[float] | tuple = (), asleep_from: 
     return segs
 
 
+def shown(sources: list[dict], person) -> list[dict]:
+    """What Sleep offers for a night, from collect(): the bed's own estimate is a rough guide, so it steps aside when
+    a watch, a ring or the bed's maker has a stage timeline for that night (unless the person trusts the bed more),
+    and it is left out altogether when they turned it off (settings.bed_stage_estimate)."""
+    st = person.settings
+    better = any(x["kind"] in ("wearable", "orion") and x.get("segments") for x in sources)
+    trust_bed = getattr(st.autopilot, "trust_more", "wearable") == "bed"
+    if not getattr(st, "bed_stage_estimate", True) or (better and not trust_bed):
+        return [x for x in sources if x["kind"] != "estimate"]
+    return sources
+
+
 def totals(segs: list[dict]) -> dict[str, int]:
     sec = {s: 0.0 for s in STAGES}
     for g in segs:

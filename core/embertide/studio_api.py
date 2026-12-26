@@ -586,7 +586,8 @@ def build_studio_router(state) -> APIRouter:
         await _maybe_fetch_orion(p, d, win)
         from .engine.summary import summarize
         s = summarize(c.store, p, d, c.clock.tz, c.clock.now_ts())
-        return collect(c.store, p, *win, asleep_from=(s or {}).get("fell_asleep_est"))
+        from .engine.stages import shown
+        return shown(collect(c.store, p, *win, asleep_from=(s or {}).get("fell_asleep_est")), p)
 
     @r.post("/people/{pid}/stages")
     async def import_stages(pid: str, b: StagesBody):

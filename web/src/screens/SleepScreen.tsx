@@ -230,14 +230,22 @@ export default function SleepScreen() {
       .catch(() => setNightsErr(true));
   }, [me?.id, liveTick, retry]);
   const [nightErr, setNightErr] = useState(false);
+  const [late, setLate] = useState("");
+  const shownNight = useRef<Night | null>(null);
   useEffect(() => {
     if (!me || !date) return;
     setNightErr(false);
     api.get<Night>(`/api/people/${me.id}/night?date=${date}`)
-      .then(x => { setNight(x); setNightErr(false); })
+      .then(x => { shownNight.current = x; setNight(x); setNightErr(false); })
       .catch(() => { setNight(x => (x && x.date === date ? x : null)); setNightErr(true); });
-  }, [me?.id, date, liveTick, retry]);
-  useEffect(() => { if (me && date) api.get<StageSrc[]>(`/api/people/${me.id}/stages?date=${date}`).then(setAllStages).catch(() => setAllStages([])); }, [me?.id, date, liveTick, retry]);
+  }, [me?.id, date, liveTick, retry, late]);
+  // asking for the stages can bring in the bed maker's staging for that night; the night's numbers, read at the same
+  // moment, are then read once more so they follow it too
+  useEffect(() => { if (me && date) api.get<StageSrc[]>(`/api/people/${me.id}/stages?date=${date}`).then(st => {
+    setAllStages(st);
+    const n = shownNight.current;
+    if (st.some(x => x.kind === "orion") && !(n?.date === date && (n.stages?.kind === "orion" || n.stages?.kind === "wearable"))) setLate(date);
+  }).catch(() => setAllStages([])); }, [me?.id, date, liveTick, retry]);
   if (!me || !snap) return null;
   const blind = solo?.s.bed.feels_you === false;               // this bed can't tell when someone is in it: only what it did
   const u = me.settings.units;
@@ -334,7 +342,7 @@ export default function SleepScreen() {
         <p className="sleep-story">{blind ? `This bed can't tell when you're in it, so here is what it did.${flashes(n)}` : story(n, snap.tz, !!solo)}</p>
         {solo && solo.s.bed.kind !== "orion" && !blind && !measured && !n.in_progress && <p className="mute" style={{ fontSize: 13 }}>This bed knows when you're in it, but doesn't measure sleep or heart rate.</p>}
         {!blind && <div className="stats">
-          {measured && <div className="stat"><span className="v">{hm(n.settled_min)}</span><span className="l">asleep, about<Tip label="How this is worked out" text={n.times_from === "watch" && n.stages?.kind === "wearable" && (n.stages.totals.light ?? 0) + (n.stages.totals.deep ?? 0) + (n.stages.totals.rem ?? 0) > 0 ? "From your watch or ring's sleep stages, not a medical measurement." : "An estimate from the bed's sensors (how still you were and your heart rate), not a medical measurement."} /></span></div>}
+          {measured && <div className="stat"><span className="v">{hm(n.settled_min)}</span><span className="l">asleep, about<Tip label="How this is worked out" text={n.times_from === "orion" ? "From Orion's own sleep stages for this night, not a medical measurement." : n.times_from === "watch" && n.stages?.kind === "wearable" && (n.stages.totals.light ?? 0) + (n.stages.totals.deep ?? 0) + (n.stages.totals.rem ?? 0) > 0 ? "From your watch or ring's sleep stages, not a medical measurement." : "An estimate from the bed's sensors (how still you were and your heart rate), not a medical measurement."} /></span></div>}
           {n.time_to_settle_min != null && <div className="stat"><span className="v">{hm(n.time_to_settle_min)}</span><span className="l">to drift off</span></div>}
           <div className="stat"><span className="v">{n.times_up ?? 0}</span><span className="l">{n.slept_away ? "times awake" : "times up"}{n.up_minutes ? ` · ${n.up_minutes} min in all` : ""}</span></div>
           {n.hr_avg != null && <div className="stat"><span className="v">{n.hr_avg}</span><span className="l">heart rate, average{n.hr_low != null ? ` · lowest ${n.hr_low}` : ""}</span></div>}
@@ -353,7 +361,7 @@ export default function SleepScreen() {
           const t = src.totals; const tot = Object.values(t).reduce((p, q) => p + q, 0) || 1;
           return <Fold id="sleep.stages" title="Sleep stages" defaultOpen
             summary={`deep ${hm(t.deep ?? 0)} · REM ${hm(t.rem ?? 0)}`}><div className="card">
-            {src.kind === "estimate" && <span className="faint" style={{ fontSize: 12 }}>Estimated from the bed{!solo && <Tip label="About stage sources" text="Your watch or ring's own sleep stages take this place once they arrive (Settings → Watch or ring shows each night). You can switch between sources." />}</span>}
+            {src.kind === "estimate" && <span className="faint" style={{ fontSize: 12 }}>Bed estimate: a rough guide, worked out from the bed's heart rate, breathing and movement readings<Tip label="What the bed estimate is" text="Ember & Tide works these stages out itself from what the bed senses. Lying still and awake can look like light sleep, so take it as a rough guide, not a measurement. When something better has stages for a night (your watch or ring, or the bed maker's own sleep staging), that is shown instead, unless you chose to trust the bed more. You can turn the bed estimate off in Settings, under Sleep data." /></span>}
             {src.kind === "summary" && <span className="faint" style={{ fontSize: 12 }}>{src.label.split(" · ")[0]} reports minutes per stage, but not when each stage happened, so there's no timeline.</span>}
             {src.kind === "wearable" && <span className="faint" style={{ fontSize: 12 }}>From your {/ring|oura/i.test(src.label) ? "ring" : "watch"} ({src.label.split(" · ")[0]})</span>}
             <div style={{ display: "flex", height: 8, borderRadius: 4, overflow: "hidden" }}>{["deep", "light", "rem", "awake"].map(k => <span key={k} style={{ width: `${(t[k] ?? 0) / tot * 100}%`, background: STAGE_COLOR[k] }} />)}</div>
@@ -362,6 +370,7 @@ export default function SleepScreen() {
             {uniqueStages.length > 1 && <div className="chips">{uniqueStages.map(x => <button key={x.id} className="chip" aria-pressed={x.id === src.id} onClick={() => setStageSrc(x.id)}>{x.kind === "estimate" ? "Bed estimate" : x.label.split(" · ")[0]}</button>)}</div>}
             <span className="faint" style={{ fontSize: 11.5 }}>From {src.label}{src.agree_with_first != null ? ` · agrees ${Math.round(src.agree_with_first * 100)}% with ${uniqueStages[0].label.split(" · ")[0]}` : ""}</span>
           </div></Fold>; })()}
+        {allStages.length === 0 && !blind && !n.in_progress && me.settings.bed_stage_estimate === false && <p className="mute" style={{ fontSize: 13 }}>No sleep stages for this night. They show here when your watch, your ring or the bed's maker has them. The bed's own estimate is turned off in Settings, under Sleep data.</p>}
         {(n.series?.length ?? 0) >= 3 && <div className="card"><NightChart n={n} units={u} tz={snap.tz} blind={blind} />
           <div className="chartlegend"><span style={{ color: "var(--acc)" }}><i />plan</span><span><i style={{ opacity: .45 }} />bed</span>{n.series!.some(p => p.hr != null) && <span style={{ color: "var(--warm)" }}><i />heart rate</span>}{!blind && <span><i className="lg-in" />in bed</span>}</div></div>}
         </section>

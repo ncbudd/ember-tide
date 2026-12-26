@@ -296,8 +296,10 @@ def lean_on(summary: dict, cmp: dict | None, stages: dict | None, now: float) ->
                 summary["settled_min"] = asleep
         summary["times_from"] = "watch"
         return summary
-    if not cmp or not cmp.get("available") or not cmp.get("has_wearable") or cmp.get("trust") == "bed":
+    if not cmp or not cmp.get("available") or cmp.get("trust") == "bed":
         return summary
+    if not cmp.get("has_wearable"):
+        return _lean_on_maker(summary, stages)
     t = cmp.get("times") or {}
     used = {k: t[k]["ts"] for k in LEAN_FIELDS if (t.get(k) or {}).get("source") in ("watch", "both")}
     if summary.get("in_progress"):
@@ -321,6 +323,42 @@ def lean_on(summary: dict, cmp: dict | None, stages: dict | None, now: float) ->
         if asleep:
             summary["settled_min"] = asleep
     summary["times_from"] = "watch"
+    return summary
+
+
+MAKER_MIN_ASLEEP = 30          # minutes of sleep in the maker's staging before it is taken as the night
+MAKER_MIN_SHARE = 0.5          # ... and this share of what the bed itself counted as asleep
+
+
+def maker_sleep(summary: dict, stages: dict | None) -> tuple[float, int] | None:
+    """(when sleep began, minutes asleep) from the bed maker's own staging, when it can stand for the night: the night
+    is over and someone was in bed, and the staging isn't just a few minutes or far less than the bed saw (part of the
+    night still to be scored)."""
+    if summary.get("in_progress") or summary.get("idle") or not summary.get("in_bed_at") or not stages or stages.get("kind") != "orion":
+        return None
+    sleep = [g for g in sorted(stages.get("segments") or [], key=lambda g: g["start"]) if g["stage"] != "awake"]
+    tot = stages.get("totals") or {}
+    asleep = sum(tot.get(k) or 0 for k in ("light", "deep", "rem"))
+    if not sleep or asleep < max(MAKER_MIN_ASLEEP, (summary.get("settled_min") or 0) * MAKER_MIN_SHARE):
+        return None
+    return max(sleep[0]["start"], summary["in_bed_at"]), asleep
+
+
+def _lean_on_maker(summary: dict, stages: dict | None) -> dict:
+    """No watch or ring, but the bed's maker scored the night (Orion's own staging): when sleep began and how long it
+    lasted come from that rather than from the bed's stillness-and-heart-rate estimate. In and out of bed stay the
+    bed's own, and a time the person corrected stays theirs. The bed's values stay in summary["bed_times"]."""
+    got = maker_sleep(summary, stages)
+    if not got:
+        return summary
+    summary["bed_times"] = {f: summary.get(f) for f in (*LEAN_FIELDS.values(), "in_bed_min", "settled_min", "time_to_settle_min")}
+    if "fell_asleep_est" not in (summary.get("corrected") or []):
+        summary["fell_asleep_est"] = got[0]
+    a, fell = summary["in_bed_at"], summary.get("fell_asleep_est")
+    if fell and fell >= a:
+        summary["time_to_settle_min"] = round((fell - a) / 60)
+    summary["settled_min"] = got[1]
+    summary["times_from"] = "orion"
     return summary
 
 
@@ -519,9 +557,14 @@ def compare_night(controller, p, d: str) -> dict:
             using.append(f"Using your {wear_name.lower()} for stages")
         using.append(f"Slept away · times from your {(wear_name or 'watch').lower()}")
     else:
+        from .stages import totals
+        segs = (store.get_stages(p.id, start, end).get("orion") or {}).get("segments") or []
+        maker = trust != "bed" and bool(maker_sleep(bed, {"kind": "orion", "segments": segs, "totals": totals(segs)}))
         if wear and trust != "bed":
             using.append(f"Using your {wear_name.lower()} for stages")
-        elif est:
+        elif maker:
+            using.append("Using Orion's own sleep staging for sleep and stages")
+        elif est and getattr(p.settings, "bed_stage_estimate", True):
             using.append("Using the bed for stages")
         t_in, t_out = out["times"].get("in_bed_at"), out["times"].get("out_at")
         if t_in and t_out:
