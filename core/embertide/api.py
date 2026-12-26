@@ -602,10 +602,10 @@ def build_router(app_state) -> APIRouter:
         gone = hide_away_night(c.store, pid, s, c.clock.now_ts(), c.clock.tz)
         if gone is not s:
             return gone                              # away for most of it: no sleep numbers, just the marker
-        from .engine.stages import collect
+        from .engine.stages import collect, shown
         from .engine.summary import night_window
         win = night_window(p, d, c.clock.tz, c.clock.now_ts())
-        st = collect(c.store, p, *win, asleep_from=s.get("fell_asleep_est")) if win else []
+        st = shown(collect(c.store, p, *win, asleep_from=s.get("fell_asleep_est")), p) if win else []
         # Summary-only providers do not have a timestamped source to drive the night timeline or story.
         s["stages"] = next((x for x in st if x["kind"] != "summary"), None)
         s["stage_sources"] = [{"id": x["id"], "label": x["label"], "kind": x["kind"]} for x in st]

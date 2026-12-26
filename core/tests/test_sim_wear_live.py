@@ -84,7 +84,7 @@ def test_without_a_watch_the_bed_estimate_is_shown_and_labelled_as_an_estimate(t
         assert "No watch or ring data for this night" in n["compare"]["summary"] or n["compare"]["summary"] == ""
 
 
-def test_stages_from_two_sources_show_the_watch_first_then_the_ring_then_the_estimate(tmp_path):
+def test_stages_from_two_sources_show_the_watch_first_then_the_ring(tmp_path):
     with world(tmp_path) as w:
         w.jump("2026-11-06T09:00")
         bed = w.bed("2026-11-05T22:20")
@@ -93,7 +93,7 @@ def test_stages_from_two_sources_show_the_watch_first_then_the_ring_then_the_est
         w.stages(segs_for(s + 300, 14, kinds=("deep", "light")), source="oura", label="Oura · cloud")
         n = w.night(NIGHT)
         kinds = [x["kind"] for x in n["stage_sources"]]
-        assert kinds == ["wearable", "wearable", "estimate"]
+        assert kinds == ["wearable", "wearable"]                         # the bed's rough estimate steps aside for them
         assert n["stages"]["kind"] == "wearable"
         assert w.compare(NIGHT)["has_wearable"]
 

@@ -30,6 +30,7 @@ Notifications → Where they're sent); their old addresses open those sections.
 | `notify.morning / away_precool / empty_side / left_on / not_started / pet_question / problems / hub / maintenance / quiet_hours` | Phone (Notifications), Me (Notifications), both via components/NotifyPrefs.tsx; Setup (some); docs/notifications.md | Person |
 | `tone` (calm / friendly / cheeky wording, voice.py) | Phone (Notifications), Me (Notifications), with a preview | Person |
 | `pet_questions` (ask at all) | Phone (Sleep data), Me (Sleep data and Autopilot) | Person |
+| `bed_stage_estimate` | Phone (Sleep data), Me (Sleep data and Autopilot). Off: Sleep shows stages only from a watch, a ring or the bed's maker | Person |
 | `work_days` | Phone (Work days), Me (Your week), Setup | Person |
 | `wearable` (setup's brand pick) | Phone (Watch or ring, browser/iPhone), Setup; Me shows it | Person |
 | `in_bed_after_min`, `up_after_min` | Phone (Sleep data), Me (Sleep data and Autopilot). Overrides each rhythm's "In bed this long before starting"; the rhythm editor says so | Person |
