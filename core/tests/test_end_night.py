@@ -326,3 +326,20 @@ async def test_turn_on_after_the_night_was_given_up_still_goes_off_empty(tmp_pat
     assert n.side("left").on
     await n.until("2026-11-06T05:35")
     assert e.s.target_c is None and not n.side("left").on
+
+
+async def test_off_after_turned_back_on_in_the_morning_turns_the_side_off(tmp_path):
+    """The night is over, the side is turned back on by hand (Home Assistant, the app), then "off" must switch it off
+    now, not only for the coming night (reported: four offs ignored until the noon change)."""
+    n, e, end = await _lying_in(tmp_path)
+    now = n.clock.now_ts()
+    e.tonight(now, "end")
+    await n.step(2)
+    assert e.s.state == "done" and not n.side("left").on
+    e.adjust(n.clock.now_ts(), temp_c=41.0, until="night", source="ha")      # turned back on at the previous temperature
+    await n.step(2)
+    assert n.side("left").on
+    e.tonight(n.clock.now_ts(), "skip")
+    await n.step(2)
+    assert not n.side("left").on
+    assert e.s.skip_next is True                                              # and tonight's night is still skipped

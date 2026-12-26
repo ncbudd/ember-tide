@@ -225,6 +225,10 @@ class NightEngine:
                 action = "end"
             elif self.s.ended or (self.night is not None and now >= self.night.end):
                 self.s.skip_next = True              # this morning's night is over; "tonight" means the next one
+                o = self.s.override
+                if o and o.manual:                   # ... but a side turned back on by hand after it ended goes off now
+                    self.clear_override(now, source)
+                self._end_flash(now, source)
             else:
                 self.s.skip = True
                 self._end_flash(now, source)         # "off" means off, even mid-flash
