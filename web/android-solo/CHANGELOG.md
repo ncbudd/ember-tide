@@ -3,6 +3,25 @@
 Versions of the phone app that works without a server (tags `solo-v…`). The server and the normal app have their own
 [CHANGELOG](../../CHANGELOG.md).
 
+## 0.1.3
+
+Still **experimental**: tested on simulated beds only so far. Keep your bed's own app or remote at hand. Coming from 0.1.2? The update
+comes in the app. This version brings Solo level with version 0.1.52 of the server and the normal app.
+
+- **Lying in: a short trip out of bed no longer ends your night.** Your side turns off after 3 minutes out of bed and comes back if
+  you are in bed again within 15 minutes. Still out after that, the night ends as before. The 3 minutes can be changed under
+  Settings, Sleep data. A bed sensor that drops out for a few seconds no longer ends a lie-in either.
+- **Sleep: better stage sources first.** Orion's own sleep staging is shown first, and the bed's own estimate only on nights without
+  it. The estimate is labelled for what it is, a rough guide worked out from the bed's heart rate, breathing and movement, and can be
+  turned off under Settings, Sleep data. With Orion's staging, the time you fell asleep and the time asleep now match it.
+- **Orion's sleep staging arrives by itself** once each night is over, while the app is running. You no longer need to open the Sleep
+  screen for it.
+- **Sleep: changing the bed yourself counts as being awake.** "Fell asleep" is no longer placed before a change you made to the bed,
+  and the bed's stage estimate shows that time as awake.
+- **Off works after a side was turned back on by hand.** Once the night had ended and you turned your side back on, "off" was recorded
+  but the side stayed on. It now goes off right away, and the coming night stays as planned.
+- Updated libraries, including security fixes.
+
 ## 0.1.2
 
 Still **experimental**: tested on simulated beds only so far. Keep your bed's own app or remote at hand. Coming from 0.1.1? The update
