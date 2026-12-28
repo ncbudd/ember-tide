@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { api, isApp } from "../api";
 import { useApp } from "../ctx";
 import Fold from "../components/Fold";
-import WorkDays, { workDaysText } from "../components/WorkDays";
 import { isIOS, webPushSupport } from "../pwa";
 import { BRANDS, type WearableStatus, wearableSummary } from "../wearables";
 import { MoveInSheet } from "../components/MoveIn";
@@ -11,17 +10,6 @@ import WearablePicker from "./WearablePicker";
 import WebNotifications, { IphoneLimits } from "./WebNotifications";
 
 /** Settings sections added with first-time setup, kept here so Settings.tsx only gains a line each. */
-
-export function SettingsWorkDays({ value, onChange }: { value: number[]; onChange: (v: number[]) => void }) {
-  return (
-    <Fold id="settings.workdays" title="Work days" summary={workDaysText(value)}>
-      <div className="card">
-        <WorkDays value={value} onChange={onChange} />
-        <p className="faint" style={{ fontSize: 12.5, marginTop: 8 }}>Your work-night and day-off rhythms follow these days. Set their times on the Rhythm tab.</p>
-      </div>
-    </Fold>
-  );
-}
 
 /** Browser / iPhone Home Screen app: Web Push. (The Android app has its own native section.) */
 export function SettingsWebPush({ person }: { person: string }) {
