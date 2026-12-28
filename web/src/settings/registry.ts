@@ -179,6 +179,8 @@ export const SETTINGS: Setting[] = [
   { id: "notify-target", section: "notify", title: "My side isn't reaching its temperature", keywords: "not reaching temperature too slow", rec: "On" },
   { id: "notify-care", section: "notify", title: "Care reminders", keywords: "maintenance tablets clean reminder" },
   { id: "quiet-hours", section: "notify", title: "Quiet while I sleep", keywords: "do not disturb dnd silent night quiet hours", rec: "On" },
+  { id: "notify-reminders", section: "notify", title: "Reminders and questions", keywords: "reminders evening not home left on empty start now pet" },
+  { id: "notify-trouble", section: "notify", title: "Problems", keywords: "problems trouble alerts errors offline" },
   { id: "tone", section: "notify", title: "How it talks to you", keywords: "tone voice wording calm friendly cheeky personality" },
   { id: "notify-where", section: "notify-where", title: "Where they're sent", keywords: "ntfy home assistant webhook apprise push relay server public address delivery", owner: true },
 
