@@ -1,8 +1,13 @@
 """Sleep stages from every available source, one timeline per source.
 
-- "estimate": computed here from the bed's own heart rate, breathing and movement (5-minute epochs). An estimate,
-  labeled as such: deep = still and heart rate near the night's low, awake = moving or heart rate well above
-  the night's median, REM = still but heart rate restless and above baseline (after the first hour), light = the rest.
+- "estimate": computed here from the bed's own heart rate and movement, in 5-minute blocks. An estimate, labeled as
+  such. The heart rate falls through the night, so each block is judged against the hours around it, not against the
+  whole night (against the night's low, "deep" landed on the early morning, when the heart rate is lowest anyway):
+  deep = still, a steady heart rate clearly under that level (it comes early in the night, so later it takes a
+  clearer drop); REM = still, a restless heart rate over that level, after the first hour (it comes late, so early it
+  takes a clearer rise); awake = moving, or a heart rate well over it; light = the rest. A lone block between two
+  blocks of one other stage is taken as noise, and deep or REM that lasted a single block reads as light: stages
+  come in stretches.
   Lying still and awake reads as light sleep to the bed alone, so two things it cannot see are passed in: the time
   before the night's "fell asleep" (engine/summary.py) is awake, and so is a block in which they changed the bed
   themselves (summary.awake_moments).
@@ -17,37 +22,75 @@ STAGES = ("awake", "rem", "light", "deep")
 CODE = {s: i for i, s in enumerate(STAGES)}
 
 
+EPOCH_S = 300
+BASE_SPAN = 12           # blocks each way for the heart rate's own level around a block (about two hours in all)
+MOVING = (4, 6, 7)       # the strip's "moving" readings
+
+
+def _pct(xs, q: float) -> float:
+    s = sorted(xs)
+    return s[min(len(s) - 1, max(0, int(q * len(s))))] if s else 0.0
+
+
 def estimate(rows: list[dict], awake_at: list[float] | tuple = (), asleep_from: float | None = None) -> list[dict]:
     occ = [r for r in rows if r.get("occupied") == 1 and r.get("hr")]
     if len(occ) < 6:
         return []
-    hrs = sorted(r["hr"] for r in occ)
-    low, med = hrs[max(0, len(hrs) // 10)], median(hrs)
     start = occ[0]["ts"]
-    epochs: dict[int, list[dict]] = {}
+    epochs = {}
     for r in occ:
-        epochs.setdefault(int((r["ts"] - start) // 300), []).append(r)
-    segs: list[dict] = []
-    for k in sorted(epochs):
-        e = epochs[k]
-        hr = sum(x["hr"] for x in e) / len(e)
-        jitter = pstdev([x["hr"] for x in e]) if len(e) > 1 else 0.0
-        moving = sum(1 for x in e if x.get("status") in (4, 6, 7)) / len(e)
-        a = start + k * 300
-        if (moving >= 0.25 or hr >= med + 6 or (asleep_from is not None and a + 150 <= asleep_from)
-                or any(a <= t < a + 300 for t in awake_at)):
-            st = "awake"
-        elif hr <= low + 2 and moving == 0:
-            st = "deep"
-        elif k >= 12 and hr >= med + 1.5 and jitter >= 1.4:
-            st = "rem"
+        epochs.setdefault(int((r["ts"] - start) // EPOCH_S), []).append(r)
+    ks = sorted(epochs)
+    hr = {k: sum(x["hr"] for x in epochs[k]) / len(epochs[k]) for k in ks}
+    jit = {k: (pstdev([x["hr"] for x in epochs[k]]) if len(epochs[k]) > 1 else 0.0) for k in ks}
+    mov = {k: sum(1 for x in epochs[k] if x.get("status") in MOVING) / len(epochs[k]) for k in ks}
+    # the heart rate falls through the night, so "low" and "high" are judged against the hours around, not the night
+    base = {k: median(hr[j] for j in ks if abs(j - k) <= BASE_SPAN) for k in ks}
+    steady, restless = _pct(jit.values(), 0.4), _pct(jit.values(), 0.6)
+    first = next((k for k in ks if asleep_from is None or start + k * EPOCH_S + 150 > asleep_from), ks[0])
+    span = max(1, ks[-1] - first)
+    st = {}
+    forced = set()
+    for k in ks:
+        a = start + k * EPOCH_S
+        dev = hr[k] - base[k]
+        part = (k - first) / span                      # 0 at falling asleep .. 1 at the end
+        if (asleep_from is not None and a + 150 <= asleep_from) or any(a <= t < a + EPOCH_S for t in awake_at):
+            st[k] = "awake"
+            forced.add(k)
+        elif mov[k] >= 0.25 or (mov[k] >= 0.10 and dev >= 2.0) or dev >= 7.0:
+            st[k] = "awake"
+        elif mov[k] == 0 and jit[k] <= steady and dev <= -(1.0 + 1.5 * part):
+            st[k] = "deep"                              # deep sleep comes early: later it takes a clearer drop
+        elif k - first >= 12 and mov[k] < 0.10 and jit[k] >= restless and dev >= 2.0 - part:
+            st[k] = "rem"                               # REM comes late: early it takes a clearer rise
         else:
-            st = "light"
-        if segs and segs[-1]["stage"] == st and abs(segs[-1]["end"] - a) < 1:
-            segs[-1]["end"] = a + 300
+            st[k] = "light"
+    # a lone 5-minute block between two blocks of one other stage is noise, not a stage of its own
+    for i in range(1, len(ks) - 1):
+        p, k, n = ks[i - 1], ks[i], ks[i + 1]
+        if k in forced or n - p != 2:
+            continue
+        if st[p] == st[n] != st[k] and not (st[k] == "awake" and mov[k] >= 0.10):
+            st[k] = st[p]
+    segs = []
+    for k in ks:
+        a = start + k * EPOCH_S
+        if segs and segs[-1]["stage"] == st[k] and abs(segs[-1]["end"] - a) < 1:
+            segs[-1]["end"] = a + EPOCH_S
         else:
-            segs.append({"start": a, "end": a + 300, "stage": st})
-    return segs
+            segs.append({"start": a, "end": a + EPOCH_S, "stage": st[k]})
+    # deep and REM come in stretches: one that lasted a single block reads as light
+    for i, g in enumerate(segs):
+        if g["stage"] in ("deep", "rem") and g["end"] - g["start"] < 2 * EPOCH_S:
+            g["stage"] = "light"
+    out = []
+    for g in segs:
+        if out and out[-1]["stage"] == g["stage"] and abs(out[-1]["end"] - g["start"]) < 1:
+            out[-1]["end"] = g["end"]
+        else:
+            out.append(dict(g))
+    return out
 
 
 def shown(sources: list[dict], person) -> list[dict]:
