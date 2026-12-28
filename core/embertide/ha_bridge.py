@@ -277,6 +277,8 @@ class HaBridge:
                                                 "out_of_bed": "Out of bed", "out_of_bed_hold": "Out of bed", "done": "Off",
                                                 "day": "Off", "missed": "Off", "no_rhythm": "No rhythm",
                                                 "split_off": "Off (split)", "not_set_up": "Not set up"}.get(n["state"], n["state"])
+            if phase == "Off" and n.get("skip_next"):
+                phase = "Off tonight"                    # Off pressed after last night ended: the coming night is off
             out[self.t(p, "phase")] = phase
             nx = pv.get("next")
             out[self.t(p, "next")] = datetime.fromtimestamp(nx["at"], self.c.clock.tz).isoformat() if nx else "None"
@@ -414,6 +416,12 @@ class HaBridge:
                     # on by hand outside the night (a nap, a morning turn-on): "off" ends that, and the coming night
                     # stays as planned, as "Turn off" does in the app and on the watch
                     e.clear_override(now, "ha")
+                    e._end_flash(now, "ha")
+                    done = "side off"
+                elif payload == "off" and e.night_over(now):
+                    # the night is over and nothing of it is on: "off" from a dial, a voice assistant or an automation
+                    # is about the bed right now, never about the coming night (that silently cost the next night;
+                    # the "Off tonight" button, `set/tonight` `skip`, is for that). A flash still running stops
                     e._end_flash(now, "ha")
                     done = "side off"
                 elif payload == "off":
