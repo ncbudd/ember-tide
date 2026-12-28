@@ -23,7 +23,7 @@ Notifications → Where they're sent); their old addresses open those sections.
 | `app_mode` (Full/Simple app) | Phone, Me (App), Setup, Settings → People and access, Simple app → Me ("Switch to the full app") | Person, owner |
 | `welcomed`, `setup_steps` | Phone → "Run first-time setup again" (resets both); Setup sets them | Person |
 | `default_view` (Tonight opens on) | Phone (Tonight screen), Me (App) | Person |
-| `simple_default`, `simple_at_night`, `simple_red` (night screen) | Phone (Tonight screen), Me (App, Full app only) | Person |
+| `simple_default`, `simple_at_night`, `simple_red` (night screen) | Phone (Tonight screen), Me (App, Full app only). `simple_default` ("Night screen by default") is shown only while it is on: the Night screen button on Tonight covers it | Person |
 | `appearance`, `light_from`, `dark_from` | Phone (Appearance), Me (App); Simple app → Me (Automatic/Light/Dark only) | Person |
 | `hot_flash`, `cold_flash`: target or "cooler/warmer by" (`relative`, `delta_c`), lasts, ease back, extra press, never longer than (`max_total_min`) | Phone (Flash relief), Me (Hot and cold flashes) | Person |
 | `partner_can_flash`, `partner_can_adjust` | Phone (Sharing), Me (Sharing) | Person |
