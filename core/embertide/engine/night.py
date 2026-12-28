@@ -157,6 +157,16 @@ class NightEngine:
             self.s.skip, self.s.pause_until = False, None
             resumed = True
             self._ev(now, "tonight_resume", source=source, reason="adjusted while off")
+        if self.s.skip_next:
+            # ... and the same after "Off" was pressed once the night was over: that Off is for the coming night, and
+            # turning the side back on takes it back (reported: the next night silently never ran)
+            self.s.skip_next = False
+            self._ev(now, "tonight_resume", source=source, reason="adjusted while off", coming=True)
+        if resumed:
+            # where the rhythm has the side now that it is back: without this the side still looked off, so a temperature
+            # set while paused (a dial's knob, "set my side to 68") counted as a by-hand session and was dropped a moment
+            # later when the rhythm took over, and a step was tied to no phase and stayed for the whole night
+            self.tick(now, self.last_present, self.s.home)
         cur = self.s.override
         if delta_c is not None and cur and cur.delta_c is not None and cur.until == until:
             delta_c = cur.delta_c + delta_c
@@ -173,7 +183,7 @@ class NightEngine:
         # turned on by hand while the rhythm has the side off (a nap, an early night): it runs until the timer, or
         # until the rhythm itself starts, and never carries on into the night
         # off because of the rhythm, not the person (a side that was off or paused a moment ago was just resumed above)
-        idle = self.s.base_c is None and (resumed or self.s.state not in ("skipped", "paused"))
+        idle = self.s.base_c is None and self.s.state not in ("skipped", "paused")
         manual = (cur.manual if merged else False) or (idle and temp_c is not None)
         end_ts = now + minutes * 60 if minutes else (cur.end_ts if merged else None)
         self.s.override = Override(cur.set_ts if merged else now, until, self.s.phase_id, temp_c=temp_c, delta_c=delta_c,
@@ -225,15 +235,23 @@ class NightEngine:
             if self.s.lie_in or (self.running() and self.night is not None and self.s.phase_id == "wake"):
                 self.end_night(now, source, "off pressed")   # in the morning "off" means "I'm up", not "skip tonight"
                 action = "end"
-            elif self.s.ended or (self.night is not None and now >= self.night.end):
+            elif self.night_over(now):
+                again = self.s.skip_next
                 self.s.skip_next = True              # this morning's night is over; "tonight" means the next one
                 o = self.s.override
                 if o and o.manual:                   # ... but a side turned back on by hand after it ended goes off now
                     self.clear_override(now, source)
+                    again = False
+                again = again and not self._flash_on(now)
                 self._end_flash(now, source)
+                if again:
+                    return                           # already off for the coming night and nothing was on: nothing new
             else:
+                again = self.s.skip and not self._flash_on(now)
                 self.s.skip = True
                 self._end_flash(now, source)         # "off" means off, even mid-flash
+                if again:
+                    return                           # (a repeated Off, e.g. an automation sending it four times)
         elif action == "resume":
             self.s.skip, self.s.skip_next, self.s.pause_until = False, False, None
             self.s.empty_off, self.s.empty_on_since = False, None
@@ -242,7 +260,7 @@ class NightEngine:
                 # side stays empty, the hold runs again and turns it off once more
                 self.s.absent_since = now
         elif action == "start_now":
-            self.s.skip, self.s.started, self.s.in_bed = False, True, now
+            self.s.skip, self.s.skip_next, self.s.started, self.s.in_bed = False, False, True, now
             self.s.hand_wait = now if self.last_present is False else None
             self.s.pause_until, self.s.ended, self.s.lie_in_over = None, False, False
             self.s.absent_since = self.s.out_since = None
@@ -252,6 +270,22 @@ class NightEngine:
             self.s.pause_until = now + (minutes or 60) * 60
             self._end_flash(now, source)
         self._ev(now, f"tonight_{action}", minutes=minutes, source=source)
+
+    def night_over(self, now: float) -> bool:
+        """This night is finished (ended by hand, or past its end and nobody lying in): "Off" pressed now is about the
+        coming night (`skip_next`), not this one."""
+        if self.s.lie_in or (self.running() and self.night is not None and self.s.phase_id == "wake"):
+            return False
+        return bool(self.s.ended or (self.night is not None and now >= self.night.end))
+
+    @property
+    def off_tonight(self) -> bool:
+        """The coming night (or the one under way) is switched off: "Off tonight" was pressed for it."""
+        return bool(self.s.skip_next or (self.s.skip and self.s.state != "done"))
+
+    def _flash_on(self, now: float) -> bool:
+        f = self.s.flash
+        return bool(f and now < f.end + f.ease_s)
 
     def _end_flash(self, now: float, source: str = "app") -> None:
         f = self.s.flash

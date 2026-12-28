@@ -141,7 +141,7 @@ class Tools:
             "person": A.clean(self.p.name, 40), "unit": self.unit, "now": self.at(now),
             "bed_online": bool((snap.get("system") or {}).get("online")),
             "in_bed": bool((mine.get("presence") or {}).get("present")),
-            "night": {"state": n.get("state"), "phase": A.clean(n.get("phase_name"), 40) or None, "off_tonight": bool(n.get("skip")),
+            "night": {"state": n.get("state"), "phase": A.clean(n.get("phase_name"), 40) or None, "off_tonight": bool(n.get("off_tonight", n.get("skip"))),
                       "waiting_for_sleep": bool(((n.get("sleep") or {}).get("waiting")))},
             "target": self.t(n.get("target_c")), "pad": self.t(bed.get("measured_c")), "pad_setpoint": self.t(bed.get("setpoint_c")),
             "bed_on": bed.get("on"),

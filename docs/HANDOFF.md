@@ -437,6 +437,12 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
   side off (state `out_of_bed`, `NightState.lie_in_off_since`, event `lie_in_paused`) without ending the night; back in bed
   within `LIE_IN_BACK_S` (15 min) after that, the wake temperature carries on (`lie_in_resumed`); still out, the lie-in
   ends ("got up", `up_since`) and the night is done. The morning summary therefore comes up to 18 min after getting up.
+- Off after the night is over (night.py `night_over`, `off_tonight`): `tonight` action `skip` then turns the COMING night off
+  (`skip_next`, in the snapshot as `night.skip_next` / `night.off_tonight`, shown on Tonight with "Undo off tonight"). Any
+  way of turning the side back on (`adjust`, `start_now`, `resume`) takes it back, a repeated Off is logged once, and a plain
+  "off" from Home Assistant, a dial or a voice assistant at that point only turns off what is on (ha_bridge.py); only
+  `set/tonight skip` turns the coming night off. A temperature set while the side is paused or off for tonight brings the
+  side back first (`adjust` ticks once), so it is a change to the running phase, not a by-hand session.
 - Lie-in and "I'm up" (night.py): `tonight` action `end` ends the current night now (lie-in stops, `night_done`, side off;
   `skip_next` untouched; 409 when no night is running). `skip` in the wake phase or a lie-in means `end`, so a dial/watch
   off press in the morning never cancels tonight. During a lie-in only, the phone and watch both vanishing from the
