@@ -124,6 +124,9 @@ entities to Assist (**Settings → Voice assistants → Expose**) with aliases, 
 
 - **Off means Off tonight.** Every assistant only knows a thermostat, so "turn off" is the thermostat's off: the side stays off until
   tomorrow evening's rhythm. To get it back tonight, turn it on again ("turn on Alex's side").
+- **Off after the night is over only turns off what is on.** In the morning, once the night has finished, "turn off" stops a flash or
+  a side you turned on by hand. It never switches the coming night off, so a morning routine that turns everything off is safe. To
+  skip the coming night, use **Off tonight** in the app (the Tonight screen then says so, with **Undo off tonight** in the menu).
 - **A temperature lasts until the next phase.** Setting 68 by voice is the same as + / − in the app: the next phase of the rhythm takes over
   again. To change every night, change the rhythm in the app (or the phase-temperature numbers in Home Assistant).
 - **Flashes are buttons.** Apple shows them as switches that flip back off by themselves, Google and Alexa as scenes. A flash ends on its own;
