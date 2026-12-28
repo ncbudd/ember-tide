@@ -73,6 +73,8 @@ def hm(t: datetime) -> str:
 
 
 class Soak:
+    START_WITHIN_S = 600      # in bed this long inside the night window: the night has started
+
     def __init__(self, tmp_path, start: str, seed: int = 5):
         ctlmod.MIN_CMD_GAP_S = 0
         self.rnd = random.Random(seed)
@@ -203,7 +205,7 @@ class Soak:
                 self.bad(f"{p.id} setpoint {z.setpoint} outside bed limits")
             n = e.night
             since = self.in_since[p.id]
-            if (n and since and now - since >= 600 and n.window_start + 600 <= now < n.wake - 3600 and since >= n.window_start
+            if (n and since and now - since >= self.START_WITHIN_S and n.window_start + 600 <= now < n.wake - 3600 and since >= n.window_start
                     and not e.s.skip and not (e.s.pause_until and now < e.s.pause_until + 600) and not e.s.started):
                 self.bad(f"{p.id} in bed {round((now - since) / 60)} min inside the night window but night not started "
                          f"(state {e.s.state}, home {e.s.home})")
