@@ -3,6 +3,20 @@
 Versions of the phone app that works without a server (tags `solo-v…`). The server and the normal app have their own
 [CHANGELOG](../../CHANGELOG.md).
 
+## 0.1.4
+
+Still **experimental**: tested on simulated beds only so far. Keep your bed's own app or remote at hand. Coming from 0.1.3? The update
+comes in the app. This version brings Solo level with version 0.1.53 of the server and the normal app.
+
+- **Off after the night is over is shown, and can be undone.** Off pressed once your night has ended now shows as "stays off tonight"
+  with an undo, and turning your side back on brings tonight back.
+- **Lying in:** a long lie-in now finishes properly in Sleep. It could stay "in progress" with the time in bed cut short. A momentary
+  empty reading at the end of the night no longer ends the night under someone still asleep.
+- **Sleep stages: the bed's own estimate is steadier.** Stages come in stretches instead of 5-minute flickers, and deep sleep is no
+  longer placed in the early morning. It is still a rough guide.
+- **Pre-conditioning can start 15 minutes before bedtime** (it was 30, 45 or 60).
+- A wake time of 12:00 noon or later is refused with a clear message.
+
 ## 0.1.3
 
 Still **experimental**: tested on simulated beds only so far. Keep your bed's own app or remote at hand. Coming from 0.1.2? The update
