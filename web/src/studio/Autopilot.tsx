@@ -72,7 +72,7 @@ const TIPS = {
   wearable: "Every import is lined up with the bed first: times are normalised, duplicates dropped, and a watch whose clock is off (or an export an hour out) is detected from heart rate and corrected.",
   ai: "Hands the night to the AI model (or the built-in analysis): what Autopilot saw, what was said in the morning, the room and any watch data. It suggests; you decide.",
   score: "Each signal pushes the score toward warm or cold. Past the line on either side it would act (or suggest).",
-  band: "Your normal range: the usual spread of your readings over the learning nights (the middle 80%, with a little give). While everything stays inside it, Autopilot makes no changes and no suggestions. It only steps in when something stays outside it for a while, or when you tap too hot / too cold yourself.",
+  band: "Your normal range: the usual spread of your readings over the learning nights (the middle 80%, with a little give). While everything stays inside it, Autopilot makes no changes and no suggestions. It only steps in when something stays outside it for a while, or when you tap too warm / too cold yourself.",
   recheck: "Runs Autopilot over this finished night again, using everything known now (for example watch data that arrived in the morning), and shows what it would have done in hindsight. Nothing is changed.",
   recal: "Forgets what Autopilot has learned about this person and starts the learning nights again. Useful after a new mattress, a new season or a health change.",
 };
@@ -313,7 +313,7 @@ function PersonAutopilot({ pid, setPid }: { pid: string; setPid: (id: string) =>
               <span className="chip" style={{ cursor: "default" }}><i style={{ display: "inline-block", width: 10, height: 2, background: "var(--acc)", verticalAlign: "middle" }} /> plan</span>
               <span className="chip" style={{ cursor: "default" }}><i style={{ display: "inline-block", width: 10, height: 2, background: "var(--text)", opacity: .5, verticalAlign: "middle" }} /> bed</span>
               <span className="chip" style={{ cursor: "default" }}>◆ Autopilot</span><span className="chip" style={{ cursor: "default" }}>◇ replay</span>{(night?.recheck?.moments?.length ?? 0) > 0 && <span className="chip" style={{ cursor: "default" }}>↺ re-check</span>}
-              <span className="chip" style={{ cursor: "default" }}>▲ too hot · ▼ too cold</span><span className="chip" style={{ cursor: "default" }}>❄ hot · ☼ cold flash · ± your change</span>
+              <span className="chip" style={{ cursor: "default" }}>▲ too warm · ▼ too cold</span><span className="chip" style={{ cursor: "default" }}>❄ hot · ☼ cold flash · ± your change</span>
             </div>
             {sel && <div className="box" style={{ borderColor: STATUS_COLOR[sel.status] }}><DecisionText d={sel} dd={dd} deg={deg} u={u} full /></div>}
             {night && night.decisions.length > 0 && <ShowMore items={night.decisions} limit={8} noun="moments" render={shown => <table className="t"><thead><tr><th>Time</th><th>Stage</th><th>What</th><th>Why</th></tr></thead><tbody>
@@ -330,7 +330,7 @@ function PersonAutopilot({ pid, setPid }: { pid: string; setPid: (id: string) =>
               {night.recheck.moments.map((m, i) => <span key={i} style={{ fontSize: 12.5 }}><span className="num mute">{clock(m.ts, snap.tz)}</span> · ↺ would have made it {dd(m.delta_c)} {m.direction}{m.why ? ` (${m.why})` : ""}{m.missed ? <b style={{ fontWeight: 500, color: "var(--warm)" }}> · missed live</b> : ""}</span>)}</div>}
             {night && (night.feedback?.note || night.feel.length > 0) && <div style={{ display: "grid", gap: 4 }}>
               <span className="k" style={{ marginTop: 4 }}>What {person.name} said</span>
-              {night.feel.map((f, i) => <span key={i} style={{ fontSize: 13 }}><span className="num mute">{clock(f.ts, snap.tz)}</span> · {f.feel.replace(/_/g, " ")}{f.note ? `: "${f.note}"` : ""}</span>)}
+              {night.feel.map((f, i) => <span key={i} style={{ fontSize: 13 }}><span className="num mute">{clock(f.ts, snap.tz)}</span> · {f.feel === "too_hot" ? "too warm" : f.feel.replace(/_/g, " ")}{f.note ? `: "${f.note}"` : ""}</span>)}
               {night.feedback && <span style={{ fontSize: 13 }}>Morning: {night.feedback.temp ? `felt ${night.feedback.temp}` : ""}{night.feedback.rested ? ` · rested ${night.feedback.rested}/5` : ""}{night.feedback.note ? ` · "${night.feedback.note}"` : ""}</span>}
             </div>}
           </div>
@@ -461,7 +461,7 @@ function SignalTiles({ s, u, hasSkin }: { s: Record<string, number | string | nu
     ["Skin temperature", hasSkin ? f(s.skin_delta, dc) : "no watch data"],
     ["Bed vs plan", f(s.pad_over, dc)],
     ["Room", f(s.room_c, n => `${(u === "F" ? cToF(n) : n).toFixed(0)}°${typeof s.humidity === "number" ? ` · ${s.humidity}%` : ""}`)],
-    ["Your last tap", typeof s.feel === "string" ? s.feel.replace(/_/g, " ") : "–"],
+    ["Your last tap", typeof s.feel === "string" ? (s.feel === "too_hot" ? "too warm" : s.feel.replace(/_/g, " ")) : "–"],
   ];
   return <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 8 }}>
     {tiles.map(([k, v]) => <div key={k} style={{ background: "var(--raise)", borderRadius: 10, padding: "8px 10px" }}><div className="mute" style={{ fontSize: 11 }}>{k}</div><div className="num" style={{ fontSize: 15 }}>{v}</div></div>)}

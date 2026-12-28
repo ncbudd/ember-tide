@@ -107,7 +107,7 @@ class NightEngine:
         # lying there doesn't start the night; None = no opinion (no radar), the usual start
         self.start_gate: bool | None = None
         # cold / warm room (engine/padlag.py), set by the controller each tick: the bedroom now, this side's learned
-        # warm/cool speed, and "don't warm early" (a too hot tap lately)
+        # warm/cool speed, and "don't warm early" (a too warm tap lately)
         self.room_c: float | None = None
         self.pad_model: dict = {}
         self.hold_warm = False

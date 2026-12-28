@@ -124,9 +124,9 @@ export default function Notifications({ embedded = false }: { embedded?: boolean
           <div className="box">
             <span className="k">App notifications: Google push</span>
             {pub?.push_path === "direct"
-              ? <span style={{ fontSize: 13 }}>Direct: your own Firebase project <b>{pub.fcm_project}</b>. Phones with the app turn notifications on in More → Settings; nobody needs anything else installed. Messages are encrypted for each phone, so Google only carries ciphertext.</span>
+              ? <span style={{ fontSize: 13 }}>Direct: your own Firebase project <b>{pub.fcm_project}</b>. Phones with the app turn notifications on in Settings; nobody needs anything else installed. Messages are encrypted for each phone, so Google only carries ciphertext.</span>
               : pub?.push_path === "relay"
-                ? <span style={{ fontSize: 13 }}>Ember &amp; Tide push relay (the default; nothing to set up). Phones with the app turn notifications on in More → Settings. Messages are encrypted for each phone before they leave this server, so the relay and Google only forward ciphertext. Prefer not to use it? Set <code>ET_PUSH_RELAY=off</code> on the server, or add your own Firebase file (<code>fcm-service-account.json</code> in the data folder) to send direct.</span>
+                ? <span style={{ fontSize: 13 }}>Ember &amp; Tide push relay (the default; nothing to set up). Phones with the app turn notifications on in Settings. Messages are encrypted for each phone before they leave this server, so the relay and Google only forward ciphertext. Prefer not to use it? Set <code>ET_PUSH_RELAY=off</code> on the server, or add your own Firebase file (<code>fcm-service-account.json</code> in the data folder) to send direct.</span>
                 : <span className="mute" style={{ fontSize: 13 }}>Off. The push relay is turned off (<code>ET_PUSH_RELAY=off</code>) and there is no Firebase file, so the Google-push app can't get notifications. Remove that setting to use the relay, or add your own <code>fcm-service-account.json</code> to the data folder.</span>}
             <span className="faint" style={{ fontSize: 12 }}>Web Push, ntfy, Home Assistant and webhooks work the same whichever you choose.</span>
           </div>

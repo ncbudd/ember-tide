@@ -38,7 +38,7 @@ accepts plain `http://` only for addresses on your home network; anything else m
 download the newer APK and install it over the old one: your
 sign-in and settings stay. Android only accepts an update with a higher version number signed with the same key, which every release is.
 Switching between the Google-push and no-Google apps works the same way: both have the same id and the same key, so installing one over the other
-keeps your sign-in and settings (tested). After switching, open More, Settings, Notifications on this phone once more: going from Google push to
+keeps your sign-in and settings (tested). After switching, open Settings, Notifications on this phone once more: going from Google push to
 no-Google clears the old Google push registration, and going the other way offers Google push again. The app carries its own copy of the web interface, so
 update it after a server upgrade to get the newest screens. The watch app is updated the same way, with `adb install -r` or from the watch's own installer.
 
@@ -130,7 +130,7 @@ The app's id is `app.embertide`, min Android 8 (API 26), target 36.
 Notifications work three ways. Pick one per phone; they can be mixed across the household.
 
 1. **No Google (UnifiedPush through ntfy)**: the no-Google app, or either app when Google push isn't set up. Install the ntfy app on the phone, then in
-   Studio, Notifications set the ntfy server the phones use. Messages are encrypted for each phone. In the no-Google app, More, Settings, Notifications
+   Studio, Notifications set the ntfy server the phones use. Messages are encrypted for each phone. In the no-Google app, Settings, Notifications
    on this phone says plainly that Google push isn't part of this build and points to ntfy.
 2. **Google push (Firebase Cloud Messaging)**: the Google-push app. Free, quickest to set up on a normal Android phone, but Google carries the
    (encrypted) message. It needs the server to hold the key of the Firebase project the app was built with (the published app's is the project's own; see
@@ -151,7 +151,7 @@ Everything here is yours, never the maintainer's: you make a project, and nothin
    project ...)".
 4. Rebuild the Google-push APK (`npm run build && npx cap sync android && ./gradlew assembleFullRelease`, signed as in [Build it yourself](#build-it-yourself)) so it carries your
    `google-services.json`, and install it.
-5. On each phone: More, Settings, Notifications, turn on notifications for this phone. Android asks for the notification permission.
+5. On each phone: Settings, Notifications, turn on notifications for this phone. Android asks for the notification permission.
 
 Keep both files private. They are covered by `.gitignore`; `scripts/publish_check.py` flags key blocks.
 
@@ -163,7 +163,7 @@ them) HRV, skin temperature, breathing rate, SpO2, resting heart rate and simila
 
 1. Install the Health Connect app if your Android version doesn't include it, and make sure your watch's app (Samsung
    Health, Fitbit or Pixel Watch, Garmin Connect via a bridge, Oura, ...) writes to it.
-2. In Ember & Tide: More, Settings, Watch or ring, pick your brand and connect. Android shows the permission list: allow the
+2. In Ember & Tide: Settings, Watch or ring, pick your brand and connect. Android shows the permission list: allow the
    sleep group; add "Read in the background" so syncs happen without opening the app.
 3. The app syncs every 6 hours and when opened. A night's data often reaches Health Connect **hours late** (Samsung Health
    in particular); each sync re-reads the last 48 hours for that reason, so a night fills in during the day.

@@ -103,7 +103,7 @@ the most reliable way to tell two people apart), and use "Fix this night" on the
 ## Push notifications don't arrive
 
 - **Studio, Notifications** lists the phones that are signed up and a warning for anyone who has none ("Alex's notifications aren't
-  reaching any phone"). Turn notifications on per phone: More, Settings, Notifications.
+  reaching any phone"). Turn notifications on per phone: Settings, Notifications.
 - **Android with Google push**: needs your own `google-services.json` in the app build and `fcm-service-account.json` on the server
   ([Android](android.md)). Studio shows "On (Firebase project ...)" when the server side is ready. Battery optimisation on some phones
   stops background delivery; allow the app to run in the background.

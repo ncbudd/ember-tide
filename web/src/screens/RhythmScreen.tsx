@@ -103,7 +103,7 @@ export default function RhythmScreen() {
       <section className="tcol">
       <div className="k">Bedtime and wake</div>
       <div className="card list">
-        <TimeStep label="Usually in bed" value={r.schedule.bedtime} onChange={v => setSched({ bedtime: v })} />
+        <TimeStep label="Bedtime" value={r.schedule.bedtime} onChange={v => setSched({ bedtime: v })} />
         <TimeStep label="Wake" value={r.schedule.wake} onChange={v => setSched({ wake: v })} />
         {(!solo || phoneOnly!.s.bed.kind === "orion") && <label className="row"><span>Start when I get into bed<br /><span className="mute" style={{ fontSize: 12.5 }}>Otherwise it starts at your usual bedtime</span></span>
           <input type="checkbox" className="toggle" checked={r.schedule.start_on_presence} onChange={e => setSched({ start_on_presence: e.target.checked })} /></label>}
