@@ -89,11 +89,11 @@ in `/api/snapshot` (for example `p1`), and these topics under `embertide/<person
 
 | Topic ending | Payload |
 |---|---|
-| `set/mode` | `off` or `heat_cool` |
+| `set/mode` | `off` or `heat_cool`. `off` during the day or night is Off tonight; once the night is over it only turns off what is on |
 | `set/target` | a temperature in the person's unit |
 | `set/flash` | `hot`, `cold`, `stop` or `extend` |
 | `set/feel` | the feedback kind the app offers (`too_hot`, `too_cold` or `just_right`) |
-| `set/tonight` | `pause` |
+| `set/tonight` | `pause`, `skip` (Off tonight; after the night is over, the coming night) or `resume` |
 
 Commands pass the same safety limits as the app. The bed's own broker topics (`orion/...`) are not part of this: do not
 publish to them.

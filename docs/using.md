@@ -33,7 +33,7 @@ Settings.
 | Cool down fast | **Hot flash**: 15 minutes of cold, then back to your plan |
 | Warm up fast | **Cold flash**: 15 minutes of warmth, then back to your plan |
 | Turn my side off for an hour | Tonight → ⋯ → **Pause for an hour** |
-| Turn my side off until tomorrow evening | Tonight → ⋯ → **Off tonight** (**+** or **−** brings it back) |
+| Turn my side off until tomorrow evening | Tonight → ⋯ → **Off tonight** (**+** or **−** brings it back). Pressed in the morning after the night is over, it is for the coming night: Tonight says "Your side stays off tonight", and **Undo off tonight** or turning the side on takes it back |
 | Go away for a few days | Tonight → ⋯ → **Away for a few days**, then **I'm back** |
 | Take a nap | Tonight → **Turn on now**, with a timer |
 | Get up earlier just once | **Wake up earlier tonight**, offered when your calendar has an early start |
