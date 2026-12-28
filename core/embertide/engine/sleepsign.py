@@ -37,6 +37,7 @@ MIN_ROWS = 12                # readings in the still stretch, with no hole over 
 MIN_HR = 5                   # heart-rate readings in each of the two stretches compared
 EVERY_S = 60                 # the bed check is worked out at most once a minute
 WATCH_RECENT_S = 15 * 60     # a sleep segment this recent counts as "now"
+LIGHT_OFF_S = 2 * 60         # the bedroom light counts as out once it has stayed off this long
 AWAKE_S = 10 * 60            # still awake: judged over the last 10 minutes
 AWAKE_MOVE = 0.20            # moving in at least this share of the readings
 
@@ -125,6 +126,8 @@ class SleepSigns:
         self.lights[p.id] = lights_on
         if prev is True and lights_on is False:
             self.lights_off[p.id] = now
+        elif lights_on is True:
+            self.lights_off.pop(p.id, None)            # back on: that wasn't lights out (one lamp for another, a quick look)
         s = e.s
         if not (s.started and s.in_bed is not None and s.sleep_at is None and e.wants_sign()):
             self.bed.pop(p.id, None)
@@ -140,8 +143,8 @@ class SleepSigns:
         if ws:
             cands.append(ws)
         lo = self.lights_off.get(p.id)
-        if lo is not None and lo >= s.in_bed:
-            cands.append((lo, "lights_off"))
+        if lo is not None and lo >= s.in_bed and now - lo >= LIGHT_OFF_S:
+            cands.append((lo, "lights_off"))           # counted from when it went off, once it has stayed off
         checked, at = self.bed.get(p.id, (-1e18, None))
         if at is None and (now - checked >= EVERY_S or now < checked):
             rows = c.store.history(p.zone, max(s.in_bed, now - STILL_S - HR_BEFORE_S - 60), now, person=p.id)

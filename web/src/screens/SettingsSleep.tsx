@@ -1,4 +1,3 @@
-import Fold from "../components/Fold";
 import { useLeftOut } from "../solo";
 import type { PersonSettings, TrustMore } from "../types";
 
@@ -26,15 +25,6 @@ const LIE_UP = [1, 3, 5, 10, 15, 20, 30];
 
 export const sleepDataSummary = (s: PersonSettings) =>
   `${TRUST.find(t => t.key === (s.autopilot.trust_more ?? "wearable"))?.key === "balanced" ? "Bed and watch count the same" : `${TRUST.find(t => t.key === (s.autopilot.trust_more ?? "wearable"))?.label} counts more`}${s.in_bed_after_min != null || s.up_after_min != null || s.lie_in_up_min != null ? " · own timings" : ""}`;
-
-/** Watch or ring vs the bed, pet questions, and how quickly "in bed" / "got up" count. Phone Settings fold. */
-export default function SettingsSleep({ s, upd }: { s: PersonSettings; upd: (p: Partial<PersonSettings>) => void }) {
-  return (
-    <Fold id="settings.sleepdata" title="Sleep data" summary={sleepDataSummary(s)}>
-      <div className="card list"><SleepDataRows s={s} upd={upd} /></div>
-    </Fold>
-  );
-}
 
 /** The rows themselves (Settings → Sleep data). */
 export function SleepDataRows({ s, upd }: { s: PersonSettings; upd: (p: Partial<PersonSettings>) => void }) {
