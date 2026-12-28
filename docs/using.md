@@ -43,7 +43,7 @@ Settings.
 | Decide what my partner may change | Settings → **Sharing with your partner** |
 | Invite someone | Studio → Settings → **People and access**: a one-time link to set their own password |
 | See how I slept | **Sleep** on the phone; Studio → **Nights explorer** for every number |
-| Be told less | Settings → **Notifications**: choose what, when, and quiet hours |
+| Be told less | Settings → **Notifications**: Quiet while I sleep and four switches (Morning summary, Reminders and questions, Problems, Care reminders), with every single kind still under **Choose one by one** |
 | Follow the care schedule | Settings → **Care** |
 | Get my data out | Studio → **Data export** (CSV or JSON Lines) |
 

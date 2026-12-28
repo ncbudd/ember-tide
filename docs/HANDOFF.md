@@ -426,6 +426,13 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
   `was_in_bed`, `up_since`); summaries count in bed from the new start (`earlier_in_bed` note), the story says
   "Started again from the beginning (you'd been up since …)". A next-phase change from the given-up night ends; a
   whole-night change carries. A 3 AM hour up after hours asleep resumes as always.
+- Lie-in, the edges (night.py `_lie_in`, `tick`; summary.py `_with_lie_in`): the pad reading empty at the first tick
+  past the night's end is not "up" yet: while it has read empty for less than `LIE_IN_UP_S` the answer waits (no
+  event), and a sleeper who is read again in that time gets their lie-in. A lie-in that reaches its 4 h limit after
+  12:00 noon is closed at the day change (`lie_in_ended` "cap", `night_done`, stamped at the limit, not at "now": the
+  same after the server was off since the night). A summary's window ends 3 h past the wake time; when a lie-in is
+  still going there, the window runs on to that night's `night_done` (`LIE_IN_REACH_S`). tests/test_soak_mornings.py
+  runs the soak's random nights on through the morning and checks each finished night against what really happened.
 - Lie-in, up and back (night.py `_lie_in`): out of bed `LIE_IN_UP_S` (3 min, or the person's `lie_in_up_min`) turns the
   side off (state `out_of_bed`, `NightState.lie_in_off_since`, event `lie_in_paused`) without ending the night; back in bed
   within `LIE_IN_BACK_S` (15 min) after that, the wake temperature carries on (`lie_in_resumed`); still out, the lie-in
