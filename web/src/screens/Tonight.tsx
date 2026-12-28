@@ -236,6 +236,8 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
     : "";
   // "Off tonight" was for the night that is over now: the next one runs as usual
   const skipOver = n.skip && (n.state === "done" || (!!phoneOnly && !!target.schedule && snap.now >= target.schedule.end));
+  // "Off tonight" pressed after last night was over: it is for the coming night, and must be seen and undoable
+  const offNext = !!n.skip_next && !n.away;
   const heroMain = flashOn ? `${n.flash!.kind === "hot" ? "Hot" : "Cold"} flash`
     : manualOn ? `On by hand${verb}`
     : n.phase_name && n.state === "rhythm" ? `${n.phase_name}${verb}`
@@ -252,6 +254,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
     : ph && n.target_c != null && Math.abs(ph.temp_c - n.target_c) > 0.25 ? `Easing to ${tempNum(ph.temp_c, u)}°`
     : n.state === "paused" ? "Then back to your rhythm"
     : n.state === "not_set_up" ? "It stays as it is until someone sets it up or uses it"
+    : offNext ? (others ? "Their side stays off tonight" : "Your side stays off tonight")
     : (n.skip && !skipOver) || n.away ? (others ? "Their side stays off" : "Your side stays off")
     : coming && target.schedule && (n.state === "day" || n.state === "done" || skipOver) ? `Gets ready at ${clock(coming, snap.tz)}${n.state === "day" ? ` · bedtime ${clock(target.schedule.bedtime, snap.tz)}` : ""}`
     : n.state === "day" && target.schedule && snap.now < target.schedule.precool ? `Starts pre-conditioning at ${clock(target.schedule.precool, snap.tz)} · bedtime ${clock(target.schedule.bedtime, snap.tz)}`
@@ -506,9 +509,11 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
           {canAdjust && (n.state === "paused"
             ? <button className="item" onClick={() => run(`${base}/tonight`, { action: "resume" })}>Resume now<small>paused until {clock(n.pause_until, snap.tz)}</small></button>
             : <button className="item" onClick={() => run(`${base}/tonight`, { action: "pause", minutes: 60 })}>Pause for an hour<small>{whose} side turns off, then back on by itself</small></button>)}
-          {canAdjust && (n.skip
+          {canAdjust && (offNext
+            ? <button className="item" onClick={() => { void run(`${base}/tonight`, { action: "resume" }); say(others ? `${target.name}'s side runs tonight as usual.` : "Your side runs tonight as usual."); }}>Undo off tonight<small>{whose} side runs tonight as usual</small></button>
+            : n.skip
             ? <button className="item" onClick={() => run(`${base}/tonight`, { action: "resume" })}>Turn {whose} side back on<small>it's off for tonight</small></button>
-            : <button className="item" onClick={() => run(`${base}/tonight`, { action: "skip" })}>Off tonight<small>{whose} side stays off until tomorrow evening</small></button>)}
+            : <button className="item" onClick={() => { void run(`${base}/tonight`, { action: "skip" }); say(others ? `${target.name}'s side stays off tonight.` : "Your side stays off tonight."); }}>Off tonight<small>{whose} side stays off until tomorrow evening</small></button>)}
           {(target.id === me.id || isOwner) && (n.away
             ? <button className="item" onClick={() => run(`${base}/away`, { away: false })}>{target.id === me.id ? "I'm back" : `${target.name} is back`}<small>{whose} nights run again from now</small></button>
             : <button className="item" onClick={() => { run(`${base}/away`, { away: true }); say(target.id === me.id ? "You're marked away. Your side stays off until you're back." : `${target.name} is marked away. Their side stays off until they're back.`); }}>Away for a few days<small>{whose} side stays off until {target.id === me.id ? "you tap I'm back" : "marked back"}</small></button>)}

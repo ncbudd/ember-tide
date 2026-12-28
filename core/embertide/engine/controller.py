@@ -1632,6 +1632,8 @@ class Controller:
                 "night": {
                     "state": e.s.state, "phase_id": e.s.phase_id, "phase_name": cur_phase, "started": e.s.started,
                     "in_bed": e.s.in_bed, "base_c": e.s.base_c, "target_c": e.s.target_c, "skip": e.s.skip,
+                    # "Off tonight" pressed after last night was over: it is for the coming night
+                    "skip_next": e.s.skip_next, "off_tonight": e.off_tonight,
                     "lie_in": e.s.lie_in, "running": e.running(),
                     "room_note": self.room_note(p.id), "lead_min": round(e.lead_s / 60) if e.lead_s else None,
                     "pause_until": e.s.pause_until, "home": e.s.home,

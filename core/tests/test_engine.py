@@ -538,7 +538,8 @@ def _done_engine(by_hand: bool = False) -> NightEngine:
         e.end_night(ts("2026-11-06T06:10"))
         assert e.tick(ts("2026-11-06T06:11"), False) is None
     else:
-        assert e.tick(ts("2026-11-06T07:00"), False) is None
+        e.tick(ts("2026-11-06T07:00"), False)            # seen empty for the first time: a few minutes before that counts
+        assert e.tick(ts("2026-11-06T07:04"), False) is None
     assert e.s.state == "done"
     return e
 
@@ -617,6 +618,7 @@ def test_morning_manual_session_empty_cutoff_and_restart(tmp_path):
     e1.tick(ts("2026-11-05T22:20"), True)
     e1.tick(ts("2026-11-05T22:25"), True)
     e1.tick(ts("2026-11-06T07:00"), False)
+    e1.tick(ts("2026-11-06T07:04"), False)
     e1.adjust(ts("2026-11-06T09:48"), temp_c=27.0)
     assert e1.tick(ts("2026-11-06T09:48:10"), True) == pytest.approx(27.0)
     c1._persist()
