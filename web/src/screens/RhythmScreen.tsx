@@ -110,7 +110,7 @@ export default function RhythmScreen() {
         {r.schedule.start_on_presence && feels && <label className="row"><span>Wait until I'm settling to sleep<br /><span className="mute" style={{ fontSize: 12.5 }}>In bed early to read? Your side holds its getting-into-bed temperature until you settle, or until your usual bedtime. Still awake later than that? It waits a little longer, 40 minutes at most</span></span>
           <input type="checkbox" className="toggle" checked={r.schedule.wait_for_sleep ?? true} onChange={e => setSched({ wait_for_sleep: e.target.checked })} /></label>}
         <div style={{ display: "grid", gap: 8, padding: "11px 0", borderBottom: "1px solid var(--line)" }}><span>Start pre-conditioning before bedtime<Tip label="About pre-conditioning" text={`Your side gets to its first temperature before bedtime, so the bed is ready when you get in.${solo ? "" : " If your phone shows you're out, it waits."}`} /></span>
-          <span className="chips">{[30, 45, 60].map(m => <button key={m} className="chip" aria-pressed={r.schedule.precool_lead_min === m} onClick={() => setSched({ precool_lead_min: m })}>{m} min</button>)}</span></div>
+          <span className="chips">{[...new Set([15, 30, 45, 60, r.schedule.precool_lead_min])].sort((a, b) => a - b).map(m => <button key={m} className="chip" aria-pressed={r.schedule.precool_lead_min === m} onClick={() => setSched({ precool_lead_min: m })}>{m} min</button>)}</span></div>
         {r.schedule.start_on_presence && feels && <>
           <TimeStep label="Earliest start" value={r.schedule.window_start} onChange={v => setSched({ window_start: v })}
             tip="Getting in bed before this doesn't start the night, so an evening nap or reading in bed won't." />
