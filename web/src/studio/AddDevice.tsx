@@ -116,7 +116,7 @@ export default function AddDevice({ start, people, types, sources, sim, say, onD
     }
     if (sim) list.push(simP);
     const first = list.find(p => !p.soon);
-    return list.map(p => ({ ...p, best: p === first && list.length > 1 }));
+    return list.map(p => ({ ...p, best: p === first && list.filter(x => !x.soon).length > 1 }));
   }, [tile, brand, haShared, oura, cloud, sim]);
 
   const steps: Step[] = [...(start ? [] : ["kind" as Step]), ...(tile === "wearable" ? ["brand" as Step] : []), "path", ...(skipWho ? [] : ["who" as Step]), "setup"];
@@ -206,9 +206,10 @@ export default function AddDevice({ start, people, types, sources, sim, say, onD
 
     {step === "path" && t && <><h2 className="addflow-q">How does {brand && brand.id !== "other" ? `your ${brand.name}` : `your ${t.title.toLowerCase()}`} connect?</h2>
       {tile === "wearable" && <p className="faint addflow-sub">Best first. A phone's health app is the easiest: nothing to wire up.</p>}
-      <div className="choicegrid one">{paths.map(p => <button type="button" key={p.id} className="choice" disabled={!!p.soon} onClick={() => pickPath(p.id)}>
-        <span className="choice-text"><b>{p.title}{p.best && <span className="tag good">Best</span>}{p.soon && <span className="tag">{p.soon}</span>}</b><span>{p.text}</span></span>
+      <div className="choicegrid one">{paths.filter(p => !p.soon).map(p => <button type="button" key={p.id} className="choice" onClick={() => pickPath(p.id)}>
+        <span className="choice-text"><b>{p.title}{p.best && <span className="tag good">Best</span>}</b><span>{p.text}</span></span>
         <span className="choice-go" aria-hidden>›</span></button>)}</div>
+      {paths.some(p => p.soon) && <p className="faint addflow-sub">Not available yet: {paths.filter(p => p.soon).map(p => p.title).join(", ")}.</p>}
       {(() => { const have = sources.filter(x => tileOf(x) === tile && (!x.group || sources.find(y => y.group === x.group) === x));
         return have.length > 0 && <p className="faint addflow-sub">Already added: {have.map(x => `${x.name} (${whoText(ownerOf(x, people), people)})`).join(", ")}. This adds another.</p>; })()}
       {tile === "presence" && <p className="faint addflow-sub">Aqara FP2, Everything Presence, LD2410 / LD2450 boards and pressure pads all show up in Home Assistant once added there.</p>}

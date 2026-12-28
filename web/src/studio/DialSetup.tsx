@@ -201,8 +201,9 @@ export default function DialSetup({ people, onClose, onBack, embedded = false }:
 
     {mode === "hw" && <>
       <h2 className="addflow-q">Which dial do you have?</h2>
-      <div className="choicegrid">{HW.map(h => <button type="button" key={h.id} className={`choice hw${hw === h.id ? " on" : ""}`} disabled={!h.ok} onClick={() => { setHw(h.id); setPlan(p => p.length ? p : [{ side: "left", name: left && left.name.toLowerCase() !== "left" ? `${left.name}'s dial` : "Left dial" }]); setMode("count"); }}>
-        <Drawing kind={h.draw} /><span className="choice-text"><b>{h.name}{!h.ok && <span className="tag">Coming</span>}</b><span>{h.size}</span><small className="faint">{h.chip} · {h.note}</small></span></button>)}</div>
+      <div className="choicegrid">{HW.filter(h => h.ok).map(h => <button type="button" key={h.id} className={`choice hw${hw === h.id ? " on" : ""}`} onClick={() => { setHw(h.id); setPlan(p => p.length ? p : [{ side: "left", name: left && left.name.toLowerCase() !== "left" ? `${left.name}'s dial` : "Left dial" }]); setMode("count"); }}>
+        <Drawing kind={h.draw} /><span className="choice-text"><b>{h.name}</b><span>{h.size}</span><small className="faint">{h.chip} · {h.note}</small></span></button>)}</div>
+      {HW.some(h => !h.ok) && <p className="faint" style={{ fontSize: 12.5 }}>Not supported yet: {HW.filter(h => !h.ok).map(h => h.name).join(", ")}.</p>}
       {nav(() => setMode("start"))}
     </>}
 
