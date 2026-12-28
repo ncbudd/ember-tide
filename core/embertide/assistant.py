@@ -322,7 +322,7 @@ class Assistant:
                         [{"method": "POST", "path": f"{base}/flash", "json": {"kind": f.kind, "minutes": left, "source": "assistant"}}], small=True,
                         after={"tonight": "flash"})
         if name == "turn_off_tonight":
-            if e.s.skip:
+            if e.off_tonight:
                 raise ActionError(409, "The side is already off tonight.")
             return Plan(f"Turn {self.p.name}'s side off for tonight",
                         [{"method": "POST", "path": f"{base}/tonight", "json": {"action": "skip", "source": "assistant"}}],
@@ -440,7 +440,7 @@ class Assistant:
         return {"night": e.night.date.isoformat() if e.night else None,
                 "is": [o.set_ts, o.until, o.temp_c, o.delta_c, o.end_ts] if what == "override" and o
                 else [f.start] if what == "flash" and f and self.c.clock.now_ts() < f.end
-                else [bool(e.s.skip)] if what == "skip" else None}
+                else [bool(e.s.skip or e.s.skip_next)] if what == "skip" else None}
 
     def left(self, plan: Plan) -> dict:
         """plan.after, filled in once its steps have run."""
@@ -520,7 +520,7 @@ def context(c, p, now: float, private: bool = True) -> dict:
         "now": datetime.fromtimestamp(now, c.clock.tz).isoformat(timespec="minutes"),
         "weekday_now": datetime.fromtimestamp(now, c.clock.tz).strftime("%A"),
         "tonight": {"state": e.s.state, "phase": e.s.phase_id, "target_c": e.s.target_c,
-                    "target_shown_as": None if e.s.target_c is None else fmt_temp(e.s.target_c, p.settings.units), "off_tonight": e.s.skip,
+                    "target_shown_as": None if e.s.target_c is None else fmt_temp(e.s.target_c, p.settings.units), "off_tonight": e.off_tonight,
                     "my_change": None if not e.s.override else {"until": e.s.override.until, "delta_c": e.s.override.delta_c, "temp_c": e.s.override.temp_c,
                                                                 "shown_as": (fmt_delta(e.s.override.delta_c, p.settings.units) if e.s.override.delta_c is not None
                                                                              else None if e.s.override.temp_c is None else fmt_temp(e.s.override.temp_c, p.settings.units))},

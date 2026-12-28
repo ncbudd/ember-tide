@@ -527,6 +527,11 @@ def build_router(app_state) -> APIRouter:
         from .engine.rhythm import local_ts as _lt
         d0, tz, sc = _date(2026, 1, 5), ctl().clock.tz, rh.schedule
         base = {"bedtime": _lt(d0, sc.bedtime, tz), "in_bed": _lt(d0, sc.bedtime, tz), "wake": _lt(d0, sc.wake, tz)}
+        if base["wake"] <= base["bedtime"]:
+            # a night runs from the evening to the next morning: a wake time from noon on would fall before its own
+            # bedtime, and the night would never start (it was refused as "phases are out of order", or saved as it was
+            # when no phase counts from the wake time)
+            raise HTTPException(422, "the wake time has to be in the morning after bedtime, before 12:00 noon")
         starts = [(base.get(ph.start.kind) or _lt(d0, ph.start.time or "03:00", tz)) + ph.start.offset_min * 60 for ph in rh.phases]
         if any(b < a for a, b in zip(starts, starts[1:])):
             raise HTTPException(422, "phases are out of order: each one has to start after the one before")
