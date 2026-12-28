@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import Fold from "./Fold";
 import type { PersonSettings } from "../types";
 
 /**
@@ -32,6 +33,13 @@ export const NOTIFY_TYPES: readonly (readonly [NotifyKey, string, string])[] = [
 const QUIET: readonly [NotifyKey, string, string] = ["quiet_hours", "Quiet while I sleep",
   "nothing between bedtime and wake; anything that comes up waits for the morning summary"];
 
+export const NOTIFY_GROUPS: readonly { id: string; label: string; sub: string; keys: readonly NotifyKey[] }[] = [
+  { id: "morning", label: "Morning summary", sub: "how the night went, with a one-tap check-in", keys: ["morning", "review", "bed_silent", "target"] },
+  { id: "reminders", label: "Reminders and questions", sub: "not home at bedtime, a side left on or empty, Start now, was that the pet", keys: ["away_precool", "empty_side", "left_on", "not_started", "pet_question"] },
+  { id: "problems", label: "Problems", sub: "the bed, a sensor, a watch or an account needs a look", keys: ["problems", "hub", "account", "reach", "bridge", "storage", "wearable", "sensor"] },
+  { id: "care", label: "Care reminders", sub: NOTIFY_TYPES.find(([k]) => k === "maintenance")![2], keys: ["maintenance"] },
+];
+
 /** Alerts about the server and the household's devices: only owners can act on them, so only owners see them. */
 export const OWNER_ONLY = new Set<NotifyKey>(["hub", "reach", "bridge", "storage", "sensor"]);
 /** About your own nights; the rest are problems and reminders. */
@@ -41,7 +49,7 @@ const shown = (owner: boolean) => NOTIFY_TYPES.filter(([k]) => owner || !OWNER_O
 export const notifyTotal = (owner = true) => shown(owner).length;
 export const notifyOnCount = (s: PersonSettings, owner = true) => shown(owner).filter(([k]) => s.notify?.[k] ?? true).length;
 
-/** One switch per type, in two groups, with quiet hours first. Owner-only alerts show for owners. `upd` saves a patch. */
+/** Quiet hours first, then four group switches and a fold with one switch per type. Owner-only alerts show for owners. `upd` saves a patch. */
 export function NotifyToggles({ s, upd, owner = true }: { s: PersonSettings; upd: (p: Partial<PersonSettings>) => void; owner?: boolean }) {
   const row = ([k, label, sub]: readonly [NotifyKey, string, string]) => (
     <div className="row" key={k}><span>{label}<br /><small className="mute">{sub}</small></span>
@@ -49,14 +57,31 @@ export function NotifyToggles({ s, upd, owner = true }: { s: PersonSettings; upd
         onChange={e => upd({ notify: { ...s.notify, [k]: e.target.checked } })} /></div>
   );
   const list = shown(owner);
+  const visible = new Set(list.map(([k]) => k));
   const off = [...list, QUIET].filter(([k]) => !(s.notify?.[k] ?? true));
+  const group = (g: (typeof NOTIFY_GROUPS)[number]) => {
+    const keys = g.keys.filter(k => visible.has(k));
+    if (!keys.length) return null;
+    const on = keys.filter(k => s.notify?.[k] ?? true).length;
+    const sub = on > 0 && on < keys.length ? `${g.sub} · ${on} of ${keys.length} on` : g.sub;
+    return (
+      <div className="row" key={g.id}><span>{g.label}<br /><small className="mute">{sub}</small></span>
+        <input type="checkbox" className="toggle" aria-label={g.label} checked={on > 0}
+          onChange={e => upd({ notify: { ...s.notify, ...Object.fromEntries(keys.map(k => [k, e.target.checked])) } })} /></div>
+    );
+  };
   return (
     <>
       {row(QUIET)}
-      <div className="item notify-sub">About your nights</div>
-      {list.filter(([k]) => NIGHTS.has(k)).map(row)}
-      <div className="item notify-sub">Problems and reminders</div>
-      {list.filter(([k]) => !NIGHTS.has(k)).map(row)}
+      {NOTIFY_GROUPS.map(group)}
+      <Fold id="settings.notify.each" className="fold-sub" title="Choose one by one" summary={`${list.length} kinds`}>
+        <div className="list">
+          <div className="item notify-sub">About your nights</div>
+          {list.filter(([k]) => NIGHTS.has(k)).map(row)}
+          <div className="item notify-sub">Everything else</div>
+          {list.filter(([k]) => !NIGHTS.has(k)).map(row)}
+        </div>
+      </Fold>
       {off.length > 0 && <div className="row"><span className="mute" style={{ fontSize: 13 }}>{off.length} turned off. Recommended: all on.</span>
         <button type="button" className="btn" onClick={() => upd({ notify: { ...s.notify, ...Object.fromEntries(off.map(([k]) => [k, true])) } })}>Turn them all on</button></div>}
     </>
