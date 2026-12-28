@@ -5,6 +5,27 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.53
+
+Fixes from two reports and from a long simulation of whole nights and mornings: off after the night, long lie-ins, and
+a steadier sleep-stage estimate. Update the server and the phone app. The watch app has no changes of its own.
+
+- **Off after the night is over is shown, and can be undone.** Off pressed once your night has ended now shows as
+  "stays off tonight" with an undo. Turning your side back on brings tonight back. An "off" from Home Assistant or a
+  dial on a side that is already off no longer cancels the coming night, and a repeated Off is logged once.
+- **Lying in:** a long lie-in now finishes properly in Sleep. It could stay "in progress" with the time in bed cut
+  short. A momentary empty reading at the end of the night no longer ends the night under someone still asleep, and a
+  lie-in that is still open at noon is closed instead of running into the next night.
+- **Sleep stages: the bed's own estimate is steadier.** Stages come in stretches instead of 5-minute flickers, and deep
+  sleep is no longer placed in the early morning. It is still a rough guide; stages from a watch, a ring or the bed's
+  maker are shown first, as before.
+- **Pre-conditioning can start 15 minutes before bedtime** from the phone (it was 30, 45 or 60), and a time set in
+  Studio now shows on the phone.
+- After the bed restarts in the night, a sleeper whose side is read a moment after their partner's is no longer
+  mistaken for a copy of the partner's side.
+- A bedroom light switched off and straight back on no longer counts as lights out.
+- A wake time of 12:00 noon or later is refused with a clear message instead of "phases are out of order".
+
 ## 0.1.52
 
 Lying in that survives a short trip out of bed, clearer sleep stages, and Orion's own sleep staging fetched by itself.

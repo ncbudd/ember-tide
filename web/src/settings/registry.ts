@@ -239,7 +239,6 @@ export const SETTINGS: Setting[] = [
 
 export const sectionById = (id: string) => SECTIONS.find(s => s.id === id);
 export const settingById = (id: string) => SETTINGS.find(s => s.id === id);
-export const groupById = (id: GroupId) => GROUPS.find(g => g.id === id);
 
 /** Old anchors that notifications and other pages already link to. */
 const ALIASES: Record<string, string> = { workdays: "week", wearable: "watch", health: "watch", webpush: "notify-device", notifications: "notify", appear: "appearance" };
