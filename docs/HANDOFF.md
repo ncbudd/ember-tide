@@ -71,7 +71,7 @@ core/                     Python 3.12 · FastAPI · SQLite (one file in the data
   tests/                  pytest (asyncio auto); about 2,300 tests
 web/                      React + Vite + TypeScript (one bundle: phone app + Studio)
   src/
-    App.tsx               phone shell (tabs Tonight/Rhythm/Sleep/More), theme, routes; /studio → Studio
+    App.tsx               phone shell (tabs Tonight/Rhythm/Sleep/Settings), theme, routes; /studio → Studio
     api.ts                fetch wrapper (X-Embertide header, Bearer in the app, 12 s timeout), live WebSocket
     auth.tsx              AuthGate: server pick (app), setup, login, join (invite), act (one-tap)
     native.ts             bridges to the Android plugins (EmberNative, EmberHealth, EmberPush) + back button
@@ -454,7 +454,7 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
   Stored as stage source `orion`; a night counts as complete once it is no longer being recorded and its window is past.
   Not in the demo.
 - In bed early, waiting for sleep (night.py `_sleep_tick`, engine/sleepsign.py; `Schedule.wait_for_sleep`, default on,
-  phone Rhythm tab + Studio Rhythm editor under "Start when I'm in bed on my side"): a night started by getting in before
+  phone Rhythm tab + Studio Rhythm editor under "Start when I get into bed"): a night started by getting in before
   the usual bedtime runs as always but the in-bed phases after the first ("Deep" at in-bed + 40) count from the sleep
   anchor `NightState.sleep_at` (persisted), the earliest of: phone bedtime mode coming on after getting in
   (`phone_ctx.bedtime_since`), the phone going on the charger after getting in by their own dial (`bedside_side`),
@@ -486,14 +486,14 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
   Tests: test_active_period.py. The simulator's echo now starts a few seconds after a pad changes (as on the real bed).
 - Cold / warm room (engine/padlag.py): each side learns (hourly, 14 days of telemetry + room sensors, kv
   `padlag:<zone>`) how fast its pad warms / cools per 2 °C room bucket. In a room under 21 °C a warmer next phase
-  starts early by the lag beyond its ramp (≤ 30 min, ≤ half the current phase; not after a "too hot" tap in the last
+  starts early by the lag beyond its ramp (≤ 30 min, ≤ half the current phase; not after a "too warm" tap in the last
   30 min; flash/override/guest unchanged; the phase name doesn't change early); above 23 °C the same for cooler phases
   and the evening pre-condition. A steady warm target missed by > 0.5 °C for 30 min in a room under 20 °C gives
   night.room_note (Tonight) and one `room_cold` story moment per phase ("The room is cold (65°), so your side is running
   a little below 80°"); Autopilot then ignores the bed-temperature band (Window.room_short). No room sensor = no change.
   Tests: test_cold_room.py (sim_edges.RoomBed; SimBed._drive is the thermal hook).
 - Compact (keyboard) Tonight: compact.css squeezes only below 700 px tall; taller phones keep the chart and grow.
-- Settings: ONE page, settings/SettingsPage.tsx, shown on the phone (More → Settings) and in Studio (Settings), with the
+- Settings: ONE page, settings/SettingsPage.tsx, shown on the phone (Settings) and in Studio (Settings), with the
   same groups and words. settings/registry.ts lists every setting (name, other words people type, section, help,
   recommendation); search with suggestions and "did you mean" (settings/search.ts), links from other pages
   (SettingLink, settingHref) and the jump-and-highlight (settings/jump.ts) all read it. A new setting row gets a registry

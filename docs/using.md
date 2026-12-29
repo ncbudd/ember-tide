@@ -7,7 +7,7 @@ What it can do and where to find it, once it's [installed](install.md). Every te
 
 | Where | Good for |
 |---|---|
-| **Phone app** (Android app, or the web app on an iPhone) | Every day: Tonight, Rhythm, Sleep and More |
+| **Phone app** (Android app, or the web app on an iPhone) | Every day: Tonight, Rhythm, Sleep and Settings |
 | **Studio** (`http://<server>:8790/studio` on a computer or tablet) | Setting things up, sensors, history and details |
 | **Bedside dial, watch, widget** | A quick change in the dark |
 | **Home Assistant** | Automations and voice |

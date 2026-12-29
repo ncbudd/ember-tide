@@ -2,7 +2,7 @@
 
 Every stored setting, where people see and change it, and who may change it. Checked 2026-12-02.
 
-There is one Settings page (web/src/settings/SettingsPage.tsx), the same on the phone (More → Settings; Simple app =
+There is one Settings page (web/src/settings/SettingsPage.tsx), the same on the phone (Settings; Simple app =
 its Me tab) and in Studio (Settings), in seven groups: You, Your nights, Notifications, Phone watch and health, Home,
 People and access (owner), App. Every row is listed in web/src/settings/registry.ts, which drives search, "did you
 mean", links from other pages and the jump-and-highlight. In the tables, **Phone** and **Me** both mean that page
