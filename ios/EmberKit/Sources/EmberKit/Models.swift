@@ -156,6 +156,11 @@ public struct NightOverride: Decodable, Hashable, Sendable {
     public var back: Bool?
 }
 
+/// Why the room changed what the bed is doing tonight, in a sentence without its full stop.
+public struct RoomNote: Decodable, Hashable, Sendable {
+    public var text: String?
+}
+
 public struct NightView: Decodable, Hashable, Sendable {
     public var state: String?
     public var phaseId: String?
@@ -180,7 +185,7 @@ public struct NightView: Decodable, Hashable, Sendable {
     public var flash: FlashState?
     public var `override`: NightOverride?
     public var leadMin: Double?
-    public var roomNote: String?
+    public var roomNote: RoomNote?
 }
 
 public struct PhaseView: Decodable, Hashable, Sendable, Identifiable {
