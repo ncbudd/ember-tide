@@ -202,15 +202,32 @@ function ScheduleCard({ rh, units, onSave }: { rh: Rhythm; units: "F" | "C"; onS
   );
 }
 
+// The schedule's saves on their way, for each sleeper: one at a time and in order. They outlive the tab (leaving it
+// sends what is not saved yet), so coming back reads the schedule only once they have arrived: read earlier, the
+// cards would show the schedule from before, and the next change would save that and undo the last one.
+const scheduleSaves = new Map<string, Promise<unknown>>();
+
 function Schedule() {
   const solo = useSolo(), feels = solo?.s.bed.feels_you !== false;
   const { me, say, rhythmEdits } = useApp();
   const [rhythms, setRhythms] = useState<Rhythm[] | null>(null);
-  useEffect(() => { if (me) rhythmEdits.settled(me.id).then(() => api.get<Rhythm[]>(`/api/people/${me.id}/rhythms`)).then(setRhythms).catch(() => setRhythms([])); }, [me?.id]);
+  useEffect(() => {
+    if (!me) return;
+    let live = true;
+    rhythmEdits.settled(me.id).then(() => scheduleSaves.get(me.id))
+      .then(() => api.get<Rhythm[]>(`/api/people/${me.id}/rhythms`))
+      .then(r => { if (live) setRhythms(r); }).catch(() => { if (live) setRhythms([]); });
+    return () => { live = false; };
+  }, [me?.id]);
   if (!me) return null;
-  const onSave = async (r: Rhythm) => {
-    try { await api.put(`/api/people/${me.id}/rhythms/${r.id}`, r); setRhythms(rs => rs?.map(x => x.id === r.id ? r : x) ?? null); return true; }
-    catch (e) { say(`Couldn't save: ${(e as Error).message}`); return false; }
+  const onSave = (r: Rhythm): Promise<boolean> => {
+    const pid = me.id;
+    const sent = (scheduleSaves.get(pid) ?? Promise.resolve()).then(async () => {
+      try { await api.put(`/api/people/${pid}/rhythms/${r.id}`, r); setRhythms(rs => rs?.map(x => x.id === r.id ? r : x) ?? null); return true; }
+      catch (e) { say(`Couldn't save: ${(e as Error).message}`); return false; }
+    });
+    scheduleSaves.set(pid, sent);
+    return sent;
   };
   return (
     <div className="screen sa">
