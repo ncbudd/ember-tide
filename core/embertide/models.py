@@ -64,6 +64,7 @@ class Phase(BaseModel):
     start: Anchor
     ramp_min: int = Field(10, ge=0, le=180)           # linear transition from the previous phase's temperature
     autopilot: bool = True       # Autopilot may adjust inside this phase (if the policy allows)
+    fan_pct: int | None = Field(None, ge=5, le=100)   # the fan's speed in this phase, for beds that blow air; None = it follows the temperature
 
 
 class Schedule(BaseModel):

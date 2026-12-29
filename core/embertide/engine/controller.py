@@ -51,9 +51,9 @@ class Controller:
         self.min_cmd_gap_s: float | None = None
         self.tick_s: float | None = None                  # the phone app without a server ticks slower while nobody looks
         self._inflight: dict[str, asyncio.Task] = {}
-        self._inflight_key: dict[str, tuple[bool, float | None]] = {}
+        self._inflight_key: dict[str, tuple[bool, float | None, int | None]] = {}
         self._pending_force: set[str] = set()
-        self._pending_desired: dict[str, tuple[Person, float | None, Person | None]] = {}
+        self._pending_desired: dict[str, tuple[Person, float | None, Person | None, int | None]] = {}
         self._last_tel = 0.0
         self._task: asyncio.Task | None = None
         self.listeners: list[Callable[[dict], None]] = []
@@ -928,11 +928,11 @@ class Controller:
         if frame:
             z = frame.zones.get(p.zone)
             forced = bool((force and p.id in force) or (self.leak_hold and z and z.on))
-            await self._apply(p, target, frame, forced=forced)
+            await self._apply(p, target, frame, forced=forced, fan=e.s.fan_pct)
             if mirror is not None:
                 zm = frame.zones.get(mirror.zone)
                 forced_m = bool((force and (p.id in force or mirror.id in force)) or (self.leak_hold and zm and zm.on))
-                await self._apply(mirror, target, frame, forced=forced_m, flash_of=p)
+                await self._apply(mirror, target, frame, forced=forced_m, flash_of=p, fan=e.s.fan_pct)
 
     def _check_leak(self, now: float) -> bool:
         """Trip an emergency hold on both sides if any enabled leak sensor reads wet; returns True when newly triggered."""
@@ -1448,7 +1448,9 @@ class Controller:
         e.s.events.clear()
         return e.s.target_c
 
-    async def _apply(self, p: Person, target: float | None, frame, forced: bool, flash_of: Person | None = None) -> None:
+    async def _apply(self, p: Person, target: float | None, frame, forced: bool, flash_of: Person | None = None,
+                     fan: int | None = None) -> None:
+        """`fan`: the fan's speed (percent) that goes with this target, for a bed that can set it (Cap.FAN_SPEED)."""
         z = frame.zones.get(p.zone)
         if z is None:
             return
@@ -1464,13 +1466,21 @@ class Controller:
             target = round(clamp(target, lo, hi) * 10) / 10
             target = min(hi, max(lo, target))           # rounding to 0.1 never steps past an edge like 12.78
         want_on = target is not None
-        key = (want_on, target)
+        has_fan = Cap.FAN_SPEED in getattr(self.driver, "capabilities", ())
+        if not (has_fan and target is not None and not self.leak_hold):
+            fan = None
+        key = (want_on, target, fan)
+        # the fan's speed the last confirmed command carried, per zone. Not compared with what the bed reports: a speed
+        # changed on the bed's own remote stays until the plan next changes it
+        fan_sent = self.__dict__.setdefault("_fan_sent", {})
         pending_force = self.__dict__.setdefault("_pending_force", set())
         pending_desired = self.__dict__.setdefault("_pending_desired", {})
         inflight_keys = self.__dict__.setdefault("_inflight_key", {})
         inflight_task = self._inflight.get(p.zone)
         inflight_running = inflight_task is not None and not inflight_task.done()
         need = (want_on != bool(z.on)) or (want_on and (z.setpoint_c is None or abs(z.setpoint_c - target) >= 0.05))
+        if want_on and fan_sent.get(p.zone) != fan:
+            need = True                                  # only the fan's speed changes (the next phase, same temperature)
         if not need and inflight_running and inflight_keys.get(p.zone) != key:
             # Telemetry may still reflect the state prior to the in-flight command (e.g. turning off while turn-on is in flight).
             need = True
@@ -1488,9 +1498,9 @@ class Controller:
             if forced:
                 # Preserve forced commands (such as turning the bed off) if an earlier command is still in flight.
                 pending_force.add(p.zone)
-                pending_desired[p.zone] = (p, target, flash_of)
+                pending_desired[p.zone] = (p, target, flash_of, fan)
             elif p.zone in pending_force:
-                pending_desired[p.zone] = (p, target, flash_of)
+                pending_desired[p.zone] = (p, target, flash_of, fan)
             return
         was_pending = p.zone in pending_force
         if not (forced or was_pending) and t - self._last_cmd.get(p.zone, float("-inf")) < min(gap, 300):
@@ -1507,10 +1517,17 @@ class Controller:
 
         async def send() -> None:
             try:
-                ok = await self.driver.set_zone(p.zone, on=want_on, temp_c=target)
+                if has_fan:                               # only such a driver has the keyword
+                    ok = await self.driver.set_zone(p.zone, on=want_on, temp_c=target, fan_pct=fan)
+                else:
+                    ok = await self.driver.set_zone(p.zone, on=want_on, temp_c=target)
                 if ok:
                     fails.pop(p.zone, None)
                     self.__dict__.setdefault("unconfirmed_since", {}).pop(p.zone, None)
+                    if want_on:
+                        fan_sent[p.zone] = fan
+                    else:
+                        fan_sent.pop(p.zone, None)
                 else:
                     not_taken()
                     log.warning("%s: bed did not confirm %s", p.zone, target)
@@ -1529,9 +1546,9 @@ class Controller:
                         des = pending_desired.get(p.zone)
                         latest = self.driver.latest() or frame
                         if des is not None and latest is not None:
-                            dp, dtarget, dflash = des
+                            dp, dtarget, dflash, dfan = des
                             # Dispatch the pending forced command immediately, bypassing backoff for this send.
-                            await self._apply(dp, dtarget, latest, forced=True, flash_of=dflash)
+                            await self._apply(dp, dtarget, latest, forced=True, flash_of=dflash, fan=dfan)
         inflight_keys[p.zone] = key
         self._inflight[p.zone] = asyncio.create_task(send())
 

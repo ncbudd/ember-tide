@@ -13,7 +13,7 @@ from typing import Protocol
 
 import httpx
 
-from ..drivers.base import BedFrame, CommandError
+from ..drivers.base import BedFrame, Cap, CommandError
 from .plan import TOL_C, Step, value_at
 from .planner import OWN, SETUP, Planner
 
@@ -121,11 +121,13 @@ class PhoneBed:
     def status(self) -> dict:
         return self.inner.status()
 
-    async def set_zone(self, zone: str, *, on: bool, temp_c: float | None = None) -> bool:
+    async def set_zone(self, zone: str, *, on: bool, temp_c: float | None = None, fan_pct: int | None = None) -> bool:
         if self.parked:
             raise CommandError("your server moves the bed now")
+        # the fan's speed goes on only to a bed that lists FAN_SPEED (this one lists what the bed inside does)
+        fan = {"fan_pct": fan_pct} if Cap.FAN_SPEED in getattr(self.inner, "capabilities", ()) else {}
         if self.keeper is None:
-            return await self.inner.set_zone(zone, on=on, temp_c=temp_c)
+            return await self.inner.set_zone(zone, on=on, temp_c=temp_c, **fan)
         if not self.keeper.on() or zone not in self.keeper.setup.get("sides", []):
             raise CommandError("that side isn't this phone's to set")
         on, temp_c = self.keeper.want(on, temp_c)
@@ -139,7 +141,7 @@ class PhoneBed:
                 await self.keeper.sync(self.keeper.clock.now_ts())   # while it is still on (Off tonight changed the plan)
             except Exception:  # noqa: BLE001  (a plan that can't be written must never keep the bed from turning off)
                 log.info("the plan wasn't written before turning off", exc_info=True)
-        return await self.inner.set_zone(zone, on=on, temp_c=temp_c)
+        return await self.inner.set_zone(zone, on=on, temp_c=temp_c, **fan)
 
 
 class LiveKeeper(Planner):

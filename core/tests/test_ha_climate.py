@@ -533,3 +533,189 @@ def test_an_ordinary_thermostat_is_not_a_bedjet(attrs):
             await d.stop()
 
     asyncio.run(run())
+
+
+# ---------- a fan speed of its own (a BedJet's, for each phase of a rhythm) ----------
+FANS = [f"{i}%" for i in range(5, 101, 5)]
+
+
+def _posts(ha):
+    return [(p.rsplit("/", 1)[1], b) for m, p, b in ha.calls if m == "POST"]
+
+
+def _fan_posts(ha):
+    return [b["fan_mode"] for s, b in _posts(ha) if s == "set_fan_mode"]
+
+
+def test_bedjet_heat_with_a_fan_speed():
+    ha = FakeHA(states={"climate.bedjet_left": _state("off", min_temp=19, max_temp=40, fan_modes=FANS)})
+    d = HaClimateBed("http://ha.test:8123", TOKEN, {"left": "climate.bedjet_left"}, transport=ha.transport)
+
+    async def run():
+        try:
+            await d._poll_once()
+            ha.calls.clear()
+            assert await d.set_zone("left", on=True, temp_c=30.0, fan_pct=50) is True
+            assert _posts(ha) == [
+                ("set_hvac_mode", {"entity_id": "climate.bedjet_left", "hvac_mode": "heat"}),
+                ("set_temperature", {"entity_id": "climate.bedjet_left", "temperature": 30.0}),
+                ("set_fan_mode", {"entity_id": "climate.bedjet_left", "fan_mode": "50%"}),
+            ]
+            assert d.latest().zones["left"].setpoint_c == 30.0
+            ha.calls.clear()
+            assert await d.set_zone("left", on=True, temp_c=31.0) is True          # none given: the fan is left as it is
+            assert [s for s, _ in _posts(ha)] == ["set_hvac_mode", "set_temperature"]
+            assert ha.states["climate.bedjet_left"]["attributes"]["fan_mode"] == "50%"
+        finally:
+            await d.stop()
+
+    asyncio.run(run())
+
+
+def test_bedjet_cool_with_a_fan_speed_instead_of_the_temperatures():
+    ha = FakeHA(states={"climate.bedjet_left": _state("off", fan_modes=FANS)})
+    d = HaClimateBed("http://ha.test:8123", TOKEN, {"left": "climate.bedjet_left"}, transport=ha.transport)
+
+    async def run():
+        try:
+            await d._poll_once()
+            ha.calls.clear()
+            assert await d.set_zone("left", on=True, temp_c=20.0) is True          # none given: from the temperature, as before
+            assert _posts(ha) == [("set_hvac_mode", {"entity_id": "climate.bedjet_left", "hvac_mode": "cool"}),
+                                  ("set_fan_mode", {"entity_id": "climate.bedjet_left", "fan_mode": "75%"})]
+            ha.calls.clear()
+            assert await d.set_zone("left", on=True, temp_c=20.0, fan_pct=30) is True
+            assert _posts(ha) == [("set_hvac_mode", {"entity_id": "climate.bedjet_left", "hvac_mode": "cool"}),
+                                  ("set_fan_mode", {"entity_id": "climate.bedjet_left", "fan_mode": "30%"})]
+            await d._poll_once()
+            assert d.latest().zones["left"].setpoint_c == 20.0                     # what was asked for: nothing to send again
+        finally:
+            await d.stop()
+
+    asyncio.run(run())
+
+
+def test_the_nearest_fan_mode():
+    from embertide.drivers.ha_climate import fan_mode_near
+    assert fan_mode_near(35, ["10%", "50%", "100%"]) == "50%"
+    assert fan_mode_near(30, ["10%", "50%", "100%"]) == "50%"                      # between two: the higher
+    assert fan_mode_near(29, ["10%", "50%", "100%"]) == "10%"
+    assert fan_mode_near(5, FANS) == "5%" and fan_mode_near(100, FANS) == "100%" and fan_mode_near(42, FANS) == "40%"
+    assert fan_mode_near(60, ["25", "50", "75"]) == "50" and fan_mode_near(60, [25, 50, 75]) == "50"   # plain numbers
+    assert fan_mode_near(90, ["100%", "50%", "10%"]) == "100%"                     # in any order
+    # names: by their place in the list
+    assert [fan_mode_near(p, ["low", "medium", "high"]) for p in (10, 40, 50, 80, 100)] == ["low", "medium", "medium", "high", "high"]
+    assert fan_mode_near(20, ["low", "high"]) == "low" and fan_mode_near(70, ["low", "high"]) == "high"
+    assert fan_mode_near(50, []) is None
+
+
+def test_bedjet_fan_speed_when_the_exact_one_is_missing():
+    ha = FakeHA(states={"climate.bedjet_left": _state("off", min_temp=19, max_temp=40, fan_modes=["10%", "50%", "100%"])})
+    d = HaClimateBed("http://ha.test:8123", TOKEN, {"left": "climate.bedjet_left"}, transport=ha.transport)
+
+    async def run():
+        try:
+            await d._poll_once()
+            assert await d.set_zone("left", on=True, temp_c=30.0, fan_pct=40) is True
+            assert await d.set_zone("left", on=True, temp_c=20.0, fan_pct=90) is True
+            assert _fan_posts(ha) == ["50%", "100%"]
+        finally:
+            await d.stop()
+
+    asyncio.run(run())
+
+
+def test_bedjet_fan_speed_with_named_modes():
+    ha = FakeHA(states={"climate.bedjet": _state("off", hvac_modes=["off", "heat", "fan_only"], fan_modes=["low", "medium", "high"])})
+    d = HaClimateBed("http://ha.test:8123", TOKEN, {"left": "climate.bedjet"}, transport=ha.transport)
+
+    async def run():
+        try:
+            await d._poll_once()
+            assert await d.set_zone("left", on=True, temp_c=18.0, fan_pct=10) is True      # by itself it would be "high"
+            assert ha.states["climate.bedjet"]["state"] == "fan_only"
+            assert await d.set_zone("left", on=True, temp_c=30.0, fan_pct=50) is True
+            assert _fan_posts(ha) == ["low", "medium"]
+        finally:
+            await d.stop()
+
+    asyncio.run(run())
+
+
+def test_fan_speed_is_ignored_for_off_and_on_without_a_temperature():
+    ha = FakeHA(states={"climate.bedjet_left": _state("heat", temperature=30.0, fan_modes=FANS)})
+    d = HaClimateBed("http://ha.test:8123", TOKEN, {"left": "climate.bedjet_left"}, transport=ha.transport)
+
+    async def run():
+        try:
+            await d._poll_once()
+            ha.calls.clear()
+            assert await d.set_zone("left", on=True, fan_pct=50) is True
+            assert await d.set_zone("left", on=False, fan_pct=50) is True
+            assert [s for s, _ in _posts(ha)] == ["set_hvac_mode", "set_hvac_mode"]
+        finally:
+            await d.stop()
+
+    asyncio.run(run())
+
+
+def test_a_thermostat_ignores_the_fan_speed_and_never_lists_it():
+    from embertide.drivers.base import Cap
+    ha = FakeHA(states={"climate.pad": _state("off", hvac_modes=["off", "heat_cool", "heat", "cool"], friendly_name="Mattress Pad",
+                                              fan_modes=["low", "high"])})
+    d = HaClimateBed("http://ha.test:8123", TOKEN, {"left": "climate.pad"}, transport=ha.transport)
+    # said to be a thermostat: not even one that looks like a BedJet in every way
+    ha2 = FakeHA(states={"climate.bedjet_left": _state("off", fan_modes=FANS)})
+    d2 = HaClimateBed("http://ha.test:8123", TOKEN, {"left": "climate.bedjet_left"}, kind="thermostat", transport=ha2.transport)
+
+    async def run():
+        try:
+            await d._poll_once()
+            ha.calls.clear()
+            assert await d.set_zone("left", on=True, temp_c=22.0, fan_pct=50) is True
+            assert _posts(ha) == [
+                ("set_hvac_mode", {"entity_id": "climate.pad", "hvac_mode": "heat_cool"}),
+                ("set_temperature", {"entity_id": "climate.pad", "temperature": 22.0}),
+            ]
+            assert Cap.FAN_SPEED not in d.capabilities
+            await d2._poll_once()
+            assert await d2.set_zone("left", on=True, temp_c=20.0, fan_pct=50) is True
+            assert not _fan_posts(ha2) and Cap.FAN_SPEED not in d2.capabilities
+        finally:
+            await d.stop()
+            await d2.stop()
+
+    asyncio.run(run())
+
+
+def test_a_bedjet_lists_the_fan_speed_once_its_fan_modes_are_read():
+    from embertide.drivers.base import Cap
+    ha = FakeHA(states={"climate.bedjet_left": _state("unavailable", hvac_modes=None), "climate.air": _state("off", fan_modes=["low", "high"]),
+                        "climate.bare": _state("off")})
+    d = HaClimateBed("http://ha.test:8123", TOKEN, {"left": "climate.bedjet_left"}, transport=ha.transport)
+    said = HaClimateBed("http://ha.test:8123", TOKEN, {"left": "climate.air"}, kind="bedjet", transport=ha.transport)
+    bare = HaClimateBed("http://ha.test:8123", TOKEN, {"left": "climate.bare"}, kind="bedjet", transport=ha.transport)
+
+    async def run():
+        try:
+            assert Cap.FAN_SPEED not in d.capabilities
+            await d._poll_once()
+            assert Cap.FAN_SPEED not in d.capabilities                             # unavailable: nothing is known about it yet
+            ha.states["climate.bedjet_left"] = _state("off", fan_modes=FANS)
+            await d._poll_once()
+            assert Cap.FAN_SPEED in d.capabilities and Cap.FAN_SPEED in d.untried
+            ha.states["climate.bedjet_left"] = _state("unavailable", hvac_modes=None)
+            await d._poll_once()
+            assert Cap.FAN_SPEED in d.capabilities                                 # out of reach for a moment: still a BedJet
+            await said._poll_once()
+            assert Cap.FAN_SPEED in said.capabilities                              # ET_BED_KIND=bedjet: as soon as it has fan modes
+            await bare._poll_once()
+            assert Cap.FAN_SPEED not in bare.capabilities                          # ... and never without any
+            # each bed its own: the other beds and the class are as they were
+            assert Cap.FAN_SPEED not in HaClimateBed.capabilities and Cap.FAN_SPEED not in HaClimateBed.untried
+        finally:
+            await d.stop()
+            await said.stop()
+            await bare.stop()
+
+    asyncio.run(run())

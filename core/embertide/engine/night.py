@@ -59,6 +59,7 @@ class NightState:
     phase_id: str | None = None
     base_c: float | None = None
     target_c: float | None = None
+    fan_pct: int | None = None           # what the fan should run at right now (beds that blow air); None = the bed's own choice
     started_by: str | None = None        # "presence" | "schedule" | "hand": how tonight's night started
     # started by hand while this side was empty (e.g. "Start anyway" on the away notification): the side gets ready and
     # the night's timeline waits at its start; it counts from getting in, confirmed like a start by getting in.
@@ -629,7 +630,7 @@ class NightEngine:
         self.s.home = home                               # None = unknown (no devices, no manual switch)
         rhythm = pick_rhythm(self.person.rhythms, d)
         if rhythm is None:
-            self.s.state, self.s.target_c = "no_rhythm", None
+            self.s.state, self.s.target_c, self.s.fan_pct = "no_rhythm", None, None
             return None
         sched = rhythm.schedule
         n = self._resolve(rhythm, d)
@@ -724,6 +725,7 @@ class NightEngine:
         s_ended = self.s.ended
         base: float | None
         phase = None
+        fan: int | None = None                           # the fan's speed of the phase whose temperature runs
         if self.s.skip and self.s.started and now >= n.end and not self.s.lie_in:
             state, base = "done", None                   # switched off during the night: it still ends at its end
         elif self.s.skip:
@@ -742,13 +744,15 @@ class NightEngine:
                 # bedtime window: keep the side ready for bed at the getting-in temperature instead of turning it off.
                 # Coming back follows the usual rules (back within the hour resumes, later starts afresh)
                 state = "out_of_bed_hold"
-                base, _ = target_at(n, self.s.in_bed + 1)           # what getting in feels like ("Fall asleep")
+                base, held = target_at(n, self.s.in_bed + 1)        # what getting in feels like ("Fall asleep")
                 phase = None              # no part of the night is running: a change made now is for the night ahead
+                fan = held.fan_pct if held else None
             elif self.s.absent_since and now - self.s.absent_since > sched.absent_hold_min * 60:
                 state, base = "out_of_bed", None
             else:
                 base, ph = target_at(n, min(now, n.end - 1))     # past the end (lying in): the wake phase carries on
                 phase = ph.id if ph else None
+                fan = ph.fan_pct if ph else None
                 state = "out_of_bed_hold" if self.s.absent_since else "rhythm"
                 base = self._lead(n, now, base, ph)
         elif now < n.precool - self._precool_lead(n):
@@ -760,6 +764,7 @@ class NightEngine:
         else:
             state, base = "waiting", n.phases[0].temp_c if n.phases else None
             phase = n.phases[0].id if n.phases else None
+            fan = n.phases[0].fan_pct if n.phases else None
 
         if state == "waiting" and self.s.state != "waiting":
             self.s.empty_off, self.s.empty_on_since = False, None   # a cutoff from the afternoon doesn't stop pre-conditioning
@@ -843,6 +848,9 @@ class NightEngine:
             self.s.empty_on_since = None
 
         self.s.target_c = None if target is None else clamp_to_bed(target)    # what the bed itself can do
+        # the fan's speed goes with the phase's own temperature: a side that is off, a by-hand session outside the rhythm
+        # and a flash (also while it eases out) leave the fan to the bed
+        self.s.fan_pct = fan if (target is not None and base is not None and not self.s.flash) else None
         return self.s.target_c
 
     # ---------- a night given up early starts again ----------

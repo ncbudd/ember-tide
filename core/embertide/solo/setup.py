@@ -224,7 +224,7 @@ def clean(c) -> None:
     for t in c._inflight.values():
         t.cancel()
     for x in (c._inflight, c._inflight_key, c._pending_force, c._pending_desired, c._last_cmd, c.presence.sides, c.fused,
-              vars(c).get("_unconfirmed", {}), vars(c).get("unconfirmed_since", {})):
+              vars(c).get("_unconfirmed", {}), vars(c).get("unconfirmed_since", {}), vars(c).get("_fan_sent", {})):
         x.clear()
     for e in c.engines.values():
         e.s = NightState()
