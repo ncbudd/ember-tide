@@ -38,8 +38,8 @@ RELINK_S = 300.0                                                 # a silent one 
 class BedJetBle(BleBed):
     id = "bedjet"
     name = "BedJet"
-    capabilities = {Cap.ZONE_TEMP, Cap.ZONE_POWER, Cap.MEASURED_TEMP}
-    untried = {Cap.ZONE_TEMP, Cap.ZONE_POWER}
+    capabilities = {Cap.ZONE_TEMP, Cap.ZONE_POWER, Cap.MEASURED_TEMP, Cap.FAN_SPEED}
+    untried = {Cap.ZONE_TEMP, Cap.ZONE_POWER, Cap.FAN_SPEED}
     profile = profiles.AIR
     poll_s = 10.0
 
@@ -49,6 +49,7 @@ class BedJetBle(BleBed):
         self._quiet: dict[str, float] = {}                   # address -> when a new link to it said nothing: it is off
         self._off_since: dict[str, float] = {}               # address -> when it went quiet after "off": older news is wrong
         self._timed: dict[str, tuple[tuple, float]] = {}     # address -> ((mode, end of the night), when its timer was set)
+        self._fan_chosen: set[str] = set()                   # sides whose last command carried a fan speed of its own
 
     def temp_range_c(self) -> tuple[float, float]:
         return (COLDEST_C, MAX_C)
@@ -95,6 +96,10 @@ class BedJetBle(BleBed):
             return ZoneFrame(on=False)
         on = b[9] not in (M_OFF, M_WAIT)
         shown = None if not on else self._fan_c(b[10]) if b[9] in (M_COOL, M_DRY) else b[8] / 2
+        if b[9] == M_COOL and side in self._fan_chosen and side in self._sent:
+            # cooling shows its fan as a temperature, and a fan speed that was chosen says nothing about the temperature
+            # asked for: without this the core would see a difference for ever and send the same command again and again
+            return ZoneFrame(on=on, setpoint_c=self._sent[side][0], measured_c=b[7] / 2 if b[7] else None)
         return ZoneFrame(on=on, setpoint_c=self._asked(side, shown, 0.3) if on else shown, measured_c=b[7] / 2 if b[7] else None)
 
     async def _read(self, side: str, address: str) -> ZoneFrame:
@@ -122,7 +127,8 @@ class BedJetBle(BleBed):
     async def _send(self, address: str, *data: int) -> None:
         await self.radio.write(address, COMMAND, bytes(data))
 
-    async def set_zone(self, zone: str, *, on: bool, temp_c: float | None = None) -> bool:
+    async def set_zone(self, zone: str, *, on: bool, temp_c: float | None = None, fan_pct: int | None = None) -> bool:
+        """`fan_pct`: the fan's speed, heating or cooling; None = left as it is in heat, from the temperature in cooling."""
         address = self._units.get(zone)
         if address is None:
             raise CommandError(f"Unknown zone {zone!r}.")
@@ -130,6 +136,7 @@ class BedJetBle(BleBed):
             b = await self._status(address)
             if not on:
                 self._sent.pop(zone, None)
+                self._fan_chosen.discard(zone)
                 await self._send(address, 1, OFF)
 
                 def done(s: bytes) -> bool:
@@ -138,6 +145,8 @@ class BedJetBle(BleBed):
                 if temp_c is None:
                     temp_c = (self._sent.get(zone) or (self.neutral_c, 0))[0]
                 button, heat, fan = self._plan(float(temp_c))
+                if fan_pct is not None:
+                    fan = min(19, max(0, round(fan_pct / 5) - 1))      # in heat too, and in place of the temperature's own
                 if b is None or b[9] != MODE[button]:
                     await self._send(address, 1, button)
                     for _ in range(3 if b is None else 0):     # from silence: let it wake before the rest is said
@@ -149,6 +158,10 @@ class BedJetBle(BleBed):
                 if fan is not None:
                     await self._send(address, 7, fan)
                 self._sent[zone] = (float(temp_c), _now())
+                if fan_pct is not None:
+                    self._fan_chosen.add(zone)
+                else:
+                    self._fan_chosen.discard(zone)
 
                 def done(s: bytes) -> bool:
                     return s[9] == MODE[button] and (heat is None or s[8] == heat) and (fan is None or s[10] == fan)

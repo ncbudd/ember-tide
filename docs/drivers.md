@@ -73,6 +73,7 @@ ET_HA_NEUTRAL_C: "26.0"
 
 - **`ET_BED_KIND=auto`** (default) uses `bedjet` when `bedjet` appears in the entity ID or `friendly_name`, or when the entity looks like one (heat, cooling and fan speeds from 5% to 100% in steps of 5), and `thermostat` otherwise. Set `bedjet` or `thermostat` explicitly if needed.
 - **Warm vs cool (`ET_HA_NEUTRAL_C`, default `26.0`)**: Requests warmer than `ET_HA_NEUTRAL_C` set `heat` with the target temperature, at most 104 °F (40 °C), which is as far as a BedJet's heat goes. Requests at or below `ET_HA_NEUTRAL_C` set `cool` (room-air fan on a BedJet; ESPHome calls it `fan_only`) and scale the fan speed linearly from `ET_HA_NEUTRAL_C` (~30% of `fan_modes`) up to the fastest fan speed at `16.0` °C or below, without sending a target temperature.
+- **Fan speed**: each phase of a rhythm can have its own fan speed (Studio, Rhythm editor, the "Fan" column in the Phases table). "Automatic" keeps the behaviour described above: in cooling the fan follows the temperature, in heat it is left as it is. A speed changed on the BedJet's remote stays until the next phase that sets one.
 - **Heat timer**: a BedJet ends heat by itself, after a time that depends on fan speed and temperature (typically under 4 hours). Ember & Tide sees that side switch off while the plan still wants it on and turns it back on, the same way it does for any bed. To stop it for the night, use Off tonight in the app rather than the BedJet's remote, or it will be switched back on.
 - **What it reports**: a BedJet has no in-bed sensor. The community integration reports the temperature of the air coming out of it; ESPHome reports the room's unless you set `temperature_source: outlet`. The night starts from your other presence sensors (Studio, Devices) or the schedule.
 - **One Bluetooth connection**: a BedJet accepts one Bluetooth connection at a time, so close its phone app while Home Assistant is connected.
@@ -229,6 +230,10 @@ Optional (offer one only if you also list its capability; raise `CommandError` w
 signal from the bed), `BIO_HR` and `BIO_BR` (heart and breathing rate), `LED_RGB`, `LED_DIM`, `FAN_QUIET`, `WATER_FILL`,
 `REBOOT`, `RAW_CONSOLE`, `HUB_HEALTH`, `WATER_STATUS`, `FAULTS`. A bed with only temperature control is fine: list
 `ZONE_TEMP`, `ZONE_POWER`, `MEASURED_TEMP`, and add presence sensors in Studio, Devices.
+
+`FAN_SPEED` is for a bed that blows air and can set its fan on its own (a BedJet). A driver that lists it also takes
+`fan_pct=None` in `set_zone`: the fan's speed in percent for this command, or `None` to choose it itself. Drivers that
+don't list it are never called with it.
 
 ### Frames
 

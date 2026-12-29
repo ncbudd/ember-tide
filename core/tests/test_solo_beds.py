@@ -562,6 +562,100 @@ async def test_a_bedjet_is_never_asked_for_more_heat_than_it_has(tmp_path, monke
     assert len(w.maker.log) == n                                    # confirmed: not asked again and again
 
 
+# a fan speed of its own (each phase of a rhythm can have one)
+def jet(monkeypatch):
+    """A BedJet's driver alone, with the unit it talks to."""
+    from embertide.clock import FixedClock
+    from embertide.drivers import bedjet_ble, ble
+    from embertide.drivers.sim import SimBed
+    clock = FixedClock(ts(f"{D}T21:00"), "America/New_York")
+    radio = PretendRadio(clock, SimBed(clock), "bedjet")
+    for m in (ble, bedjet_ble):
+        monkeypatch.setattr(m, "_now", clock.now_ts)
+    return clock, radio, bedjet_ble.BedJetBle({"left": "AA:00:00:00:00:00"}, radio)
+
+
+def said(radio) -> list[tuple]:
+    out = [tuple(x[3]) for x in radio.log]
+    radio.log.clear()
+    return out
+
+
+async def test_a_bedjet_fan_speed_in_heat(monkeypatch):
+    from embertide.drivers.base import Cap
+    clock, radio, d = jet(monkeypatch)
+    b = next(iter(radio.units.values()))
+    assert Cap.FAN_SPEED in d.capabilities and Cap.FAN_SPEED in d.untried
+    assert await d.set_zone("left", on=True, temp_c=32.0, fan_pct=70) is True
+    assert said(radio) == [(1, 6), (3, 64), (7, 13)]                # the mode, the temperature, then the fan: 70 %
+    assert (b.mode, b.target, b.fan) == (3, 64, 13)
+    clock.advance(120)
+    await d._poll_once()
+    assert d.latest().zones["left"].setpoint_c == 32.0
+    assert await d.set_zone("left", on=True, temp_c=31.0) is True   # none given: only the temperature, the fan stays
+    assert said(radio) == [(3, 62)] and b.fan == 13
+    assert await d.set_zone("left", on=True, temp_c=31.0, fan_pct=100) is True
+    assert said(radio) == [(3, 62), (7, 19)]
+    assert await d.set_zone("left", on=True, temp_c=31.0, fan_pct=5) is True
+    assert said(radio) == [(3, 62), (7, 0)]
+
+
+async def test_a_bedjet_fan_speed_in_cooling_is_not_taken_for_its_temperature(monkeypatch):
+    clock, radio, d = jet(monkeypatch)
+    b = next(iter(radio.units.values()))
+    assert await d.set_zone("left", on=True, temp_c=20.0) is True   # none given: the fan the temperature stands for
+    assert said(radio) == [(1, 2), (7, 13)]
+    assert await d.set_zone("left", on=True, temp_c=20.0, fan_pct=30) is True
+    assert said(radio) == [(7, 5)] and b.fan == 5                   # 30 %, in its place
+    for _ in range(3):
+        clock.advance(120)                                          # long past the time a new setting may take to show
+        await d._poll_once()
+        # cooling shows the fan as a temperature (30 % = 26 °C): the side still says what was asked for, so the core has
+        # nothing to send again
+        assert d.latest().zones["left"].setpoint_c == 20.0
+    b.write(ble_command, bytes([1, 3]))                             # heat pressed on its remote: that is still seen
+    clock.advance(120)
+    await d._poll_once()
+    assert d.latest().zones["left"].setpoint_c == 34.0
+    assert await d.set_zone("left", on=True, temp_c=20.0, fan_pct=30) is True
+    assert said(radio) == [(1, 2), (7, 5)]
+    assert await d.set_zone("left", on=True, temp_c=20.0) is True   # without one again: as it always was
+    assert said(radio) == [(7, 13)]
+    b.write(ble_command, bytes([7, 2]))                             # the fan turned down on the remote
+    clock.advance(120)
+    await d._poll_once()
+    assert d.latest().zones["left"].setpoint_c > 25
+    assert await d.set_zone("left", on=True, temp_c=20.0, fan_pct=30) is True
+    assert await d.set_zone("left", on=False) is True
+    assert not d._fan_chosen and d.latest().zones["left"].on is False
+
+
+@pytest.mark.parametrize("feel", ["hot", "cold"])
+async def test_a_bedjet_blows_as_hard_as_each_phase_says(tmp_path, monkeypatch, feel):
+    """A whole night, cooling or heating: each phase's fan speed reaches the BedJet, and it isn't asked again and again."""
+    w = await bedjet(tmp_path, monkeypatch, feel=feel)
+    for rh in w.k.person().rhythms:
+        for ph in rh.phases:
+            ph.fan_pct = {"deep": 35, "late": None}.get(ph.id, 80)
+    w.c.reload_household(w.c.household)
+    await w.run("22:00")
+    assert left(w)[0] and box(w).mode in ((4,) if feel == "hot" else (1, 3)) and box(w).fan == 15      # 80 %, getting ready
+    await w.run("01:00")
+    assert w.e.s.phase_id == "deep" and w.e.s.fan_pct == 35 and box(w).fan == 6
+    n = len([x for x in w.maker.log if x[3][0] != 2])               # (its timer is another matter)
+    await w.run(30)
+    assert len([x for x in w.maker.log if x[3][0] != 2]) == n       # confirmed: nothing is sent again
+    assert w.phone.driver.latest().zones["left"].setpoint_c == pytest.approx(w.e.s.target_c, abs=0.26)
+    await w.run("04:30")
+    assert w.e.s.phase_id == "late" and w.e.s.fan_pct is None       # "Automatic": the BedJet's own way again
+    if feel == "hot":
+        assert box(w).fan == w.phone.driver.inner._fan(w.e.s.target_c) and not w.misses(w.now() - 1800, w.now())
+    else:
+        assert box(w).fan == 6                                      # in heat the fan is left as it is
+    await w.run("08:00")
+    assert not left(w)[0]
+
+
 async def quiet(tmp_path, mp, **kw):
     """A BedJet that sends no status while it is off."""
     def make(c, s):

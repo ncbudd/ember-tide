@@ -97,7 +97,7 @@ export interface Snapshot {
   people: PersonView[];
 }
 interface Anchor { kind: "bedtime" | "in_bed" | "clock" | "wake"; offset_min: number; time: string | null }
-export interface Phase { id: string; name: string; temp_c: number; start: Anchor; ramp_min: number; autopilot: boolean }
+export interface Phase { id: string; name: string; temp_c: number; start: Anchor; ramp_min: number; autopilot: boolean; fan_pct?: number | null }
 export interface Schedule { bedtime: string; wake: string; window_start: string; window_end: string; precool_lead_min: number; confirm_min: number; after_wake_min: number; absent_hold_min: number; start_on_presence: boolean; wait_for_sleep?: boolean }
 export interface Rhythm { id: string; name: string; days: number[]; schedule: Schedule; phases: Phase[]; nights?: "" | "work" | "off" }
 export interface EventRow { ts: number; kind: string; person: string | null; source: string | null; [k: string]: unknown }

@@ -40,6 +40,27 @@ def _now() -> float:
     return time.time()
 
 
+def _fan_number(mode) -> float | None:
+    """A fan mode as a percentage ("5%", "100%", also a plain "50"), or None when it is a name."""
+    try:
+        v = float(str(mode).strip().rstrip("%").strip())
+    except ValueError:
+        return None
+    return v if math.isfinite(v) else None
+
+
+def fan_mode_near(pct: float, fan_modes: list) -> str | None:
+    """The fan mode nearest to a percentage: by its number (between two, the higher), or by its place in the list when
+    the modes are names (low, medium, high)."""
+    if not fan_modes:
+        return None
+    nums = [(v, i) for i, m in enumerate(fan_modes) if (v := _fan_number(m)) is not None]
+    if nums:
+        return str(fan_modes[min(nums, key=lambda x: (abs(x[0] - pct), -x[0]))[1]])
+    idx = round(pct / 100 * (len(fan_modes) - 1))
+    return str(fan_modes[max(0, min(len(fan_modes) - 1, idx))])
+
+
 def parse_entities(spec: str) -> dict[str, str]:
     """Parse 'left=climate.a,right=climate.b' or a single 'climate.a' (left only) into {side: entity_id}."""
     raw = (spec or "").strip()
@@ -98,6 +119,9 @@ class HaClimateBed:
         if kind_norm not in ("auto", "bedjet", "thermostat"):
             raise ValueError(f"ET_BED_KIND must be 'auto', 'bedjet', or 'thermostat', got {kind!r}.")
         self._kind = kind_norm
+        # per bed, not per class: a BedJet also takes a fan speed (Cap.FAN_SPEED), known once its fan modes are read
+        self.capabilities = set(type(self).capabilities)
+        self.untried = set(type(self).untried)
         self._neutral_c = float(neutral_c)
         self.poll_s = float(poll_s)
         self.confirm_s = float(confirm_s)      # how long set_zone waits for HA to show the new mode (Bluetooth is slow)
@@ -231,6 +255,9 @@ class HaClimateBed:
         attrs = data.get("attributes") or {}
         if attrs.get("hvac_modes") or side not in self._attrs:        # an unavailable one says nothing about what it is
             self._attrs[side] = {k: attrs.get(k) for k in _REMEMBERED_ATTRS}
+            if Cap.FAN_SPEED not in self.capabilities and self._attrs[side].get("fan_modes") and self._kind_for(side) == "bedjet":
+                self.capabilities = self.capabilities | {Cap.FAN_SPEED}
+                self.untried = self.untried | {Cap.FAN_SPEED}            # never tried on a real bed
         raw_state = str(data.get("state") or "").strip().lower()
         self._last_state[side] = raw_state
         return raw_state, attrs, self._build_zone_frame(side, raw_state, attrs)
@@ -325,7 +352,9 @@ class HaClimateBed:
             self._state = f"error ({type(e).__name__})"
             log.warning("ha-climate: %s", type(e).__name__)
 
-    async def set_zone(self, zone: str, *, on: bool, temp_c: float | None = None) -> bool:
+    async def set_zone(self, zone: str, *, on: bool, temp_c: float | None = None, fan_pct: int | None = None) -> bool:
+        """`fan_pct`: a BedJet's fan speed, heating or cooling; None = left as it is in heat, from the temperature in
+        cooling. Anything else (off, on without a temperature, a thermostat) ignores it."""
         if zone not in self._entities:
             raise CommandError(f"Unknown zone {zone!r}.")
         eid = self._entities[zone]
@@ -354,15 +383,19 @@ class HaClimateBed:
                 await self._post_service("set_hvac_mode", {"entity_id": eid, "hvac_mode": mode})
                 self._sent.pop(zone, None)              # on without a temperature: nothing of ours to compare against
             elif kind == "bedjet":
+                fan_modes = list(attrs.get("fan_modes") or [])
+                chosen = fan_mode_near(fan_pct, fan_modes) if fan_pct is not None else None
                 if temp_c > self._neutral_c:
                     mode = "heat"
                     await self._send_heat(zone, temp_c, attrs)
+                    if chosen is not None:
+                        await self._post_service("set_fan_mode", {"entity_id": eid, "fan_mode": chosen})
                 else:
                     # A BedJet's "cool" is its fan blowing room air; some setups call that fan_only.
                     mode = "cool" if ("cool" in hvac_modes or "fan_only" not in hvac_modes) else "fan_only"
                     await self._post_service("set_hvac_mode", {"entity_id": eid, "hvac_mode": mode})
                     self._sent.pop(zone, None)          # the fan speed is the setting here; HA's temperature isn't ours
-                    fan_mode = self._fan_mode_for(temp_c, list(attrs.get("fan_modes") or []))
+                    fan_mode = chosen if chosen is not None else self._fan_mode_for(temp_c, fan_modes)
                     if fan_mode is not None:
                         await self._post_service("set_fan_mode", {"entity_id": eid, "fan_mode": fan_mode})
                 self._want[zone] = float(temp_c)

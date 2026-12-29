@@ -36,6 +36,7 @@ class ResolvedPhase:
     temp_c: float
     ramp_s: float
     autopilot: bool
+    fan_pct: int | None = None       # the fan's speed in this phase (beds that blow air); None = the bed's own choice
 
 
 @dataclass
@@ -98,7 +99,7 @@ def _lay_out(rhythm: Rhythm, d: date, tz: ZoneInfo, bedtime: float, in_bed: floa
             base = wake_ts
         else:
             base = local_ts(d, a.time or "03:00", tz)
-        raw.append(ResolvedPhase(p.id, p.name, base + a.offset_min * 60, p.temp_c, p.ramp_min * 60, p.autopilot))
+        raw.append(ResolvedPhase(p.id, p.name, base + a.offset_min * 60, p.temp_c, p.ramp_min * 60, p.autopilot, p.fan_pct))
     _keep_order(raw)
     return raw
 
