@@ -33,7 +33,7 @@ export interface NightView {
   guest?: GuestSide | null;
   /** In bed before the usual bedtime: waiting for a sign of sleep, or when (at) and why the night moved on */
   sleep?: { waiting: boolean; at: number | null; why: string | null } | null;
-  flash: FlashState | null; override: { until: string; temp_c: number | null; delta_c: number | null; phase_id: string | null; end_ts?: number | null; manual?: boolean } | null;
+  flash: FlashState | null; override: { until: string; temp_c: number | null; delta_c: number | null; phase_id: string | null; end_ts?: number | null; manual?: boolean; back?: boolean } | null;
 }
 /** when_settled: in bed early, this phase starts once they settle to sleep (the usual bedtime at the latest) */
 interface PhaseView { id: string; name: string; start: number; temp_c: number; adjusted_c?: number | null; when_settled?: boolean }

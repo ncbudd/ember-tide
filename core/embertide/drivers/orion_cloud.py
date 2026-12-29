@@ -55,6 +55,8 @@ class OrionCloud:
         self.zone_map = zone_map or {"left": "zone_a", "right": "zone_b"}
         self.poll_s = poll_s
         self.legacy = False                 # True once the key turned out to work only with the older API
+        self.in_bed_said: dict | None = None        # Orion's own "in bed" for the account, when last asked (maker_in_bed)
+        self._in_bed_quiet_until = 0.0
         self._key = api_key
         self._device_id: str | None = None
         self._other_id: str | None = None   # the bed's other identifier, tried once if the first one is refused
@@ -219,6 +221,9 @@ class OrionCloud:
                                                  hr=hr if _int(hr) and 0 < hr < 255 else None,
                                                  br=br if _int(br) and 0 < br < 255 else None,
                                                  clock=own or (self._now(),))
+                sf = zones[side].sensor
+                if sf.status == 5 and (sf.hr or sf.br):
+                    sf.faint = (sf.hr or 0, sf.br or 0)
         fw = live.get("firmware") or st.get("firmware")
         fw = (fw.get("version") or fw.get("cb")) if isinstance(fw, dict) else None   # official: status.firmware.cb
         online = st.get("online")
@@ -229,6 +234,34 @@ class OrionCloud:
                         hub=HubHealth(water_ok=False) if low else None,
                         quiet_mode=live.get("quiet_mode"), brightness=live.get("led_brightness"),
                         online=online if isinstance(online, bool) else True)
+
+    async def maker_in_bed(self) -> dict | None:
+        """What Orion itself says about its account's owner being in bed right now: the app's own, unpublished
+        `GET /v1/sleep-session` on the app's host (github.com/borski/orion-sleep-api). Kept in `in_bed_said` for the
+        night trace and used to decide nothing: it is there to learn whether Orion still has someone the strip lost.
+        None when Orion doesn't say; a host that doesn't take the key is left alone for a day.
+
+        Asked past `_req` on purpose: nothing this call gets back may slow down or pause the commands to the bed."""
+        if self._mono() < self._in_bed_quiet_until:
+            return None
+        try:
+            hdr = {} if self._token is None else {"Authorization": f"Bearer {await self._token.get()}"}
+            r = await self._http.get(LEGACY_API + "/v1/sleep-session", headers=hdr)
+            body = r.json() if r.status_code == 200 and r.content else None
+        except (httpx.HTTPError, ValueError, CommandError):
+            return None
+        if r.status_code != 200:
+            self._in_bed_quiet_until = self._mono() + (86400 if r.status_code in (400, 401, 403, 404, 405) else 900)
+            return None
+        if isinstance(body, dict) and isinstance(body.get("response"), dict):
+            body = body["response"]
+        if not isinstance(body, dict) or not isinstance(body.get("is_in_bed"), bool):
+            return None
+        side = next((s for s, z in self.zone_map.items() if z and z == body.get("zone_id")), None)
+        phase = body.get("current_phase")
+        self.in_bed_said = {"in_bed": body["is_in_bed"], "side": side, "phase": phase if isinstance(phase, str) else None,
+                            "at": self._now()}
+        return self.in_bed_said
 
     # -- commands
 

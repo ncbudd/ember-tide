@@ -214,6 +214,8 @@ export function eventText(e: { kind: string; source?: string | null; [k: string]
     case "tonight_end": return "Night ended by hand";
     case "lie_in_paused": return "Up while lying in · side off";
     case "lie_in_resumed": return "Back in bed · lying in carried on";
+    case "back_in_bed": return "In bed again after the night ended · your side came back on";
+    case "back_in_bed_ended": return "Up again · side off";
     case "tonight_resume": return "Turned back on";
     case "tonight_pause": return `Paused${min}`;
     case "tonight_start_now": return "Started by hand";

@@ -239,7 +239,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
   // "Off tonight" pressed after last night was over: it is for the coming night, and must be seen and undoable
   const offNext = !!n.skip_next && !n.away;
   const heroMain = flashOn ? `${n.flash!.kind === "hot" ? "Hot" : "Cold"} flash`
-    : manualOn ? `On by hand${verb}`
+    : manualOn ? (n.override?.back ? `Back in bed${verb}` : `On by hand${verb}`)
     : n.phase_name && n.state === "rhythm" ? `${n.phase_name}${verb}`
     : n.state === "waiting" && target.presence.starts_in_s != null ? "Settling in"
     : n.state === "paused" && n.pause_until ? `Paused until ${clock(n.pause_until, snap.tz)}`

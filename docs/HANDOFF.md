@@ -437,6 +437,19 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
   side off (state `out_of_bed`, `NightState.lie_in_off_since`, event `lie_in_paused`) without ending the night; back in bed
   within `LIE_IN_BACK_S` (15 min) after that, the wake temperature carries on (`lie_in_resumed`); still out, the lie-in
   ends ("got up", `up_since`) and the night is done. The morning summary therefore comes up to 18 min after getting up.
+- In bed again after the night ended on "empty" (night.py `_back_in_bed`; `NightState.up_since`, `back_on`): a bed strip
+  that loses a still sleeper reads the same as getting up (measured on a real bed: such dropouts last from 3 minutes
+  to several hours, and nothing in the strip's readings before them tells them from a real exit), so the side still goes off and the night still ends,
+  but it is not final. Seen on the side again within `LIE_IN_AGAIN_S` (1 h) of when it went empty, and staying
+  `LIE_IN_AGAIN_STAY_S` (5 min): the side comes back on at the wake temperature as a session by hand (`Override`, manual,
+  until the lie-in limit or noon; event `back_in_bed`), shown as "On until ..." with "Turn off"; out of bed for the
+  lie-in's minutes ends it (`back_in_bed_ended`) and it may come back once more the same way. The night stays done:
+  one `night_done`, nothing counted twice. Never after "I'm up", Off, or a side turned off by hand. The night trace
+  also keeps what the strip still measured while it said "empty" (`pads.<side>.faint`, heart rate and breathing;
+  `SensorFrame.faint`), for learning whether such a dropout can be told from an empty bed. With the orion-cloud bed
+  it also keeps what Orion itself says about being in bed while a side reads empty in a running night, and for the
+  hour after a night ended on "empty" (`maker`; `OrionCloud.maker_in_bed`, the app's own unpublished
+  `GET /v1/sleep-session`, once a minute at most, decides nothing yet).
 - Off after the night is over (night.py `night_over`, `off_tonight`): `tonight` action `skip` then turns the COMING night off
   (`skip_next`, in the snapshot as `night.skip_next` / `night.off_tonight`, shown on Tonight with "Undo off tonight"). Any
   way of turning the side back on (`adjust`, `start_now`, `resume`) takes it back, a repeated Off is logged once, and a plain

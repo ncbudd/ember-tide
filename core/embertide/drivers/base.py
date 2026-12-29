@@ -31,6 +31,9 @@ class SensorFrame:
     hr: int | None = None
     br: int | None = None
     clock: tuple | None = None       # opaque token; must change for the sensor to count as alive
+    # (heart rate, breathing) the sensor still gives while its status says "empty". Never used to decide anything:
+    # only written to the night trace, to learn whether a strip that loses a sleeper still measures them
+    faint: tuple[int, int] | None = None
 
 
 @dataclass

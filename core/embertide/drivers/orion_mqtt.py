@@ -87,6 +87,8 @@ def parse_status(topic: str, payload: bytes, ts: float) -> tuple[str, BedFrame] 
             hr, br = arr[15], arr[16]
             sf.hr = hr if 0 < hr < 255 and sf.status not in (3, 5, 1, 255) else None
             sf.br = br if 0 < br < 255 and sf.status not in (2, 5, 1, 255) else None
+            if sf.status == 5 and (0 < hr < 255 or 0 < br < 255):
+                sf.faint = (hr, br)
         m = _num(get("temps", f"ib_{side}"))
         zones[side] = ZoneFrame(on=_bool(get("tec", side, "control_enabled")), setpoint_c=_num(get("tec", side, "setpoint")),
                                 measured_c=m if m is not None and m > 1 else None,     # 0.00 while booting
