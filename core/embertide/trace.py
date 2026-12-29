@@ -2,7 +2,8 @@
 
 Written to <data dir>/traces/trace-YYYY-MM-DD.jsonl (local date), kept 14 days. Holds per side: the bed pad's raw
 reading, the presence filter's echo state, every fusion vote, pet suspicion, the night engine state and the bed's
-setpoint, plus each person's latest phone context (charging, dials heard, watch heart rate when shared).
+setpoint, plus each person's latest phone context (charging, dials heard, watch heart rate when shared). While a side
+reads empty in a running night, also what the bed's maker itself says about being in bed (`maker`), where it can be asked.
 No names: people are listed by id and side. Turn off with ET_TRACE=off.
 """
 
@@ -25,10 +26,34 @@ def _r(v, n=1):
     return round(v, n) if isinstance(v, (int, float)) and not isinstance(v, bool) else v
 
 
+MAKER_EVERY_S = 60       # the bed maker's own "in bed" is asked for at most this often, and only when wants_maker
+
+
+def wants_maker(ctl) -> bool:
+    """Is a side reading empty in a night that is running, or did a night just end on an empty reading? Then what the
+    bed's maker itself says about being in bed goes into the trace too (a bed whose driver can ask: `maker_in_bed`)."""
+    pf = getattr(ctl, "presence", None)
+    for p in getattr(getattr(ctl, "household", None), "people", None) or []:
+        e = (getattr(ctl, "engines", None) or {}).get(p.id)
+        if e is None:
+            continue
+        s = e.s
+        if getattr(s, "up_since", None) is not None or getattr(s, "back_on", None) is not None:
+            return True
+        side = pf.sides.get(p.zone) if pf is not None else None
+        if s.started and s.state != "done" and side is not None and side.occupied is False:
+            return True
+    return False
+
+
 def frame(ctl) -> dict:
     """One trace line from the live controller (pure read, never raises on missing parts)."""
     now = ctl.clock.now_ts()
     out: dict = {"ts": round(now, 1)}
+    said = getattr(getattr(ctl, "driver", None), "in_bed_said", None)
+    if isinstance(said, dict) and time.time() - said.get("at", 0) < 3 * MAKER_EVERY_S:
+        out["maker"] = {"in_bed": said.get("in_bed"), "side": said.get("side"), "phase": said.get("phase"),
+                        "age": round(time.time() - said["at"])}
     pf = getattr(ctl, "presence", None)
     if pf is not None:
         out["filter"] = {
@@ -38,7 +63,8 @@ def frame(ctl) -> dict:
             "bins": len(getattr(pf, "_bins", []) or []),
         }
         out["pads"] = {z: {"raw": s.raw_occupied, "occ": s.occupied, "echo": s.echo, "hr": s.hr, "br": s.br,
-                           "st": s.status, "stale": s.stale} for z, s in pf.sides.items()}
+                           "st": s.status, "stale": s.stale,
+                           **({"faint": list(s.faint)} if getattr(s, "faint", None) else {})} for z, s in pf.sides.items()}
     out["fused"] = {z: {"present": f.get("present"), "score": f.get("score"),
                         "votes": [[v["signal"], v["weight"], _r(v["value"], 2)] for v in f.get("votes", [])],
                         **({"pet": {k: f["pet"].get(k) for k in ("suspected", "candidate", "with_person", "why", "pet")}}
@@ -90,9 +116,13 @@ async def run(ctl, data_dir: Path) -> None:
         return
     d = Path(data_dir) / "traces"
     d.mkdir(parents=True, exist_ok=True)
-    last_prune = 0.0
+    last_prune = last_ask = 0.0
     while True:
         try:
+            ask = getattr(ctl.driver, "maker_in_bed", None)
+            if ask is not None and time.monotonic() - last_ask >= MAKER_EVERY_S and wants_maker(ctl):
+                last_ask = time.monotonic()
+                await ask()
             line = json.dumps(frame(ctl), separators=(",", ":"), default=str)
             day = datetime.now().strftime("%Y-%m-%d")
             with open(d / f"trace-{day}.jsonl", "a", encoding="utf-8") as fh:

@@ -1661,7 +1661,9 @@ class Controller:
                     "flash": None if not f else {"kind": f.kind, "start": f.start, "end": f.end, "ease_end": f.end + f.ease_s,
                                                   "target_c": f.target_c, "source": f.source},
                     "override": None if not o else {"until": o.until, "temp_c": o.temp_c, "delta_c": o.delta_c, "phase_id": o.phase_id,
-                                                  "end_ts": o.end_ts, "manual": o.manual, "set_ts": o.set_ts},
+                                                  "end_ts": o.end_ts, "manual": o.manual, "set_ts": o.set_ts,
+                                                  # turned on again by itself: seen in bed after the night ended on "empty"
+                                                  **({"back": True} if o.set_ts == e.s.back_on else {})},
                 },
                 "bed": {"on": z.on if z else None, "setpoint_c": z.setpoint_c if z else None, "measured_c": z.measured_c if z else None},
                 "presence": {"present": self.fused.get(p.zone, {}).get("present", self.presence.present(p.zone)),

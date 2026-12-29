@@ -84,3 +84,40 @@ def test_driver_holds_last_report_across_empty_blocks():
     assert f2.zones["right"].sensor.status == 5         # gap bridged
     f3 = d._hold_sensors(BedFrame(ts=120, zones={"right": ZoneFrame(sensor=SensorFrame())}))
     assert f3.zones["right"].sensor.status is None       # quiet for too long: unknown
+
+
+def test_what_the_strip_still_measures_while_it_says_empty_is_kept_for_the_trace():
+    """Reported: the bed's own app showed a heart rate for half an hour after the strip said "empty". It is never used
+    as a reading (an empty side has none), only kept aside so a night trace can show whether that happens."""
+    s2 = [4, 6, 20, 19, 0, 0, 0, 14, 1, 1, 0, 11, 21, 31, 41, 61, 13, 5, 0, 0, 0, 0, 0, 0]
+    _, f = parse_status("orion/OSCT123/out", payload(sensors={"sensor1": [0] * 24, "sensor2": s2}), 1.0)
+    r = f.zones["right"].sensor
+    assert r.status == 5 and r.hr is None and r.br is None and r.faint == (61, 13)
+    _, f = parse_status("orion/OSCT123/out", payload(), 1.0)                 # really empty: zeros, nothing kept
+    assert f.zones["right"].sensor.faint is None and f.zones["left"].sensor.faint is None
+
+
+def test_the_trace_shows_it(tmp_path):
+    from embertide import trace
+    from embertide.drivers.base import SensorFrame
+    from embertide.engine.presence import PresenceFilter
+
+    class Ctl:
+        class clock:
+            @staticmethod
+            def now_ts():
+                return 100.0
+        presence = PresenceFilter()
+        fused: dict = {}
+        engines: dict = {}
+
+        class household:
+            people: list = []
+
+        class driver:
+            @staticmethod
+            def latest():
+                return None
+    Ctl.presence.update(100.0, {"left": SensorFrame(status=5, clock=(1,), faint=(61, 13)), "right": SensorFrame(status=5, clock=(1,))})
+    pads = trace.frame(Ctl)["pads"]
+    assert pads["left"]["faint"] == [61, 13] and pads["left"]["occ"] is False and "faint" not in pads["right"]

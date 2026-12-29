@@ -77,6 +77,10 @@ class NightState:
     lie_in: bool = False
     lie_in_over: bool = False            # it ended (got up / cap): getting back in doesn't start another
     lie_in_off_since: float | None = None   # up during the lie-in: the side went off then; back in bed soon, it carries on
+    # the night ended because the bed read empty ("got up"): since when it did. Seen in bed again soon after, the side
+    # comes back on (see _back_in_bed); `back_on` while it is on for that reason (when that began)
+    up_since: float | None = None
+    back_on: float | None = None
     snoozed_until: float | None = None   # a later alarm after the followed one rang (a snooze or an extended alarm)
     alarms_seen: list = field(default_factory=list)  # later alarms the phone showed after the followed one rang, still in bed
     ended: bool = False                  # "I'm up": the night was ended by hand (the dial, the app, a watch)
@@ -209,6 +213,7 @@ class NightEngine:
 
     def clear_override(self, now: float, source: str = "app") -> None:
         self.s.override = None
+        self.s.up_since, self.s.back_on = None, None      # turned off by hand: being in bed doesn't turn it on again
         self._ev(now, "adjust_cleared", source=source)
 
     def running(self) -> bool:
@@ -224,6 +229,7 @@ class NightEngine:
         if s.lie_in:
             self._ev(now, "lie_in_ended", reason=reason)
         s.lie_in, s.lie_in_over, s.lie_in_off_since, s.ended = False, True, None, True
+        s.up_since, s.back_on = None, None
         s.skip, s.pause_until = False, None      # a pause or "off" pressed earlier mustn't hide the end (or hold the morning summary)
         self._end_flash(now, source)
 
@@ -239,6 +245,7 @@ class NightEngine:
             elif self.night_over(now):
                 again = self.s.skip_next
                 self.s.skip_next = True              # this morning's night is over; "tonight" means the next one
+                self.s.up_since = None               # ... and Off means off: still being in bed doesn't turn it back on
                 o = self.s.override
                 if o and o.manual:                   # ... but a side turned back on by hand after it ended goes off now
                     self.clear_override(now, source)
@@ -481,6 +488,8 @@ class NightEngine:
                 return True
             if not (present or active is not None) or now >= cap:
                 s.lie_in_over = True
+                if present is False and now < cap:
+                    s.up_since = s.absent_since
                 return False
             s.lie_in = True
             s.personal_gap = False                       # only a departure DURING the lie-in counts (a dead watch earlier
@@ -500,6 +509,7 @@ class NightEngine:
         if now >= cap or gone:
             up_since = s.absent_since if now < cap else None
             s.lie_in, s.lie_in_over, s.lie_in_off_since = False, True, None
+            s.up_since = up_since
             self._ev(now, "lie_in_ended", reason="cap" if now >= cap else "got up", **({"up_since": up_since} if up_since else {}))
             return False
         if (s.personal_seen and s.personal_gone_since is not None and now - s.personal_gone_since >= self.LIE_IN_PERSONAL_GONE_S
@@ -508,6 +518,50 @@ class NightEngine:
             self._ev(now, "lie_in_ended", reason="your phone and watch left the bed")
             return False
         return True
+
+    # ---------- back in bed after "got up" ----------
+    # The bed strip sometimes loses someone who is still lying there, for half an hour and more (52 real nights: ten
+    # times, mostly 25-40 minutes, with nothing in its readings beforehand that tells it from getting up; reported: a
+    # lie-in ended on 48 minutes of "empty" with its sleeper in bed). Getting up and being lost look the same, so the
+    # side still goes off and the night still ends. But it is no longer final: seen in bed again within LIE_IN_AGAIN_S
+    # of leaving, and staying LIE_IN_AGAIN_STAY_S, the side comes back on at the wake temperature, as it does when the
+    # strip finds someone again during the night. It goes off when they leave (the lie-in's own minutes), at the
+    # lie-in's limit, or at noon. Never after "I'm up", Off, or a side turned off by hand.
+    LIE_IN_AGAIN_S = 60 * 60
+    LIE_IN_AGAIN_STAY_S = 5 * 60
+
+    def _back_in_bed(self, now: float, n: ResolvedNight, present: bool | None, away: bool) -> None:
+        s = self.s
+        if s.back_on is not None:
+            o = s.override
+            gone = present is False and s.absent_since is not None and now - s.absent_since >= self._lie_in_up_s(now)
+            # nothing says whether anyone is there any more (the strip silent or frozen): not kept on blind
+            blind = present is None and s.unknown_since is not None and now - s.unknown_since >= self.LIE_IN_FROZEN_GRACE_S
+            if not (o and o.manual and o.set_ts == s.back_on):
+                s.back_on = None                             # set anew by hand, or its time ran out: no longer ours
+            elif gone or blind:
+                s.override, s.back_on, s.up_since = None, None, s.absent_since if gone else None
+                self._ev(now, "back_in_bed_ended", **({"up_since": s.absent_since} if gone else {"reason": "no reading"}))
+            return
+        if s.up_since is None:
+            return
+        from datetime import datetime, time, timedelta
+        noon = datetime.combine(n.date + timedelta(days=1), time(12), self.tz).timestamp()    # the day changes there
+        until = min(n.end + self.LIE_IN_MAX_S, noon)
+        if now >= until or now - s.up_since > self.LIE_IN_AGAIN_S + self.LIE_IN_AGAIN_STAY_S or away or s.ended:
+            s.up_since = None
+            return
+        if (not present or s.presence_since is None or s.presence_since - s.up_since > self.LIE_IN_AGAIN_S
+                or now - s.presence_since < self.LIE_IN_AGAIN_STAY_S or s.override or s.flash or s.skip_next):
+            return
+        temp, _ = target_at(n, n.end - 1)                    # what the lie-in ran at
+        if temp is None:
+            return
+        # like a side turned on by hand in the morning, so Warmer, Cooler and "Turn off" work on it as they do there
+        s.override = Override(now, "next_phase", None, temp_c=clamp_to_bed(temp), source="back in bed", end_ts=until, manual=True)
+        s.back_on = now
+        s.empty_off, s.empty_on_since = False, None
+        self._ev(now, "back_in_bed", temp_c=s.override.temp_c, up_since=s.up_since, until=until)
 
     def _track_personal(self, now: float, present: bool | None) -> None:
         s, pv = self.s, self.personal
@@ -722,6 +776,10 @@ class NightEngine:
         self.s.state, self.s.phase_id, self.s.base_c = state, phase, base
         if state in ("out_of_bed", "away") or just_done:
             self._end_flash(now, "away" if state == "away" else "system")
+        if state == "done" and self.s.started and (self.s.up_since is not None or self.s.back_on is not None):
+            self._back_in_bed(now, n, present, away)
+        elif state != "done":
+            self.s.up_since, self.s.back_on = None, None
         target = base
 
         o = self.s.override

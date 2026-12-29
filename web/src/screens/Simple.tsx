@@ -37,7 +37,7 @@ export default function Simple({ person, partner, onExit, night }: { person: Per
     : easing && n.base_c != null ? `Easing back to ${tempNum(n.base_c + (n.override?.delta_c ?? 0), u)}°`
     : n.state === "paused" && n.pause_until ? `Paused until ${clock(n.pause_until, snap.tz)}`
     : off ? (n.skip ? "Off for tonight" : "Your side is off")
-    : n.override ? (n.override.temp_c != null && !n.phase_name ? "Turned on by hand" : `${n.override.delta_c != null ? deltaText(n.override.delta_c, u) : "Changed"} until the next phase`)
+    : n.override ? (n.override.temp_c != null && !n.phase_name ? (n.override.back ? "On again: you're back in bed" : "Turned on by hand") : `${n.override.delta_c != null ? deltaText(n.override.delta_c, u) : "Changed"} until the next phase`)
     : n.phase_name ?? "";
   const hint = !f && (n.state === "paused" || (off && n.skip)) ? "+ or − turns it back on" : !f && off ? "+ or − turns it on" : "";
   const extra = person.settings[f?.kind === "cold" ? "cold_flash" : "hot_flash"].extend_min;

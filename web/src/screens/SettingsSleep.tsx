@@ -67,7 +67,7 @@ export function SleepDataRows({ s, upd }: { s: PersonSettings; upd: (p: Partial<
           <select aria-label="Minutes out of bed before it counts as getting up" value={up} onChange={e => upd({ up_after_min: Number(e.target.value) })}>
             {UP.map(m => <option key={m} value={m}>{m} min</option>)}
           </select></div>
-        <div className="row"><span>Lying in: out of bed before your side turns off<br /><span className="mute" style={{ fontSize: 12 }}>Recommended: 3 min. Back in bed within 15 minutes after that and it carries on. Longer, and your night ends.</span></span>
+        <div className="row"><span>Lying in: out of bed before your side turns off<br /><span className="mute" style={{ fontSize: 12 }}>Recommended: 3 min. Back in bed within 15 minutes after that and it carries on. Longer, and your night ends; in bed again within the hour, your side still comes back on.</span></span>
           <select aria-label="Minutes out of bed before your side turns off while lying in" value={lieUp} onChange={e => upd({ lie_in_up_min: Number(e.target.value) })}>
             {LIE_UP.map(m => <option key={m} value={m}>{m} min</option>)}
           </select></div>

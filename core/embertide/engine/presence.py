@@ -41,6 +41,7 @@ class SideState:
     br: int | None = None
     status: int | None = None
     stale: bool = False
+    faint: tuple | None = None            # what the strip still measures while it says "empty" (for the night trace only)
 
 
 @dataclass
@@ -264,6 +265,7 @@ class PresenceFilter:
                 s.clock_changed_at = ts
             s.stale = s.clock_changed_at is not None and ts - s.clock_changed_at > self.stale_s
             s.status = f.status
+            s.faint = getattr(f, "faint", None)
             raw = None if (s.stale or f.status is None or f.status in (1, 255)) else (f.status in OCCUPIED_CODES)
             s.raw_occupied = raw
             s.hr, s.br = (f.hr, f.br) if raw else (None, None)
