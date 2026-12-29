@@ -105,14 +105,17 @@ export function AppearancePicker({ s, onChange }: { s: PersonSettings; onChange:
   </div>;
 }
 
-/** The Simple (night) screen: when it opens, and red text. */
+/** The night screen: when it opens, and red text. "Night screen by default" is on its way out: the Night screen button
+ *  on Tonight and "once I'm in bed" cover it, so the switch only shows for someone who has it on (and until they leave
+ *  this page after turning it off). */
 export function SimpleScreenRows({ s, onChange }: { s: PersonSettings; onChange: (p: Partial<PersonSettings>) => void }) {
   const solo = useSolo(), blind = solo?.s.bed.feels_you === false;
+  const [justOff, setJustOff] = useState(false);          // turned off just now: the row stays until this page is left
   const row = (k: "simple_default" | "simple_at_night" | "simple_red", label: string, sub: string) =>
     <div className="row" key={k}><span>{label}<br /><span className="mute" style={{ fontSize: 12 }}>{sub}</span></span>
-      <input type="checkbox" className="toggle" aria-label={label} checked={!!s[k]} onChange={e => onChange({ [k]: e.target.checked })} /></div>;
+      <input type="checkbox" className="toggle" aria-label={label} checked={!!s[k]} onChange={e => { if (k === "simple_default") setJustOff(!e.target.checked); onChange({ [k]: e.target.checked }); }} /></div>;
   return <>
-    {row("simple_default", "Night screen by default", "No chart, just the temperature and flashes")}
+    {(s.simple_default || justOff) && row("simple_default", "Night screen by default", "No chart, just the temperature and flashes. Turn this off and it leaves Settings: the Night screen button on Tonight opens it any time")}
     {row("simple_at_night", blind ? "Switch to the night screen once my night starts" : "Switch to the night screen once I'm in bed", solo ? "Exit night screen closes it, and it closes by itself in the morning" : "It stays until you tap Exit night screen")}
     {row("simple_red", "Red text on the night screen", "The night screen is always black. This makes its text dim red too, easier on sleepy eyes")}
   </>;

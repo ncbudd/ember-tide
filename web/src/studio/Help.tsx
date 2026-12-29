@@ -40,7 +40,7 @@ const SECTIONS: Section[] = [
       { term: "Off tonight", text: "Turns your side off until tomorrow evening. Pressing + or − brings it back." },
       { term: "Turn on now", text: "Outside the night (a nap, an early night) you can turn your side on by hand with a timer. It turns off at the timer or when your rhythm starts." },
       { term: "Wake up earlier tonight", text: "Shows when your calendar has an early start tomorrow: moves tonight's warm wake so you wake up in time." },
-      { term: "Night screen", text: "A big, dark, one-temperature screen for the middle of the night. It can switch on by itself once you're in bed." },
+      { term: "Night screen", text: "A big, dark, one-temperature screen for the middle of the night. Open it with the Night screen button on Tonight, or let it switch on by itself once you're in bed (Settings, Tonight screen)." },
     ],
   },
   {
