@@ -204,9 +204,9 @@ function ScheduleCard({ rh, units, onSave }: { rh: Rhythm; units: "F" | "C"; onS
 
 function Schedule() {
   const solo = useSolo(), feels = solo?.s.bed.feels_you !== false;
-  const { me, say } = useApp();
+  const { me, say, rhythmEdits } = useApp();
   const [rhythms, setRhythms] = useState<Rhythm[] | null>(null);
-  useEffect(() => { if (me) api.get<Rhythm[]>(`/api/people/${me.id}/rhythms`).then(setRhythms).catch(() => setRhythms([])); }, [me?.id]);
+  useEffect(() => { if (me) rhythmEdits.settled(me.id).then(() => api.get<Rhythm[]>(`/api/people/${me.id}/rhythms`)).then(setRhythms).catch(() => setRhythms([])); }, [me?.id]);
   if (!me) return null;
   const onSave = async (r: Rhythm) => {
     try { await api.put(`/api/people/${me.id}/rhythms/${r.id}`, r); setRhythms(rs => rs?.map(x => x.id === r.id ? r : x) ?? null); return true; }
