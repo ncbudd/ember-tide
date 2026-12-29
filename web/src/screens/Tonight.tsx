@@ -482,7 +482,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
           <div className="k">Tonight · {target.name}</div>
           {target.id === me.id && <div style={{ display: "grid", gap: 8, padding: "6px 0 10px", borderBottom: "1px solid var(--line)" }}>
             <span style={{ fontSize: 14 }}>How does it feel right now?<small className="mute" style={{ display: "block", fontSize: 12 }}>This changes nothing now. Autopilot learns from it.</small></span>
-            <div className="chips">{([["too_cold", "Too cold"], ["just_right", "Just right"], ["too_hot", "Too hot"]] as const).map(([k, l]) =>
+            <div className="chips">{([["too_cold", "Too cold"], ["just_right", "Just right"], ["too_hot", "Too warm"]] as const).map(([k, l]) =>
               <button key={k} className="chip" onClick={async () => { setSheet(false); try { await api.post(`/api/people/${me.id}/feel`, { feel: k }); say(k === "just_right" ? "Noted" : `Noted. ${k === "too_hot" ? "Cooler" : "Warmer"} is one tap away if you want it now.`); } catch { say("Couldn't save that"); } }}>{l}</button>)}</div>
           </div>}
           {canAdjust && n.override && n.target_c != null && <button className="item" onClick={() => run(`${base}/adjust/clear`)}>Undo the change<small>back to the rhythm</small></button>}

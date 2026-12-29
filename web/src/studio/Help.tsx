@@ -49,8 +49,8 @@ const SECTIONS: Section[] = [
     items: [
       { term: "Modes", text: "Off: never changes anything. Suggest: notes what it would do and offers changes in the morning. Act: makes small changes during the night." },
       { term: "Learning week", text: "For the first nights (7 by default) it only watches, to learn what a normal night looks like for you: how much you move, your settled heart rate, your skin temperature. It suggests nothing until then. You can start it early in Studio → Autopilot." },
-      { term: "Signals", text: "What it looks at: your own too hot / too cold taps (strongest), skin temperature from a watch or ring, restlessness, heart rate, recent flashes, the bed running warmer than planned, and the bedroom's temperature and humidity." },
-      { term: "Your tap wins", text: "If you tap too hot and the watch disagrees, it goes with you. Restlessness on its own never changes anything; something else has to agree." },
+      { term: "Signals", text: "What it looks at: your own too warm / too cold taps (strongest), skin temperature from a watch or ring, restlessness, heart rate, recent flashes, the bed running warmer than planned, and the bedroom's temperature and humidity." },
+      { term: "Your tap wins", text: "If you tap too warm and the watch disagrees, it goes with you. Restlessness on its own never changes anything; something else has to agree." },
       { term: "Trust", text: "How much each source counts: the bed's own sensors, your watch or ring, and the room sensor. 0 ignores it, 1 is normal, 2 counts double. Turn down a source you know is unreliable." },
       { term: "Limits", text: "Never below / never above a temperature, the most it can change in one night, how many changes, the gap between them, quiet time before you wake, and which parts of the night it may touch. Your own change always wins for a while (30 minutes by default)." },
       { term: "Suggestions", text: "Every morning, once a week, once a month, or never. Suggestions only appear when a pattern shows on several nights. Not now hides one until new nights add evidence; Never hides that kind for good." },

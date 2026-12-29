@@ -72,7 +72,7 @@ class ReviewBody(BaseModel):
 REVIEW_SYSTEM = """You review one night for the Autopilot of Ember & Tide, a dual-zone water-cooled mattress topper.
 You get JSON: the person's rhythm, the night's sensor summary (estimates, not medical), what Autopilot noticed
 (signals: restlessness, heart rate rise, skin temperature change, the bed vs plan) and what it did or would have done,
-the person's own "too hot / too cold" taps, their morning check-in and anything they wrote about how they feel.
+the person's own "too warm / too cold" taps, their morning check-in and anything they wrote about how they feel.
 Interpret their own words carefully; they matter most. Assume nothing about where the person lives, their culture,
 work week or holidays: only what the context says. Temperatures in the context are already written in the person's own
 unit (person.units); use that unit and never convert or mention the other one. Dates are ISO and times are already

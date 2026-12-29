@@ -7,7 +7,7 @@ What it can do and where to find it, once it's [installed](install.md). Every te
 
 | Where | Good for |
 |---|---|
-| **Phone app** (Android app, or the web app on an iPhone) | Every day: Tonight, Rhythm, Sleep and More |
+| **Phone app** (Android app, or the web app on an iPhone) | Every day: Tonight, Rhythm, Sleep and Settings |
 | **Studio** (`http://<server>:8790/studio` on a computer or tablet) | Setting things up, sensors, history and details |
 | **Bedside dial, watch, widget** | A quick change in the dark |
 | **Home Assistant** | Automations and voice |
@@ -43,7 +43,7 @@ Settings.
 | Decide what my partner may change | Settings → **Sharing with your partner** |
 | Invite someone | Studio → Settings → **People and access**: a one-time link to set their own password |
 | See how I slept | **Sleep** on the phone; Studio → **Nights explorer** for every number |
-| Be told less | Settings → **Notifications**: choose what, when, and quiet hours |
+| Be told less | Settings → **Notifications**: Quiet while I sleep and four switches (Morning summary, Reminders and questions, Problems, Care reminders), with every single kind still under **Choose one by one** |
 | Follow the care schedule | Settings → **Care** |
 | Get my data out | Studio → **Data export** (CSV or JSON Lines) |
 

@@ -5,13 +5,11 @@ import { norm } from "./search";
 
 const ROWS = ".row, .item, .rowbtn, .fld";
 
-/** The row inside a section for a setting: one whose words start with its name first, else one that contains it
- *  ("Alex can change your temperature"); the shortest wins, so a whole card doesn't beat its row. */
-function findRow(sec: Element, title: string): HTMLElement | null {
+function matchRow(rows: Iterable<HTMLElement>, title: string): HTMLElement | null {
   const want = norm(title);
   let best: { el: HTMLElement; rank: number; len: number } | null = null;
-  for (const r of sec.querySelectorAll<HTMLElement>(ROWS)) {
-    if (r.closest("[hidden]") || r.querySelector(".fold-head")) continue;
+  for (const r of rows) {
+    if (r.querySelector(".fold-head")) continue;
     const t = norm(r.textContent ?? "");
     const aria = norm([r.getAttribute("aria-label"), ...[...r.querySelectorAll("[aria-label]")].map(x => x.getAttribute("aria-label"))].join(" "));
     const rank = t.startsWith(want) ? 0 : t.includes(want) || aria.includes(want) ? 1 : -1;
@@ -22,9 +20,33 @@ function findRow(sec: Element, title: string): HTMLElement | null {
   return best?.el ?? null;
 }
 
+/** The row inside a section for a setting: one whose words start with its name first, else one that contains it
+ *  ("Alex can change your temperature"); the shortest wins, so a whole card doesn't beat its row. */
+function findRow(sec: Element, title: string): HTMLElement | null {
+  return matchRow([...sec.querySelectorAll<HTMLElement>(ROWS)].filter(r => !r.closest("[hidden]")), title);
+}
+
+/** Same match for rows inside closed nested folds of the section, inside the section's own body. */
+function findHiddenRow(sec: Element, title: string): HTMLElement | null {
+  const ownBody = sec.querySelector(":scope > .fold > .fold-body");
+  if (!ownBody) return null;
+  return matchRow([...ownBody.querySelectorAll<HTMLElement>(ROWS)].filter(r => {
+    const fb = r.closest(".fold-body");
+    return !!fb && fb !== ownBody && fb.hasAttribute("hidden");
+  }), title);
+}
+
 function open(sec: Element) {
-  const head = sec.querySelector<HTMLButtonElement>(".fold-head[aria-expanded=false]");
+  const head = sec.querySelector<HTMLButtonElement>(":scope > .fold > .fold-head[aria-expanded=false]");
   if (head && !head.disabled) head.click();
+}
+
+function highlight(target: HTMLElement, isRow: boolean) {
+  target.scrollIntoView?.({ block: isRow ? "center" : "start", behavior: "smooth" });
+  target.classList.remove("jump-hl");
+  void target.offsetWidth;                               // restart the animation when the same link is used again
+  target.classList.add("jump-hl");
+  window.setTimeout(() => target.classList.remove("jump-hl"), 2600);
 }
 
 /**
@@ -49,13 +71,14 @@ export function useSettingJump(root: RefObject<HTMLElement | null>, ready: boole
       handled = key;
       open(sec);
       window.setTimeout(() => {
-        const row = hit.setting && norm(hit.setting.title) !== norm(hit.section.title) ? findRow(sec, hit.setting.title) : null;
-        const target = (row ?? sec) as HTMLElement;
-        target.scrollIntoView?.({ block: row ? "center" : "start", behavior: "smooth" });
-        target.classList.remove("jump-hl");
-        void target.offsetWidth;                         // restart the animation when the same link is used again
-        target.classList.add("jump-hl");
-        window.setTimeout(() => target.classList.remove("jump-hl"), 2600);
+        const title = hit.setting && norm(hit.setting.title) !== norm(hit.section.title) ? hit.setting.title : null;
+        const row = title ? findRow(sec, title) : null;
+        if (row || !title) { highlight((row ?? sec) as HTMLElement, !!row); return; }
+        const hiddenRow = findHiddenRow(sec, title);
+        if (!hiddenRow) { highlight(sec as HTMLElement, false); return; }
+        const head = hiddenRow.closest(".fold")?.querySelector<HTMLButtonElement>(":scope > .fold-head");
+        if (head && head.getAttribute("aria-expanded") === "false" && !head.disabled) head.click();
+        window.setTimeout(() => highlight(hiddenRow, true), 60);
       }, 60);
     };
     go();
