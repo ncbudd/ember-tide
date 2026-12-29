@@ -1,8 +1,9 @@
 import type { PersonView } from "./types";
 
-/** What a key, a launcher shortcut or a typed command asks of the bed. "off" and "on" mean exactly that, however
- *  often they are sent; only "toggle" (the O key, which says "Off tonight, or back on") may turn a side back on. */
-export type BedAction = "hot" | "cold" | "extend" | "stop" | "warmer" | "cooler" | "off" | "on" | "toggle" | "pause";
+/** What a key, a launcher shortcut or a typed command asks of the bed. "off" (off tonight), "off_now" (turn off) and
+ *  "on" mean exactly that, however often they are sent; only "toggle" (the O key, which says "Off tonight, or back
+ *  on") may turn a side back on. */
+export type BedAction = "hot" | "cold" | "extend" | "stop" | "warmer" | "cooler" | "off" | "off_now" | "on" | "toggle" | "pause";
 export type ActionId = BedAction | "simple" | "tonight";
 
 /** One request to the server and the short line shown for it; `path` missing = only the line. */
@@ -22,7 +23,9 @@ export function parseCommand(text: string): ActionId | null {
   if (has("hot flash", "im hot", "i am hot", "cool me")) return "hot";
   if (has("warmer", "warm up", "hotter", "+")) return "warmer";
   if (has("cooler", "cool down", "colder", "-")) return "cooler";
-  if (has("off tonight", "turn off", "off")) return "off";
+  if (has("off tonight")) return "off";
+  if (has("turn off", "switch off")) return "off_now";      // about the bed right now, not about the coming night
+  if (has("off")) return "off";
   if (has("back on", "turn on", "resume", "on")) return "on";
   if (has("pause")) return "pause";
   if (has("simple", "night screen")) return "simple";
@@ -47,7 +50,7 @@ export function bedCommand(a: BedAction, p: PersonView, now: number, src: string
         return { path, body: { temp_c: clamp(g.temp_c + (a === "warmer" ? step : -step)), ...(g.on ? {} : { on: true }) },
           say: a === "warmer" ? "Guest side a little warmer" : "Guest side a little cooler" };
       // "off" is off: sent again (a second tap on a link, an automation repeating itself) it must not turn the side on
-      case "off": return { path, body: { on: false }, say: "Guest side off" };
+      case "off": case "off_now": return { path, body: { on: false }, say: "Guest side off" };
       case "toggle": return { path, body: { on: !g.on }, say: g.on ? "Guest side off" : "Guest side on" };
       case "on": return g.on ? null : { path, body: { on: true }, say: "Guest side on" };
       default: return { say: "This side is lent to a guest: just ↑ ↓ for temperature and O for on/off." };
@@ -72,6 +75,11 @@ export function bedCommand(a: BedAction, p: PersonView, now: number, src: string
       // already off for tonight: the same request again (the server takes a repeated Off as nothing new, and it still
       // stops a flash started since). It never turns the side back on.
       return n.override?.manual ? { path: `${base}/adjust/clear?source=${src}`, say: "Turned off" } : skip;
+    case "off_now":
+      // "turn off" ends what is on: a side on by hand, or the night that is running. Sent again, or to a side that is
+      // off anyway, it changes nothing: it must not cost the coming night
+      if (n.override?.manual) return { path: `${base}/adjust/clear?source=${src}`, say: "Turned off" };
+      return n.target_c == null ? { say: "Your side is already off" } : skip;
     case "toggle":
       if (n.override?.manual) return { path: `${base}/adjust/clear?source=${src}`, say: "Turned off" };
       return n.state === "skipped" ? bedCommand("on", p, now, src, step, clamp) : skip;

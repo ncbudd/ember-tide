@@ -40,6 +40,14 @@ test("an explicit Off on a guest's side sends off, also when it is off already",
   }
 });
 
+test("Turn off ends what is on and never costs the coming night", () => {
+  assert.deepEqual(cmd("off_now", byHand), { path: "/api/people/p1/adjust/clear?source=launcher", say: "Turned off" });
+  assert.deepEqual(cmd("off_now", running).body, { action: "skip", source: "launcher" });
+  // the same command again, once the side is off: nothing is sent
+  for (const p of [day, skipped, paused]) assert.deepEqual(cmd("off_now", p), { say: "Your side is already off" });
+  assert.deepEqual(cmd("off_now", guest(false)).body, { on: false });
+});
+
 test("only the O key toggles", () => {
   assert.deepEqual(cmd("toggle", running, "keyboard").body, { action: "skip", source: "keyboard" });
   assert.deepEqual(cmd("toggle", skipped, "keyboard"), { path: "/api/people/p1/tonight", body: { action: "resume", source: "keyboard" }, say: "Back on" });
@@ -77,7 +85,7 @@ test("the other actions", () => {
 });
 
 test("typed commands", () => {
-  const says = { "off tonight": "off", "Turn off": "off", "off": "off", "turn on": "on", "back on": "on", "resume": "on", "on": "on",
+  const says = { "off tonight": "off", "turn off tonight": "off", "Turn off": "off_now", "switch off": "off_now", "off": "off", "turn on": "on", "back on": "on", "resume": "on", "on": "on",
     "tonight": "tonight", "open": "tonight", "hot flash": "hot", "I'm hot": "hot", "cold": "cold", "warm me": "cold", "stop": "stop",
     "5 more": "extend", "warmer": "warmer", "cool down": "cooler", "pause": "pause", "night screen": "simple", "": null, "sing": null };
   for (const [text, want] of Object.entries(says)) assert.equal(parseCommand(text), want, text);
