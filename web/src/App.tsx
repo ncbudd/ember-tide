@@ -113,7 +113,7 @@ function PhoneApp() {
     <div className={`app ${lay.className}${compact ? " compact" : ""}${arrive ? " arrive" : ""} ${simpleOn && !easy ? (me?.settings.simple_red ? "amoled night" : "amoled") : theme === "light" ? "light" : ""}`} style={lay.style}>
       {compact && me && !easy && !simpleOn && (welcomeDone || !needsWelcome(me, auth.state.enabled, auth.me?.person)) && (
         <nav className="ctabs" aria-label="Main">
-          <NavLink end to="/"><kbd>1</kbd>Tonight</NavLink><NavLink to="/rhythm"><kbd>2</kbd>Rhythm</NavLink><NavLink to="/sleep"><kbd>3</kbd>Sleep</NavLink><NavLink to="/settings"><kbd>4</kbd>More</NavLink>
+          <NavLink end to="/"><kbd>1</kbd>Tonight</NavLink><NavLink to="/rhythm"><kbd>2</kbd>Rhythm</NavLink><NavLink to="/sleep"><kbd>3</kbd>Sleep</NavLink><NavLink to="/settings"><kbd>4</kbd>Settings</NavLink>
         </nav>
       )}
       {/* one banner at a time, the most urgent: no connection > the bed isn't reporting > a bed hub problem. While one
@@ -139,7 +139,7 @@ function PhoneApp() {
       </ErrorBoundary>
       {me && !easy && !simpleOn && (welcomeDone || !needsWelcome(me, auth.state.enabled, auth.me?.person)) && (
         <nav className="tabs" aria-label="Main">
-          <NavLink end to="/">Tonight</NavLink><NavLink to="/rhythm">Rhythm</NavLink><NavLink to="/sleep">Sleep</NavLink><NavLink to="/settings">More</NavLink>
+          <NavLink end to="/">Tonight</NavLink><NavLink to="/rhythm">Rhythm</NavLink><NavLink to="/sleep">Sleep</NavLink><NavLink to="/settings">Settings</NavLink>
         </nav>
       )}
       {me && <ErrorBoundary silent name="keys"><KeyLayer compact={compact} easy={easy} setSimpleOn={setSimpleOn}

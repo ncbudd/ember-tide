@@ -2,7 +2,7 @@
 
 Every stored setting, where people see and change it, and who may change it. Checked 2026-12-02.
 
-There is one Settings page (web/src/settings/SettingsPage.tsx), the same on the phone (More → Settings; Simple app =
+There is one Settings page (web/src/settings/SettingsPage.tsx), the same on the phone (Settings; Simple app =
 its Me tab) and in Studio (Settings), in seven groups: You, Your nights, Notifications, Phone watch and health, Home,
 People and access (owner), App. Every row is listed in web/src/settings/registry.ts, which drives search, "did you
 mean", links from other pages and the jump-and-highlight. In the tables, **Phone** and **Me** both mean that page
@@ -27,7 +27,7 @@ Notifications → Where they're sent); their old addresses open those sections.
 | `appearance`, `light_from`, `dark_from` | Phone (Appearance), Me (App); Simple app → Me (Automatic/Light/Dark only) | Person |
 | `hot_flash`, `cold_flash`: target or "cooler/warmer by" (`relative`, `delta_c`), lasts, ease back, extra press, never longer than (`max_total_min`) | Phone (Flash relief), Me (Hot and cold flashes) | Person |
 | `partner_can_flash`, `partner_can_adjust` | Phone (Sharing), Me (Sharing) | Person |
-| `notify.morning / away_precool / empty_side / left_on / not_started / pet_question / problems / hub / maintenance / quiet_hours` | Phone (Notifications), Me (Notifications), both via components/NotifyPrefs.tsx; Setup (some); docs/notifications.md | Person |
+| `notify.morning / away_precool / empty_side / left_on / not_started / pet_question / problems / hub / maintenance / quiet_hours` | Phone (Notifications), Me (Notifications), both via components/NotifyPrefs.tsx (Quiet while I sleep and four group switches: Morning summary, Reminders and questions, Problems, Care reminders, with every single kind still under "Choose one by one"); Setup (some); docs/notifications.md | Person |
 | `tone` (calm / friendly / cheeky wording, voice.py) | Phone (Notifications), Me (Notifications), with a preview | Person |
 | `pet_questions` (ask at all) | Phone (Sleep data), Me (Sleep data and Autopilot) | Person |
 | `bed_stage_estimate` | Phone (Sleep data), Me (Sleep data and Autopilot). Off: Sleep shows stages only from a watch, a ring or the bed's maker | Person |
@@ -55,9 +55,9 @@ Notifications → Where they're sent); their old addresses open those sections.
 | Setting | Where | Who |
 |---|---|---|
 | phases (temperature, start anchor, offset, change over, Autopilot may adjust) | Studio → Rhythm editor (all); Phone Rhythm tab (temperatures, anchors, change over); Simple app → Schedule (overall warmer/cooler) | Person |
-| `bedtime`, `wake`, `window_start`, `window_end` | Phone Rhythm tab, Rhythm editor, Simple app → Schedule (bedtime/wake), Setup | Person |
-| `precool_lead_min`, `start_on_presence` | Phone Rhythm tab, Rhythm editor | Person |
-| `wait_for_sleep` ("Wait until I'm settling to sleep", default on; shown when `start_on_presence` is on) | Phone Rhythm tab, Rhythm editor | Person |
+| `bedtime`, `wake`, `window_start`, `window_end` | Phone Rhythm tab (the two window times under "Timing details"), Rhythm editor, Simple app → Schedule (bedtime/wake), Setup | Person |
+| `precool_lead_min`, `start_on_presence` | Phone Rhythm tab (under "Timing details"), Rhythm editor | Person |
+| `wait_for_sleep` ("Wait until I'm settling to sleep", default on; shown when `start_on_presence` is on) | Phone Rhythm tab (under "Timing details"), Rhythm editor | Person |
 | `confirm_min`, `after_wake_min`, `absent_hold_min` | Rhythm editor | Person |
 | `days`, `nights` (follow work days) | Rhythm editor; follows `work_days` | Person |
 

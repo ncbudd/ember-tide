@@ -223,7 +223,8 @@ What we found:
 - **Batching**: the morning summary carries the night in one line, anything held overnight, an open pet question,
   and a single action (tap to check in).
 - **Every type has a switch** in Settings → Notifications (the same page on the phone and in Studio)
-  (`components/NotifyPrefs.tsx`), plus quiet hours and the tone.
+  (`components/NotifyPrefs.tsx`). It shows Quiet while I sleep and four group switches (Morning summary, Reminders and
+  questions, Problems, Care reminders), with every single kind still under "Choose one by one", plus the tone.
 
 ## Wording and tone
 

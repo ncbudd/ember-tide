@@ -221,7 +221,7 @@ export function eventText(e: { kind: string; source?: string | null; [k: string]
     case "wake_from_alarm": return "Wake time set from the phone's alarm";
     case "tonight_timer": case "timer": return `On by hand with a timer${min}`;
     case "home_changed": return e.home === false ? "Left home" : e.home === true ? "Back home" : "Home or away not known";
-    case "feel": return `Said it feels ${String(e.feel ?? "").replace(/_/g, " ")}`.trim();
+    case "feel": return `Said it feels ${e.feel === "too_hot" ? "too warm" : String(e.feel ?? "").replace(/_/g, " ")}`.trim();
     case "feedback": return "Morning check-in";
     case "autopilot": return e.status === "applied" ? "Autopilot made a small change" : e.status === "suggested" ? "Autopilot suggested a change" : "Autopilot checked in";
     case "notification": return typeof e.title === "string" ? `Sent: ${e.title}` : "Notification sent";

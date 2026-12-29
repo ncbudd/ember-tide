@@ -40,7 +40,7 @@ const AP_REC = ["fall_asleep", "deep", "late"];
 const DAY = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 /**
- * The one Settings page: the same groups, sections, words and order on the phone (More → Settings) and in Studio
+ * The one Settings page: the same groups, sections, words and order on the phone (Settings) and in Studio
  * (Settings). Every setting is in registry.ts, which search, "did you mean", the jump-and-highlight and links from
  * other pages (SettingLink) read. Each section is a Fold with a one-line summary, wrapped in [data-section] so links
  * and search can find it.
@@ -124,7 +124,7 @@ export default function SettingsPage({ surface }: { surface: Surface }) {
   return (
     <div className={`settings${studio ? " settings-studio" : " screen"}`}>
       <div className="row set-top">
-        <div>{!studio && <div className="k">More</div>}
+        <div>
           <h1 className="set-h">{title}</h1>
           {!(solo && person.name === "Me") && <span className="set-for"><i style={{ background: personaColor({ zone: person.zone, settings: s }) }} />For {person.name}{partner ? ` · ${sideLower(person.zone)}` : ""}</span>}</div>
         <span className="mute set-status" role="status" aria-live="polite">{status}</span>
