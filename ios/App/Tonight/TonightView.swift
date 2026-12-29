@@ -1,91 +1,278 @@
 import SwiftUI
 import EmberKit
 
-/// Tonight: what your side is doing right now, and the few things you change at night.
+/// Tonight: what a side is doing right now, the night as a curve and a list, and the few things you change at night.
+/// The same screen as the web app's `web/src/screens/Tonight.tsx`.
 struct TonightView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var palette
-    @ScaledMetric(relativeTo: .largeTitle) private var heroSize: CGFloat = 84
+    @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    /// Whose night is showing; nil until chosen here, then the person's own default applies.
+    @State private var chosen: TonightViewMode?
+    /// On "Both": the side the plan and the controls act on.
+    @State private var acting: String?
+    @State private var until = AdjustUntil.nextPhase
+    /// What "Turn on" will use; nil is the first phase's temperature.
+    @State private var onC: Double?
+    @State private var onMinutes: Int? = 60
+    @State private var menu = false
+    @State private var askingEnd = false
+    @State private var lost = false
+    @State private var phones: PhonesInfo?
+    @State private var nudges = 0
+    @State private var bigTaps = 0
 
     var body: some View {
         if let me = model.me, let snap = model.snapshot {
-            TimelineView(.periodic(from: .now, by: 1)) { clock in
-                content(me, snap, deviceNow: clock.date)
+            let state = derive(me, snap)
+            // TODO(tonight-cards): Simple (the night screen, instead of everything here while it is on)
+            screen(state)
+                .background(palette.bg)
+                .sheet(isPresented: $menu) {
+                    TonightSheet(state: state, askingEnd: $askingEnd) { endNight(state) }
+                        .environment(model).environment(\.palette, palette)
+                }
+                .onChange(of: menu) { askingEnd = false }
+                .onChange(of: chosen) { askingEnd = false }
+                .onChange(of: acting) { askingEnd = false }
+                .onChange(of: state.target.id) { onC = nil }       // a temperature picked for one side stays with it
+                .task(id: model.connected) { await watchConnection() }
+                .task(id: me.id) { await watchPhones(me.id) }
+                .sensoryFeedback(.selection, trigger: nudges)
+                .sensoryFeedback(.impact(weight: .medium), trigger: bigTaps)
+        }
+    }
+
+    private func derive(_ me: PersonView, _ snap: Snapshot) -> TonightState {
+        // one person with the whole bed: there is only one night to show until it is split
+        let mode: TonightViewMode = TonightState.wholeBedSolo(snap) ? .me
+            : (chosen ?? TonightViewMode(setting: me.settings.defaultView))
+        let target: PersonView
+        switch mode {
+        case .me: target = me
+        case .partner: target = model.partner ?? me
+        case .both: target = snap.person(acting) ?? me
+        }
+        return TonightState(snap: snap, me: me, partner: model.partner, mode: mode, target: target,
+                            isOwner: model.isOwner, connected: model.connected)
+    }
+
+    // MARK: Layout
+
+    /// The web app's `?layout=tablet`: the glance column on any screen (launch argument `-et-layout tablet`).
+    private var forcedWide: Bool { UserDefaults.standard.string(forKey: "et-layout") == "tablet" }
+
+    @ViewBuilder private func screen(_ state: TonightState) -> some View {
+        if widthClass == .regular {
+            GeometryReader { geo in
+                if geo.size.width > geo.size.height {
+                    HStack(spacing: 10) {
+                        column(state)
+                        ScrollView { PartnerGlance(state: state).padding(.vertical, 14).padding(.trailing, 24) }
+                            .frame(width: min(geo.size.width * 0.38, 420))
+                    }
+                } else {
+                    column(state)
+                }
+            }
+        } else {
+            column(state)
+        }
+    }
+
+    /// The controls stay under the thumb at the bottom while the rest scrolls. At the very large text sizes they would
+    /// leave no room for anything else, so there they come last instead.
+    private func column(_ state: TonightState) -> some View {
+        let docked = state.mode == .both || !state.special
+        let pinned = docked && !textSize.isAccessibilitySize
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                content(state)
+                if docked && !pinned { dock(state) }
+                if forcedWide && widthClass != .regular { PartnerGlance(state: state) }
+            }
+            .padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 18)
+            .frame(maxWidth: 560, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if pinned {
+                dock(state)
+                    .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 6)
+                    .frame(maxWidth: 560)
+                    .frame(maxWidth: .infinity)
+                    .background(palette.bg)
+                    .overlay(alignment: .top) {
+                        LinearGradient(colors: [palette.bg.opacity(0), palette.bg], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 22).offset(y: -22).allowsHitTesting(false)
+                    }
             }
         }
     }
 
-    @ViewBuilder
-    private func content(_ me: PersonView, _ snap: Snapshot, deviceNow: Date) -> some View {
-        let f = me.settings.fahrenheit
-        let shown = Fmt.shownC(me)
-        let flash = me.night.flash.flatMap { ($0.end ?? 0) > snap.now ? $0 : nil }
-        let tint = palette.person(me)
-        Screen(title: "Tonight") {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(me.name).font(.subheadline.weight(.semibold)).foregroundStyle(tint)
-                Text(shown.map { Fmt.temp($0, fahrenheit: f) } ?? "Off")
-                    .font(.system(size: heroSize, weight: .ultraLight)).monospacedDigit()
-                    .foregroundStyle(shown == nil ? palette.mute : palette.text)
-                    .accessibilityIdentifier("tonight-temp")
-                Text(stateLine(me, flash: flash, now: snap.now))
-                    .font(.body.weight(.medium))
-                    .accessibilityIdentifier("tonight-state")
-                if let next = me.next, let at = next.at, flash == nil {
-                    Text("Next: \(next.name ?? "") at \(Fmt.clock(at, tz: snap.tz, style: .init(setting: me.settings.clock)))")
-                        .font(.subheadline).foregroundStyle(palette.mute)
-                }
-                if let m = me.bed?.measuredC {
-                    Text("\(me.presence?.present == true ? "In bed" : "Not in bed") · Bed \(Fmt.temp(m, fahrenheit: f))")
-                        .font(.subheadline).foregroundStyle(palette.mute)
-                        .accessibilityIdentifier("tonight-bed")
+    @ViewBuilder private func content(_ state: TonightState) -> some View {
+        top(state)
+        if let hold = state.snap.leakHold { LeakNote(state: state, hold: hold) }
+        // TODO(tonight-cards): LayoutSwitch (a home with the whole-bed layout)
+        if !TonightState.wholeBedSolo(state.snap) { whose(state) }
+
+        if state.mode != .both && state.special {
+            special(state)
+        } else {
+            if state.mode == .both {
+                BothSidesView(state: state) { acting = $0 }
+            } else {
+                TonightHero(state: state)
+            }
+            HorizonView(people: state.mode == .both ? state.snap.people : [state.target], now: state.snap.now,
+                        tz: state.snap.tz, fahrenheit: state.fahrenheit, clockStyle: state.clockStyle,
+                        gradient: state.mode != .both,
+                        height: state.mode == .both ? 120 : state.showTurnOn ? 100 : 140)
+            // TODO(tonight-cards): SoloNote (top), MorningCards (on "Me")
+            if !bannerShows(state.snap) {
+                TonightNotes(state: state, phones: phones) { await loadPhones(state.me.id) }
+            }
+            if state.special {
+                special(state)
+            } else {
+                now(state)
+                if state.morning {
+                    GettingUp(state: state, asking: $askingEnd) { endNight(state) }
                 }
             }
+        }
+    }
+
+    private func top(_ state: TonightState) -> some View {
+        let snap = state.snap
+        let dot = !state.connected ? palette.faint : snap.system?.online == true ? palette.good : palette.bad
+        let speed = snap.speed ?? 1
+        return HStack(spacing: 8) {
+            // the screen's name is only read out, as on the web: the clock says enough
+            Color.clear.frame(width: 1, height: 1)
+                .accessibilityElement()
+                .accessibilityLabel("Tonight")
+                .accessibilityAddTraits([.isHeader, .isStaticText])
+                .accessibilityIdentifier("screen-title")
+            Circle().fill(dot).frame(width: 7, height: 7).accessibilityHidden(true)
+            Text(state.clock(snap.now)
+                 + (speed != 1 && snap.system?.driver == "sim" ? " · sim ×\(Fmt.fixed(speed, speed == speed.rounded() ? 0 : 1))" : ""))
+                .font(.subheadline).monospacedDigit().foregroundStyle(palette.mute)
+                .accessibilityIdentifier("tonight-clock")
+            Spacer(minLength: 0)
+            // TODO(tonight-cards): Simple (the "Night screen" button)
+        }
+        .frame(minHeight: 30)
+    }
+
+    private func whose(_ state: TonightState) -> some View {
+        Segments(label: "Whose night", options: [
+            .init(id: "view-me", label: "Me", on: state.mode == .me) { chosen = .me },
+            .init(id: "view-both", label: "Both", on: state.mode == .both, enabled: state.partner != nil) { chosen = .both },
+            .init(id: "view-partner", label: state.partner?.name ?? "Partner", on: state.mode == .partner,
+                  enabled: state.partner != nil) { chosen = .partner },
+        ], trough: palette.surf)
+    }
+
+    /// Lent to a guest, or split with this side off: until those cards are here, one line that says so.
+    private func special(_ state: TonightState) -> some View {
+        // TODO(tonight-cards): GuestCard, SplitOffCard
+        Text(Fmt.stateText[state.sideOff ? "split_off" : "guest"] ?? "")
+            .font(.body.weight(.medium))
             .card(palette)
+            .accessibilityIdentifier("tonight-state")
+    }
 
-            if shown != nil {
-                HStack(spacing: 10) {
-                    Button("Cooler") { adjust(me, by: -Fmt.stepC(fahrenheit: f)) }
-                        .buttonStyle(SoftButtonStyle(tint: palette.cool)).accessibilityIdentifier("cooler")
-                    Button("Warmer") { adjust(me, by: Fmt.stepC(fahrenheit: f)) }
-                        .buttonStyle(SoftButtonStyle(tint: palette.warm)).accessibilityIdentifier("warmer")
-                }
-            }
-            if flash != nil {
-                Button("Stop the flash") { act("/api/people/\(me.id)/flash/stop") }
-                    .buttonStyle(SoftButtonStyle()).accessibilityIdentifier("flash-stop")
-            } else {
-                HStack(spacing: 10) {
-                    Button("Hot flash") { act("/api/people/\(me.id)/flash", ["kind": "hot"]) }
-                        .buttonStyle(SoftButtonStyle(tint: palette.cool)).accessibilityIdentifier("hot-flash")
-                    Button("Cold flash") { act("/api/people/\(me.id)/flash", ["kind": "cold"]) }
-                        .buttonStyle(SoftButtonStyle(tint: palette.warm)).accessibilityIdentifier("cold-flash")
-                }
-            }
-            if me.night.state == "skipped" {
-                Button("Turn tonight back on") { act("/api/people/\(me.id)/tonight", ["action": "resume"]) }
-                    .buttonStyle(SoftButtonStyle()).accessibilityIdentifier("tonight-resume")
-            } else {
-                Button("Off tonight") { act("/api/people/\(me.id)/tonight", ["action": "skip"]) }
-                    .buttonStyle(SoftButtonStyle()).accessibilityIdentifier("tonight-skip")
-            }
+    /// The middle of the screen: a running flash, the way to turn an idle side on, or the plan.
+    @ViewBuilder private func now(_ state: TonightState) -> some View {
+        if let flash = state.activeFlash {
+            FlashCard(state: state, flash: flash,
+                      onExtend: { bigTaps += 1; act(state, "flash/extend") },
+                      onStop: { bigTaps += 1; act(state, "flash/stop") })
+        } else if state.showTurnOn && state.night.state == "out_of_bed" {
+            OnHoldCard(state: state) { bigTaps += 1; act(state, "tonight", ["action": "resume"]) }
+        } else if state.showTurnOn {
+            if !state.others { PracticeBedNote(driver: state.snap.system?.driver) }
+            // TODO(tonight-cards): TodayCard (on your own side)
+            TurnOnCard(state: state, tempC: onC ?? state.firstPhaseC, minutes: $onMinutes) { turnOn(state) }
+        } else if state.manualOn {
+            ManualOnCard(state: state, onExtend: { end in
+                let left = ((end - state.snap.now) / 60).rounded()
+                act(state, "adjust", ["delta_c": 0, "minutes": .number(left + 30), "until": "next_phase"])
+            }, onTurnOff: { bigTaps += 1; act(state, "adjust/clear") })
+        } else {
+            PlanList(state: state)
         }
     }
 
-    private func stateLine(_ me: PersonView, flash: FlashState?, now: Double) -> String {
-        if let flash, let end = flash.end {
-            return "\(flash.kind == "cold" ? "Cold" : "Hot") flash · \(Fmt.mmss(end - now)) left"
+    private func dock(_ state: TonightState) -> some View {
+        TonightDock(state: state, shownC: state.showTurnOn ? onC ?? state.firstPhaseC : state.night.targetC, until: $until,
+                    onFlash: { kind in bigTaps += 1; act(state, "flash", ["kind": .string(kind)]) },
+                    onNudge: { nudge(state, $0) },
+                    onMenu: { menu = true })
+    }
+
+    // MARK: Doing things
+
+    private func act(_ state: TonightState, _ path: String, _ body: JSONValue = [:]) {
+        let full = "\(state.basePath)/\(path)"
+        Task { await model.act(full, body) }
+    }
+
+    private func nudge(_ state: TonightState, _ sign: Double) {
+        nudges += 1
+        if state.showTurnOn {
+            onC = state.bedRange.clamp((onC ?? state.firstPhaseC) + sign * state.stepC)
+        } else {
+            let lasts = state.manualOn ? AdjustUntil.nextPhase : until
+            act(state, "adjust", ["delta_c": .number(sign * state.stepC), "until": .string(lasts.rawValue)])
         }
-        let state = me.night.state ?? ""
-        if state == "rhythm", let phase = me.night.phaseName { return phase }
-        return Fmt.stateText[state] ?? state
     }
 
-    private func adjust(_ me: PersonView, by delta: Double) {
-        act("/api/people/\(me.id)/adjust", ["delta_c": .number(delta), "until": "next_phase"])
+    private func turnOn(_ state: TonightState) {
+        bigTaps += 1
+        var body: [String: JSONValue] = ["temp_c": .number(onC ?? state.firstPhaseC), "until": "next_phase"]
+        if let onMinutes { body["minutes"] = .number(Double(onMinutes)) }
+        onC = nil
+        act(state, "adjust", .object(body))
     }
 
-    private func act(_ path: String, _ body: JSONValue = [:]) {
-        Task { await model.act(path, body) }
+    private func endNight(_ state: TonightState) {
+        askingEnd = false
+        menu = false
+        bigTaps += 1
+        model.say(state.others ? "Night ended. \(state.target.name)'s side is off." : "Night ended. Your side is off.")
+        act(state, "tonight", ["action": "end"])
+    }
+
+    // MARK: Watching
+
+    /// One of the app's own banners is up (they matter more than any note here).
+    private func bannerShows(_ snap: Snapshot) -> Bool {
+        lost || model.unreadable != nil || snap.system?.online == false || snap.system?.hub?.ok == false
+    }
+
+    /// Lost for 5 s, as the banner counts it: a blip of a reconnect hides nothing.
+    private func watchConnection() async {
+        lost = false
+        guard !model.connected else { return }
+        try? await Task.sleep(nanoseconds: 5_000_000_000)
+        if !Task.isCancelled && !model.connected { lost = true }
+    }
+
+    private func watchPhones(_ person: String) async {
+        phones = nil
+        while !Task.isCancelled {
+            await loadPhones(person)
+            try? await Task.sleep(nanoseconds: 60_000_000_000)
+        }
+    }
+
+    private func loadPhones(_ person: String) async {
+        guard model.auth?.enabled != true || model.auth?.me?.person == person else { phones = nil; return }
+        if let r = try? await model.api.get("/api/people/\(person)/phones", as: PhonesInfo.self) { phones = r }
     }
 }
