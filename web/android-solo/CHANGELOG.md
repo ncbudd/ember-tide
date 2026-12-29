@@ -3,6 +3,19 @@
 Versions of the phone app that works without a server (tags `solo-v…`). The server and the normal app have their own
 [CHANGELOG](../../CHANGELOG.md).
 
+## 0.1.5
+
+Still **experimental**: tested on simulated beds only so far. Keep your bed's own app or remote at hand. Coming from 0.1.4? The update
+comes in the app. This version brings Solo level with version 0.1.54 of the server and the normal app: a simpler app, with nothing
+removed and your choices kept.
+
+- **The Rhythm tab is shorter.** Bedtime and wake are up front. The timing settings are under "Timing details", with one line that
+  says when pre-conditioning begins.
+- **One name for each thing.** The "Too hot" tap is now "Too warm" (as in the morning check-in), the "More" tab is "Settings", and
+  "Usually in bed" is "Bedtime".
+- With a bed that notices you: in Settings, Sleep data, the "after N minutes" timings are under one line, Timings.
+- "Night screen by default" now only shows if you have it on. The Night screen button on Tonight opens the night screen at any time.
+
 ## 0.1.4
 
 Still **experimental**: tested on simulated beds only so far. Keep your bed's own app or remote at hand. Coming from 0.1.3? The update
