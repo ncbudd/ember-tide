@@ -185,7 +185,7 @@ async def test_bed_back_retries_at_once(tmp_path):
     ctlmod.MIN_CMD_GAP_S = 8.0
     r.bed.power_off()
     await r.run("2026-11-06T03:15", script=both_in_bed(), )
-    r.c._unconfirmed = {"left": ((True, r.e(r.p1).s.target_c), 6)}       # as after many ignored tries
+    r.c._unconfirmed = {"left": ((True, r.e(r.p1).s.target_c, None), 6)}     # as after many ignored tries
     r.c._last_cmd["left"] = __import__("time").monotonic()
     r.bed.power_on(boot_s=30)
     await r.run("2026-11-06T03:17", script=both_in_bed())
