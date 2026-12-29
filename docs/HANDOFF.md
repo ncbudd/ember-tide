@@ -381,7 +381,7 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
 - Pets editor: a form with Save; saved pets are summary cards with Edit/Remove.
 - Devices (studio/Devices.tsx): ONE add flow (studio/AddDevice.tsx) from both "+ Add a device" and the catalog tiles:
   kind → (wearable: brand, from web/src/wearables.ts) → path (HA / MQTT / calendar link / phone app / Health Connect /
-  Apple Health "coming" / Oura cloud via /api/oura/status / web hook via /api/cloud/providers / Simulated only on a
+  Apple Health (not offered yet) / Oura cloud via /api/oura/status / web hook via /api/cloud/providers / Simulated only on a
   sim bed) → who it's for → set up. Kinds and "who" rules live in studio/deviceKinds.tsx. Every tile shows
   "Added: N · Add another" with Edit per item. The list is grouped by person + "Both of you"; each row: state dot,
   plain reading, who tag, Edit (who / name / kind / connection / tuning / Zero / Pause / Remove).
