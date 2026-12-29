@@ -168,6 +168,9 @@ export default function RhythmEditor() {
     catch (e) { say(`Couldn't save: ${(e as Error).message}`); }
   };
   const hv = hover != null ? { plan: planAt(pts, hover, end), last: showLast && last ? (last.pts.reduce<[number, number] | null>((b, p) => (!b || Math.abs(p[0] - hover) < Math.abs(b[0] - hover) ? p : b), null)) : null, ph: [...pts].map((p, i) => ({ ...p, i })).reverse().find(p => p.m <= hover) } : null;
+  // a bed that blows air (BedJet) also takes a fan speed for each phase; other beds never see the column
+  const hasFan = snap.system.capabilities.includes("fan_speed");
+  const fanSteps = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
   const anchorWord = (p: Phase) => p.start.kind === "clock" ? `at ${fmtM(hmToM(p.start.time ?? "03:00"))}` : `${p.start.offset_min === 0 ? "at" : `${Math.abs(p.start.offset_min)} min ${p.start.offset_min < 0 ? "before" : "after"}`} ${p.start.kind === "bedtime" ? "bedtime" : p.start.kind === "in_bed" ? "getting in bed" : "wake"}`;
 
   return (
@@ -250,16 +253,19 @@ export default function RhythmEditor() {
       <div className="grid2 wide re-grid">
         <div className="box">
           <span className="k">Phases</span>
-          <span className="faint" style={{ fontSize: 12 }}>Each part of the night: its temperature, when it starts (relative to bedtime, getting into bed, a clock time or wake), and how many minutes it takes to change to it. Drag the dots on the chart or use the table. "Autopilot" marks the parts it may adjust.</span>
+          <span className="faint" style={{ fontSize: 12 }}>Each part of the night: its temperature, when it starts (relative to bedtime, getting into bed, a clock time or wake), and how many minutes it takes to change to it. Drag the dots on the chart or use the table. "Autopilot" marks the parts it may adjust.{hasFan && <> "Fan" is how hard the bed blows in that part. "Automatic" is as before: when cooling it follows the temperature, when heating it stays where it is.</>}</span>
           <div className="tscroll">
           <table className="t re-phases">
-            <thead><tr><th>Phase</th><th>Temp</th><th>Starts</th><th>Offset</th><th>Change over</th><th>Autopilot</th></tr></thead>
+            <thead><tr><th>Phase</th><th>Temp</th>{hasFan && <th>Fan</th>}<th>Starts</th><th>Offset</th><th>Change over</th><th>Autopilot</th></tr></thead>
             <tbody>{draft.phases.map((p, i) => (
               <tr key={p.id}>
                 <td><b style={{ fontWeight: 500 }}>{p.name}</b><br /><span className="faint" style={{ fontSize: 11.5 }}>{anchorWord(p)}</span></td>
                 <td><span className="stepper"><button aria-label={`${p.name}: cooler`} onClick={() => setPhase(i, { temp_c: clampBed(p.temp_c - step) })}>−</button>
                   <span className="num" style={{ minWidth: 36, textAlign: "center" }}>{deg(p.temp_c)}</span>
                   <button aria-label={`${p.name}: warmer`} onClick={() => setPhase(i, { temp_c: clampBed(p.temp_c + step) })}>+</button></span></td>
+                {/* a saved speed that isn't one of the steps (35, say) is shown as it is, so opening the page never changes it */}
+                {hasFan && <td><select aria-label={`${p.name}: fan speed`} value={p.fan_pct ?? ""} onChange={e => setPhase(i, { fan_pct: e.target.value ? parseInt(e.target.value) : null })}>
+                  <option value="">Automatic</option>{(p.fan_pct == null || fanSteps.includes(p.fan_pct) ? fanSteps : [...fanSteps, p.fan_pct].sort((a, b) => a - b)).map(v => <option key={v} value={v}>{v}%</option>)}</select></td>}
                 <td><select aria-label={`${p.name} starts from`} value={p.start.kind} onChange={e => setPhase(i, { start: { ...p.start, kind: e.target.value as Phase["start"]["kind"], time: e.target.value === "clock" ? p.start.time ?? "03:00" : null } })}>
                   <option value="bedtime">bedtime</option><option value="in_bed">getting in bed</option><option value="clock">clock time</option><option value="wake">wake</option></select></td>
                 <td>{p.start.kind === "clock" ? <input type="time" aria-label={`${p.name} starts at`} value={p.start.time ?? "03:00"} onChange={e => setPhase(i, { start: { ...p.start, time: e.target.value } })} />

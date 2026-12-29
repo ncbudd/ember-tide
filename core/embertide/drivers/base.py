@@ -23,6 +23,7 @@ class Cap(str, Enum):
     HUB_HEALTH = "hub_health"      # reports water, faults, signal, uptime and versions of the control unit
     WATER_STATUS = "water_status"      # ... including whether the water needs attention
     FAULTS = "faults"                  # ... including which fault flags are raised
+    FAN_SPEED = "fan_speed"            # the fan's speed can be set on its own (BedJet)
 
 
 @dataclass
@@ -92,7 +93,9 @@ class BedDriver(Protocol):
     async def stop(self) -> None: ...
     def latest(self) -> BedFrame | None: ...
     async def set_zone(self, zone: str, *, on: bool, temp_c: float | None = None) -> bool:
-        """Returns True once telemetry confirms the change (or the driver cannot confirm)."""
+        """Returns True once telemetry confirms the change (or the driver cannot confirm).
+        A driver that lists FAN_SPEED also takes the keyword `fan_pct: int | None = None`: the fan's speed in percent,
+        None = the driver chooses, as before. The others don't have it and are never called with it."""
         ...
     async def command(self, raw: str) -> str: ...
     # Optional control-unit operations; a driver offers one only if it lists the matching capability
