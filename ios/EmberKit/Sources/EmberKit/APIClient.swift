@@ -72,7 +72,7 @@ func withTimeout<T: Sendable>(_ seconds: TimeInterval, _ work: @escaping @Sendab
 public actor APIClient {
     /// For answers that take a while (an AI model, working through a whole night again).
     public static let slow: TimeInterval = 270
-    static let usual: TimeInterval = 12
+    public static let usual: TimeInterval = 12
     static let lanVerdictFor: TimeInterval = 60
 
     public let session: Session
@@ -217,7 +217,8 @@ public actor APIClient {
         r.timeoutInterval = timeout
         r.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         let transport = self.transport
-        let (data, http) = try await withTimeout(timeout) { try await transport.send(r) }
+        let request = r
+        let (data, http) = try await withTimeout(timeout) { try await transport.send(request) }
         guard (200..<300).contains(http.statusCode) else { throw URLError(.badServerResponse) }
         return try EmberJSON.decode(Health.self, from: data)
     }
