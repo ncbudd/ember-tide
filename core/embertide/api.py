@@ -614,6 +614,11 @@ def build_router(app_state) -> APIRouter:
         # Summary-only providers do not have a timestamped source to drive the night timeline or story.
         s["stages"] = next((x for x in st if x["kind"] != "summary"), None)
         s["stage_sources"] = [{"id": x["id"], "label": x["label"], "kind": x["kind"]} for x in st]
+        # over here, but the bed's maker is still recording it: its stages come once it closes the night (bed_sleep.py)
+        bs = c.bed_sleep
+        if bs is not None and bs.still_recording(p, d):
+            from .bed_sleep import LABEL
+            s["maker_recording"] = LABEL.split(" · ")[0]
         # the wearable's night next to the bed's, and which one is used (engine/compare.py)
         from .engine.compare import compare_night
         try:

@@ -30,6 +30,7 @@ Notifications → Where they're sent); their old addresses open those sections.
 | `notify.morning / away_precool / empty_side / left_on / not_started / pet_question / problems / hub / maintenance / quiet_hours` | Phone (Notifications), Me (Notifications), both via components/NotifyPrefs.tsx (Quiet while I sleep and four group switches: Morning summary, Reminders and questions, Problems, Care reminders, with every single kind still under "Choose one by one"); Setup (some); docs/notifications.md | Person |
 | `tone` (calm / friendly / cheeky wording, voice.py) | Phone (Notifications), Me (Notifications), with a preview | Person |
 | `pet_questions` (ask at all) | Phone (Sleep data), Me (Sleep data and Autopilot) | Person |
+| `end_maker_session` (orion-cloud only; off) | Phone (Sleep data), Me (Sleep data and Autopilot). On: when the night ends here and the side is empty, Orion's own recording of it is ended too | Person |
 | `bed_stage_estimate` | Phone (Sleep data), Me (Sleep data and Autopilot). Off: Sleep shows stages only from a watch, a ring or the bed's maker | Person |
 | `work_days` | Phone (Work days), Me (Your week), Setup | Person |
 | `wearable` (setup's brand pick) | Phone (Watch or ring, browser/iPhone), Setup; Me shows it | Person |

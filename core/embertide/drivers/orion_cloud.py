@@ -299,6 +299,30 @@ class OrionCloud:
     async def command(self, raw: str) -> str:
         raise CommandError("the cloud driver has no raw console; use the local MQTT driver")
 
+    async def end_sleep_session(self) -> bool:
+        """End the sleep session Orion is recording for the account behind the key or sign-in, as stopping sleep
+        tracking in Orion's app does. True when Orion took it.
+
+        Not part of Orion's published API (it has no way to end a session): this is the call Orion's own app makes, on
+        the app's host, as the community wrote it down (github.com/borski/orion-sleep-api: no body, it ends whatever
+        session is open for that account). Tried on Orion's current host too when the app's host doesn't know the key."""
+        if not self._device_id:
+            raise CommandError("bed not found yet")
+        for legacy in (True, False):
+            try:
+                await self._req("POST", "/v1/sleep-sessions/end", legacy=legacy)
+                return True
+            except _RateLimited as e:
+                raise CommandError(f"Orion asked to slow down; try again in {math.ceil(e.after)} s") from None
+            except httpx.HTTPStatusError as e:
+                if e.response.status_code in (400, 401, 403, 404, 405, 409, 422):
+                    log.info("orion cloud: ending the sleep session was not taken (%s)", _why(e))
+                    continue                        # this host doesn't know the key or the call, or nothing is open
+                raise CommandError(f"Orion's cloud didn't end the session ({_why(e)})") from None
+            except httpx.HTTPError as e:
+                raise CommandError(f"Orion's cloud didn't end the session ({_why(e)})") from None
+        return False
+
     # -- Orion's own sleep staging, for the nights view
 
     async def fetch_stages(self, day: str, zone: str | None = None, window: tuple[float, float] | None = None) -> "Stages":

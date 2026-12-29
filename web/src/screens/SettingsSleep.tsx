@@ -1,6 +1,7 @@
 import Fold from "../components/Fold";
 import { useLeftOut } from "../solo";
 import type { PersonSettings, TrustMore } from "../types";
+import { useApp } from "../ctx";
 
 const TRUST: { key: TrustMore; label: string; why: string }[] = [
   { key: "wearable", label: "Watch or ring", why: "Recommended. Most watches and rings measure sleep better than a strip in the bed." },
@@ -30,6 +31,7 @@ export const sleepDataSummary = (s: PersonSettings) =>
 /** The rows themselves (Settings → Sleep data). */
 export function SleepDataRows({ s, upd }: { s: PersonSettings; upd: (p: Partial<PersonSettings>) => void }) {
   const out = useLeftOut();
+  const orionCloud = useApp().snap?.system.driver === "orion-cloud";
   const trust = s.autopilot.trust_more ?? "wearable";
   const tuned = s.in_bed_after_min != null || s.up_after_min != null || s.lie_in_up_min != null;
   const lieUp = s.lie_in_up_min ?? 3;
@@ -48,6 +50,8 @@ export function SleepDataRows({ s, upd }: { s: PersonSettings; upd: (p: Partial<
           <input type="checkbox" className="toggle" aria-label="Wake earlier for early events" checked={s.wake_with_calendar ?? true} onChange={e => upd({ wake_with_calendar: e.target.checked })} /></div>}
         <div className="row"><span>Show the bed's own sleep stage estimate<br /><span className="mute" style={{ fontSize: 12 }}>A rough guide worked out from the bed's heart rate, breathing and movement. It only shows on nights with nothing better: stages from your watch, your ring or the bed's maker come first, unless you trust the bed more.</span></span>
           <input type="checkbox" className="toggle" aria-label="Show the bed's own sleep stage estimate" checked={s.bed_stage_estimate ?? true} onChange={e => upd({ bed_stage_estimate: e.target.checked })} /></div>
+        {orionCloud && !out("end-maker-session") && <div className="row"><span>End Orion's sleep tracking with my night<br /><span className="mute" style={{ fontSize: 12 }}>When your night ends here and your side is empty, Orion's recording of it ends too, so its sleep stages arrive within minutes. For the Orion account this bed is connected with. It uses the call the Orion app makes itself, which Orion doesn't publish and may change.</span></span>
+          <input type="checkbox" className="toggle" aria-label="End Orion's sleep tracking with my night" checked={s.end_maker_session ?? false} onChange={e => upd({ end_maker_session: e.target.checked })} /></div>}
         <div className="row"><span>Ask me about the pet<br /><span className="mute" style={{ fontSize: 12 }}>If something on your side for half an hour or more didn't seem like you, you're asked "Was it the dog?". One question a night at most.</span></span>
           <input type="checkbox" className="toggle" aria-label="Ask me about the pet" checked={s.pet_questions ?? true} onChange={e => upd({ pet_questions: e.target.checked })} /></div>
         {(s.pet_questions ?? true) && !out("notify") && <div className="row"><span>Also as a notification<br /><span className="mute" style={{ fontSize: 12 }}>Only between 8 AM and 9 PM. You can answer right from it.</span></span>
