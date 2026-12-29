@@ -9,6 +9,8 @@ public final class LiveConnection {
     /// The server answered, but with something this app cannot read (the reason, for a log or a support note).
     /// A newer server than this app knows is the usual cause; the screen must say so instead of showing old values.
     public var onUnreadable: ((String) -> Void)?
+    /// With every snapshot: the parts of it that could not be read and were left out (empty when all of it was read).
+    public var onPartly: (([String]) -> Void)?
 
     private let api: APIClient
     private let session: Session
@@ -56,7 +58,9 @@ public final class LiveConnection {
 
     private func take(_ data: Data) {
         do {
-            onSnapshot?(try EmberJSON.decode(Snapshot.self, from: data))
+            let (snapshot, leftOut) = try EmberJSON.read(Snapshot.self, from: data)
+            onSnapshot?(snapshot)
+            onPartly?(leftOut)
         } catch {
             onUnreadable?(EmberJSON.explain(error))
         }
