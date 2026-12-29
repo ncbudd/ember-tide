@@ -106,7 +106,7 @@ export default function RhythmScreen() {
       <section className="tcol">
       <div className="k">Bedtime and wake</div>
       <div className="card list">
-        <TimeStep label="Usually in bed" value={r.schedule.bedtime} onChange={v => setSched({ bedtime: v })} />
+        <TimeStep label="Bedtime" value={r.schedule.bedtime} onChange={v => setSched({ bedtime: v })} />
         <TimeStep label="Wake" value={r.schedule.wake} onChange={v => setSched({ wake: v })} />
         {/* everything about when it starts and gets ready: set once, so it stays folded away */}
         <Fold id="rhythm.timing" className="fold-sub" title="Timing details" summary={timing}>

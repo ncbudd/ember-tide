@@ -448,10 +448,11 @@ class PresenceFilter:
         on = self.__dict__.get("_on_since", {})
         other = "right" if cand == "left" else "left"
         a, b = on.get(cand), on.get(other)
-        if a is None or b is None:
+        if a is None or b is None or cand in self.prefer:
+            # (never a side whose night is already running in bed: after a restart or a bed reboot both pads come back
+            # within seconds of each other, and the one read a moment later is still its sleeper, not a copy)
             return False
-        if abs(a - b) <= self.ECHO_TIE_S and cand not in self.prefer:
-            # (never for a side whose night is already running: after a restart or bed reboot both pads come on together)
+        if abs(a - b) <= self.ECHO_TIE_S:
             # 2026-12-08: both pads lit at the same moment; an empty radar zone on one side breaks the tie
             if self.radar.get(cand) is False and self.radar.get(other) is not False:
                 return True

@@ -147,7 +147,7 @@ class HaBridge:
                 out.append((f"{self.prefix}/button/{o}_{kind}_flash/config", {
                     **common, "name": label, "unique_id": f"embertide_{p.id}_{kind}_flash", "object_id": f"{o}_{kind}_flash",
                     "command_topic": self.t(p, "set", "flash"), "payload_press": kind, "icon": icon}))
-            for kind, label, icon in (("too_hot", "Feels too hot", "mdi:thermometer-chevron-up"), ("too_cold", "Feels too cold", "mdi:thermometer-chevron-down"),
+            for kind, label, icon in (("too_hot", "Feels too warm", "mdi:thermometer-chevron-up"), ("too_cold", "Feels too cold", "mdi:thermometer-chevron-down"),
                                       ("just_right", "Feels just right", "mdi:thumb-up-outline")):
                 out.append((f"{self.prefix}/button/{o}_feel_{kind}/config", {
                     **common, "name": label, "unique_id": f"embertide_{p.id}_feel_{kind}", "object_id": f"{o}_feel_{kind}",
@@ -487,7 +487,7 @@ class HaBridge:
                 else:
                     self.c.store.event(now, "feel", p.id, "ha", feel=payload, phase=e.s.phase_id, target_c=e.s.target_c,
                                        measured_c=z.measured_c if z else None)
-                    done = f"feels {payload.replace('_', ' ')}"
+                    done = f"feels {'too warm' if payload == 'too_hot' else payload.replace('_', ' ')}"
             elif what == "phase_temp" and len(parts) == 5:
                 c = to_c(payload)
                 if not HARD_MIN_C <= c <= HARD_MAX_C:          # junk (no bed goes there); inside: the bed's edge

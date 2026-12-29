@@ -33,7 +33,7 @@ Everything compact lives in `web/src/compact.css`, scoped to `.app.compact`; no 
 ### Compact layout
 The usable area is tiny: ~360×344 CSS px after Android's status and navigation bars, ~314 px tall once the tab strip
 and hint bar are in. What gives:
-- No bottom tab bar; a slim top strip shows the tabs with their keys (1 Tonight, 2 Rhythm, 3 Sleep, 4 More).
+- No bottom tab bar; a slim top strip shows the tabs with their keys (1 Tonight, 2 Rhythm, 3 Sleep, 4 Settings).
 - Tonight: no chart (the plan list carries the night), no whose-night strip (V), no "Tonight ⋯" row (S), daytime meta
   line hidden, hero number capped, 36 px controls. Verified on screen: daytime (turn-on card + flashes + ±), a running
   flash, and the evening plan all fit without scrolling. The tablet "glance" column is hidden.
