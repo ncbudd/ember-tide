@@ -1,0 +1,36 @@
+name: iOS
+
+# The iPhone app (ios/): generated with XcodeGen, built and tested in the iPhone simulator on a macOS runner.
+# No signing and no secrets: simulator builds only.
+
+on:
+  push:
+    branches: [feat/ios-native, "ios/**"]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    steps:
+      - name: What this runner has
+        run: |
+          sw_vers
+          uname -m
+          ls /Applications | grep -i xcode
+          xcodebuild -version
+          xcode-select -p
+          echo "--- runtimes"; xcrun simctl list runtimes
+          echo "--- devices"; xcrun simctl list devices available | head -80
+          echo "--- tools"; which xcodegen swiftlint swiftformat xcbeautify xcresultparser jq python3 python3.12 || true
+          python3 --version; brew --version | head -1
+          sysctl -n hw.ncpu hw.memsize
