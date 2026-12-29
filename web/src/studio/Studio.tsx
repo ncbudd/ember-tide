@@ -299,13 +299,13 @@ function Data() {
   const [pseudo, setPseudo] = useState(false);
   return (
     <>
-      <div><div className="k">Your data</div><h1 style={{ fontSize: 34 }}>Export</h1></div>
+      <div><div className="k">Your data</div><h1 style={{ fontSize: 34 }}>Data export</h1></div>
       <div className="box">
         <div className="row"><span>Range</span><select value={hours} onChange={e => setHours(parseInt(e.target.value))}>
           <option value={24}>Last 24 hours</option><option value={168}>Last 7 days</option><option value={720}>Last 30 days</option><option value={24 * 365}>Everything (1 year)</option></select></div>
         <label className="row"><span>Replace names with P1 / P2</span><input type="checkbox" className="toggle" checked={pseudo} onChange={e => setPseudo(e.target.checked)} /></label>
         <p className="mute" style={{ fontSize: 13 }}>One row per side every 15 seconds: setpoint, pad temperature, rhythm target, phase, presence, heart rate, breathing rate and sensor status. Good for spreadsheets or model training.</p>
-        {isApp() ? <p style={{ fontSize: 13.5 }}>To download it, open Studio in a browser at {appServer()} and pick Export there.</p> : <div className="pills">
+        {isApp() ? <p style={{ fontSize: 13.5 }}>To download it, open Studio in a browser at {appServer()} and pick Data export there.</p> : <div className="pills">
           <a className="btn pri" href={`/api/export?fmt=csv&hours=${hours}&pseudonymize=${pseudo}`}>Download CSV</a>
           <a className="btn" href={`/api/export?fmt=jsonl&hours=${hours}&pseudonymize=${pseudo}`}>Download JSON Lines</a>
         </div>}

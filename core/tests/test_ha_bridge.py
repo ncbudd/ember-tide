@@ -225,7 +225,7 @@ async def test_feel_buttons_from_a_dial(tmp_path):
     b = HaBridge(n.c, "mqtt://x")
     assert "button.embertide_left_feel_too_hot" in {c["default_entity_id"] for _, c in b.discovery()}
     before = n.e(n.p1).s.target_c
-    assert await b.handle("embertide/p1/set/feel", "too_hot") == "feels too hot"
+    assert await b.handle("embertide/p1/set/feel", "too_hot") == "feels too warm"
     assert n.events("feel")[-1]["feel"] == "too_hot" and n.events("feel")[-1]["source"] == "ha"
     assert n.e(n.p1).s.target_c == before                  # logged for Autopilot, nothing changed
     assert await b.handle("embertide/p1/set/feel", "lukewarm") is None

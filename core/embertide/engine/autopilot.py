@@ -9,7 +9,7 @@ Design rules
 - Suggest mode logs what it would do; Act mode applies it. Both write the same records.
 
 Signals (each scores from −1 = "too cold" to +1 = "too warm", times its weight)
-- feedback  : the person's own "too hot / too cold" taps in the last 20 minutes (strongest)
+- feedback  : the person's own "too warm / too cold" taps in the last 20 minutes (strongest)
 - skin_temp : wearable skin temperature against this night's settled baseline
 - movement  : share of the last 10 minutes the bed sensor saw movement / turning over
 - hr        : heart rate against this night's settled baseline (only counts while restless)
@@ -28,7 +28,7 @@ from .wearables import RELEARN_NIGHTS  # noqa: F401  (re-exported)
 
 MOVING = {4, 6, 7}
 LABELS = {
-    "feedback": "Your too hot / too cold taps",
+    "feedback": "Your too warm / too cold taps",
     "skin_temp": "Skin temperature (wearable)",
     "movement": "Restlessness",
     "hr": "Heart rate",
@@ -172,7 +172,7 @@ def merge_hr(bed: float | None, wear: float | None, tb: float, tw: float) -> tup
 # The comfort band: this person's normal range, learned from the calibration nights (Autopilot.baseline()["band"]).
 # Inside it Autopilot stays quiet: no live nudges, nothing logged, no evidence for suggestions. It acts only when a
 # reading has been outside the band for a while (both the last 5 minutes and the 10 minutes before), or when the
-# person says so themselves (a too hot / too cold tap, a flash).
+# person says so themselves (a too warm / too cold tap, a flash).
 BAND_PAD = {"bed_c": 0.4, "hr": 3.0, "skin": 0.25, "restless": 0.05}     # tolerance around the learned spread
 def _pct(xs: list[float], q: float) -> float:
     xs = sorted(xs)
@@ -247,7 +247,7 @@ def evaluate(w: Window, policy, last_target: float | None, history: list[dict], 
 
     used = sig.get("feel_ts") is not None and any(h["status"] in ("applied", "suggested") and h["ts"] >= sig["feel_ts"] for h in history)
     if sig["feel"] in ("too_hot", "too_cold") and not used:          # one tap leads to at most one change
-        add("feedback", 1 if sig["feel"] == "too_hot" else -1, "too hot" if sig["feel"] == "too_hot" else "too cold", "tapped in the last 20 min")
+        add("feedback", 1 if sig["feel"] == "too_hot" else -1, "too warm" if sig["feel"] == "too_hot" else "too cold", "tapped in the last 20 min")
     bc = band_check(w, sig)
     sd = sig["skin_delta"]
     if sd is not None and abs(sd) >= 0.3:

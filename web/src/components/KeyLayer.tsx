@@ -162,7 +162,7 @@ export default function KeyLayer({ compact, easy, setSimpleOn, welcome = false }
       if (!p) return;
       // not act(): this answers with a short "ok", not the whole snapshot
       api.post(`/api/people/${p.id}/feel`, { feel: v })
-        .then(() => say(v === "just_right" ? "Noted: just right" : `Noted: ${v === "too_hot" ? "too hot" : "too cold"}`))
+        .then(() => say(v === "just_right" ? "Noted: just right" : `Noted: ${v === "too_hot" ? "too warm" : "too cold"}`))
         .catch(e => say(`Couldn't save that: ${(e as Error).message}`));
     };
     const onDown = (e: KeyboardEvent) => {
@@ -211,7 +211,7 @@ export default function KeyLayer({ compact, easy, setSimpleOn, welcome = false }
       if (onTonight && k === "f") {
         e.preventDefault();
         feelUntil.current = Date.now() + 5000;
-        say("How does it feel? 1 too cold · 2 just right · 3 too hot");
+        say("How does it feel? 1 too cold · 2 just right · 3 too warm");
       }
     };
     const onUp = (e: KeyboardEvent) => {
@@ -238,9 +238,9 @@ export default function KeyLayer({ compact, easy, setSimpleOn, welcome = false }
 
 const GROUPS: [string, [string, string][]][] = [
   ["Tonight", [["↑ or +", "A little warmer"], ["↓ or −", "A little cooler"], ["H", "Hot flash"], ["C", "Cold flash"], ["E", "More time for a flash"],
-    ["X", "Stop the flash"], ["O", "Off tonight, or back on"], ["N", "Turn on now (an hour)"], ["P", "Pause for an hour"], ["F then 1 2 3", "How does it feel: too cold, just right, too hot"],
+    ["X", "Stop the flash"], ["O", "Off tonight, or back on"], ["N", "Turn on now (an hour)"], ["P", "Pause for an hour"], ["F then 1 2 3", "How does it feel: too cold, just right, too warm"],
     ["S", "More for tonight (pause, undo, off…)"], ["V", "Whose night: me, both, partner"]]],
-  ["Moving around", [["1–4 or T R L M", "Tonight, Rhythm, Sleep, More"], ["J / K", "Next or previous item"], ["Enter", "Open or press"], ["← →", "Previous or next (nights, temperatures)"],
+  ["Moving around", [["1–4 or T R L M", "Tonight, Rhythm, Sleep, Settings"], ["J / K", "Next or previous item"], ["Enter", "Open or press"], ["← →", "Previous or next (nights, temperatures)"],
     ["Backspace", "Back, or close"], ["? or hold Sym", "This list"]]],
 ];
 

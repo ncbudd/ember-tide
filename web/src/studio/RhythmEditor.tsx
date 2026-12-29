@@ -271,7 +271,7 @@ export default function RhythmEditor() {
         </div>
         <div className="box">
           <span className="k">Schedule</span>
-          {([["bedtime", "Usually in bed", "Used to time the pre-condition and as the start when presence is off"], ["wake", "Wake", "Warm wake is timed from this (or from your phone alarm)"],
+          {([["bedtime", "Bedtime", "Used to time the pre-condition and as the start when presence is off"], ["wake", "Wake", "Warm wake is timed from this (or from your phone alarm)"],
              ["window_start", "Earliest start", "Getting in bed before this doesn't start the night"], ["window_end", "Keep pre-conditioning an empty side until", "After this an empty side stops cooling; getting in still starts the night"]] as const).map(([k, l, help]) => (
             <label key={k} className="row" style={{ fontSize: 13.5, padding: "6px 0", borderBottom: "1px solid var(--line)" }}><span>{l}<br /><span className="faint" style={{ fontSize: 11.5 }}>{help}</span></span>
               <input type="time" value={sch[k]} onChange={e => setDraft({ ...draft, schedule: { ...sch, [k]: e.target.value } })} /></label>))}
@@ -282,7 +282,7 @@ export default function RhythmEditor() {
             <label key={k} className="row" style={{ fontSize: 13.5, padding: "6px 0", borderBottom: "1px solid var(--line)" }}><span>{l}<br /><span className="faint" style={{ fontSize: 11.5 }}>{help}</span></span>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><input type="number" min={0} max={max} disabled={k === "confirm_min" && inBedOwn != null} style={{ width: 72 }} value={sch[k]} onChange={e => setDraft({ ...draft, schedule: { ...sch, [k]: Math.max(0, Math.min(max, parseInt(e.target.value || "0") || 0)) } })} /><span className="faint">min</span></span></label>))}
           {inBedOwn != null && <SettingLink id="in-bed-after" style={{ fontSize: 12.5 }}>Change "in bed this long" in Settings → Sleep data</SettingLink>}
-          <label className="row" style={{ fontSize: 13.5, padding: "6px 0" }}><span>Start when I'm in bed on my side</span><input type="checkbox" className="toggle" checked={sch.start_on_presence} onChange={e => setDraft({ ...draft, schedule: { ...sch, start_on_presence: e.target.checked } })} /></label>
+          <label className="row" style={{ fontSize: 13.5, padding: "6px 0" }}><span>Start when I get into bed</span><input type="checkbox" className="toggle" checked={sch.start_on_presence} onChange={e => setDraft({ ...draft, schedule: { ...sch, start_on_presence: e.target.checked } })} /></label>
           {sch.start_on_presence && <label htmlFor="re-wait" className="row" style={{ fontSize: 13.5, padding: "6px 0" }}><span>Wait until I'm settling to sleep<Tip label="About waiting until you settle" text="In bed before your usual bedtime (to read, say)? Your side holds its getting-into-bed temperature, and the later phases start once you settle to sleep: the bed goes still and your heart rate drops, your phone goes on its bedside charger or into bedtime mode, or the lights go off. At your usual bedtime at the latest. In bed at bedtime or later, the next phase starts on time unless you are clearly still awake (moving about, or a bedroom light is on): then it waits, 40 more minutes at most." /></span><input id="re-wait" type="checkbox" className="toggle" aria-label="Wait until I'm settling to sleep" checked={sch.wait_for_sleep ?? true} onChange={e => setDraft({ ...draft, schedule: { ...sch, wait_for_sleep: e.target.checked } })} /></label>}
         </div>
       </div>

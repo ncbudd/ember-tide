@@ -179,6 +179,8 @@ export const SETTINGS: Setting[] = [
   { id: "notify-target", section: "notify", title: "My side isn't reaching its temperature", keywords: "not reaching temperature too slow", rec: "On" },
   { id: "notify-care", section: "notify", title: "Care reminders", keywords: "maintenance tablets clean reminder" },
   { id: "quiet-hours", section: "notify", title: "Quiet while I sleep", keywords: "do not disturb dnd silent night quiet hours", rec: "On" },
+  { id: "notify-reminders", section: "notify", title: "Reminders and questions", keywords: "reminders evening not home left on empty start now pet" },
+  { id: "notify-trouble", section: "notify", title: "Problems", keywords: "problems trouble alerts errors offline" },
   { id: "tone", section: "notify", title: "How it talks to you", keywords: "tone voice wording calm friendly cheeky personality" },
   { id: "notify-where", section: "notify-where", title: "Where they're sent", keywords: "ntfy home assistant webhook apprise push relay server public address delivery", owner: true },
 
@@ -223,8 +225,7 @@ export const SETTINGS: Setting[] = [
   { id: "theme", section: "appearance", title: "Light or dark", keywords: "dark mode light mode theme night automatic" },
   { id: "keyboard", section: "appearance", title: "Keyboard layout", keywords: "keyboard minimal phone compact hardware keys" },
   { id: "open-on", section: "tonight", title: "Open on", keywords: "default view tonight opens both partner" },
-  { id: "night-screen", section: "tonight", title: "Night screen by default", keywords: "night screen simple screen dark minimal" },
-  { id: "night-screen-auto", section: "tonight", title: "Switch to the night screen once I'm in bed", keywords: "night screen automatic in bed" },
+  { id: "night-screen-auto", section: "tonight", title: "Switch to the night screen once I'm in bed", keywords: "night screen automatic in bed simple screen dark minimal by default" },
   { id: "night-red", section: "tonight", title: "Red text on the night screen", keywords: "red light dim night eyes" },
   { id: "simple-app", section: "tonight", title: "Simple app", keywords: "simple easy basic fewer buttons" },
   { id: "account", section: "account", title: "Account", keywords: "sign in signed in log out sign out" },
@@ -237,7 +238,6 @@ export const SETTINGS: Setting[] = [
 
 export const sectionById = (id: string) => SECTIONS.find(s => s.id === id);
 export const settingById = (id: string) => SETTINGS.find(s => s.id === id);
-export const groupById = (id: GroupId) => GROUPS.find(g => g.id === id);
 
 /** Old anchors that notifications and other pages already link to. */
 const ALIASES: Record<string, string> = { workdays: "week", wearable: "watch", health: "watch", webpush: "notify-device", notifications: "notify", appear: "appearance" };

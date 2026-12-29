@@ -107,7 +107,7 @@ class NightEngine:
         # lying there doesn't start the night; None = no opinion (no radar), the usual start
         self.start_gate: bool | None = None
         # cold / warm room (engine/padlag.py), set by the controller each tick: the bedroom now, this side's learned
-        # warm/cool speed, and "don't warm early" (a too hot tap lately)
+        # warm/cool speed, and "don't warm early" (a too warm tap lately)
         self.room_c: float | None = None
         self.pad_model: dict = {}
         self.hold_warm = False
@@ -472,6 +472,12 @@ class NightEngine:
         if since is not None and now - since >= self.LIE_IN_FROZEN_GRACE_S and now >= n.end + self.LIE_IN_FROZEN_S:
             cap = now                                    # nothing live says they're there: end it as before
         if not s.lie_in:
+            # seen empty only just now (the pad reads empty for a few seconds a dozen times a night; a turn onto the
+            # other side): that is not "up" yet, as anywhere else in the night, so the answer waits a few minutes.
+            # (Decided on that one reading, the lie-in never started: the side went off under someone asleep until ten.)
+            if (present is False and s.absent_since is not None and now < cap
+                    and now - s.absent_since < min(self._lie_in_up_s(now), self.LIE_IN_UP_S)):
+                return True
             if not (present or active is not None) or now >= cap:
                 s.lie_in_over = True
                 return False
@@ -530,7 +536,9 @@ class NightEngine:
             # Keep the running night past noon until it finishes (ended, state == "done", or past the lie-in cap),
             # rather than wiping a late-ending night or active lie-in at 12:00.
             keep_prev = False
-            if self.s.key is not None and self.s.started and not self.s.ended and self.s.state != "done":
+            open_night = self.s.key is not None and self.s.started and not self.s.ended and self.s.state != "done"
+            prev_n = None
+            if open_night:
                 prev_d = date.fromisoformat(self.s.key)
                 prev_n = self.night
                 if prev_n is None or prev_n.date != prev_d:
@@ -540,6 +548,15 @@ class NightEngine:
                     keep_prev = True
                     d, key = prev_d, self.s.key
             if not keep_prev:
+                closing: list[tuple] = []
+                if open_night and prev_n is not None:
+                    # still open when its day is over (a lie-in that reached its limit after noon, or the server was
+                    # off since the night): close it here, or nothing ever does and its summary stays "in progress".
+                    # Noted at the time it was over, which can be long before now, not inside the coming night.
+                    at = min(now, prev_n.end + self.LIE_IN_MAX_S)
+                    if self.s.lie_in:
+                        closing.append((at, "lie_in_ended", {"reason": "cap"}))
+                    closing.append((at, "night_done", {"end": prev_n.end}))
                 keep_flash, skip_next = self.s.flash, self.s.skip_next
                 keep_override, keep_empty = None, None
                 if self.s.key is not None and self.s.override and self.s.override.manual and self.s.state == "done":
@@ -553,6 +570,8 @@ class NightEngine:
                             keep_override, keep_empty = self.s.override, self.s.empty_on_since
                 self.s = NightState(key=key, flash=keep_flash, override=keep_override, empty_on_since=keep_empty,
                                     skip=skip_next or (self.s.key is None and self.s.skip))
+                for at, kind, data in closing:         # (noted on the new state: it is the one that gets stored)
+                    self._ev(at, kind, **data)
         self.s.home = home                               # None = unknown (no devices, no manual switch)
         rhythm = pick_rhythm(self.person.rhythms, d)
         if rhythm is None:

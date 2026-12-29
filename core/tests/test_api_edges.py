@@ -28,6 +28,16 @@ def test_rejects_bad_input(tmp_path):
         assert c.put(f"/api/people/p1/rhythms/{rh['id']}", json=bad).status_code == 422
         bad = dict(rh, schedule=dict(rh["schedule"], bedtime="25:99"))
         assert c.put(f"/api/people/p1/rhythms/{rh['id']}", json=bad).status_code == 422
+        for wake, bedtime in (("12:00", "22:15"), ("12:30", "23:00"), ("13:00", "01:00"), ("01:00", "02:00")):
+            bad = dict(rh, schedule=dict(rh["schedule"], wake=wake, bedtime=bedtime))
+            r = c.put(f"/api/people/p1/rhythms/{rh['id']}", json=bad)
+            assert r.status_code == 422 and "before 12:00 noon" in r.json()["detail"], (wake, bedtime, r.text)
+            # (also with no phase that counts from the wake time: it used to save, and the night never started)
+            bad["phases"] = [ph for ph in rh["phases"] if ph["start"]["kind"] != "wake"]
+            assert c.put(f"/api/people/p1/rhythms/{rh['id']}", json=bad).status_code == 422
+        late = dict(rh, schedule=dict(rh["schedule"], wake="11:45", bedtime="01:00"))
+        assert c.put(f"/api/people/p1/rhythms/{rh['id']}", json=late).status_code == 200      # a late riser is fine
+        assert c.put(f"/api/people/p1/rhythms/{rh['id']}", json=rh).status_code == 200
         s = c.get("/api/household").json()["people"][0]["settings"]
         s["hot_flash"]["duration_min"] = 0
         assert c.put("/api/people/p1/settings", json=s).status_code == 422

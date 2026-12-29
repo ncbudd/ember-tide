@@ -1,7 +1,7 @@
 """Active, not sleeping yet: a stretch where the people in bed are clearly awake and moving (reading in bed is
 still; this is not), with fast hearts and breathing on one or both sides. It is not sleep and it says nothing about
 how warm or cool the bed should be, so while it lasts (and afterwards, looking back at it):
-- Autopilot neither learns from it nor nudges because of it (a "too hot" tap still counts: that's the person's word);
+- Autopilot neither learns from it nor nudges because of it (a "too warm" tap still counts: that's the person's word);
 - the pet guard, the watch's "is it me?" check and the near-copy echo check leave it alone (a fast heart on a pad
   here is a person, not the cat, and two people moving together are not one sleeper's echo);
 - a night that hasn't started waits until they settle, and an out-of-bed hold doesn't run out (someone may simply

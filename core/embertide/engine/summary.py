@@ -31,6 +31,23 @@ def night_window(person: Person, d: date, tz: ZoneInfo, now: float) -> tuple[flo
     return start, min(end, now)
 
 
+LIE_IN_REACH_S = 4.5 * 3600   # how far past the window a lie-in can still run (its 4 h limit counts from the night's end)
+
+
+def _with_lie_in(store: Store, person: Person, start: float, end: float, now: float) -> float:
+    """The window's end, moved to where a lie-in that was still going at that point ended (or to now, while it is still
+    going). Lying in for more than 3 hours past the wake time left the night "in progress" for good: the window had
+    closed before the night was done, so its end was never seen, and the time in bed stopped at the window's edge."""
+    if end >= now:
+        return end
+    ev = store.events_between(start, end + LIE_IN_REACH_S, person=person.id)
+    began = max((e["ts"] for e in ev if e["kind"] == "lie_in_started" and e["ts"] <= end), default=None)
+    if began is None or any(e["kind"] == "night_done" and began <= e["ts"] <= end for e in ev):
+        return end
+    done = min((e["ts"] for e in ev if e["kind"] == "night_done" and e["ts"] > end), default=None)
+    return min(now, done + 1 if done is not None else end + LIE_IN_REACH_S)
+
+
 PET_KINDS = ("pet_suspected", "pet_cleared")
 ACTIVE_KINDS = ("active_started", "active_ended")
 # What a person does to the bed themselves (a tap in the app, on the watch, a widget or a dial, a word to a voice
@@ -289,6 +306,7 @@ def _summarize_cached(store: Store, person: Person, d: date, tz: ZoneInfo, now: 
     if not win:
         return None
     start, end = win
+    end = _with_lie_in(store, person, start, end, now)
     key = None
     if not series and end < now:
         # a finished night only changes if something is recorded inside it (an import, a late check-in) or its rhythm

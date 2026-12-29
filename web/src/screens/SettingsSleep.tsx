@@ -27,15 +27,6 @@ const LIE_UP = [1, 3, 5, 10, 15, 20, 30];
 export const sleepDataSummary = (s: PersonSettings) =>
   `${TRUST.find(t => t.key === (s.autopilot.trust_more ?? "wearable"))?.key === "balanced" ? "Bed and watch count the same" : `${TRUST.find(t => t.key === (s.autopilot.trust_more ?? "wearable"))?.label} counts more`}${s.in_bed_after_min != null || s.up_after_min != null || s.lie_in_up_min != null ? " · own timings" : ""}`;
 
-/** Watch or ring vs the bed, pet questions, and how quickly "in bed" / "got up" count. Phone Settings fold. */
-export default function SettingsSleep({ s, upd }: { s: PersonSettings; upd: (p: Partial<PersonSettings>) => void }) {
-  return (
-    <Fold id="settings.sleepdata" title="Sleep data" summary={sleepDataSummary(s)}>
-      <div className="card list"><SleepDataRows s={s} upd={upd} /></div>
-    </Fold>
-  );
-}
-
 /** The rows themselves (Settings → Sleep data). */
 export function SleepDataRows({ s, upd }: { s: PersonSettings; upd: (p: Partial<PersonSettings>) => void }) {
   const out = useLeftOut();
@@ -61,6 +52,9 @@ export function SleepDataRows({ s, upd }: { s: PersonSettings; upd: (p: Partial<
           <input type="checkbox" className="toggle" aria-label="Ask me about the pet" checked={s.pet_questions ?? true} onChange={e => upd({ pet_questions: e.target.checked })} /></div>
         {(s.pet_questions ?? true) && !out("notify") && <div className="row"><span>Also as a notification<br /><span className="mute" style={{ fontSize: 12 }}>Only between 8 AM and 9 PM. You can answer right from it.</span></span>
           <input type="checkbox" className="toggle" aria-label="Pet questions as a notification" checked={s.notify?.pet_question ?? true} onChange={e => upd({ notify: { ...s.notify, pet_question: e.target.checked } })} /></div>}
+        <Fold id="settings.sleepdata.timings" className="fold-sub" title="Timings"
+          summary={tuned ? "Your own times" : "Recommended: 3 min each"}>
+        <div className="list">
         <div className="row"><span>Lying down before the night starts<br /><span className="mute" style={{ fontSize: 12 }}>Recommended: 3 min. Applies to all your rhythms.</span></span>
           <select aria-label="Minutes lying down before the night starts" value={inBed} onChange={e => upd({ in_bed_after_min: Number(e.target.value) })}>
             {IN_BED.map(m => <option key={m} value={m}>{m === 0 ? "At once" : `${m} min`}</option>)}
@@ -75,6 +69,8 @@ export function SleepDataRows({ s, upd }: { s: PersonSettings; upd: (p: Partial<
           </select></div>
         {tuned && <div className="row"><span className="mute" style={{ fontSize: 13 }}>You changed these from the recommended times</span>
           <button className="btn" onClick={() => upd({ in_bed_after_min: null, up_after_min: null, lie_in_up_min: null })}>Back to recommended</button></div>}
+        </div>
+        </Fold>
       </>
   );
 }

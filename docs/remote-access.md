@@ -56,7 +56,7 @@ The live view uses a WebSocket (`/api/live`), so a proxy must pass upgrade heade
 
 1. Serve the app over HTTPS and set `ET_PUBLIC_URL`.
 2. In Safari, open the address, sign in, then Share, **Add to Home Screen**.
-3. Open Ember & Tide **from its Home Screen icon**, then More, Settings, Notifications, and turn notifications on for this phone.
+3. Open Ember & Tide **from its Home Screen icon**, then Settings, Notifications, and turn notifications on for this phone.
 
 This needs iOS 16.4 or newer. Not possible from a web app on iPhone: Apple Health, background location and Bluetooth scanning for the bedside dial.
 Use the bed's own sensors, a cloud wearable account (Oura, Withings, WHOOP, Polar, Garmin) or a calendar feed instead. For Android, see [android.md](android.md).
