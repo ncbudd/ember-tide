@@ -5,12 +5,30 @@ public enum Fmt {
     public static func cToF(_ c: Double) -> Double { c * 9 / 5 + 32 }
     public static func fToC(_ f: Double) -> Double { (f - 32) * 5 / 9 }
 
-    /// A number with a fixed count of digits after the point; halves round away from zero.
+    /// A number with a fixed count of digits after the point. Rounds exactly like JavaScript's `toFixed` (on the
+    /// number's exact value, a half going away from zero), so this app and the web app never differ by a degree.
+    /// The one difference: a value that rounds to zero is "0", never "-0".
     public static func fixed(_ value: Double, _ digits: Int = 0) -> String {
-        let scale = pow(10.0, Double(max(0, digits)))
-        var rounded = (value * scale).rounded(.toNearestOrAwayFromZero) / scale
-        if rounded == 0 { rounded = 0 }                       // never "-0"
-        return String(format: "%.\(max(0, digits))f", locale: Locale(identifier: "en_US_POSIX"), rounded)
+        guard value.isFinite else { return "—" }
+        let digits = max(0, min(20, digits))
+        // the exact decimal expansion, far past the digits kept, then rounded by hand
+        let exact = String(format: "%.40f", locale: Locale(identifier: "en_US_POSIX"), abs(value))
+        let parts = exact.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+        let whole = String(parts.first ?? "0")
+        let frac = parts.count > 1 ? String(parts[1]) : ""
+        var kept = Array((whole + frac.prefix(digits)).utf8)
+        let next = frac.dropFirst(digits).utf8.first ?? UInt8(ascii: "0")
+        if next >= UInt8(ascii: "5") {
+            var i = kept.count - 1
+            while i >= 0 {
+                if kept[i] == UInt8(ascii: "9") { kept[i] = UInt8(ascii: "0"); i -= 1 } else { kept[i] += 1; break }
+            }
+            if i < 0 { kept.insert(UInt8(ascii: "1"), at: 0) }
+        }
+        let all = String(decoding: kept, as: UTF8.self)
+        let text = digits == 0 ? all : all.dropLast(digits) + "." + all.suffix(digits)
+        let zero = !kept.contains { $0 != UInt8(ascii: "0") }
+        return (value < 0 && !zero ? "-" : "") + text
     }
 
     /// "68°" in whole degrees unless digits are asked for; "—" when there is nothing to show.
@@ -28,7 +46,9 @@ public enum Fmt {
 
     /// A change, as "+2°" or "-1.5°".
     public static func delta(_ dc: Double, fahrenheit: Bool) -> String {
-        let v = ((fahrenheit ? dc * 9 / 5 : dc) * 10).rounded(.toNearestOrAwayFromZero) / 10
+        // rounded the way the web app does it (a half goes up), so both always show the same number
+        var v = ((fahrenheit ? dc * 9 / 5 : dc) * 10 + 0.5).rounded(.down) / 10
+        if v == 0 { v = 0 }                                   // never "-0°"
         let text = v == v.rounded() ? fixed(v, 0) : fixed(v, 1)
         return (v > 0 ? "+" : "") + text + "°"
     }
