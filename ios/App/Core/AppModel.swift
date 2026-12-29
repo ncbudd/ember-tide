@@ -13,6 +13,7 @@ struct Say: LocalizedError {
 @MainActor @Observable
 final class AppModel {
     enum Stage: Equatable { case needServer, connecting, setup, signIn, whoAmI, main }
+    enum Tab: Hashable { case tonight, rhythm, sleep, settings }
 
     let session: Session
     let api: APIClient
@@ -30,6 +31,11 @@ final class AppModel {
     private(set) var unreadable: String?
     private(set) var meId: String?
     private(set) var toast: String?
+    /// The tab that is showing.
+    var tab = Tab.tonight
+    /// A setting some other screen asked to see (a registry id such as "autopilot"); the Settings tab opens it and
+    /// sets this back to nil.
+    var settingJump: String?
     /// The server's encrypted address, waiting for the person's yes or no.
     var secureOffer: String?
 
@@ -88,6 +94,12 @@ final class AppModel {
         guard !locked else { return }
         meId = id
         session.person = id
+    }
+
+    /// Show one setting, from anywhere in the app.
+    func openSetting(_ id: String) {
+        settingJump = id
+        tab = .settings
     }
 
     // MARK: Coming and going

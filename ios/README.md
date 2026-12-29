@@ -9,7 +9,7 @@ server as the web and Android apps. Studio stays a web page.
 | --- | --- |
 | `project.yml` | The Xcode project, as an [XcodeGen](https://github.com/yonaskolb/XcodeGen) file. The `.xcodeproj` is generated (`xcodegen generate` in `ios/`) and never committed. Sources are picked up by folder. |
 | `EmberKit/` | Swift package with everything that has no screen: the server's data (`Models.swift`), the connection (`APIClient`, `LiveConnection`), what the phone remembers (`Session`), and the wording of temperatures, times and states (`Format.swift`, `Wording.swift`). Has its own tests (`swift test`). |
-| `App/Core/` | `AppModel` (what every screen shares), `Theme` (colours, button styles), `Kit` (rows, switches, steppers, sheets). |
+| `App/Core/` | `AppModel` (what every screen shares, which tab is up, `openSetting`), `Theme` (colours, button styles), `Kit` and `KitMore` (rows, switches, steppers, sheets, `Fold` sections, `Tip`, the work-days picker, `SettingLink`). |
 | `App/Shell/` | Which screen is up, the tabs, the banners. |
 | `App/<Area>/` | One folder per area: `FirstRun`, `Tonight`, `Rhythm`, `Sleep`, `Settings`, `Simple`, `Health`. |
 | `UITests/` | Tests that drive the app in the simulator against a real server with the simulated bed, and keep screenshots. |

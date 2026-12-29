@@ -6,15 +6,14 @@ import EmberKit
 struct MainTabs: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var palette
-    @State private var tab = Tab.tonight
     @State private var lostSince: Date?
     @State private var lostLong = false
-    enum Tab: Hashable { case tonight, rhythm, sleep, settings }
+    private typealias Tab = AppModel.Tab
 
     var body: some View {
         VStack(spacing: 0) {
             if let banner { BannerView(text: banner) }
-            TabView(selection: $tab) {
+            TabView(selection: Binding(get: { model.tab }, set: { model.tab = $0 })) {
                 root { TonightView() }.tabItem { Label("Tonight", systemImage: "moon.stars") }.tag(Tab.tonight)
                 root { RhythmView() }.tabItem { Label("Rhythm", systemImage: "waveform.path") }.tag(Tab.rhythm)
                 root { SleepView() }.tabItem { Label("Sleep", systemImage: "bed.double") }.tag(Tab.sleep)
@@ -42,7 +41,7 @@ struct MainTabs: View {
         if model.unreadable != nil { return "This app can't read what your server sends. Update the app, then the server. What you see may be out of date." }
         if lostLong { return "Lost the connection. Trying again… What you see may be out of date." }
         if snap.system?.online == false { return "The bed isn't answering right now. What you see may be out of date." }
-        if let hub = snap.system?.hub, hub.ok == false, tab == .tonight {
+        if let hub = snap.system?.hub, hub.ok == false, model.tab == .tonight {
             return hub.line == "Check the water" ? "The bed hub's water needs a look." : "Bed hub: \(hub.line ?? "something needs a look")."
         }
         return nil
