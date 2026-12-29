@@ -5,6 +5,26 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.54
+
+A simpler app: shorter Settings and Rhythm screens, and one name for each thing. Nothing was removed and your choices
+are kept; the less-used ones sit one tap further in. Update the server and the phone app. The watch app has no changes
+of its own.
+
+- **Notifications: four switches instead of a long list.** Settings, Notifications now has Quiet while I sleep and
+  four switches: Morning summary, Reminders and questions, Problems, Care reminders. Every single kind is still there
+  under "Choose one by one".
+- **The phone's Rhythm tab is shorter.** Bedtime and wake are up front. The five timing settings are under "Timing
+  details", with one line that says how the night starts and when pre-conditioning begins.
+- **Settings, Sleep data is shorter.** The three "after N minutes" timings are under one line, Timings.
+- **One name for each thing.** The "Too hot" tap is now "Too warm" (as in the morning check-in), the phone's "More"
+  tab is "Settings", and "Usually in bed" is "Bedtime". In Home Assistant the button's name changes to "Feels too
+  warm"; its entity id stays the same.
+- "Night screen by default" now only shows for people who have it on. The Night screen button on Tonight opens the
+  night screen at any time.
+- Studio no longer shows choices that cannot be used yet as greyed-out buttons; they are named in one small line.
+- A link or a search result for a setting inside a folded part of Settings now opens that part and lights the row.
+
 ## 0.1.53
 
 Fixes from two reports and from a long simulation of whole nights and mornings: off after the night, long lie-ins, and
