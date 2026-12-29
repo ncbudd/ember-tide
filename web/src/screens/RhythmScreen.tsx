@@ -171,7 +171,7 @@ export default function RhythmScreen() {
           );
         })}
       </div>
-      {!solo && <p className="mute" style={{ fontSize: 12.5, textAlign: "center" }}>To change what each phase starts from, or compare with past nights, use <Link to="/studio/rhythm">Studio</Link>.</p>}
+      {!solo && <p className="mute" style={{ fontSize: 12.5, textAlign: "center" }}>This is the same rhythm as in <Link to="/studio/rhythm">Studio</Link>: a change in one shows in the other. Studio has more, such as what each phase starts from and past nights to compare with.</p>}
       </section>
       </div>
     </div>

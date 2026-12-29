@@ -174,7 +174,7 @@ export default function RhythmEditor() {
     <>
       <div className="row" style={{ flexWrap: "wrap", alignItems: "flex-end" }}>
         <div><div className="k">Configure</div><h1 style={{ fontSize: 32 }}>Rhythm editor</h1>
-          <p className="mute" style={{ fontSize: 13 }}>Drag a point up or down to change its temperature, sideways to change when the phase starts. Hover (or tap) to read the plan.</p></div>
+          <p className="mute" style={{ fontSize: 13 }}>Drag a point up or down to change its temperature, sideways to change when the phase starts. Hover (or tap) to read the plan. The phone's Rhythm tab shows this same rhythm: a change saved here shows there, and the other way round.</p></div>
         <div className="pills" style={{ alignItems: "center" }}>
           {snap.people.map(p => <button key={p.id} className="pill" aria-pressed={p.id === person.id} disabled={dirty && p.id !== person.id} title={dirty && p.id !== person.id ? "Save or revert your changes first" : undefined} onClick={() => { setPid(p.id); setRhythms(null); setDraft(null); }}>{p.name}</button>)}
           <span style={{ width: 1, height: 22, background: "var(--line2)" }} />

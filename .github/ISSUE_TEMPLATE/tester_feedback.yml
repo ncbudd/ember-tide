@@ -11,7 +11,7 @@ body:
     id: version
     attributes:
       label: Version
-      description: Studio → Help shows it (so does /healthz on your server).
+      description: "For example 0.1.54. Studio shows it at the bottom of the left menu and under Help; the Android app under Settings → App version."
     validations:
       required: true
   - type: dropdown

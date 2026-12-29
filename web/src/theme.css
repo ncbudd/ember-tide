@@ -283,6 +283,7 @@ select,input[type=text],input[type=password],input[type=search],input[type=numbe
 .snav a{padding:7px 10px;border-radius:8px;color:var(--mute);text-decoration:none;font-size:14px}
 .snav a.active{background:var(--raise);color:var(--text)}
 .snav .foot{margin-top:auto;font-size:12px;color:var(--mute);padding:0 10px;display:grid;gap:4px}
+.snav .foot a,.snav .foot a.active{display:inline;min-height:0;padding:0;background:none;font-size:inherit;color:var(--acc);text-decoration:underline}
 .smain{padding:24px 28px 60px;display:grid;gap:18px;align-content:start;min-width:0}
 .grid2{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px}
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
