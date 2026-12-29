@@ -306,3 +306,38 @@ def test_a_bad_key_keeps_asking_the_official_api():
     with pytest.raises(httpx.HTTPStatusError):
         run(d._find_device())
     assert not d.legacy
+
+
+def _ending(answers):
+    """A bed whose two hosts answer the end-of-session call with these status codes; returns (driver, calls)."""
+    calls = []
+
+    def handler(req):
+        if req.url.path == "/v1/devices":
+            return httpx.Response(200, json=DEVICES)
+        if req.url.path == "/v1/sleep-sessions/end":
+            calls.append((req.method, req.url.host, req.headers.get("authorization"), req.content))
+            return httpx.Response(answers[req.url.host], json={})
+        return httpx.Response(200, json=STATE)
+    d = make(handler)
+    asyncio.run(d.poll_once())
+    return d, calls
+
+
+def test_ending_the_sleep_session_is_the_apps_own_call():
+    d, calls = _ending({"api1.orionbed.com": 200})
+    assert asyncio.run(d.end_sleep_session()) is True
+    assert calls == [("POST", "api1.orionbed.com", "Bearer os_test", b"")]     # no body: it ends the account's open session
+
+
+def test_ending_falls_back_to_the_current_host_and_says_when_neither_takes_it():
+    d, calls = _ending({"api1.orionbed.com": 401, "api.orionsleep.com": 200})
+    assert asyncio.run(d.end_sleep_session()) is True and [c[1] for c in calls] == ["api1.orionbed.com", "api.orionsleep.com"]
+    d, calls = _ending({"api1.orionbed.com": 403, "api.orionsleep.com": 404})
+    assert asyncio.run(d.end_sleep_session()) is False and len(calls) == 2
+
+
+def test_ending_reports_a_broken_cloud():
+    d, _ = _ending({"api1.orionbed.com": 500})
+    with pytest.raises(CommandError):
+        asyncio.run(d.end_sleep_session())

@@ -212,6 +212,7 @@ export function eventText(e: { kind: string; source?: string | null; [k: string]
     case "rhythm_changed": return "Rhythm edited";
     case "tonight_skip": return "Turned off for the night";
     case "tonight_end": return "Night ended by hand";
+    case "maker_session_ended": return e.ok === false ? "Orion's sleep tracking could not be ended" : "Orion's sleep tracking ended with your night";
     case "lie_in_paused": return "Up while lying in · side off";
     case "lie_in_resumed": return "Back in bed · lying in carried on";
     case "tonight_resume": return "Turned back on";

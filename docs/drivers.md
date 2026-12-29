@@ -25,6 +25,20 @@ back to Ember & Tide's plan within a few seconds, and a side the Orion app turns
 turn off the schedule and Orion Intelligence so the two don't take turns, and make temperature changes in Ember & Tide (app, widget,
 Home Assistant or dial). The Orion app stays useful for water, firmware updates and its sleep reports.
 
+Orion's sleep stages show on the Sleep screen once Orion has closed its own recording of the night. Ember & Tide ending the
+night (you got up, or "I'm up") turns your side off; by itself that does not end Orion's recording, which Orion closes some
+time after the bed is empty. Until then the Sleep screen says that Orion is still recording. Two ways to have the stages
+sooner:
+
+- **Settings → Sleep data → End Orion's sleep tracking with my night** (off unless you turn it on; orion-cloud only). Once
+  your night is over here and your side reads empty, Ember & Tide ends Orion's recording too, once a night, and reads the
+  stages a minute or two later. After "I'm up" that is right away; when the night ended because the bed read empty,
+  once the side has been empty for 40 minutes, in case the bed only lost sight of you. Orion's published API has no call for this, so it uses the one Orion's own app makes
+  (`POST /v1/sleep-sessions/end` on the app's host, as the community documented it). It ends the session of the Orion
+  account the bed is connected with (the key's or sign-in's owner), not a partner's, and Orion may change or remove it
+  without notice: then the timeline says that it could not be ended and nothing else changes.
+- End sleep tracking in the Orion app. The stages arrive within a couple of minutes.
+
 A key made earlier on Orion's older API keys page still works for now, but Orion is retiring that API. Studio says "old API key" when it sees one: make a new key when you can.
 
 ## Home Assistant climate (BedJet, Eight Sleep and others)

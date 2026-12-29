@@ -17,7 +17,7 @@ import { useSolo } from "../solo";
 
 interface Moment { kind: string; ts: number; end?: number; who?: string; pet?: string | null; corrected?: boolean; count?: number; delta_c?: number; temp_c?: number | null; minutes?: number; extended?: number; stopped_at?: number; source?: string | null; phase?: string | null; phase_name?: string | null; home?: boolean | null; why?: string; text?: string; with_person?: boolean; fitted?: boolean }
 interface Night {
-  date: string; label: string; in_progress: boolean; has_data: boolean; idle?: boolean; away?: boolean; slept_away?: boolean; feedback: { temp?: string; note?: string; rested?: number } | null;
+  date: string; label: string; in_progress: boolean; has_data: boolean; maker_recording?: string | null; idle?: boolean; away?: boolean; slept_away?: boolean; feedback: { temp?: string; note?: string; rested?: number } | null;
   voice?: { tone: string; checkin: string; story: string | null };     // the check-in question in this person's tone (voice.py)
   in_bed_at?: number | null; out_at?: number | null; in_bed_min?: number; outage_min?: number | null; settled_min?: number; fell_asleep_est?: number | null; time_to_settle_min?: number | null;
   times_up?: number; up_minutes?: number; hr_avg?: number | null; hr_low?: number | null; br_avg?: number | null; tracking_c?: number | null;
@@ -215,8 +215,9 @@ export default function SleepScreen() {
   useEffect(() => {
     if (prevMin.current === minute) return;
     prevMin.current = minute;
-    if (inProgress) setLiveTick(t => t + 1);
-  }, [minute, inProgress]);
+    // (also while the bed's maker still records a night that is over here: its stages can arrive any moment)
+    if (inProgress || (night?.date === date && night?.maker_recording)) setLiveTick(t => t + 1);
+  }, [minute, inProgress, night, date]);
   const [pets, setPets] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => { api.get<{ pets: { id: string; name: string }[] }>("/api/pets").then(r => setPets(r.pets)).catch(() => setPets([])); }, []);
   // before tonight has anything, open on last night
@@ -245,6 +246,9 @@ export default function SleepScreen() {
     setAllStages(st);
     const n = shownNight.current;
     if (st.some(x => x.kind === "orion") && !(n?.date === date && (n.stages?.kind === "orion" || n.stages?.kind === "wearable"))) setLate(date);
+    // ... and so that it says whether the maker is still recording it: that is learned by the same asking
+    else if (st.some(x => x.kind === "orion") && n?.date === date && n.maker_recording) setLate(`${date}:recorded`);
+    else if (snap?.system.driver === "orion-cloud" && !st.some(x => x.kind === "orion") && !(n?.date === date && n.maker_recording)) setLate(`${date}:recording`);
   }).catch(() => setAllStages([])); }, [me?.id, date, liveTick, retry]);
   if (!me || !snap) return null;
   const blind = solo?.s.bed.feels_you === false;               // this bed can't tell when someone is in it: only what it did
@@ -370,6 +374,7 @@ export default function SleepScreen() {
             {uniqueStages.length > 1 && <div className="chips">{uniqueStages.map(x => <button key={x.id} className="chip" aria-pressed={x.id === src.id} onClick={() => setStageSrc(x.id)}>{x.kind === "estimate" ? "Bed estimate" : x.label.split(" · ")[0]}</button>)}</div>}
             <span className="faint" style={{ fontSize: 11.5 }}>From {src.label}{src.agree_with_first != null ? ` · agrees ${Math.round(src.agree_with_first * 100)}% with ${uniqueStages[0].label.split(" · ")[0]}` : ""}</span>
           </div></Fold>; })()}
+        {n.maker_recording && !n.in_progress && <p className="mute" style={{ fontSize: 13 }}>{n.maker_recording} is still recording this night, so its sleep stages aren't here yet. They arrive by themselves once {n.maker_recording} closes the night. To get them now, end sleep tracking in the {n.maker_recording} app{me.settings.end_maker_session || solo ? "." : <>, or have it ended with your night from now on: <SettingLink id="end-maker-session">{`End ${n.maker_recording}'s sleep tracking with my night`}</SettingLink>.</>}</p>}
         {allStages.length === 0 && !blind && !n.in_progress && me.settings.bed_stage_estimate === false && <p className="mute" style={{ fontSize: 13 }}>No sleep stages for this night. They show here when your watch, your ring or the bed's maker has them. The bed's own estimate is turned off in Settings, under Sleep data.</p>}
         {(n.series?.length ?? 0) >= 3 && <div className="card"><NightChart n={n} units={u} tz={snap.tz} blind={blind} />
           <div className="chartlegend"><span style={{ color: "var(--acc)" }}><i />plan</span><span><i style={{ opacity: .45 }} />bed</span>{n.series!.some(p => p.hr != null) && <span style={{ color: "var(--warm)" }}><i />heart rate</span>}{!blind && <span><i className="lg-in" />in bed</span>}</div></div>}
