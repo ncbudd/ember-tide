@@ -3,6 +3,17 @@
 Versions of the phone app that works without a server (tags `solo-v…`). The server and the normal app have their own
 [CHANGELOG](../../CHANGELOG.md).
 
+## 0.1.6
+
+Still **experimental**: tested on simulated beds only so far. Keep your bed's own app or remote at hand. Coming from 0.1.5? The update
+comes in the app. This version brings Solo level with version 0.1.55 of the server and the normal app.
+
+- **In bed again after the bed lost sight of you.** With a bed that notices you: when your side turned off while you lay in because
+  the bed read empty, it now comes back on at your wake temperature once you are seen in bed again within the hour (and stay five
+  minutes). Tonight shows it as "Back in bed", with Turn off. It never does that after "I'm up", Off, or a side you turned off by hand.
+- **With an Orion: the Sleep page says when Orion is still recording your night**, and picks its sleep stages up within a minute or
+  two once that recording has ended. To get them sooner, end sleep tracking in the Orion app.
+
 ## 0.1.5
 
 Still **experimental**: tested on simulated beds only so far. Keep your bed's own app or remote at hand. Coming from 0.1.4? The update
