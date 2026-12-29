@@ -22,7 +22,7 @@ body:
     id: version
     attributes:
       label: Version
-      description: Studio → Help shows the version (so does /healthz on your server), or say which commit or release you built. In Ember & Tide Solo: Settings → Your bed.
+      description: "For example 0.1.54. Studio shows it at the bottom of the left menu and under Help; the Android app under Settings → App version. Or say which commit or release you built. In Ember & Tide Solo: Settings → Your bed."
     validations:
       required: true
   - type: dropdown
