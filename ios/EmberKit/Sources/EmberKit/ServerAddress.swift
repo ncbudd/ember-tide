@@ -35,6 +35,8 @@ public enum ServerAddress {
         guard raw.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else { throw Problem.notAnAddress }
         let lower = raw.lowercased()
         let bare = !(lower.hasPrefix("http://") || lower.hasPrefix("https://"))
+        // some other kind of link (ftp://…, mailto:…): not a server address
+        if bare && raw.contains("://") { throw Problem.notAnAddress }
         guard let parts = URLComponents(string: bare ? "http://" + raw : raw),
               let host = parts.host, !host.isEmpty else { throw Problem.notAnAddress }
         let scheme = (parts.scheme ?? "http").lowercased()

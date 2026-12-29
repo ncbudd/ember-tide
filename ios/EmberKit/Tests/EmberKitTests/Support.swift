@@ -18,10 +18,10 @@ final class FakeTransport: HTTPTransport, @unchecked Sendable {
     init(_ handler: @escaping Answer) { self.handler = handler }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        lock.lock()
-        requests.append(request)
-        let h = handler
-        lock.unlock()
+        let h = lock.withLock { () -> Answer in
+            requests.append(request)
+            return handler
+        }
         let (status, body) = try h(request)
         let http = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!
         return (Data(body.utf8), http)
