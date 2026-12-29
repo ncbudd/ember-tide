@@ -16,7 +16,7 @@ final class WordingVectorTests: XCTestCase {
             let a = v["a"].array ?? []
             seen[f, default: 0] += 1
             guard let got = try answer(f, a) else { XCTFail("no Swift side for \(f)"); continue }
-            let want = expected(f, v["o"])
+            guard let want = expected(f, v["o"]) else { continue }
             if got != want {
                 misses.append(Miss(f: f, args: String(decoding: (try? JSONValue.array(a).data()) ?? Data(), as: UTF8.self),
                                    want: describe(want), got: describe(got)))
@@ -33,9 +33,14 @@ final class WordingVectorTests: XCTestCase {
 
     private func describe(_ v: JSONValue) -> String { String(decoding: (try? v.data()) ?? Data(), as: UTF8.self) }
 
-    /// The web app writes a value that rounds to zero from below as "-0"; this app deliberately shows "0".
-    private func expected(_ f: String, _ o: JSONValue) -> JSONValue {
-        guard f == "temp" || f == "tempNum" || f == "weight", let s = o.string, s.hasPrefix("-0") else { return o }
+    /// Three places where this app deliberately does not copy the web app:
+    /// a value that rounds to zero from below is "0" here, not "-0"; a change too small to show is "0°", not "+0°";
+    /// and a time without minutes ("12") is left as it is, where the web app writes "12:undefined".
+    private func expected(_ f: String, _ o: JSONValue) -> JSONValue? {
+        guard let s = o.string else { return o }
+        if f == "hm12", s.contains("undefined") { return nil }
+        if f == "deltaText", s == "+0°" { return "0°" }
+        guard f == "temp" || f == "tempNum" || f == "weight", s.hasPrefix("-0") else { return o }
         let digits = s.dropFirst().prefix { $0.isNumber || $0 == "." }
         return digits.contains { $0 != "0" && $0 != "." } ? o : .string(String(s.dropFirst()))
     }

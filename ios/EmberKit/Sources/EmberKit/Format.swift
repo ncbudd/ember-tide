@@ -12,7 +12,10 @@ public enum Fmt {
         guard value.isFinite else { return "—" }
         let digits = max(0, min(20, digits))
         // the exact decimal expansion, far past the digits kept, then rounded by hand
-        let exact = String(format: "%.40f", locale: Locale(identifier: "en_US_POSIX"), abs(value))
+        // (C's own printf: it writes the exact digits, which String(format:) with a locale does not)
+        var buffer = [CChar](repeating: 0, count: 400)
+        _ = withVaList([abs(value)]) { vsnprintf(&buffer, buffer.count, "%.40f", $0) }
+        let exact = String(cString: buffer)
         let parts = exact.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
         let whole = String(parts.first ?? "0")
         let frac = parts.count > 1 ? String(parts[1]) : ""
