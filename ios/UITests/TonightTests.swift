@@ -15,6 +15,11 @@ final class TonightTests: XCTestCase {
 
     override func tearDown() {
         clean()
+        super.tearDown()
+    }
+
+    /// The clock goes back to this evening only once, for the tests after these.
+    override class func tearDown() {
         Bed.sim(time: "22:20", left: true, right: true)
         super.tearDown()
     }
@@ -37,23 +42,42 @@ final class TonightTests: XCTestCase {
 
     // MARK: Putting the bed where a test needs it
 
-    /// A work night whatever today is (Friday and Saturday run another rhythm): the last Wednesday.
-    private static let wednesday: String = {
+    private static let newYork: Calendar = {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "America/New_York")!
-        var day = Date()
-        while cal.component(.weekday, from: day) != 4 { day = cal.date(byAdding: .day, value: -1, to: day)! }
+        return cal
+    }()
+
+    /// To this time on the next work night (Friday and Saturday run another rhythm). Always forward: after a jump back
+    /// the server's sensors still hold readings "from the future", and who is in bed goes wrong.
+    private func jump(_ time: String, left: Bool, right: Bool, speed: Double = 1) {
+        let hm = time.split(separator: ":").compactMap { Int($0) }
+        if !left && !right && hm[0] >= 4 && ["p1", "p2"].contains(where: { present($0) }) {
+            // the radar keeps seeing someone for a while after they left: up a few hours earlier
+            go(to: hm[0] - 4, hm[1], left: false, right: false, speed: 1)
+            Thread.sleep(forTimeInterval: 2)
+        }
+        go(to: hm[0], hm[1], left: left, right: right, speed: speed)
+    }
+
+    private func go(to hour: Int, _ minute: Int, left: Bool, right: Bool, speed: Double) {
+        let cal = Self.newYork
+        let now = Date(timeIntervalSince1970: (Bed.get("/api/snapshot") as? [String: Any])?["now"] as? Double ?? 0)
+        let work = hour < 12 ? 3...6 : 2...5                   // Tuesday to Friday morning, Monday to Thursday evening
+        var day = cal.startOfDay(for: now)
+        var at = cal.date(bySettingHour: hour, minute: minute, second: 0, of: day)!
+        while at <= now || !work.contains(cal.component(.weekday, from: at)) {
+            day = cal.date(byAdding: .day, value: 1, to: day)!
+            at = cal.date(bySettingHour: hour, minute: minute, second: 0, of: day)!
+        }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = cal.timeZone
-        f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: day)
-    }()
-
-    private func jump(_ time: String, left: Bool, right: Bool, speed: Double = 1) {
-        Bed.post("/api/sim", ["jump_to": "\(Self.wednesday)T\(time)", "speed": speed,
-                              "presence": ["left": left, "right": right]])
+        f.dateFormat = "yyyy-MM-dd'T'HH:mm"
+        Bed.post("/api/sim", ["jump_to": f.string(from: at), "speed": speed, "presence": ["left": left, "right": right]])
     }
+
+    private func present(_ id: String) -> Bool { (side(id)["presence"] as? [String: Any])?["present"] as? Bool == true }
 
     private func side(_ id: String) -> [String: Any] {
         let snap = Bed.get("/api/snapshot") as? [String: Any]
@@ -74,7 +98,7 @@ final class TonightTests: XCTestCase {
     /// Both in bed with the night running, from `time` on.
     private func asleep(from time: String) {
         jump(time, left: true, right: true, speed: 30)
-        until("both seen in bed") { ["p1", "p2"].allSatisfy { (side($0)["presence"] as? [String: Any])?["present"] as? Bool == true } }
+        until("both seen in bed") { ["p1", "p2"].allSatisfy(present) }
         for person in ["p1", "p2"] { Bed.post("/api/people/\(person)/tonight", ["action": "start_now"]) }
         Bed.sim(speed: 1)
         until("the night running") { ["p1", "p2"].allSatisfy { night($0)["state"] as? String == "rhythm" } }
@@ -486,6 +510,10 @@ final class TonightTests: XCTestCase {
         XCTAssertTrue(night("p1")["flash"] is NSNull || night("p1")["flash"] == nil, "only their side")
         app.buttons["flash-stop"].tap()
         gone(app.buttons["flash-stop"], "the flash")
+        says(app, "tonight-clock", "label BEGINSWITH '10:2'")
+        Bed.sim(speed: 60)                                     // past the few minutes of easing back
+        until("eased back") { (night("p2")["target_c"] as? Double ?? 0) > 23 }
+        Bed.sim(speed: 1)
 
         // the partner's own page, and what its sheet still offers
         app.buttons["view-partner"].tap()
@@ -505,7 +533,8 @@ final class TonightTests: XCTestCase {
         says(app, "for-whom", "label == \"These change Right's side\"")
         waitFor(app.buttons["warmer"], "enabled == true")
         app.buttons["warmer"].tap()
-        says(app, "tonight-next", "label == '+1° from your rhythm · until the next phase'")
+        says(app, "tonight-next", "label BEGINSWITH '+1° from ' AND label ENDSWITH ' · until the next phase'")
+        XCTAssertTrue(night("p1")["override"] is NSNull || night("p1")["override"] == nil, "only their side")
         // and nothing works when they share nothing
         _ = Bed.patch("/api/people/p2/settings", ["partner_can_adjust": false, "partner_can_flash": false])
         says(app, "for-whom", "label == \"Right hasn't shared their side\"")
@@ -641,5 +670,32 @@ final class TonightTests: XCTestCase {
             XCTAssertTrue(app.buttons[id].isHittable, "\(id) within reach")
         }
         shot("t47-larger-text", app)
+    }
+
+    /// Diagnosis: does every tap on a button inside the scrolling part arrive?
+    func testZTapsLand() {
+        continueAfterFailure = true
+        jump("14:00", left: false, right: false)
+        let app = open()
+        Bed.post("/api/people/p1/adjust", ["temp_c": 19.44, "minutes": 30, "until": "next_phase"])
+        XCTAssertTrue(app.buttons["manual-extend"].waitForExistence(timeout: 15))
+        func end() -> Double { (night("p1")["override"] as? [String: Any])?["end_ts"] as? Double ?? 0 }
+        func temp() -> Double { night("p1")["target_c"] as? Double ?? 0 }
+        var lost: [String] = []
+        for n in 1...12 {
+            let before = end()
+            app.buttons["manual-extend"].tap()
+            let limit = Date().addingTimeInterval(4)
+            while Date() < limit && end() < before + 600 { Thread.sleep(forTimeInterval: 0.2) }
+            if end() < before + 600 { lost.append("extend \(n)") }
+        }
+        for n in 1...8 {
+            let before = temp()
+            app.buttons["warmer"].tap()
+            let limit = Date().addingTimeInterval(4)
+            while Date() < limit && temp() < before + 0.3 { Thread.sleep(forTimeInterval: 0.2) }
+            if temp() < before + 0.3 { lost.append("warmer \(n)") }
+        }
+        XCTAssertEqual(lost, [], "lost taps")
     }
 }

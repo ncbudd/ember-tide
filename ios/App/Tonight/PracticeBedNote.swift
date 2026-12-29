@@ -41,6 +41,7 @@ struct PracticeBedNote: View {
             .asGroup("practice-bed-note")
             .sheet(isPresented: $movingIn) {
                 MoveInSheet().environment(model).environment(\.palette, palette)
+                    .presentationDetents([.fraction(0.68), .large])
             }
         }
     }

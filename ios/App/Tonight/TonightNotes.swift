@@ -57,11 +57,11 @@ struct TonightNotes: View {
     var body: some View {
         // TODO(tonight-cards): SoloNote (first, above every other note)
         if let phones, state.mode == .me, TonightNotes.showsPhones(phones) {
-            TwoPhonesNote(person: state.me.id, info: phones, now: state.snap.now, reload: reloadPhones)
+            TwoPhonesNote(person: state.me.id, info: phones, now: state.snap.now, reload: reloadPhones).showWhole()
         } else if !state.others, let question = state.night.awayCheck {
             AwayQuestion(state: state, question: question)
         } else if let away = state.night.away {
-            AwayNote(state: state, away: away)
+            AwayNote(state: state, away: away).showWhole()
         }
         // TODO(tonight-cards): PetQuestion (else, on "Me" and out of bed)
         // TODO(tonight-cards): CareTonight (else)

@@ -23,6 +23,8 @@ struct TonightView: View {
     @State private var phones: PhonesInfo?
     @State private var nudges = 0
     @State private var bigTaps = 0
+    @State private var measured = ColumnMeasure.Value()
+    @State private var dockHeight: CGFloat = 0
 
     var body: some View {
         if let me = model.me, let snap = model.snapshot {
@@ -33,6 +35,8 @@ struct TonightView: View {
                 .sheet(isPresented: $menu) {
                     TonightSheet(state: state, askingEnd: $askingEnd) { endNight(state) }
                         .environment(model).environment(\.palette, palette)
+                        // with little to offer (their side, not shared) half the screen is enough
+                        .presentationDetents(state.canAdjust ? [.large] : [.medium, .large])
                 }
                 .onChange(of: menu) { askingEnd = false }
                 .onChange(of: chosen) { askingEnd = false }
@@ -87,33 +91,44 @@ struct TonightView: View {
     private func column(_ state: TonightState) -> some View {
         let docked = state.mode == .both || !state.special
         let pinned = docked && !textSize.isAccessibilitySize
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                content(state)
-                if docked && !pinned { dock(state) }
-                if forcedWide && widthClass != .regular { PartnerGlance(state: state) }
+        return GeometryReader { geo in
+            let sizes = TonightSizes(state: state, measured: measured, room: pinned && dockHeight > 0 ? geo.size.height - dockHeight : 0)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    content(state, sizes)
+                    if docked && !pinned { dock(state) }
+                    if forcedWide && widthClass != .regular { PartnerGlance(state: state) }
+                    Color.clear.frame(height: 0).measured { .init(all: $0.maxY) }
+                }
+                .padding(.horizontal, 18).padding(.top, 2).padding(.bottom, 6)
+                .coordinateSpace(.named(ColumnMeasure.space))
+                .frame(maxWidth: 560, alignment: .leading)
+                .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 18)
-            .frame(maxWidth: 560, alignment: .leading)
-            .frame(maxWidth: .infinity)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if pinned {
-                dock(state)
-                    .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 6)
-                    .frame(maxWidth: 560)
-                    .frame(maxWidth: .infinity)
-                    .background(palette.bg)
-                    .overlay(alignment: .top) {
-                        LinearGradient(colors: [palette.bg.opacity(0), palette.bg], startPoint: .top, endPoint: .bottom)
-                            .frame(height: 22).offset(y: -22).allowsHitTesting(false)
-                    }
+            .scrollBounceBehavior(.basedOnSize)
+            .onPreferenceChange(ColumnMeasure.self) { measured = $0 }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if pinned {
+                    dock(state)
+                        .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 6)
+                        .frame(maxWidth: 560)
+                        .frame(maxWidth: .infinity)
+                        .background(palette.bg)
+                        .overlay(alignment: .top) {
+                            LinearGradient(colors: [palette.bg.opacity(0), palette.bg], startPoint: .top, endPoint: .bottom)
+                                .frame(height: 14).offset(y: -14).allowsHitTesting(false)
+                        }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockHeight = $0 }
+                }
+            }
+            // what scrolls away goes under the status bar, not through its clock
+            .overlay(alignment: .top) {
+                Color.clear.frame(height: 0).background(palette.bg, ignoresSafeAreaEdges: .top)
             }
         }
     }
 
-    @ViewBuilder private func content(_ state: TonightState) -> some View {
+    @ViewBuilder private func content(_ state: TonightState, _ sizes: TonightSizes) -> some View {
         top(state)
         if let hold = state.snap.leakHold { LeakNote(state: state, hold: hold) }
         // TODO(tonight-cards): LayoutSwitch (a home with the whole-bed layout)
@@ -125,12 +140,11 @@ struct TonightView: View {
             if state.mode == .both {
                 BothSidesView(state: state) { acting = $0 }
             } else {
-                TonightHero(state: state)
+                TonightHero(state: state, size: sizes.number)
             }
             HorizonView(people: state.mode == .both ? state.snap.people : [state.target], now: state.snap.now,
                         tz: state.snap.tz, fahrenheit: state.fahrenheit, clockStyle: state.clockStyle,
-                        gradient: state.mode != .both,
-                        height: state.mode == .both ? 120 : state.showTurnOn ? 100 : 140)
+                        gradient: state.mode != .both, height: sizes.chart)
             // TODO(tonight-cards): SoloNote (top), MorningCards (on "Me")
             if !bannerShows(state.snap) {
                 TonightNotes(state: state, phones: phones) { await loadPhones(state.me.id) }
@@ -165,7 +179,7 @@ struct TonightView: View {
             Spacer(minLength: 0)
             // TODO(tonight-cards): Simple (the "Night screen" button)
         }
-        .frame(minHeight: 30)
+        .frame(minHeight: 26)
     }
 
     private func whose(_ state: TonightState) -> some View {
@@ -192,17 +206,21 @@ struct TonightView: View {
             FlashCard(state: state, flash: flash,
                       onExtend: { bigTaps += 1; act(state, "flash/extend") },
                       onStop: { bigTaps += 1; act(state, "flash/stop") })
+                .showWhole()
         } else if state.showTurnOn && state.night.state == "out_of_bed" {
             OnHoldCard(state: state) { bigTaps += 1; act(state, "tonight", ["action": "resume"]) }
+                .showWhole()
         } else if state.showTurnOn {
-            if !state.others { PracticeBedNote(driver: state.snap.system?.driver) }
+            if !state.others { PracticeBedNote(driver: state.snap.system?.driver).showWhole() }
             // TODO(tonight-cards): TodayCard (on your own side)
             TurnOnCard(state: state, tempC: onC ?? state.firstPhaseC, minutes: $onMinutes) { turnOn(state) }
+                .showWhole()
         } else if state.manualOn {
             ManualOnCard(state: state, onExtend: { end in
                 let left = ((end - state.snap.now) / 60).rounded()
                 act(state, "adjust", ["delta_c": 0, "minutes": .number(left + 30), "until": "next_phase"])
             }, onTurnOff: { bigTaps += 1; act(state, "adjust/clear") })
+                .showWhole()
         } else {
             PlanList(state: state)
         }

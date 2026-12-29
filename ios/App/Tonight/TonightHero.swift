@@ -41,6 +41,7 @@ struct BigTempView: View {
 struct TonightHero: View {
     @Environment(\.palette) private var palette
     let state: TonightState
+    let size: CGFloat
 
     var body: some View {
         let person = state.target
@@ -52,8 +53,9 @@ struct TonightHero: View {
                 .accessibilityIdentifier("tonight-state")
 
             BigTempView(tempC: Fmt.shownC(person), fahrenheit: state.fahrenheit, tint: palette.person(person),
-                        size: state.showTurnOn ? 76 : 88, stale: !state.connected)
+                        size: size, stale: !state.connected)
                 .accessibilityIdentifier("tonight-temp")
+                .measured { .init(number: $0.height, points: size) }
 
             if !state.connected {
                 Text("Last updated \(state.clock(state.snap.now))")
@@ -90,7 +92,8 @@ struct TonightHero: View {
             if let hr = person.presence?.hr, hr > 0 {
                 Text("Heart rate \(Fmt.fixed(hr))").accessibilityIdentifier("tonight-hr")
             }
-            if let line = Fmt.contextText(person.night, now: state.snap.now, tz: state.snap.tz, style: state.clockStyle) {
+            if let line = Fmt.contextText(person.night, now: state.snap.now, tz: state.snap.tz, style: state.clockStyle),
+               line != state.heroMain {                             // said once is enough
                 Text(line).accessibilityIdentifier("tonight-context")
             }
             if let plan = person.schedule, let source = Fmt.wakeSourceText(plan.wakeSource) {

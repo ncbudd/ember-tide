@@ -132,13 +132,15 @@ struct TonightDock: View {
                 if !state.showTurnOn && !state.manualOn {
                     let whole = until == .night
                     Button { until = whole ? .nextPhase : .night } label: {
-                        (Text("Changes last \(whole ? "the rest of the night" : "until the next phase") ").underline()
-                            + Text(Image(systemName: "arrow.left.arrow.right")))
-                            .font(.footnote)
-                            .foregroundStyle(palette.mute)
-                            .multilineTextAlignment(.leading)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
+                        HStack(spacing: 6) {
+                            Text("Changes last \(whole ? "the rest of the night" : "until the next phase")").underline()
+                            Image(systemName: "arrow.left.arrow.right").imageScale(.small)
+                        }
+                        .font(.footnote)
+                        .foregroundStyle(palette.mute)
+                        .multilineTextAlignment(.leading)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Changes last \(whole ? "the rest of the night" : "until the next phase")")

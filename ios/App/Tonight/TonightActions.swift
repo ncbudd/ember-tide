@@ -20,8 +20,10 @@ struct PlanList: View {
             if n.away == nil && n.state == "away" {
                 note("Waiting until \(state.others ? "\(state.target.name) is" : "you're") home", id: "plan-not-home")
             }
-            ForEach(state.phasesAhead) { phase in
+            let ahead = state.phasesAhead
+            ForEach(ahead) { phase in
                 row(phase, current: phase.id == n.phaseId)
+                    .showWhole(ahead.prefix(2).contains { $0.id == phase.id })       // two rows, as on the web
                 RowLine()
             }
             if let end = state.target.schedule?.end {

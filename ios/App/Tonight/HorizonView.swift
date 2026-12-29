@@ -35,6 +35,7 @@ struct HorizonView: View {
                     chart(active, domain: domain(of: active), width: max(1, geo.size.width))
                 }
                 .frame(height: height)
+                .measured { .init(chart: $0.height) }
                 key(active.count == 1 ? palette.person(active[0]) : palette.acc)
             }
             // the axis has fixed room; the list below says the same in full-size text
@@ -360,10 +361,13 @@ struct HorizonView: View {
                 line.addLine(to: CGPoint(x: ix, y: H - pads.b))
                 ctx.stroke(line, with: .color(color.opacity(0.45)), lineWidth: 1)
                 if single && H >= 80 {
+                    // to the left of its line when a flash or the dot of right now is where the words would go
+                    let flash = person.night.flash?.start.map(xOf), dot = xOf(min(max(now, domain.x0), domain.x1))
+                    let taken = [flash, dot].contains { x in x.map { $0 >= ix - 2 && $0 < ix + 44 } ?? false }
                     ctx.draw(
                         Text("in bed").font(.caption2).foregroundStyle(color),
-                        at: CGPoint(x: ix + 3, y: pads.t),
-                        anchor: .topLeading
+                        at: CGPoint(x: taken && ix > 40 ? ix - 4 : ix + 3, y: pads.t),
+                        anchor: taken && ix > 40 ? .topTrailing : .topLeading
                     )
                 }
             }
