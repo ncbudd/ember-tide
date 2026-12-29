@@ -3,6 +3,7 @@ import SettingLink from "../settings/SettingLink";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import Fold from "../components/Fold";
 import Tip from "../components/Tip";
 import { useApp } from "../ctx";
 import { hm12, stepC, tempNum } from "../format";
@@ -92,6 +93,8 @@ export default function RhythmScreen() {
   };
   const setPhase = (i: number, patch: Partial<Phase>) => { const n = structuredClone(r); n.phases[i] = { ...n.phases[i], ...patch }; save(n); };
   const setSched = (patch: Partial<Schedule>) => save({ ...r, schedule: { ...r.schedule, ...patch } });
+  const canFeel = !solo || phoneOnly!.s.bed.kind === "orion";
+  const timing = canFeel ? `${r.schedule.start_on_presence ? "Starts when you get in" : "Starts at bedtime"} · ready ${r.schedule.precool_lead_min} min before` : `Ready ${r.schedule.precool_lead_min} min before`;
 
   return (
     <div className="screen">
@@ -105,7 +108,10 @@ export default function RhythmScreen() {
       <div className="card list">
         <TimeStep label="Bedtime" value={r.schedule.bedtime} onChange={v => setSched({ bedtime: v })} />
         <TimeStep label="Wake" value={r.schedule.wake} onChange={v => setSched({ wake: v })} />
-        {(!solo || phoneOnly!.s.bed.kind === "orion") && <label className="row"><span>Start when I get into bed<br /><span className="mute" style={{ fontSize: 12.5 }}>Otherwise it starts at your usual bedtime</span></span>
+        {/* everything about when it starts and gets ready: set once, so it stays folded away */}
+        <Fold id="rhythm.timing" className="fold-sub" title="Timing details" summary={timing}>
+        <div className="list">
+        {canFeel && <label className="row"><span>Start when I get into bed<br /><span className="mute" style={{ fontSize: 12.5 }}>Otherwise it starts at your usual bedtime</span></span>
           <input type="checkbox" className="toggle" checked={r.schedule.start_on_presence} onChange={e => setSched({ start_on_presence: e.target.checked })} /></label>}
         {r.schedule.start_on_presence && feels && <label className="row"><span>Wait until I'm settling to sleep<br /><span className="mute" style={{ fontSize: 12.5 }}>In bed early to read? Your side holds its getting-into-bed temperature until you settle, or until your usual bedtime. Still awake later than that? It waits a little longer, 40 minutes at most</span></span>
           <input type="checkbox" className="toggle" checked={r.schedule.wait_for_sleep ?? true} onChange={e => setSched({ wait_for_sleep: e.target.checked })} /></label>}
@@ -117,6 +123,8 @@ export default function RhythmScreen() {
           <TimeStep label="Keep pre-conditioning until" value={r.schedule.window_end} onChange={v => setSched({ window_end: v })}
             tip="If your side is still empty by then, pre-conditioning stops to save power. Getting in later still starts your night." />
         </>}
+        </div>
+        </Fold>
       </div>
 
       </section>
