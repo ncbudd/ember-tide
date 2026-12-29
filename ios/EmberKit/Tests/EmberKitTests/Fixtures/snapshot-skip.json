@@ -1,0 +1,1457 @@
+{
+ "now": 1798601770.4403708,
+ "tz": "America/New_York",
+ "speed": 1.0,
+ "system": {
+  "driver": "sim",
+  "name": "Simulated topper",
+  "online": true,
+  "detail": "simulator",
+  "echo": true,
+  "blips": true,
+  "scripted": false,
+  "capabilities": [
+   "bio_br",
+   "bio_hr",
+   "fan_quiet",
+   "faults",
+   "hub_health",
+   "led_dim",
+   "led_rgb",
+   "measured_temp",
+   "occupancy",
+   "raw_console",
+   "reboot",
+   "water_fill",
+   "water_status",
+   "zone_power",
+   "zone_temp"
+  ],
+  "firmware": "sim-2.6.2",
+  "quiet": true,
+  "brightness": 20,
+  "rgb": [
+   226,
+   168,
+   120
+  ],
+  "system_state": "SYSTEM_ON",
+  "hub": {
+   "line": "All good",
+   "ok": true,
+   "water_ok": true,
+   "safety_ok": true,
+   "faults": [],
+   "command_received": null
+  },
+  "tick_errors": {}
+ },
+ "household": {
+  "min_c": 10.0,
+  "max_c": 45.0,
+  "user_min_c": 10.0,
+  "user_max_c": 45.0
+ },
+ "guest": {},
+ "layout": {
+  "usual": "sides",
+  "sleeper": null,
+  "live": "whole",
+  "other": "off",
+  "split_temp_c": 21.0,
+  "back_to_whole": true,
+  "back_after_min": 40,
+  "split_since": null
+ },
+ "layout_zones": {
+  "left": "p1",
+  "right": "p2"
+ },
+ "leak_hold": null,
+ "zones": {
+  "left": {
+   "present": true,
+   "bed_present": true
+  },
+  "right": {
+   "present": true,
+   "bed_present": true
+  }
+ },
+ "people": [
+  {
+   "id": "p1",
+   "name": "Left",
+   "persona": "tide",
+   "zone": "left",
+   "settings": {
+    "units": "F",
+    "weight_units": "auto",
+    "clock": "auto",
+    "language": "auto",
+    "color": "",
+    "app_mode": "full",
+    "welcomed": false,
+    "default_view": "me",
+    "simple_default": false,
+    "simple_at_night": true,
+    "night_colors": false,
+    "simple_red": false,
+    "appearance": "system",
+    "light_from": "07:00",
+    "dark_from": "20:00",
+    "hot_flash": {
+     "target_c": 12.8,
+     "relative": false,
+     "delta_c": 5.5,
+     "duration_min": 15,
+     "ease_min": 5,
+     "extend_min": 5,
+     "max_total_min": 60
+    },
+    "cold_flash": {
+     "target_c": 30.0,
+     "relative": false,
+     "delta_c": 5.5,
+     "duration_min": 15,
+     "ease_min": 5,
+     "extend_min": 5,
+     "max_total_min": 60
+    },
+    "autopilot": {
+     "mode": "suggest",
+     "max_delta_c": 1.7,
+     "floor_c": 14.5,
+     "ceiling_c": 26.5,
+     "max_actions": 4,
+     "min_gap_min": 20,
+     "phases": [
+      "fall_asleep",
+      "deep",
+      "late"
+     ],
+     "quiet_before_wake_min": 45,
+     "signals": [
+      "feedback",
+      "skin_temp",
+      "movement",
+      "hr",
+      "flashes",
+      "pad",
+      "room"
+     ],
+     "sensitivity": "medium",
+     "respect_manual_min": 30,
+     "ai_review": false,
+     "suggest_manual": true,
+     "suggest_cadence": "morning",
+     "suggest_weekday": 6,
+     "learn_nights": 7,
+     "learn_skip": false,
+     "learn_since": null,
+     "trust": {
+      "bed": 1.0,
+      "wearable": 1.0,
+      "room": 1.0
+     },
+     "trust_more": "wearable"
+    },
+    "partner_can_flash": true,
+    "partner_can_adjust": false,
+    "notify": {
+     "away_precool": true,
+     "empty_side": true,
+     "left_on": true,
+     "not_started": true,
+     "morning": true,
+     "problems": true,
+     "hub": true,
+     "maintenance": true,
+     "account": true,
+     "reach": true,
+     "bridge": true,
+     "storage": true,
+     "wearable": true,
+     "bed_silent": true,
+     "sensor": true,
+     "target": true,
+     "review": true,
+     "pet_question": true,
+     "quiet_hours": true
+    },
+    "assistant_small_changes": false,
+    "show_ask": true,
+    "work_days": [
+     0,
+     1,
+     2,
+     3,
+     4
+    ],
+    "wearable": "",
+    "setup_steps": [],
+    "tone": "calm",
+    "wake_with_calendar": true,
+    "wifi_off_away": true,
+    "wake_with_alarm": true,
+    "bed_stage_estimate": true,
+    "end_maker_session": false,
+    "pet_questions": true,
+    "in_bed_after_min": null,
+    "up_after_min": null,
+    "lie_in_up_min": null
+   },
+   "night": {
+    "state": "rhythm",
+    "phase_id": "fall_asleep",
+    "phase_name": "Fall asleep",
+    "started": true,
+    "in_bed": 1798600919.5687294,
+    "base_c": 18.89,
+    "target_c": 12.8,
+    "skip": false,
+    "skip_next": false,
+    "off_tonight": false,
+    "lie_in": false,
+    "running": true,
+    "room_note": null,
+    "lead_min": null,
+    "pause_until": null,
+    "home": null,
+    "sleep": {
+     "waiting": false,
+     "at": 1798601375.210123,
+     "why": "watch"
+    },
+    "away": null,
+    "away_check": null,
+    "settle": null,
+    "context": {
+     "home": null,
+     "why": "",
+     "distance_km": null,
+     "eta_min": null,
+     "heading_home": false,
+     "busy_until": null,
+     "event_end": null,
+     "lights_on": null,
+     "early_start": null,
+     "next_alarm": null,
+     "alarm_reported": false,
+     "charging": null,
+     "bedtime_mode": null,
+     "watch_connected": null,
+     "near_dial": null,
+     "phone_seen": null
+    },
+    "guest": null,
+    "flash": {
+     "kind": "hot",
+     "start": 1798601770.2372797,
+     "end": 1798602670.2372797,
+     "ease_end": 1798602970.2372797,
+     "target_c": 12.8,
+     "source": "app"
+    },
+    "override": null
+   },
+   "bed": {
+    "on": true,
+    "setpoint_c": 12.8,
+    "measured_c": 20.45
+   },
+   "presence": {
+    "present": true,
+    "starts_in_s": null,
+    "fusion": {
+     "present": true,
+     "score": 1.0,
+     "votes": [
+      {
+       "signal": "bed",
+       "weight": 0.5,
+       "value": 1.0
+      },
+      {
+       "signal": "presence:simradl",
+       "weight": 0.35,
+       "value": 1.0
+      },
+      {
+       "signal": "weight:simkgl",
+       "weight": 0.6,
+       "value": 1.0
+      }
+     ],
+     "watch": {
+      "state": "stale",
+      "watch": null,
+      "pad": null,
+      "diff": null,
+      "why": "nothing from the watch lately",
+      "held": null
+     }
+    },
+    "bed_present": true,
+    "occupied": true,
+    "since": 1798600800.0,
+    "echo": false,
+    "stale": false,
+    "hr": 63,
+    "br": 14,
+    "status": 0,
+    "status_text": "in bed"
+   },
+   "schedule": {
+    "date": "2026-12-29",
+    "bedtime": 1798600500.0,
+    "precool": 1798597800.0,
+    "window_start": 1798596000.0,
+    "window_end": 1798612200.0,
+    "wake": 1798630200.0,
+    "end": 1798631100.0,
+    "rhythm_id": "weeknights",
+    "wake_source": null,
+    "on_presence": true
+   },
+   "phases": [
+    {
+     "id": "wind_down",
+     "name": "Wind-down",
+     "start": 1798597800.0,
+     "temp_c": 20.0,
+     "adjusted_c": null
+    },
+    {
+     "id": "fall_asleep",
+     "name": "Fall asleep",
+     "start": 1798600919.5687294,
+     "temp_c": 18.89,
+     "adjusted_c": null
+    },
+    {
+     "id": "deep",
+     "name": "Deep",
+     "start": 1798603775.210123,
+     "temp_c": 17.22,
+     "adjusted_c": null
+    },
+    {
+     "id": "late",
+     "name": "Late night",
+     "start": 1798617600.0,
+     "temp_c": 18.33,
+     "adjusted_c": null
+    },
+    {
+     "id": "wake",
+     "name": "Warm wake",
+     "start": 1798628400.0,
+     "temp_c": 23.33,
+     "adjusted_c": null
+    }
+   ],
+   "next": {
+    "phase": "deep",
+    "name": "Deep",
+    "at": 1798603775.210123,
+    "temp_c": 17.22
+   },
+   "curve": [
+    [
+     1798597800.0,
+     20.0
+    ],
+    [
+     1798598400.0,
+     20.0
+    ],
+    [
+     1798598700.0,
+     20.0
+    ],
+    [
+     1798599000.0,
+     20.0
+    ],
+    [
+     1798599600.0,
+     20.0
+    ],
+    [
+     1798600200.0,
+     20.0
+    ],
+    [
+     1798600800.0,
+     20.0
+    ],
+    [
+     1798600919.5687294,
+     20.0
+    ],
+    [
+     1798601400.0,
+     19.11
+    ],
+    [
+     1798601519.5687294,
+     18.89
+    ],
+    [
+     1798601769.2372797,
+     18.89
+    ],
+    [
+     1798601770.2372797,
+     12.8
+    ],
+    [
+     1798602000.0,
+     12.8
+    ],
+    [
+     1798602600.0,
+     12.8
+    ],
+    [
+     1798602670.2372797,
+     12.8
+    ],
+    [
+     1798602970.2372797,
+     18.89
+    ],
+    [
+     1798603200.0,
+     18.89
+    ],
+    [
+     1798603775.210123,
+     18.89
+    ],
+    [
+     1798603800.0,
+     18.86
+    ],
+    [
+     1798604400.0,
+     18.02
+    ],
+    [
+     1798604975.210123,
+     17.22
+    ],
+    [
+     1798605000.0,
+     17.22
+    ],
+    [
+     1798605600.0,
+     17.22
+    ],
+    [
+     1798606200.0,
+     17.22
+    ],
+    [
+     1798606800.0,
+     17.22
+    ],
+    [
+     1798607400.0,
+     17.22
+    ],
+    [
+     1798608000.0,
+     17.22
+    ],
+    [
+     1798608600.0,
+     17.22
+    ],
+    [
+     1798609200.0,
+     17.22
+    ],
+    [
+     1798609800.0,
+     17.22
+    ],
+    [
+     1798610400.0,
+     17.22
+    ],
+    [
+     1798611000.0,
+     17.22
+    ],
+    [
+     1798611600.0,
+     17.22
+    ],
+    [
+     1798612200.0,
+     17.22
+    ],
+    [
+     1798612800.0,
+     17.22
+    ],
+    [
+     1798613400.0,
+     17.22
+    ],
+    [
+     1798614000.0,
+     17.22
+    ],
+    [
+     1798614600.0,
+     17.22
+    ],
+    [
+     1798615200.0,
+     17.22
+    ],
+    [
+     1798615800.0,
+     17.22
+    ],
+    [
+     1798616400.0,
+     17.22
+    ],
+    [
+     1798617000.0,
+     17.22
+    ],
+    [
+     1798617600.0,
+     17.22
+    ],
+    [
+     1798618200.0,
+     17.59
+    ],
+    [
+     1798618800.0,
+     17.96
+    ],
+    [
+     1798619400.0,
+     18.33
+    ],
+    [
+     1798620000.0,
+     18.33
+    ],
+    [
+     1798620600.0,
+     18.33
+    ],
+    [
+     1798621200.0,
+     18.33
+    ],
+    [
+     1798621800.0,
+     18.33
+    ],
+    [
+     1798622400.0,
+     18.33
+    ],
+    [
+     1798623000.0,
+     18.33
+    ],
+    [
+     1798623600.0,
+     18.33
+    ],
+    [
+     1798624200.0,
+     18.33
+    ],
+    [
+     1798624800.0,
+     18.33
+    ],
+    [
+     1798625400.0,
+     18.33
+    ],
+    [
+     1798626000.0,
+     18.33
+    ],
+    [
+     1798626600.0,
+     18.33
+    ],
+    [
+     1798627200.0,
+     18.33
+    ],
+    [
+     1798627800.0,
+     18.33
+    ],
+    [
+     1798628400.0,
+     18.33
+    ],
+    [
+     1798629000.0,
+     20.0
+    ],
+    [
+     1798629600.0,
+     21.66
+    ],
+    [
+     1798630200.0,
+     23.33
+    ],
+    [
+     1798630800.0,
+     23.33
+    ],
+    [
+     1798631099.0,
+     23.33
+    ]
+   ],
+   "rhythm_curve": [
+    [
+     1798597800.0,
+     20.0
+    ],
+    [
+     1798598400.0,
+     20.0
+    ],
+    [
+     1798599000.0,
+     20.0
+    ],
+    [
+     1798599600.0,
+     20.0
+    ],
+    [
+     1798600200.0,
+     20.0
+    ],
+    [
+     1798600800.0,
+     20.0
+    ],
+    [
+     1798601400.0,
+     19.11
+    ],
+    [
+     1798602000.0,
+     18.89
+    ],
+    [
+     1798602600.0,
+     18.89
+    ],
+    [
+     1798603200.0,
+     18.89
+    ],
+    [
+     1798603800.0,
+     18.86
+    ],
+    [
+     1798604400.0,
+     18.02
+    ],
+    [
+     1798605000.0,
+     17.22
+    ],
+    [
+     1798605600.0,
+     17.22
+    ],
+    [
+     1798606200.0,
+     17.22
+    ],
+    [
+     1798606800.0,
+     17.22
+    ],
+    [
+     1798607400.0,
+     17.22
+    ],
+    [
+     1798608000.0,
+     17.22
+    ],
+    [
+     1798608600.0,
+     17.22
+    ],
+    [
+     1798609200.0,
+     17.22
+    ],
+    [
+     1798609800.0,
+     17.22
+    ],
+    [
+     1798610400.0,
+     17.22
+    ],
+    [
+     1798611000.0,
+     17.22
+    ],
+    [
+     1798611600.0,
+     17.22
+    ],
+    [
+     1798612200.0,
+     17.22
+    ],
+    [
+     1798612800.0,
+     17.22
+    ],
+    [
+     1798613400.0,
+     17.22
+    ],
+    [
+     1798614000.0,
+     17.22
+    ],
+    [
+     1798614600.0,
+     17.22
+    ],
+    [
+     1798615200.0,
+     17.22
+    ],
+    [
+     1798615800.0,
+     17.22
+    ],
+    [
+     1798616400.0,
+     17.22
+    ],
+    [
+     1798617000.0,
+     17.22
+    ],
+    [
+     1798617600.0,
+     17.22
+    ],
+    [
+     1798618200.0,
+     17.59
+    ],
+    [
+     1798618800.0,
+     17.96
+    ],
+    [
+     1798619400.0,
+     18.33
+    ],
+    [
+     1798620000.0,
+     18.33
+    ],
+    [
+     1798620600.0,
+     18.33
+    ],
+    [
+     1798621200.0,
+     18.33
+    ],
+    [
+     1798621800.0,
+     18.33
+    ],
+    [
+     1798622400.0,
+     18.33
+    ],
+    [
+     1798623000.0,
+     18.33
+    ],
+    [
+     1798623600.0,
+     18.33
+    ],
+    [
+     1798624200.0,
+     18.33
+    ],
+    [
+     1798624800.0,
+     18.33
+    ],
+    [
+     1798625400.0,
+     18.33
+    ],
+    [
+     1798626000.0,
+     18.33
+    ],
+    [
+     1798626600.0,
+     18.33
+    ],
+    [
+     1798627200.0,
+     18.33
+    ],
+    [
+     1798627800.0,
+     18.33
+    ],
+    [
+     1798628400.0,
+     18.33
+    ],
+    [
+     1798629000.0,
+     20.0
+    ],
+    [
+     1798629600.0,
+     21.66
+    ],
+    [
+     1798630200.0,
+     23.33
+    ],
+    [
+     1798630800.0,
+     23.33
+    ],
+    [
+     1798631099.0,
+     23.33
+    ]
+   ],
+   "actual": [
+    [
+     1798600800,
+     21.5
+    ],
+    [
+     1798600920,
+     21.34
+    ],
+    [
+     1798601041,
+     21.13
+    ],
+    [
+     1798601158,
+     20.97
+    ],
+    [
+     1798601280,
+     20.84
+    ],
+    [
+     1798601401,
+     20.74
+    ],
+    [
+     1798601526,
+     20.66
+    ],
+    [
+     1798601645,
+     20.61
+    ],
+    [
+     1798601766,
+     20.56
+    ]
+   ]
+  },
+  {
+   "id": "p2",
+   "name": "Right",
+   "persona": "ember",
+   "zone": "right",
+   "settings": {
+    "units": "F",
+    "weight_units": "auto",
+    "clock": "auto",
+    "language": "auto",
+    "color": "",
+    "app_mode": "full",
+    "welcomed": false,
+    "default_view": "me",
+    "simple_default": false,
+    "simple_at_night": true,
+    "night_colors": false,
+    "simple_red": false,
+    "appearance": "system",
+    "light_from": "07:00",
+    "dark_from": "20:00",
+    "hot_flash": {
+     "target_c": 12.8,
+     "relative": false,
+     "delta_c": 5.5,
+     "duration_min": 15,
+     "ease_min": 5,
+     "extend_min": 5,
+     "max_total_min": 60
+    },
+    "cold_flash": {
+     "target_c": 30.0,
+     "relative": false,
+     "delta_c": 5.5,
+     "duration_min": 15,
+     "ease_min": 5,
+     "extend_min": 5,
+     "max_total_min": 60
+    },
+    "autopilot": {
+     "mode": "suggest",
+     "max_delta_c": 1.7,
+     "floor_c": 14.5,
+     "ceiling_c": 26.5,
+     "max_actions": 4,
+     "min_gap_min": 20,
+     "phases": [
+      "fall_asleep",
+      "deep",
+      "late"
+     ],
+     "quiet_before_wake_min": 45,
+     "signals": [
+      "feedback",
+      "skin_temp",
+      "movement",
+      "hr",
+      "flashes",
+      "pad",
+      "room"
+     ],
+     "sensitivity": "medium",
+     "respect_manual_min": 30,
+     "ai_review": false,
+     "suggest_manual": true,
+     "suggest_cadence": "morning",
+     "suggest_weekday": 6,
+     "learn_nights": 7,
+     "learn_skip": false,
+     "learn_since": null,
+     "trust": {
+      "bed": 1.0,
+      "wearable": 1.0,
+      "room": 1.0
+     },
+     "trust_more": "wearable"
+    },
+    "partner_can_flash": true,
+    "partner_can_adjust": false,
+    "notify": {
+     "away_precool": true,
+     "empty_side": true,
+     "left_on": true,
+     "not_started": true,
+     "morning": true,
+     "problems": true,
+     "hub": true,
+     "maintenance": true,
+     "account": true,
+     "reach": true,
+     "bridge": true,
+     "storage": true,
+     "wearable": true,
+     "bed_silent": true,
+     "sensor": true,
+     "target": true,
+     "review": true,
+     "pet_question": true,
+     "quiet_hours": true
+    },
+    "assistant_small_changes": false,
+    "show_ask": true,
+    "work_days": [
+     0,
+     1,
+     2,
+     3,
+     4
+    ],
+    "wearable": "",
+    "setup_steps": [],
+    "tone": "calm",
+    "wake_with_calendar": true,
+    "wifi_off_away": true,
+    "wake_with_alarm": true,
+    "bed_stage_estimate": true,
+    "end_maker_session": false,
+    "pet_questions": true,
+    "in_bed_after_min": null,
+    "up_after_min": null,
+    "lie_in_up_min": null
+   },
+   "night": {
+    "state": "skipped",
+    "phase_id": null,
+    "phase_name": null,
+    "started": true,
+    "in_bed": 1798600919.5687294,
+    "base_c": null,
+    "target_c": null,
+    "skip": true,
+    "skip_next": false,
+    "off_tonight": true,
+    "lie_in": false,
+    "running": true,
+    "room_note": null,
+    "lead_min": null,
+    "pause_until": null,
+    "home": null,
+    "sleep": {
+     "waiting": false,
+     "at": null,
+     "why": null
+    },
+    "away": null,
+    "away_check": null,
+    "settle": null,
+    "context": {
+     "home": null,
+     "why": "",
+     "distance_km": null,
+     "eta_min": null,
+     "heading_home": false,
+     "busy_until": null,
+     "event_end": null,
+     "lights_on": null,
+     "early_start": null,
+     "next_alarm": null,
+     "alarm_reported": false,
+     "charging": null,
+     "bedtime_mode": null,
+     "watch_connected": null,
+     "near_dial": null,
+     "phone_seen": null
+    },
+    "guest": null,
+    "flash": null,
+    "override": null
+   },
+   "bed": {
+    "on": true,
+    "setpoint_c": 23.9,
+    "measured_c": 25.39
+   },
+   "presence": {
+    "present": true,
+    "starts_in_s": null,
+    "fusion": {
+     "present": true,
+     "score": 1.0,
+     "votes": [
+      {
+       "signal": "bed",
+       "weight": 0.5,
+       "value": 1.0
+      },
+      {
+       "signal": "presence:simradr",
+       "weight": 0.35,
+       "value": 1.0
+      },
+      {
+       "signal": "weight:simkgr",
+       "weight": 0.6,
+       "value": 1.0
+      }
+     ],
+     "watch": {
+      "state": "stale",
+      "watch": null,
+      "pad": null,
+      "diff": null,
+      "why": "nothing from the watch lately",
+      "held": null
+     }
+    },
+    "bed_present": true,
+    "occupied": true,
+    "since": 1798600800.0,
+    "echo": false,
+    "stale": false,
+    "hr": 68,
+    "br": 16,
+    "status": 0,
+    "status_text": "in bed"
+   },
+   "schedule": {
+    "date": "2026-12-29",
+    "bedtime": 1798600500.0,
+    "precool": 1798597800.0,
+    "window_start": 1798596000.0,
+    "window_end": 1798612200.0,
+    "wake": 1798630200.0,
+    "end": 1798631100.0,
+    "rhythm_id": "weeknights",
+    "wake_source": null,
+    "on_presence": true
+   },
+   "phases": [
+    {
+     "id": "wind_down",
+     "name": "Wind-down",
+     "start": 1798597800.0,
+     "temp_c": 25.56,
+     "adjusted_c": null
+    },
+    {
+     "id": "fall_asleep",
+     "name": "Fall asleep",
+     "start": 1798600919.5687294,
+     "temp_c": 23.89,
+     "adjusted_c": null
+    },
+    {
+     "id": "deep",
+     "name": "Deep",
+     "start": 1798603319.5687294,
+     "temp_c": 22.22,
+     "adjusted_c": null
+    },
+    {
+     "id": "late",
+     "name": "Late night",
+     "start": 1798617600.0,
+     "temp_c": 22.22,
+     "adjusted_c": null
+    },
+    {
+     "id": "wake",
+     "name": "Warm wake",
+     "start": 1798628400.0,
+     "temp_c": 26.67,
+     "adjusted_c": null
+    }
+   ],
+   "next": {
+    "phase": "deep",
+    "name": "Deep",
+    "at": 1798603319.5687294,
+    "temp_c": 22.22
+   },
+   "curve": [
+    [
+     1798597800.0,
+     25.56
+    ],
+    [
+     1798598400.0,
+     25.56
+    ],
+    [
+     1798598700.0,
+     25.56
+    ],
+    [
+     1798599000.0,
+     25.56
+    ],
+    [
+     1798599600.0,
+     25.56
+    ],
+    [
+     1798600200.0,
+     25.56
+    ],
+    [
+     1798600800.0,
+     25.56
+    ],
+    [
+     1798600919.5687294,
+     25.56
+    ],
+    [
+     1798601400.0,
+     24.22
+    ],
+    [
+     1798601519.5687294,
+     23.89
+    ],
+    [
+     1798602000.0,
+     23.89
+    ],
+    [
+     1798602600.0,
+     23.89
+    ],
+    [
+     1798603200.0,
+     23.89
+    ],
+    [
+     1798603319.5687294,
+     23.89
+    ],
+    [
+     1798603800.0,
+     23.22
+    ],
+    [
+     1798604400.0,
+     22.39
+    ],
+    [
+     1798604519.5687294,
+     22.22
+    ],
+    [
+     1798605000.0,
+     22.22
+    ],
+    [
+     1798605600.0,
+     22.22
+    ],
+    [
+     1798606200.0,
+     22.22
+    ],
+    [
+     1798606800.0,
+     22.22
+    ],
+    [
+     1798607400.0,
+     22.22
+    ],
+    [
+     1798608000.0,
+     22.22
+    ],
+    [
+     1798608600.0,
+     22.22
+    ],
+    [
+     1798609200.0,
+     22.22
+    ],
+    [
+     1798609800.0,
+     22.22
+    ],
+    [
+     1798610400.0,
+     22.22
+    ],
+    [
+     1798611000.0,
+     22.22
+    ],
+    [
+     1798611600.0,
+     22.22
+    ],
+    [
+     1798612200.0,
+     22.22
+    ],
+    [
+     1798612800.0,
+     22.22
+    ],
+    [
+     1798613400.0,
+     22.22
+    ],
+    [
+     1798614000.0,
+     22.22
+    ],
+    [
+     1798614600.0,
+     22.22
+    ],
+    [
+     1798615200.0,
+     22.22
+    ],
+    [
+     1798615800.0,
+     22.22
+    ],
+    [
+     1798616400.0,
+     22.22
+    ],
+    [
+     1798617000.0,
+     22.22
+    ],
+    [
+     1798617600.0,
+     22.22
+    ],
+    [
+     1798618200.0,
+     22.22
+    ],
+    [
+     1798618800.0,
+     22.22
+    ],
+    [
+     1798619400.0,
+     22.22
+    ],
+    [
+     1798620000.0,
+     22.22
+    ],
+    [
+     1798620600.0,
+     22.22
+    ],
+    [
+     1798621200.0,
+     22.22
+    ],
+    [
+     1798621800.0,
+     22.22
+    ],
+    [
+     1798622400.0,
+     22.22
+    ],
+    [
+     1798623000.0,
+     22.22
+    ],
+    [
+     1798623600.0,
+     22.22
+    ],
+    [
+     1798624200.0,
+     22.22
+    ],
+    [
+     1798624800.0,
+     22.22
+    ],
+    [
+     1798625400.0,
+     22.22
+    ],
+    [
+     1798626000.0,
+     22.22
+    ],
+    [
+     1798626600.0,
+     22.22
+    ],
+    [
+     1798627200.0,
+     22.22
+    ],
+    [
+     1798627800.0,
+     22.22
+    ],
+    [
+     1798628400.0,
+     22.22
+    ],
+    [
+     1798629000.0,
+     23.7
+    ],
+    [
+     1798629600.0,
+     25.19
+    ],
+    [
+     1798630200.0,
+     26.67
+    ],
+    [
+     1798630800.0,
+     26.67
+    ],
+    [
+     1798631099.0,
+     26.67
+    ]
+   ],
+   "rhythm_curve": null,
+   "actual": [
+    [
+     1798600800,
+     21.5
+    ],
+    [
+     1798600920,
+     22.16
+    ],
+    [
+     1798601041,
+     23.03
+    ],
+    [
+     1798601158,
+     23.68
+    ],
+    [
+     1798601280,
+     24.21
+    ],
+    [
+     1798601401,
+     24.6
+    ],
+    [
+     1798601526,
+     24.92
+    ],
+    [
+     1798601645,
+     25.16
+    ],
+    [
+     1798601766,
+     25.35
+    ]
+   ]
+  }
+ ]
+}

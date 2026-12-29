@@ -1,0 +1,274 @@
+import Foundation
+import Observation
+import EmberKit
+
+/// Something to tell the person in their own words (shown under the form they were filling in).
+struct Say: LocalizedError {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var errorDescription: String? { text }
+}
+
+/// Everything the screens share: where the server is, who is signed in, the live snapshot, and the one-line messages.
+@MainActor @Observable
+final class AppModel {
+    enum Stage: Equatable { case needServer, connecting, setup, signIn, whoAmI, main }
+
+    let session: Session
+    let api: APIClient
+    @ObservationIgnored private let live: LiveConnection
+
+    private(set) var needServer: Bool
+    private(set) var auth: AuthState?
+    /// The server did not answer the last time it was asked who is signed in.
+    private(set) var down = false
+    /// ... and has not for a few seconds: only then is it worth saying so.
+    private(set) var downLong = false
+    private(set) var snapshot: Snapshot?
+    private(set) var connected = false
+    private(set) var meId: String?
+    private(set) var toast: String?
+    /// The server's encrypted address, waiting for the person's yes or no.
+    var secureOffer: String?
+
+    @ObservationIgnored private var toastTask: Task<Void, Never>?
+    @ObservationIgnored private var retryTask: Task<Void, Never>?
+    @ObservationIgnored private var longTask: Task<Void, Never>?
+    @ObservationIgnored private var active = false
+    @ObservationIgnored private var hooked = false
+
+    init(session: Session, transport: URLSessionTransport = URLSessionTransport()) {
+        let api = APIClient(session: session, transport: transport)
+        self.session = session
+        self.api = api
+        self.live = LiveConnection(api: api, session: session, transport: transport)
+        self.needServer = session.server.isEmpty
+        self.meId = session.person
+        live.onSnapshot = { [weak self] s in self?.snapshot = s }
+        live.onConnected = { [weak self] c in self?.connected = c }
+    }
+
+    /// The app as it runs on a phone: address in UserDefaults, sign-in in the Keychain.
+    static func live() -> AppModel {
+        let session = Session(plain: DefaultsStore(), secret: KeychainStore())
+        #if DEBUG
+        // UI tests start from a phone that has never seen a server (the Keychain outlives an uninstall)
+        if ProcessInfo.processInfo.arguments.contains("--et-reset") { session.forgetServer() }
+        #endif
+        return AppModel(session: session)
+    }
+
+    // MARK: Where the app is
+
+    var stage: Stage {
+        if needServer { return .needServer }
+        guard let auth else { return .connecting }
+        if auth.setupNeeded == true { return .setup }
+        if auth.me == nil { return .signIn }
+        if snapshot == nil { return .connecting }
+        return me == nil ? .whoAmI : .main
+    }
+
+    /// Signed in as someone with a side: that is "me". The owner (or an install without sign-in) picks.
+    var locked: Bool { auth?.enabled == true && auth?.me?.role != "owner" && auth?.me?.person != nil }
+    var me: PersonView? { snapshot?.person(meId) }
+    var partner: PersonView? { snapshot?.people.first { $0.id != meId } }
+    var isOwner: Bool { auth?.isOwner == true }
+    var serverHost: String {
+        session.server.replacingOccurrences(of: "https://", with: "").replacingOccurrences(of: "http://", with: "")
+    }
+
+    func setMe(_ id: String) {
+        guard !locked else { return }
+        meId = id
+        session.person = id
+    }
+
+    // MARK: Coming and going
+
+    func becameActive() {
+        active = true
+        guard !needServer else { return }
+        if !hooked {
+            hooked = true
+            Task { await api.whenSignedOut { [weak self] in Task { @MainActor in await self?.probe() } } }
+        }
+        Task {
+            await api.forgetLan()                    // the phone may be on another network than when it left
+            await probe()
+            await api.learnServerId()
+            if secureOffer == nil { secureOffer = await api.secureAddressOffer() }
+        }
+    }
+
+    /// Battery: no live connection while the app is in the background.
+    func becameInactive() {
+        active = false
+        retryTask?.cancel()
+        retryTask = nil
+        longTask?.cancel()
+        longTask = nil
+        live.stop()
+    }
+
+    /// Who is signed in? Decides between first-time setup, sign-in and the app. Keeps trying while the server is silent.
+    @discardableResult
+    func probe() async -> Bool {
+        if await probeOnce() { return true }
+        keepTrying()
+        return false
+    }
+
+    private func probeOnce() async -> Bool {
+        do {
+            let state = try await api.get("/api/auth/state", as: AuthState.self)
+            auth = state
+            down = false
+            downLong = false
+            longTask?.cancel()
+            longTask = nil
+            if state.me != nil && state.setupNeeded != true {
+                if locked { meId = state.me?.person } else if meId == nil, state.enabled == true { meId = state.me?.person }
+                if active && !live.running { live.start() }
+            } else {
+                live.stop()
+                snapshot = nil
+            }
+            return true
+        } catch {
+            down = true
+            return false
+        }
+    }
+
+    /// While the server does not answer: try again after 1.5 s (a phone just woken often fails the first try), then
+    /// after 4, 8, 15 and every 30 s. It is only called unreachable once that has lasted 5 s.
+    private func keepTrying() {
+        guard active else { return }
+        if longTask == nil {
+            longTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                guard let self, !Task.isCancelled else { return }
+                if self.down { self.downLong = true }
+            }
+        }
+        guard retryTask == nil else { return }
+        retryTask = Task { [weak self] in
+            var waits: [Double] = [1.5, 4, 8, 15]
+            while !Task.isCancelled {
+                let wait = waits.isEmpty ? 30 : waits.removeFirst()
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                guard let self, !Task.isCancelled else { return }
+                if await self.probeOnce() { break }
+            }
+            self?.retryTask = nil
+        }
+    }
+
+    /// "Try again now" on the can't-reach screen.
+    func retryNow() async { await probe() }
+
+    // MARK: Choosing a server, signing in and out
+
+    /// The first screen's Continue: is there an Ember & Tide server at what was typed?
+    func chooseServer(_ typed: String) async throws {
+        let plan: ServerAddress.Plan
+        do {
+            plan = try ServerAddress.plan(for: typed)
+        } catch ServerAddress.Problem.empty {
+            throw Say("Type your server's address first.")
+        } catch ServerAddress.Problem.needsHTTPS {
+            throw Say("Use https:// for an address outside your home network, so your password is encrypted.")
+        } catch {
+            throw Say("That doesn't look like an address.")
+        }
+        for url in plan.tries {
+            // it really is an Ember & Tide server
+            if let h = try? await api.health(at: url, timeout: 8), h.ok == true, h.version != nil {
+                session.forgetServer()
+                await api.forgetLan()
+                session.serverId = h.id
+                session.server = url
+                meId = nil
+                auth = nil
+                snapshot = nil
+                needServer = false
+                becameActive()                       // a home http address is offered its https one next
+                return
+            }
+        }
+        throw Say(plan.home
+            ? "Couldn't reach Ember & Tide there. Check the address and port (usually 8790), that the server is running, and that your phone is on your home Wi-Fi."
+            : "Couldn't reach Ember & Tide there. Check the address, and that it opens in your phone's browser.")
+    }
+
+    /// "Server: … · change": forget this server and start from the first screen.
+    func changeServer() {
+        live.stop()
+        retryTask?.cancel()
+        retryTask = nil
+        longTask?.cancel()
+        longTask = nil
+        session.forgetServer()
+        Task { await api.forgetLan() }
+        auth = nil
+        snapshot = nil
+        meId = nil
+        down = false
+        downLong = false
+        secureOffer = nil
+        needServer = true
+    }
+
+    private struct TokenAnswer: Decodable { let token: String? }
+
+    func signIn(username: String, password: String) async throws {
+        let name = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        let r = try await api.post("/api/auth/login", ["username": .string(name), "password": .string(password)], as: TokenAnswer.self)
+        if let t = r.token, !t.isEmpty { session.token = t }
+        await probe()
+    }
+
+    func signOut() async {
+        _ = try? await api.json("POST", "/api/auth/logout", body: [:])
+        session.token = ""
+        live.stop()
+        snapshot = nil
+        if auth?.enabled == true { meId = nil; session.person = nil }
+        await probe()
+    }
+
+    func answerSecureOffer(_ yes: Bool) async {
+        guard let secure = secureOffer else { return }
+        secureOffer = nil
+        if !yes { session.declinedSecure = secure; return }       // remembered: not asked again for this address
+        if await api.switchToSecureAddress(secure) { await probe() }
+    }
+
+    // MARK: Doing things
+
+    /// A tap that changes something: the server answers with the new snapshot, shown at once.
+    func act(_ path: String, _ body: JSONValue = [:]) async {
+        do { snapshot = try await api.post(path, body, as: Snapshot.self) } catch { say("Couldn't do that: \(error.localizedDescription)") }
+    }
+
+    /// Save a few of this person's settings.
+    func saveSettings(_ changes: JSONValue, for person: String) async {
+        do {
+            snapshot = try await api.patch("/api/people/\(person)/settings", changes, as: Snapshot.self)
+            say("Saved")
+        } catch { say("Couldn't save: \(error.localizedDescription)") }
+    }
+
+    func refresh() async { await live.refresh() }
+
+    /// One short line at the bottom of the screen, gone after a moment.
+    func say(_ message: String) {
+        toast = message
+        toastTask?.cancel()
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_600_000_000)
+            if !Task.isCancelled { self?.toast = nil }
+        }
+    }
+}

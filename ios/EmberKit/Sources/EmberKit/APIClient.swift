@@ -1,0 +1,273 @@
+import Foundation
+
+/// A request that did not work. `write` = it was meant to change something, so the person must hear about it.
+public struct APIError: Error, LocalizedError, Equatable, Sendable {
+    public let message: String
+    public let write: Bool
+    /// The HTTP status when the server answered; nil when it could not be reached.
+    public let status: Int?
+
+    public init(_ message: String, write: Bool, status: Int? = nil) {
+        self.message = message
+        self.write = write
+        self.status = status
+    }
+    public var errorDescription: String? { message }
+}
+
+/// How a request leaves the phone. The real one is `URLSessionTransport`; tests put their own in.
+public protocol HTTPTransport: Sendable {
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
+}
+
+/// URLSession without cookies or a cache, which never follows a redirect: the sign-in is never carried to wherever a
+/// redirect points.
+public final class URLSessionTransport: NSObject, HTTPTransport, URLSessionTaskDelegate, @unchecked Sendable {
+    private var session: URLSession!
+
+    public override init() {
+        super.init()
+        let c = URLSessionConfiguration.ephemeral
+        c.httpCookieStorage = nil
+        c.httpShouldSetCookies = false
+        c.urlCache = nil
+        c.waitsForConnectivity = false
+        session = URLSession(configuration: c, delegate: self, delegateQueue: nil)
+    }
+
+    public func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                           newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+
+    public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        return (data, http)
+    }
+
+    /// For the live connection: a WebSocket on the same session (same no-cookie, no-redirect rules).
+    public func webSocket(with url: URL) -> URLSessionWebSocketTask { session.webSocketTask(with: url) }
+}
+
+struct TimedOut: Error {}
+
+/// Runs `work`, giving up after `seconds` (the work is cancelled).
+func withTimeout<T: Sendable>(_ seconds: TimeInterval, _ work: @escaping @Sendable () async throws -> T) async throws -> T {
+    try await withThrowingTaskGroup(of: T.self) { group in
+        group.addTask { try await work() }
+        group.addTask {
+            try await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000))
+            throw TimedOut()
+        }
+        defer { group.cancelAll() }
+        guard let first = try await group.next() else { throw TimedOut() }
+        return first
+    }
+}
+
+/// Talks to the person's own server: every request goes to the address they chose, with their session as a bearer
+/// token. When the encrypted address is out of reach (the internet is down), the home address is used, but only after
+/// it has proved to be this same server.
+public actor APIClient {
+    /// For answers that take a while (an AI model, working through a whole night again).
+    public static let slow: TimeInterval = 270
+    static let usual: TimeInterval = 12
+    static let lanVerdictFor: TimeInterval = 60
+
+    public let session: Session
+    private let transport: HTTPTransport
+    private var onSignedOut: (@Sendable () -> Void)?
+
+    /// The address the last request was answered from (the home address while it stands in).
+    public private(set) var activeBase = ""
+    private var lanVerdict: (lan: String, ok: Bool, at: Date)?
+    private var lanGeneration = 0
+
+    public init(session: Session, transport: HTTPTransport = URLSessionTransport()) {
+        self.session = session
+        self.transport = transport
+    }
+
+    /// Called when the server says the session is over (401 on anything but the sign-in calls themselves).
+    public func whenSignedOut(_ handler: @escaping @Sendable () -> Void) { onSignedOut = handler }
+
+    /// After a network change or a failed fallback: check the home address again before trusting it.
+    public func forgetLan() {
+        lanVerdict = nil
+        lanGeneration += 1
+        activeBase = ""
+    }
+
+    // MARK: Requests
+
+    public func get<T: Decodable>(_ path: String, as type: T.Type = T.self, limit: TimeInterval = APIClient.usual) async throws -> T {
+        try decode(type, try await data("GET", path, limit: limit), write: false)
+    }
+    public func post<T: Decodable>(_ path: String, _ body: JSONValue = [:], as type: T.Type = T.self,
+                                   limit: TimeInterval = APIClient.usual) async throws -> T {
+        try decode(type, try await data("POST", path, body: body, limit: limit), write: true)
+    }
+    public func put<T: Decodable>(_ path: String, _ body: JSONValue, as type: T.Type = T.self,
+                                  limit: TimeInterval = APIClient.usual) async throws -> T {
+        try decode(type, try await data("PUT", path, body: body, limit: limit), write: true)
+    }
+    public func patch<T: Decodable>(_ path: String, _ body: JSONValue, as type: T.Type = T.self) async throws -> T {
+        try decode(type, try await data("PATCH", path, body: body), write: true)
+    }
+    public func delete<T: Decodable>(_ path: String, as type: T.Type = T.self) async throws -> T {
+        try decode(type, try await data("DELETE", path), write: true)
+    }
+    /// The answer as loose JSON, for the few places that read one or two fields of a large answer.
+    public func json(_ method: String, _ path: String, body: JSONValue? = nil, limit: TimeInterval = APIClient.usual) async throws -> JSONValue {
+        let d = try await data(method, path, body: body, limit: limit)
+        do { return try JSONValue(data: d) } catch { throw APIError("the server's answer couldn't be read", write: method != "GET") }
+    }
+
+    private func decode<T: Decodable>(_ type: T.Type, _ data: Data, write: Bool) throws -> T {
+        do { return try EmberJSON.decode(type, from: data) } catch {
+            throw APIError("the server's answer couldn't be read", write: write)
+        }
+    }
+
+    /// One request. Never leaves a tap hanging: after `limit` seconds it fails with a clear message.
+    public func data(_ method: String, _ path: String, body: JSONValue? = nil, limit: TimeInterval = APIClient.usual) async throws -> Data {
+        let write = method != "GET"
+        let primary = session.server
+        guard !primary.isEmpty else { throw APIError("can't reach your server right now", write: write) }
+        let payload: Data?
+        if let body { payload = try? body.data() } else { payload = nil }
+        let token = session.token
+        let transport = self.transport
+
+        func request(_ base: String) throws -> URLRequest {
+            guard let url = URL(string: base + path) else { throw URLError(.badURL) }
+            var r = URLRequest(url: url)
+            r.httpMethod = method
+            r.timeoutInterval = limit
+            r.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+            r.setValue("1", forHTTPHeaderField: "X-Embertide")            // proves the request came from this app
+            r.setValue("app", forHTTPHeaderField: "X-Embertide-Client")
+            if !token.isEmpty { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+            if let payload {
+                r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                r.httpBody = payload
+            }
+            return r
+        }
+
+        let started = Date()
+        let answer: (Data, HTTPURLResponse)
+        do {
+            let first = try request(primary)
+            do {
+                answer = try await withTimeout(limit) { try await transport.send(first) }
+                activeBase = primary
+            } catch is TimedOut {
+                throw TimedOut()
+            } catch {
+                // the encrypted address is out of reach: the home address still works on the home Wi-Fi, once it has
+                // proved it is this same server; otherwise the session never leaves for it
+                let left = limit - Date().timeIntervalSince(started)
+                guard primary.hasPrefix("https://"), let lan = session.lan, !lan.isEmpty, left > 0.5,
+                      await lanIsOurs(lan) else { throw error }
+                let second = try request(lan)
+                do {
+                    answer = try await withTimeout(max(0.5, limit - Date().timeIntervalSince(started))) { try await transport.send(second) }
+                    activeBase = lan
+                } catch {
+                    forgetLan()
+                    throw error
+                }
+            }
+        } catch is TimedOut {
+            throw APIError(limit > APIClient.usual ? "it took too long to answer" : "can't reach your server right now", write: write)
+        } catch let e as APIError {
+            throw e
+        } catch {
+            throw APIError("can't reach your server right now", write: write)
+        }
+
+        let (data, http) = answer
+        if http.statusCode == 401 && !path.hasPrefix("/api/auth/") { onSignedOut?() }
+        guard (200..<300).contains(http.statusCode) else {
+            throw APIError(APIClient.reason(data, status: http.statusCode), write: write, status: http.statusCode)
+        }
+        return data
+    }
+
+    /// The server's own words for why it said no: `detail` as text, or the first field it did not accept.
+    static func reason(_ data: Data, status: Int) -> String {
+        guard let detail = (try? JSONValue(data: data))?["detail"] else { return "\(status)" }
+        if let s = detail.string { return s }
+        if let first = detail.array?.first {
+            let field = (first["loc"].array ?? []).compactMap(\.string).filter { $0 != "body" }.last
+            let msg = first["msg"].string ?? "not allowed"
+            return (field.map { $0.replacingOccurrences(of: "_", with: " ") + ": " } ?? "") + msg
+        }
+        return "\(status)"
+    }
+
+    // MARK: Without a sign-in
+
+    /// `/healthz` of any address, with no credentials: is this an Ember & Tide server, and which one.
+    public func health(at base: String, timeout: TimeInterval = 4) async throws -> Health {
+        guard let url = URL(string: base + "/healthz") else { throw URLError(.badURL) }
+        var r = URLRequest(url: url)
+        r.timeoutInterval = timeout
+        r.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        let transport = self.transport
+        let (data, http) = try await withTimeout(timeout) { try await transport.send(r) }
+        guard (200..<300).contains(http.statusCode) else { throw URLError(.badServerResponse) }
+        return try EmberJSON.decode(Health.self, from: data)
+    }
+
+    /// The home address counts only after it has answered `/healthz` with the saved server id. That answer is kept for
+    /// a minute and asked again after a network change or a failure, so a session never goes in the clear to whatever
+    /// happens to sit at that address on another Wi-Fi.
+    func lanIsOurs(_ lan: String) async -> Bool {
+        guard let id = session.serverId, !id.isEmpty else { return false }
+        if let v = lanVerdict, v.lan == lan, Date().timeIntervalSince(v.at) < APIClient.lanVerdictFor { return v.ok }
+        let generation = lanGeneration
+        var ok = false
+        if let h = try? await health(at: lan, timeout: 2.5) { ok = h.ok == true && h.id == id }
+        if generation == lanGeneration { lanVerdict = (lan, ok, Date()) }      // a network change meanwhile: don't keep it
+        return ok
+    }
+
+    // MARK: The encrypted address
+
+    /// Reached over plain http at home: does the server offer an encrypted address that answers as this same server?
+    /// Returns it for the person to confirm (the app never moves on its own: anyone on the home Wi-Fi could fake the
+    /// plain-http answer). An address the person already said no to is not offered again.
+    public func secureAddressOffer() async -> String? {
+        let current = session.server
+        guard current.hasPrefix("http://") else { return nil }
+        guard let a = try? await health(at: current), let id = a.id, !id.isEmpty,
+              let raw = a.secureUrl, raw.hasPrefix("https://") else { return nil }
+        let secure = Session.trimmed(raw)
+        guard session.declinedSecure != secure else { return nil }
+        guard let b = try? await health(at: secure), b.ok == true, b.id == id else { return nil }
+        return secure
+    }
+
+    /// The person said yes: move to the encrypted address, keeping the home one (and the server's id, from the
+    /// encrypted answer) for when the internet is down.
+    public func switchToSecureAddress(_ secure: String) async -> Bool {
+        guard let b = try? await health(at: secure), b.ok == true, let id = b.id, !id.isEmpty else { return false }
+        let current = session.server
+        session.serverId = id
+        if current.hasPrefix("http://") { session.lan = current }
+        session.declinedSecure = nil
+        forgetLan()
+        session.server = secure
+        return true
+    }
+
+    /// Already on the encrypted address but signed in before the server id was kept: learn it there (TLS proves who
+    /// answered), so the home-address fallback can work.
+    public func learnServerId() async {
+        guard (session.serverId ?? "").isEmpty, session.server.hasPrefix("https://") else { return }
+        if let h = try? await health(at: session.server), h.ok == true, let id = h.id { session.serverId = id }
+    }
+}

@@ -1,7 +1,7 @@
 name: iOS
 
-# The iPhone app (ios/): generated with XcodeGen, built and tested in the iPhone simulator on a macOS runner.
-# No signing and no secrets: simulator builds only.
+# The iPhone app (ios/): generated with XcodeGen, built and tested in the iPhone simulator on a macOS runner, against
+# this repository's own server with its simulated bed. No signing and no secrets: simulator builds only.
 
 on:
   push:
@@ -16,21 +16,99 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  probe:
-    runs-on: macos-latest
+  kit:
+    name: EmberKit (swift test, ${{ matrix.os }})
+    # GitHub's Apple-silicon Macs are often short; the Intel ones run the same tests, so whichever is free answers
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: read
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: What this runner has
         run: |
-          sw_vers
-          uname -m
+          sw_vers; uname -m
           ls /Applications | grep -i xcode
           xcodebuild -version
-          xcode-select -p
-          echo "--- runtimes"; xcrun simctl list runtimes
-          echo "--- devices"; xcrun simctl list devices available | head -80
-          echo "--- tools"; which xcodegen swiftlint swiftformat xcbeautify xcresultparser jq python3 python3.12 || true
-          python3 --version; brew --version | head -1
+          swift --version
           sysctl -n hw.ncpu hw.memsize
+      - name: Test
+        working-directory: ios/EmberKit
+        run: swift test 2>&1 | tail -150
+
+  app:
+    name: App (simulator, ${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: What this runner has
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes
+          which xcodegen python3 python3.12 python3.13 || true
+          python3 --version
+      - name: Start the server with a simulated bed
+        run: |
+          PY=$(command -v python3.13 || command -v python3.12 || command -v python3)
+          "$PY" -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet ./core
+          mkdir -p "$RUNNER_TEMP/data"
+          cd core
+          ET_AUTH=off ET_TZ=America/New_York ET_DATA_DIR="$RUNNER_TEMP/data" ET_PORT=8790 ET_HOST=127.0.0.1 \
+            ET_TRACE=off ET_UPDATE_CHECK=off ET_PUSH_RELAY=off \
+            nohup "$RUNNER_TEMP/venv/bin/python" -m embertide > "$RUNNER_TEMP/server.log" 2>&1 &
+          for i in $(seq 1 40); do curl -sf http://127.0.0.1:8790/healthz && break; sleep 1; done
+          curl -sf http://127.0.0.1:8790/healthz
+          # an evening, both sides in bed: the night is running when the tests look at Tonight
+          curl -sf -H 'X-Embertide: 1' -H 'content-type: application/json' -X POST http://127.0.0.1:8790/api/sim \
+            -d "{\"jump_to\":\"$(date +%Y-%m-%d)T22:20\",\"presence\":{\"left\":true,\"right\":true},\"speed\":60}" > /dev/null
+          sleep 6
+          curl -sf -H 'X-Embertide: 1' -H 'content-type: application/json' -X POST http://127.0.0.1:8790/api/sim -d '{"speed":1}' > /dev/null
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: |
+          which xcodegen || brew install xcodegen
+          xcodegen generate
+      - name: Build and test in the simulator
+        working-directory: ios
+        env:
+          TEST_RUNNER_ET_TEST_SERVER: 127.0.0.1:8790
+          TEST_RUNNER_ET_TEST_AUTH: "off"
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 scripts/pick-simulator.py)
+          set -o pipefail
+          xcodebuild test -project EmberTide.xcodeproj -scheme EmberTide \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -resultBundlePath build/ui.xcresult -derivedDataPath build/dd \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build-log.txt | grep -E "error|warning: unre|Test Case|Test Suite|passed|failed|\*\* |Executed" | tail -200
+      - name: Screenshots and what the server logged
+        if: always()
+        working-directory: ios
+        run: |
+          mkdir -p build/out
+          xcrun xcresulttool export attachments --path build/ui.xcresult --output-path build/out/shots || true
+          cp "$RUNNER_TEMP/server.log" build/out/server.log || true
+          tail -400 build-log.txt > build/out/build-log-tail.txt || true
+          grep -E "error:|error " build-log.txt | head -200 > build/out/errors.txt || true
+          ls -la build/out build/out/shots | head -60 || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ios-simulator-${{ matrix.os }}
+          path: ios/build/out
+          retention-days: 7
