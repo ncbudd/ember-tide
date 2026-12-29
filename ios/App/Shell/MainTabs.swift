@@ -15,10 +15,10 @@ struct MainTabs: View {
         VStack(spacing: 0) {
             if let banner { BannerView(text: banner) }
             TabView(selection: $tab) {
-                TonightView().tabItem { Label("Tonight", systemImage: "moon.stars") }.tag(Tab.tonight)
-                RhythmView().tabItem { Label("Rhythm", systemImage: "waveform.path") }.tag(Tab.rhythm)
-                SleepView().tabItem { Label("Sleep", systemImage: "bed.double") }.tag(Tab.sleep)
-                SettingsView().tabItem { Label("Settings", systemImage: "gearshape") }.tag(Tab.settings)
+                root { TonightView() }.tabItem { Label("Tonight", systemImage: "moon.stars") }.tag(Tab.tonight)
+                root { RhythmView() }.tabItem { Label("Rhythm", systemImage: "waveform.path") }.tag(Tab.rhythm)
+                root { SleepView() }.tabItem { Label("Sleep", systemImage: "bed.double") }.tag(Tab.sleep)
+                root { SettingsView() }.tabItem { Label("Settings", systemImage: "gearshape") }.tag(Tab.settings)
             }
         }
         .task(id: model.connected) {
@@ -28,6 +28,12 @@ struct MainTabs: View {
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             if !Task.isCancelled && !model.connected { lostLong = true }
         }
+    }
+
+    /// Each tab is its own stack: its first screen has no bar (the screen carries its own title), the pages opened
+    /// from it get the usual bar with a back button.
+    private func root<V: View>(@ViewBuilder _ view: () -> V) -> some View {
+        NavigationStack { view().toolbar(.hidden, for: .navigationBar) }
     }
 
     private var banner: String? {
@@ -47,7 +53,7 @@ struct BannerView: View {
     let text: String
     var body: some View {
         Text(text)
-            .font(.system(size: 14, weight: .medium))
+            .font(.subheadline.weight(.medium))
             .foregroundStyle(palette.text)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
@@ -65,7 +71,7 @@ struct Screen<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text(title).font(.system(size: 30, weight: .regular)).accessibilityAddTraits(.isHeader)
+                Text(title).font(.largeTitle).accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("screen-title")
                 content
             }
@@ -77,34 +83,22 @@ struct Screen<Content: View>: View {
     }
 }
 
-struct RhythmView: View {
-    var body: some View { Screen(title: "Rhythm") { EmptyView() } }
-}
-
-struct SleepView: View {
-    var body: some View { Screen(title: "Sleep") { EmptyView() } }
-}
-
-struct SettingsView: View {
-    @Environment(AppModel.self) private var model
+/// The frame of a page opened from a tab (a Settings page, a night's details): the usual bar with its title and a
+/// back button, then its cards, scrolling.
+struct Page<Content: View>: View {
     @Environment(\.palette) private var palette
-
+    let title: String
+    @ViewBuilder var content: Content
     var body: some View {
-        Screen(title: "Settings") {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("This phone").font(.system(size: 13, weight: .semibold)).foregroundStyle(palette.mute)
-                Text("Server: \(model.serverHost)").accessibilityIdentifier("settings-server")
-                if let me = model.me { Text("Signed in on \(me.name)'s side").foregroundStyle(palette.mute) }
-                Text("App version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")
-                    .foregroundStyle(palette.mute).accessibilityIdentifier("app-version")
-            }
-            .card(palette)
-            if model.auth?.enabled == true {
-                Button("Sign out") { Task { await model.signOut() } }
-                    .buttonStyle(SoftButtonStyle()).accessibilityIdentifier("sign-out")
-            } else {
-                ChangeServerButton()
-            }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) { content }
+                .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 24)
+                .frame(maxWidth: 560, alignment: .leading)
+                .frame(maxWidth: .infinity)
         }
+        .background(palette.bg)
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
     }
 }

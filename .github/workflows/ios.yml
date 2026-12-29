@@ -2,12 +2,14 @@ name: iOS
 
 # The iPhone app (ios/): generated with XcodeGen, built and tested in the iPhone simulator on a macOS runner, against
 # this repository's own server with its simulated bed. No signing and no secrets: simulator builds only.
+#
+# To run only some UI tests on a push, end the commit message with e.g. [only:TonightTests] (a test class) or
+# [only:TonightTests/testHotFlash].
 
 on:
   push:
     branches: [feat/ios-native, "ios/**"]
     paths: ["ios/**", ".github/workflows/ios.yml"]
-  workflow_dispatch:
 
 permissions: {}
 
@@ -16,111 +18,113 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  kit:
-    name: EmberKit (swift test, ${{ matrix.os }})
-    # GitHub's Apple-silicon Macs are often short; the Intel ones run the same tests, so whichever is free answers
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, macos-15-intel]
-    runs-on: ${{ matrix.os }}
+  ios:
+    name: Build and test (simulator)
+    runs-on: macos-15
     permissions:
       contents: read
-    timeout-minutes: 20
+    timeout-minutes: 60
+    env:
+      XCODEGEN_VERSION: "2.49.1"
+      XCODEGEN_SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
       - name: Use the newest Xcode on this runner
         run: |
           XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
           echo "Using $XC"
           sudo xcode-select -s "$XC"
-      - name: What this runner has
-        run: |
-          sw_vers; uname -m
-          ls /Applications | grep -i xcode
           xcodebuild -version
           swift --version
-          sysctl -n hw.ncpu hw.memsize
-      - name: Test
+
+      - name: EmberKit tests
+        id: kit
+        continue-on-error: true
         working-directory: ios/EmberKit
         run: |
           set -o pipefail
           swift test 2>&1 | tee "$RUNNER_TEMP/kit.log" | grep -vE "^\\[[0-9]+/[0-9]+\\]|Test Case .* (started|passed)" | tail -250
 
-  app:
-    name: App (simulator, ${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, macos-15-intel]
-    runs-on: ${{ matrix.os }}
-    permissions:
-      contents: read
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Use the newest Xcode on this runner
-        run: |
-          XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
-          echo "Using $XC"
-          sudo xcode-select -s "$XC"
-      - name: What this runner has
-        run: |
-          xcodebuild -version
-          xcrun simctl list runtimes
-          which xcodegen python3 python3.12 python3.13 || true
-          python3 --version
-      - name: Start the server with a simulated bed
+      - name: Start two servers with a simulated bed
         run: |
           PY=$(command -v python3.13 || command -v python3.12 || command -v python3)
           "$PY" -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --quiet ./core
-          mkdir -p "$RUNNER_TEMP/data"
           cd core
-          ET_AUTH=off ET_TZ=America/New_York ET_DATA_DIR="$RUNNER_TEMP/data" ET_PORT=8790 ET_HOST=127.0.0.1 \
-            ET_TRACE=off ET_UPDATE_CHECK=off ET_PUSH_RELAY=off \
-            nohup "$RUNNER_TEMP/venv/bin/python" -m embertide > "$RUNNER_TEMP/server.log" 2>&1 &
-          for i in $(seq 1 40); do curl -sf http://127.0.0.1:8790/healthz && break; sleep 1; done
-          curl -sf http://127.0.0.1:8790/healthz
-          # an evening, both sides in bed: the night is running when the tests look at Tonight
-          curl -sf -H 'X-Embertide: 1' -H 'content-type: application/json' -X POST http://127.0.0.1:8790/api/sim \
-            -d "{\"jump_to\":\"$(date +%Y-%m-%d)T22:20\",\"presence\":{\"left\":true,\"right\":true},\"speed\":60}" > /dev/null
-          sleep 6
-          curl -sf -H 'X-Embertide: 1' -H 'content-type: application/json' -X POST http://127.0.0.1:8790/api/sim -d '{"speed":1}' > /dev/null
+          start() {   # port, sign-in on|off
+            mkdir -p "$RUNNER_TEMP/data-$1"
+            ET_AUTH=$2 ET_TZ=America/New_York ET_DATA_DIR="$RUNNER_TEMP/data-$1" ET_PORT=$1 ET_HOST=127.0.0.1 \
+              nohup "$RUNNER_TEMP/venv/bin/python" -m embertide > "$RUNNER_TEMP/server-$1.log" 2>&1 &
+            for i in $(seq 1 40); do curl -sf "http://127.0.0.1:$1/healthz" > /dev/null && break; sleep 1; done
+            curl -sf "http://127.0.0.1:$1/healthz"; echo
+          }
+          start 8790 off      # open: what most tests use
+          start 8791 on       # asks for a sign-in
+          # an owner account for this run only, with a password made here and never printed
+          PASS=$(openssl rand -hex 12)
+          echo "::add-mask::$PASS"
+          CODE=$(ET_AUTH=on ET_DATA_DIR="$RUNNER_TEMP/data-8791" "$RUNNER_TEMP/venv/bin/python" -m embertide setup-code | sed -n 's/^First-time setup code: //p')
+          curl -sf -o /dev/null -H 'X-Embertide: 1' -H 'content-type: application/json' -X POST http://127.0.0.1:8791/api/auth/setup \
+            -d "{\"username\":\"tester\",\"password\":\"$PASS\",\"person\":\"p1\",\"setup_code\":\"$CODE\",\"tz\":\"America/New_York\"}"
+          echo "TEST_RUNNER_ET_TEST_PASSWORD=$PASS" >> "$GITHUB_ENV"
+          # an evening, both sides in bed
+          curl -sf -o /dev/null -H 'X-Embertide: 1' -H 'content-type: application/json' -X POST http://127.0.0.1:8790/api/sim \
+            -d "{\"jump_to\":\"$(TZ=America/New_York date +%Y-%m-%d)T22:20\",\"presence\":{\"left\":true,\"right\":true}}"
+
       - name: Generate the Xcode project
         working-directory: ios
         run: |
-          which xcodegen || brew install xcodegen
-          xcodegen generate
+          curl -sSfL -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+
       - name: Build and test in the simulator
         working-directory: ios
         env:
           TEST_RUNNER_ET_TEST_SERVER: 127.0.0.1:8790
-          TEST_RUNNER_ET_TEST_AUTH: "off"
+          TEST_RUNNER_ET_TEST_AUTH_SERVER: 127.0.0.1:8791
+          TEST_RUNNER_ET_TEST_USER: tester
+          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 scripts/pick-simulator.py)
+          ONLY=()
+          if [[ "$HEAD_MESSAGE" =~ \[only:([A-Za-z0-9_/,]+)\] ]]; then
+            IFS=',' read -ra PICKED <<< "${BASH_REMATCH[1]}"
+            for t in "${PICKED[@]}"; do ONLY+=("-only-testing:EmberTideUITests/$t"); done
+            echo "Only: ${ONLY[*]}"
+          fi
+          mkdir -p build
           set -o pipefail
           xcodebuild test -project EmberTide.xcodeproj -scheme EmberTide \
             -destination "platform=iOS Simulator,id=$UDID" \
             -resultBundlePath build/ui.xcresult -derivedDataPath build/dd \
-            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build-log.txt | grep -E "error|warning: unre|Test Case|Test Suite|passed|failed|\*\* |Executed" | tail -200
-      - name: Screenshots and what the server logged
+            "${ONLY[@]}" CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/log.txt \
+            | grep -E "error:|warning: (unre|var|imm|will never|result of)|Test Case .*(passed|failed)|: error|\*\* |Executed" | tail -300
+
+      - name: Screenshots and logs
         if: always()
         working-directory: ios
         run: |
           mkdir -p build/out
           xcrun xcresulttool export attachments --path build/ui.xcresult --output-path build/out/shots || true
-          cp "$RUNNER_TEMP/server.log" build/out/server.log || true
-          tail -400 build-log.txt > build/out/build-log-tail.txt || true
-          grep -E "error:|error " build-log.txt | head -200 > build/out/errors.txt || true
-          ls -la build/out build/out/shots | head -60 || true
+          cp "$RUNNER_TEMP"/server-*.log "$RUNNER_TEMP/kit.log" build/out/ || true
+          grep -E "error:|: error|XCTAssert|failed" build/log.txt | grep -v "^ *|" | awk '!seen[$0]++' | head -300 > build/out/errors.txt || true
+          tail -300 build/log.txt > build/out/log-tail.txt || true
+          ls build/out build/out/shots | head -80 || true
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: ios-simulator-${{ matrix.os }}
+          name: ios-simulator
           path: ios/build/out
           retention-days: 7
+
+      - name: EmberKit tests must have passed too
+        if: steps.kit.outcome == 'failure'
+        run: |
+          grep -E "error|failed" "$RUNNER_TEMP/kit.log" | head -80
+          exit 1

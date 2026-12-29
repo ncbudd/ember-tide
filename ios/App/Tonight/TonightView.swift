@@ -5,6 +5,7 @@ import EmberKit
 struct TonightView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var palette
+    @ScaledMetric(relativeTo: .largeTitle) private var heroSize: CGFloat = 84
 
     var body: some View {
         if let me = model.me, let snap = model.snapshot {
@@ -22,21 +23,21 @@ struct TonightView: View {
         let tint = palette.person(me)
         Screen(title: "Tonight") {
             VStack(alignment: .leading, spacing: 6) {
-                Text(me.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(tint)
+                Text(me.name).font(.subheadline.weight(.semibold)).foregroundStyle(tint)
                 Text(shown.map { Fmt.temp($0, fahrenheit: f) } ?? "Off")
-                    .font(.system(size: 84, weight: .ultraLight)).monospacedDigit()
+                    .font(.system(size: heroSize, weight: .ultraLight)).monospacedDigit()
                     .foregroundStyle(shown == nil ? palette.mute : palette.text)
                     .accessibilityIdentifier("tonight-temp")
                 Text(stateLine(me, flash: flash, now: snap.now))
-                    .font(.system(size: 17, weight: .medium))
+                    .font(.body.weight(.medium))
                     .accessibilityIdentifier("tonight-state")
                 if let next = me.next, let at = next.at, flash == nil {
                     Text("Next: \(next.name ?? "") at \(Fmt.clock(at, tz: snap.tz, style: .init(setting: me.settings.clock)))")
-                        .font(.system(size: 14)).foregroundStyle(palette.mute)
+                        .font(.subheadline).foregroundStyle(palette.mute)
                 }
                 if let m = me.bed?.measuredC {
                     Text("\(me.presence?.present == true ? "In bed" : "Not in bed") · Bed \(Fmt.temp(m, fahrenheit: f))")
-                        .font(.system(size: 14)).foregroundStyle(palette.mute)
+                        .font(.subheadline).foregroundStyle(palette.mute)
                         .accessibilityIdentifier("tonight-bed")
                 }
             }

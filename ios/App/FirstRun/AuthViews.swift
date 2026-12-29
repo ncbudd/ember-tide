@@ -129,10 +129,10 @@ struct SecureOfferView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Use the secure address?").font(.system(size: 20, weight: .semibold)).accessibilityAddTraits(.isHeader)
-            Text(address.replacingOccurrences(of: "https://", with: "")).font(.system(size: 17, weight: .semibold))
+            Text("Use the secure address?").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            Text(address.replacingOccurrences(of: "https://", with: "")).font(.headline)
             Text("Your server says it can also be reached here, encrypted, at home and away. Say yes only if you recognise this address. Your home address stays as a backup.")
-                .font(.system(size: 14)).foregroundStyle(palette.mute)
+                .font(.subheadline).foregroundStyle(palette.mute)
             HStack(spacing: 10) {
                 Button("No thanks") { Task { await model.answerSecureOffer(false) } }.buttonStyle(SoftButtonStyle())
                 Button("Use it") { Task { await model.answerSecureOffer(true) } }.buttonStyle(PrimaryButtonStyle())
@@ -155,14 +155,14 @@ struct WhoAmIView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Who's using this phone?").font(.system(size: 34, weight: .regular)).accessibilityAddTraits(.isHeader)
+                Text("Who's using this phone?").font(.largeTitle).accessibilityAddTraits(.isHeader)
                 Text("Tap your side of the bed. You can change this later in Settings.").foregroundStyle(palette.mute)
                 ForEach(model.snapshot?.people ?? []) { p in
                     Button { model.setMe(p.id) } label: {
                         VStack(spacing: 4) {
-                            Text(p.name).font(.system(size: 20, weight: .semibold))
+                            Text(p.name).font(.title3.weight(.semibold))
                             if p.zone == "left" || p.zone == "right" {
-                                Text(p.zone == "left" ? "Left side" : "Right side").font(.system(size: 14)).foregroundStyle(palette.mute)
+                                Text(p.zone == "left" ? "Left side" : "Right side").font(.subheadline).foregroundStyle(palette.mute)
                             }
                         }
                         .padding(.vertical, 10)

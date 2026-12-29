@@ -79,7 +79,7 @@ struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 17, weight: .semibold))
+            .font(.headline)
             .frame(maxWidth: .infinity, minHeight: 54)
             .foregroundStyle(palette.bg)
             .background(palette.acc.opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.4), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -94,7 +94,7 @@ struct SoftButtonStyle: ButtonStyle {
     var tint: Color?
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 16, weight: .medium))
+            .font(.callout.weight(.medium))
             .frame(maxWidth: .infinity, minHeight: 52)
             .foregroundStyle((tint ?? palette.text).opacity(enabled ? 1 : 0.45))
             .background(configuration.isPressed ? palette.edge : palette.raise, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -108,7 +108,7 @@ struct LinkButtonStyle: ButtonStyle {
     @Environment(\.palette) private var palette
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 15))
+            .font(.subheadline)
             .underline()
             .foregroundStyle(palette.acc.opacity(configuration.isPressed ? 0.6 : 1))
             .frame(minHeight: 44)
@@ -137,11 +137,11 @@ struct LabeledField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(.system(size: 14, weight: .medium)).foregroundStyle(palette.mute)
+            Text(label).font(.subheadline.weight(.medium)).foregroundStyle(palette.mute)
             Group {
                 if secure { SecureField("", text: $text) } else { TextField("", text: $text) }
             }
-            .font(.system(size: 17))
+            .font(.body)
             .foregroundStyle(palette.text)
             .tint(palette.acc)
             .padding(.horizontal, 14)
@@ -150,7 +150,7 @@ struct LabeledField: View {
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(palette.line2, lineWidth: 1))
             .accessibilityLabel(label)
             .accessibilityIdentifier(id)
-            if let hint { Text(hint).font(.system(size: 13)).foregroundStyle(palette.faint) }
+            if let hint { Text(hint).font(.footnote).foregroundStyle(palette.faint) }
         }
     }
 }

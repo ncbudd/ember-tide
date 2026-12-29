@@ -3,11 +3,16 @@ import XCTest
 /// What the tests are told about the server they run against (a simulated bed started next to the simulator; see
 /// .github/workflows/ios.yml). Passed in through `TEST_RUNNER_…` environment variables.
 enum TestServer {
-    static var address: String { ProcessInfo.processInfo.environment["ET_TEST_SERVER"] ?? "127.0.0.1:8790" }
-    static var username: String { ProcessInfo.processInfo.environment["ET_TEST_USER"] ?? "" }
-    static var password: String { ProcessInfo.processInfo.environment["ET_TEST_PASSWORD"] ?? "" }
-    /// "on": the server asks for a sign-in; anything else: it is open.
-    static var signIn: Bool { ProcessInfo.processInfo.environment["ET_TEST_AUTH"] == "on" }
+    private static func env(_ key: String) -> String? {
+        let v = ProcessInfo.processInfo.environment[key]
+        return (v ?? "").isEmpty ? nil : v
+    }
+    /// The open server (no sign-in): what most tests use.
+    static var address: String { env("ET_TEST_SERVER") ?? "127.0.0.1:8790" }
+    /// A second server that asks for a sign-in, with one owner account made for this run.
+    static var signInAddress: String { env("ET_TEST_AUTH_SERVER") ?? "127.0.0.1:8791" }
+    static var username: String { env("ET_TEST_USER") ?? "" }
+    static var password: String { env("ET_TEST_PASSWORD") ?? "" }
 }
 
 extension XCTestCase {
@@ -27,29 +32,85 @@ extension XCTestCase {
         return app
     }
 
-    /// From the first screen to the tabs: the server's address, a sign-in when the server asks for one, and whose
-    /// phone it is when it asks that.
-    func connect(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        let address = app.textFields["server-address"]
-        XCTAssertTrue(address.waitForExistence(timeout: 20), "first screen", file: file, line: line)
-        address.tap()
-        address.typeText(TestServer.address)
+    /// From the first screen to the tabs on the open server, as the person on the left side (or `person`).
+    func connect(_ app: XCUIApplication, person: String = "p1", file: StaticString = #filePath, line: UInt = #line) {
+        typeServer(app, TestServer.address, file: file, line: line)
+        let who = app.buttons["who-\(person)"]
+        XCTAssertTrue(who.waitForExistence(timeout: 25), "who is using this phone", file: file, line: line)
+        who.tap()
+        XCTAssertTrue(app.staticTexts["tonight-state"].waitForExistence(timeout: 20), "Tonight", file: file, line: line)
+    }
+
+    /// The first screen: type an address and continue.
+    func typeServer(_ app: XCUIApplication, _ address: String, file: StaticString = #filePath, line: UInt = #line) {
+        let field = app.textFields["server-address"]
+        XCTAssertTrue(field.waitForExistence(timeout: 30), "first screen", file: file, line: line)
+        field.tap()
+        field.typeText(address)
         app.buttons["server-continue"].tap()
-        if TestServer.signIn {
-            let user = app.textFields["username"]
-            XCTAssertTrue(user.waitForExistence(timeout: 20), "sign-in screen", file: file, line: line)
-            user.tap()
-            user.typeText(TestServer.username)
-            let pass = app.secureTextFields["password"]
-            pass.tap()
-            pass.typeText(TestServer.password)
-            app.buttons["sign-in"].tap()
+    }
+
+    /// Wait until an element's label satisfies a predicate format such as "label BEGINSWITH 'Hot flash'".
+    func waitFor(_ element: XCUIElement, _ format: String, timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
+        let e = XCTNSPredicateExpectation(predicate: NSPredicate(format: format), object: element)
+        XCTAssertEqual(XCTWaiter().wait(for: [e], timeout: timeout), .completed, "waited for \(format)", file: file, line: line)
+    }
+}
+
+/// Talking to the test server directly, to put the simulated bed where a test needs it before looking at the app.
+enum Bed {
+    /// POST to the open test server; fails the test when the server says no.
+    @discardableResult
+    static func post(_ path: String, _ body: [String: Any] = [:], file: StaticString = #filePath, line: UInt = #line) -> Any? {
+        send("POST", path, body, file: file, line: line)
+    }
+
+    static func get(_ path: String, file: StaticString = #filePath, line: UInt = #line) -> Any? {
+        send("GET", path, nil, file: file, line: line)
+    }
+
+    static func patch(_ path: String, _ body: [String: Any], file: StaticString = #filePath, line: UInt = #line) -> Any? {
+        send("PATCH", path, body, file: file, line: line)
+    }
+
+    /// The simulated bed's clock and who is in it. `time` is the server's local time, "22:20" for tonight.
+    static func sim(time: String? = nil, left: Bool? = nil, right: Bool? = nil, speed: Double = 1,
+                    file: StaticString = #filePath, line: UInt = #line) {
+        var body: [String: Any] = ["speed": speed]
+        if let time {
+            let day = DateFormatter()
+            day.dateFormat = "yyyy-MM-dd"
+            day.timeZone = TimeZone(identifier: "America/New_York")
+            body["jump_to"] = "\(day.string(from: Date()))T\(time)"
         }
-        let who = app.buttons["who-p1"]
-        let tonight = app.staticTexts["tonight-state"]
-        let deadline = Date().addingTimeInterval(25)
-        while Date() < deadline, !who.exists, !tonight.exists { usleep(200_000) }
-        if who.exists { who.tap() }
-        XCTAssertTrue(tonight.waitForExistence(timeout: 20), "Tonight", file: file, line: line)
+        var presence: [String: Bool] = [:]
+        if let left { presence["left"] = left }
+        if let right { presence["right"] = right }
+        if !presence.isEmpty { body["presence"] = presence }
+        post("/api/sim", body, file: file, line: line)
+    }
+
+    private static func send(_ method: String, _ path: String, _ body: [String: Any]?, file: StaticString, line: UInt) -> Any? {
+        var r = URLRequest(url: URL(string: "http://\(TestServer.address)\(path)")!)
+        r.httpMethod = method
+        r.timeoutInterval = 15
+        r.setValue("1", forHTTPHeaderField: "X-Embertide")
+        if let body {
+            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            r.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        }
+        let done = DispatchSemaphore(value: 0)
+        var answer: Any?
+        var problem: String?
+        URLSession.shared.dataTask(with: r) { data, response, error in
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if let error { problem = error.localizedDescription }
+            else if !(200..<300).contains(status) { problem = "\(status) \(String(data: data ?? Data(), encoding: .utf8) ?? "")" }
+            else { answer = data.flatMap { try? JSONSerialization.jsonObject(with: $0) } }
+            done.signal()
+        }.resume()
+        done.wait()
+        if let problem { XCTFail("\(method) \(path): \(problem)", file: file, line: line) }
+        return answer
     }
 }

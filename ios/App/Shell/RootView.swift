@@ -43,7 +43,7 @@ struct ToastView: View {
     let text: String
     var body: some View {
         Text(text)
-            .font(.system(size: 15, weight: .medium))
+            .font(.subheadline.weight(.medium))
             .foregroundStyle(palette.text)
             .multilineTextAlignment(.center)
             .padding(.horizontal, 16).padding(.vertical, 12)
@@ -65,7 +65,7 @@ struct AuthShell<Content: View>: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Ember & Tide")
-                    .font(.system(size: 34, weight: .semibold, design: .rounded))
+                    .font(.system(.largeTitle, design: .rounded).weight(.semibold))
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.top, 48).padding(.bottom, 8)
                     .accessibilityAddTraits(.isHeader)
@@ -83,7 +83,7 @@ struct ErrorLine: View {
     @Environment(\.palette) private var palette
     let text: String
     var body: some View {
-        Text(text).font(.system(size: 15)).foregroundStyle(palette.bad)
+        Text(text).font(.subheadline).foregroundStyle(palette.bad)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("form-error")
     }

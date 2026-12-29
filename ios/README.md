@@ -1,0 +1,45 @@
+# Ember & Tide for iPhone
+
+A native SwiftUI app for the phone screens (Tonight, Rhythm, Sleep, Settings, first-time setup), talking to the same
+server as the web and Android apps. Studio stays a web page.
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `project.yml` | The Xcode project, as an [XcodeGen](https://github.com/yonaskolb/XcodeGen) file. The `.xcodeproj` is generated (`xcodegen generate` in `ios/`) and never committed. Sources are picked up by folder. |
+| `EmberKit/` | Swift package with everything that has no screen: the server's data (`Models.swift`), the connection (`APIClient`, `LiveConnection`), what the phone remembers (`Session`), and the wording of temperatures, times and states (`Format.swift`, `Wording.swift`). Has its own tests (`swift test`). |
+| `App/Core/` | `AppModel` (what every screen shares), `Theme` (colours, button styles), `Kit` (rows, switches, steppers, sheets). |
+| `App/Shell/` | Which screen is up, the tabs, the banners. |
+| `App/<Area>/` | One folder per area: `FirstRun`, `Tonight`, `Rhythm`, `Sleep`, `Settings`, `Simple`, `Health`. |
+| `UITests/` | Tests that drive the app in the simulator against a real server with the simulated bed, and keep screenshots. |
+
+## Building and testing
+
+There is nothing to install on Windows or Linux: `.github/workflows/ios.yml` builds the app on a macOS runner, starts
+this repository's server twice (one open, one that asks for a sign-in), runs `swift test` and the UI tests in the
+iPhone simulator, and uploads the screenshots and logs as the `ios-simulator` artifact.
+
+On a Mac: `brew install xcodegen`, then in `ios/`: `xcodegen generate && open EmberTide.xcodeproj`. For the UI tests,
+start a server first: `cd core && ET_AUTH=off python -m embertide`.
+
+## Rules for the code
+
+- **The web app is the specification.** A screen does what its counterpart in `web/src/` does, with the same words.
+  Wording that exists in `web/src/format.ts` lives in EmberKit (`Fmt`), never retyped in a view.
+- **Native, not a copy.** Use what iOS gives: `NavigationStack`, sheets, `Toggle`, `DatePicker`, context menus, swipe
+  actions, haptics. Keep the app's own colours (`palette` from the environment) and its building blocks from
+  `App/Core/Kit.swift` and `Theme.swift`.
+- **Text follows the phone's text size.** Use text styles (`.body`, `.subheadline`, `.footnote`, `.title3` …), never
+  `.system(size:)` (a large number may use `@ScaledMetric`). Layouts must hold at the largest sizes: let text wrap.
+- **Touch targets are at least 44 points**, primary actions 52 or more, and reachable with the right thumb.
+- **Every control a test or VoiceOver needs has an `accessibilityIdentifier`** (kebab-case, e.g. `hot-flash`) and a
+  spoken label when its text is not enough (icons, steppers).
+- **Light and dark both matter.** Take colours only from `palette`; never `.white`, `.black` or system greys.
+- **The server decides.** Views show the snapshot and send what the person did (`model.act`, `model.saveSettings`
+  with only the changed keys); they do not predict the server's answer. Decode leniently: every field a view can live
+  without is optional in `Models.swift`.
+- **No third-party packages** without a reason written down here.
+- **Tests come with the screen.** Each area has `UITests/<Area>Tests.swift`: put the bed where the test needs it
+  (`Bed.sim(time:left:right:)`, `Bed.post`), drive the app, assert on what is shown, and take a `shot("NN-name", app)`
+  of every distinct state in the order seen. A test leaves the bed as it found it or sets it up itself in `setUp`.

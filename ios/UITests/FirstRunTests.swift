@@ -2,7 +2,12 @@ import XCTest
 
 /// From a phone that has never seen a server to Tonight, and the first things done there.
 final class FirstRunTests: XCTestCase {
-    override func setUp() { continueAfterFailure = false }
+    override func setUp() {
+        continueAfterFailure = false
+        Bed.sim(time: "22:20", left: true, right: true)
+        Bed.post("/api/people/p1/flash/stop")
+        Bed.post("/api/people/p1/tonight", ["action": "resume"])
+    }
 
     func testFirstScreenRefusesWhatIsNotAServer() {
         let app = freshApp()
@@ -27,10 +32,7 @@ final class FirstRunTests: XCTestCase {
 
         // a hot flash starts, counts down, and stops
         app.buttons["hot-flash"].tap()
-        let state = app.staticTexts["tonight-state"]
-        let started = NSPredicate(format: "label BEGINSWITH 'Hot flash'")
-        expectation(for: started, evaluatedWith: state)
-        waitForExpectations(timeout: 15)
+        waitFor(app.staticTexts["tonight-state"], "label BEGINSWITH 'Hot flash'")
         shot("04-hot-flash", app)
         app.buttons["flash-stop"].tap()
         XCTAssertTrue(app.buttons["hot-flash"].waitForExistence(timeout: 15))
@@ -61,5 +63,43 @@ final class FirstRunTests: XCTestCase {
         again.launch()
         XCTAssertTrue(again.staticTexts["tonight-state"].waitForExistence(timeout: 25))
         shot("07-relaunch", again)
+    }
+
+    func testSignInOnAServerThatAsksForIt() throws {
+        try XCTSkipIf(TestServer.password.isEmpty, "no sign-in server in this run")
+        let app = freshApp()
+        typeServer(app, TestServer.signInAddress)
+        let user = app.textFields["username"]
+        XCTAssertTrue(user.waitForExistence(timeout: 20))
+        shot("08-sign-in", app)
+
+        // a wrong password is refused in words, and the form stays
+        user.tap()
+        user.typeText(TestServer.username)
+        let pass = app.secureTextFields["password"]
+        pass.tap()
+        pass.typeText("not-the-password")
+        app.buttons["sign-in"].tap()
+        XCTAssertTrue(app.staticTexts["form-error"].waitForExistence(timeout: 15))
+        shot("09-wrong-password", app)
+
+        // the right one opens the app on this account's own side, without asking whose phone it is
+        pass.tap()
+        pass.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20))
+        pass.typeText(TestServer.password)
+        app.buttons["sign-in"].tap()
+        XCTAssertTrue(app.staticTexts["tonight-state"].waitForExistence(timeout: 25))
+        shot("10-signed-in", app)
+
+        // still signed in after the app is closed and opened again
+        app.terminate()
+        let again = XCUIApplication()
+        again.launch()
+        XCTAssertTrue(again.staticTexts["tonight-state"].waitForExistence(timeout: 25))
+
+        // signing out returns to the sign-in form
+        again.tabBars.buttons["Settings"].tap()
+        again.buttons["sign-out"].tap()
+        XCTAssertTrue(again.textFields["username"].waitForExistence(timeout: 20))
     }
 }
