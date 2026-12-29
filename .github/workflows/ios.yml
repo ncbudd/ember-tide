@@ -1,7 +1,8 @@
 name: iOS
 
 # The iPhone app (ios/): generated with XcodeGen, built and tested in the iPhone simulator on a macOS runner, against
-# this repository's own server with its simulated bed. No signing and no secrets: simulator builds only.
+# this repository's own server with its simulated bed. No certificates and no secrets: simulator builds, signed only
+# "to run locally" (which the simulator's Keychain needs).
 #
 # To run only some UI tests on a push, end the commit message with e.g. [only:TonightTests] (a test class) or
 # [only:TonightTests/testHotFlash].
@@ -102,7 +103,7 @@ jobs:
           xcodebuild test -project EmberTide.xcodeproj -scheme EmberTide \
             -destination "platform=iOS Simulator,id=$UDID" \
             -resultBundlePath build/ui.xcresult -derivedDataPath build/dd \
-            "${ONLY[@]}" CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/log.txt \
+            "${ONLY[@]}" CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= 2>&1 | tee build/log.txt \
             | grep -E "error:|warning: (unre|var|imm|will never|result of)|Test Case .*(passed|failed)|: error|\*\* |Executed" | tail -300
 
       - name: Screenshots and logs

@@ -72,6 +72,8 @@ public final class KeychainStore: KeyValueStore, @unchecked Sendable {
 public final class Session: @unchecked Sendable {
     private let plain: KeyValueStore
     private let secret: KeyValueStore
+    private let lock = NSLock()
+    private var cachedToken: String?
 
     public init(plain: KeyValueStore, secret: KeyValueStore) {
         self.plain = plain
@@ -104,9 +106,24 @@ public final class Session: @unchecked Sendable {
         get { plain.string("person") }
         set { plain.set(newValue, for: "person") }
     }
+    /// The sign-in for this server. Kept in memory as well as in the secret store: every request needs it, and a
+    /// phone whose Keychain refuses the write (it can, right after a restore) still stays signed in until the app is
+    /// closed, instead of bouncing back to the sign-in form.
     public var token: String {
-        get { secret.string("token") ?? "" }
-        set { secret.set(newValue.isEmpty ? nil : newValue, for: "token") }
+        get {
+            lock.withLock {
+                if let cached = cachedToken { return cached }
+                let stored = secret.string("token") ?? ""
+                cachedToken = stored
+                return stored
+            }
+        }
+        set {
+            lock.withLock {
+                cachedToken = newValue
+                secret.set(newValue.isEmpty ? nil : newValue, for: "token")
+            }
+        }
     }
 
     /// Picking a different server: forget everything tied to the old one.

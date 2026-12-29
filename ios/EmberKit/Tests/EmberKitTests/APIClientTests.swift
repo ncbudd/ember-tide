@@ -190,4 +190,17 @@ final class APIClientTests: XCTestCase {
         let delays = await MainActor.run { (1...7).map { LiveConnection.retryDelay(afterFailures: $0) } }
         XCTAssertEqual(delays, [3, 6, 12, 24, 30, 30, 30])
     }
+
+    func testStaysSignedInWhenTheSecretStoreRefusesTheWrite() {
+        final class Refusing: KeyValueStore, @unchecked Sendable {
+            func string(_ key: String) -> String? { nil }
+            func set(_ value: String?, for key: String) {}
+        }
+        let session = Session(plain: MemoryStore(), secret: Refusing())
+        XCTAssertEqual(session.token, "")
+        session.token = "abc"
+        XCTAssertEqual(session.token, "abc")
+        session.forgetServer()
+        XCTAssertEqual(session.token, "")
+    }
 }
