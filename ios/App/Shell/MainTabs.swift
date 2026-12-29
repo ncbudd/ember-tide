@@ -39,6 +39,7 @@ struct MainTabs: View {
         guard let snap = model.snapshot else { return nil }
         if model.auth?.demo == true { return "Demo: changes reset every hour; nothing here controls a real bed" }
         if model.unreadable != nil { return "This app can't read what your server sends. Update the app, then the server. What you see may be out of date." }
+        if !model.leftOut.isEmpty { return "This app can't read everything your server sends, so some things may be missing. Update the app." }
         if lostLong { return "Lost the connection. Trying again… What you see may be out of date." }
         if snap.system?.online == false { return "The bed isn't answering right now. What you see may be out of date." }
         if let hub = snap.system?.hub, hub.ok == false, model.tab == .tonight {

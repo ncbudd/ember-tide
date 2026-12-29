@@ -29,6 +29,8 @@ final class AppModel {
     private(set) var connected = false
     /// The server's answers cannot be read by this version of the app (the reason, for a support note).
     private(set) var unreadable: String?
+    /// Parts of the newest snapshot this app could not read; the rest of it is shown.
+    private(set) var leftOut: [String] = []
     private(set) var meId: String?
     private(set) var toast: String?
     /// The tab that is showing.
@@ -57,6 +59,7 @@ final class AppModel {
             self?.unreadable = nil
         }
         live.onUnreadable = { [weak self] why in self?.unreadable = why }
+        live.onPartly = { [weak self] parts in if self?.leftOut != parts { self?.leftOut = parts } }
         live.onConnected = { [weak self] c in self?.connected = c }
     }
 

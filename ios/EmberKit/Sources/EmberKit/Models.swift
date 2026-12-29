@@ -1,18 +1,29 @@
 import Foundation
 
 // What the server sends, as the phone screens need it. Field names follow the server's JSON (snake_case there,
-// camelCase here; `EmberJSON.decoder` converts). Almost everything is optional on purpose: an older or newer server
+// camelCase here; `EmberJSON` converts). Almost everything is optional on purpose: an older or newer server
 // that leaves a field out, or sends one this app does not know, must never make the whole answer unreadable.
 
 public enum EmberJSON {
-    public static let decoder: JSONDecoder = {
+    static let leftOutKey = CodingUserInfoKey(rawValue: "embertide.leftOut")!
+
+    private static func decoder(_ notes: LeftOut?) -> JSONDecoder {
         let d = JSONDecoder()
         d.keyDecodingStrategy = .convertFromSnakeCase
+        if let notes { d.userInfo[leftOutKey] = notes }
         return d
-    }()
+    }
 
     public static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
-        try decoder.decode(type, from: data)
+        try decoder(LeftOut()).decode(type, from: data)
+    }
+
+    /// The answer, and which optional parts of it could not be read and were left out so the rest still shows
+    /// (each as "where: what was wrong"). An answer missing something the app cannot do without still throws.
+    public static func read<T: Decodable>(_ type: T.Type, from data: Data) throws -> (value: T, leftOut: [String]) {
+        let notes = LeftOut()
+        let value = try decoder(notes).decode(type, from: data)
+        return (value, notes.all)
     }
 
     /// Why an answer could not be read, short enough for a log line: which field, and what was wrong with it.
@@ -31,8 +42,81 @@ public enum EmberJSON {
     }
 }
 
+/// The parts of one answer that were left out while reading it.
+final class LeftOut: @unchecked Sendable {
+    private let lock = NSLock()
+    private var list: [String] = []
+    func add(_ note: String) { lock.withLock { if !list.contains(note) { list.append(note) } } }
+    var all: [String] { lock.withLock { list } }
+}
+
+/// A value that is left out, with a note, when the server sends something else in its place: one field of a kind
+/// this app does not expect must not make the whole answer unreadable. Only for optional fields; what the app cannot
+/// do without (a person's id, the list of people) still fails the whole answer.
+public protocol Sparable: Decodable {}
+extension String: Sparable {}
+extension Double: Sparable {}
+extension Bool: Sparable {}
+extension Int: Sparable {}
+extension Array: Sparable where Element: Sparable {}
+extension Dictionary: Sparable where Key == String, Value: Sparable {}
+
+extension KeyedDecodingContainer {
+    /// Used by every optional field of the types in this module (the compiler picks the closest match).
+    public func decodeIfPresent<T: Sparable>(_ type: T.Type, forKey key: Key) throws -> T? {
+        try spared(key) { try decode(T.self, forKey: key) }
+    }
+    // The plain kinds have their own entries in the standard library, which would win over the one above.
+    func decodeIfPresent(_ type: String.Type, forKey key: Key) throws -> String? { try spared(key) { try decode(String.self, forKey: key) } }
+    func decodeIfPresent(_ type: Double.Type, forKey key: Key) throws -> Double? { try spared(key) { try decode(Double.self, forKey: key) } }
+    func decodeIfPresent(_ type: Bool.Type, forKey key: Key) throws -> Bool? { try spared(key) { try decode(Bool.self, forKey: key) } }
+    func decodeIfPresent(_ type: Int.Type, forKey key: Key) throws -> Int? { try spared(key) { try decode(Int.self, forKey: key) } }
+
+    private func spared<T>(_ key: Key, _ read: () throws -> T) throws -> T? {
+        guard contains(key), try !decodeNil(forKey: key) else { return nil }
+        do { return try read() } catch {
+            let notes = (try? superDecoder(forKey: key))?.userInfo[EmberJSON.leftOutKey] as? LeftOut
+            notes?.add(EmberJSON.explain(error))
+            return nil
+        }
+    }
+}
+
+/// Switches by name whose names must stay exactly as the server spells them (`away_precool`), so they can be sent
+/// back: the decoder's renaming to camelCase also renames the names inside a plain dictionary.
+public struct Switches: Sparable, Hashable, Sendable {
+    public var on: [String: Bool]
+    public init(_ on: [String: Bool] = [:]) { self.on = on }
+    public subscript(name: String) -> Bool? { on[name] }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Name.self)
+        var all: [String: Bool] = [:]
+        for k in c.allKeys {
+            if let v = try? c.decode(Bool.self, forKey: k) { all[Switches.serverSpelling(k.stringValue)] = v }
+        }
+        on = all
+    }
+
+    /// `awayPrecool` → `away_precool`; a name already in the server's spelling stays as it is.
+    static func serverSpelling(_ name: String) -> String {
+        var out = ""
+        for ch in name {
+            if ch.isUppercase { out += "_" + ch.lowercased() } else { out.append(ch) }
+        }
+        return out
+    }
+
+    private struct Name: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { return nil }
+    }
+}
+
 /// One point of a curve: a time (seconds since 1970) and a temperature in °C, sent as `[time, temp]`.
-public struct CurvePoint: Decodable, Hashable, Sendable {
+public struct CurvePoint: Sparable, Hashable, Sendable {
     public let t: Double
     public let c: Double?
 
@@ -45,7 +129,7 @@ public struct CurvePoint: Decodable, Hashable, Sendable {
     }
 }
 
-public struct FlashSettings: Decodable, Hashable, Sendable {
+public struct FlashSettings: Sparable, Hashable, Sendable {
     public var targetC: Double?
     public var relative: Bool?
     public var deltaC: Double?
@@ -55,7 +139,7 @@ public struct FlashSettings: Decodable, Hashable, Sendable {
     public var maxTotalMin: Double?
 }
 
-public struct AutopilotPolicy: Decodable, Hashable, Sendable {
+public struct AutopilotPolicy: Sparable, Hashable, Sendable {
     public var mode: String?               // "off" | "suggest" | "act"
     public var maxDeltaC: Double?
     public var floorC: Double?
@@ -65,9 +149,19 @@ public struct AutopilotPolicy: Decodable, Hashable, Sendable {
     public var learnNights: Int?
     public var learnSkip: Bool?
     public var trustMore: String?          // "wearable" | "balanced" | "bed"
+    public var maxActions: Int?
+    public var minGapMin: Double?
+    public var phases: [String]?
+    public var quietBeforeWakeMin: Double?
+    public var signals: [String]?
+    public var respectManualMin: Double?
+    public var aiReview: Bool?
+    public var suggestManual: Bool?
+    public var suggestWeekday: Int?
+    public var learnSince: Double?
 }
 
-public struct PersonSettings: Decodable, Hashable, Sendable {
+public struct PersonSettings: Sparable, Hashable, Sendable {
     public var units: String?              // "F" | "C"
     public var weightUnits: String?
     public var clock: String?              // "auto" | "12" | "24"
@@ -87,7 +181,7 @@ public struct PersonSettings: Decodable, Hashable, Sendable {
     public var autopilot: AutopilotPolicy?
     public var partnerCanFlash: Bool?
     public var partnerCanAdjust: Bool?
-    public var notify: [String: Bool]?
+    public var notify: Switches?
     public var tone: String?
     public var showAsk: Bool?
     public var bedStageEstimate: Bool?
@@ -102,11 +196,12 @@ public struct PersonSettings: Decodable, Hashable, Sendable {
     public var inBedAfterMin: Double?
     public var upAfterMin: Double?
     public var lieInUpMin: Double?
+    public var assistantSmallChanges: Bool?
 
     public var fahrenheit: Bool { units != "C" }
 }
 
-public struct NightContext: Decodable, Hashable, Sendable {
+public struct NightContext: Sparable, Hashable, Sendable {
     public var home: Bool?
     public var why: String?
     public var distanceKm: Double?
@@ -116,9 +211,16 @@ public struct NightContext: Decodable, Hashable, Sendable {
     public var eventEnd: Double?
     public var lightsOn: Bool?
     public var earlyStart: Double?
+    public var nextAlarm: Double?
+    public var alarmReported: Bool?
+    public var charging: Bool?
+    public var bedtimeMode: Bool?
+    public var watchConnected: Bool?
+    public var nearDial: String?
+    public var phoneSeen: Double?
 }
 
-public struct FlashState: Decodable, Hashable, Sendable {
+public struct FlashState: Sparable, Hashable, Sendable {
     public var kind: String?               // "hot" | "cold"
     public var start: Double?
     public var end: Double?
@@ -127,7 +229,7 @@ public struct FlashState: Decodable, Hashable, Sendable {
     public var source: String?
 }
 
-public struct GuestSide: Decodable, Hashable, Sendable {
+public struct GuestSide: Sparable, Hashable, Sendable {
     public var since: Double?
     public var on: Bool?
     public var tempC: Double?
@@ -136,32 +238,35 @@ public struct GuestSide: Decodable, Hashable, Sendable {
     public var dial: Bool?
 }
 
-public struct AwayState: Decodable, Hashable, Sendable {
+public struct AwayState: Sparable, Hashable, Sendable {
     public var since: Double?
     public var until: Double?
     public var by: String?
     public var held: Double?
 }
 
-public struct AwayCheck: Decodable, Hashable, Sendable {
+public struct AwayCheck: Sparable, Hashable, Sendable {
     public var night: String?
     public var kind: String?               // "away" | "back"
     public var why: String?
+    public var status: String?
+    public var at: Double?
 }
 
-public struct SettleState: Decodable, Hashable, Sendable {
+public struct SettleState: Sparable, Hashable, Sendable {
     public var gate: Bool?
     public var why: String?
     public var share: Double?
+    public var offerStart: Bool?           // lying there a long while without the bed being sure: offer "Start my side"
 }
 
-public struct SleepWait: Decodable, Hashable, Sendable {
+public struct SleepWait: Sparable, Hashable, Sendable {
     public var waiting: Bool?
     public var at: Double?
     public var why: String?
 }
 
-public struct NightOverride: Decodable, Hashable, Sendable {
+public struct NightOverride: Sparable, Hashable, Sendable {
     public var until: String?
     public var tempC: Double?
     public var deltaC: Double?
@@ -169,14 +274,18 @@ public struct NightOverride: Decodable, Hashable, Sendable {
     public var endTs: Double?
     public var manual: Bool?
     public var back: Bool?
+    public var setTs: Double?
 }
 
 /// Why the room changed what the bed is doing tonight, in a sentence without its full stop.
-public struct RoomNote: Decodable, Hashable, Sendable {
+public struct RoomNote: Sparable, Hashable, Sendable {
     public var text: String?
+    public var roomC: Double?
+    public var targetC: Double?
+    public var measuredC: Double?
 }
 
-public struct NightView: Decodable, Hashable, Sendable {
+public struct NightView: Sparable, Hashable, Sendable {
     public var state: String?
     public var phaseId: String?
     public var phaseName: String?
@@ -203,7 +312,7 @@ public struct NightView: Decodable, Hashable, Sendable {
     public var roomNote: RoomNote?
 }
 
-public struct PhaseView: Decodable, Hashable, Sendable, Identifiable {
+public struct PhaseView: Sparable, Hashable, Sendable, Identifiable {
     public var id: String
     public var name: String?
     public var start: Double?
@@ -212,25 +321,25 @@ public struct PhaseView: Decodable, Hashable, Sendable, Identifiable {
     public var whenSettled: Bool?
 }
 
-public struct BedState: Decodable, Hashable, Sendable {
+public struct BedState: Sparable, Hashable, Sendable {
     public var on: Bool?
     public var setpointC: Double?
     public var measuredC: Double?
 }
 
-public struct PresenceVote: Decodable, Hashable, Sendable {
+public struct PresenceVote: Sparable, Hashable, Sendable {
     public var signal: String?
     public var weight: Double?
     public var value: Double?
 }
 
-public struct PresenceFusion: Decodable, Hashable, Sendable {
+public struct PresenceFusion: Sparable, Hashable, Sendable {
     public var present: Bool?
     public var score: Double?
     public var votes: [PresenceVote]?
 }
 
-public struct PresenceState: Decodable, Hashable, Sendable {
+public struct PresenceState: Sparable, Hashable, Sendable {
     public var present: Bool?
     public var fusion: PresenceFusion?
     public var bedPresent: Bool?
@@ -245,7 +354,8 @@ public struct PresenceState: Decodable, Hashable, Sendable {
     public var statusText: String?
 }
 
-public struct ScheduleView: Decodable, Hashable, Sendable {
+public struct ScheduleView: Sparable, Hashable, Sendable {
+    public var date: String?               // the evening this night belongs to, "2026-11-05"
     public var bedtime: Double?
     public var precool: Double?
     public var windowStart: Double?
@@ -257,7 +367,7 @@ public struct ScheduleView: Decodable, Hashable, Sendable {
     public var onPresence: Bool?
 }
 
-public struct NextChange: Decodable, Hashable, Sendable {
+public struct NextChange: Sparable, Hashable, Sendable {
     public var phase: String?
     public var name: String?
     public var at: Double?
@@ -265,7 +375,7 @@ public struct NextChange: Decodable, Hashable, Sendable {
     public var whenSettled: Bool?
 }
 
-public struct PersonView: Decodable, Hashable, Sendable, Identifiable {
+public struct PersonView: Sparable, Hashable, Sendable, Identifiable {
     public var id: String
     public var name: String
     public var persona: String?            // "tide" | "ember" | "neutral"
@@ -282,13 +392,13 @@ public struct PersonView: Decodable, Hashable, Sendable, Identifiable {
     public var actual: [CurvePoint]?
 }
 
-public struct HubFault: Decodable, Hashable, Sendable {
+public struct HubFault: Sparable, Hashable, Sendable {
     public var code: String?
     public var name: String?
     public var zone: String?
 }
 
-public struct HubSummary: Decodable, Hashable, Sendable {
+public struct HubSummary: Sparable, Hashable, Sendable {
     public var line: String?
     public var ok: Bool?
     public var waterOk: Bool?
@@ -297,7 +407,7 @@ public struct HubSummary: Decodable, Hashable, Sendable {
     public var faults: [HubFault]?
 }
 
-public struct SystemState: Decodable, Hashable, Sendable {
+public struct SystemState: Sparable, Hashable, Sendable {
     public var driver: String?
     public var name: String?
     public var online: Bool?
@@ -306,27 +416,28 @@ public struct SystemState: Decodable, Hashable, Sendable {
     public var firmware: String?
     public var quiet: Bool?
     public var brightness: Double?
+    public var rgb: [Int]?
     public var systemState: String?
     public var serial: String?
     public var ageS: Double?
     public var hub: HubSummary?
 }
 
-public struct HouseholdRange: Decodable, Hashable, Sendable {
+public struct HouseholdRange: Sparable, Hashable, Sendable {
     public var minC: Double?
     public var maxC: Double?
     public var userMinC: Double?
     public var userMaxC: Double?
 }
 
-public struct LeakHold: Decodable, Hashable, Sendable {
+public struct LeakHold: Sparable, Hashable, Sendable {
     public var since: Double?
     public var sensor: String?
     public var sensorId: String?
     public var wet: Bool?
 }
 
-public struct BedLayout: Decodable, Hashable, Sendable {
+public struct BedLayout: Sparable, Hashable, Sendable {
     public var usual: String?              // "sides" | "whole"
     public var sleeper: String?
     public var live: String?               // "whole" | "split"
@@ -337,13 +448,13 @@ public struct BedLayout: Decodable, Hashable, Sendable {
     public var splitSince: Double?
 }
 
-public struct ZonePresence: Decodable, Hashable, Sendable {
+public struct ZonePresence: Sparable, Hashable, Sendable {
     public var present: Bool?
     public var bedPresent: Bool?
 }
 
 /// Everything the phone shows, sent whole each time something changes.
-public struct Snapshot: Decodable, Hashable, Sendable {
+public struct Snapshot: Sparable, Hashable, Sendable {
     public var now: Double
     public var tz: String?
     public var speed: Double?
@@ -353,6 +464,7 @@ public struct Snapshot: Decodable, Hashable, Sendable {
     public var leakHold: LeakHold?
     public var layout: BedLayout?
     public var zones: [String: ZonePresence]?
+    public var layoutZones: [String: String]?   // "left" / "right" → the person whose side it follows right now
     public var people: [PersonView]
 
     public func person(_ id: String?) -> PersonView? {
@@ -363,7 +475,7 @@ public struct Snapshot: Decodable, Hashable, Sendable {
 
 // MARK: Sign-in
 
-public struct AuthMe: Decodable, Hashable, Sendable {
+public struct AuthMe: Sparable, Hashable, Sendable {
     public var kind: String?
     public var id: String?
     public var name: String?
@@ -371,25 +483,27 @@ public struct AuthMe: Decodable, Hashable, Sendable {
     public var person: String?
 }
 
-public struct AuthPerson: Decodable, Hashable, Sendable, Identifiable {
+public struct AuthPerson: Sparable, Hashable, Sendable, Identifiable {
     public var id: String
     public var name: String?
     public var zone: String?
+    public var taken: Bool?                // someone already signs in as this person
 }
 
-public struct AuthState: Decodable, Hashable, Sendable {
+public struct AuthState: Sparable, Hashable, Sendable {
     public var enabled: Bool?
     public var setupNeeded: Bool?
     public var demo: Bool?
     public var solo: Bool?
     public var me: AuthMe?
     public var tzMissing: Bool?
+    public var proxyDenied: String?        // signed in at the proxy, but no account here matches: why
     public var people: [AuthPerson]?
 
     public var isOwner: Bool { me?.role == "owner" }
 }
 
-public struct Health: Decodable, Hashable, Sendable {
+public struct Health: Sparable, Hashable, Sendable {
     public var ok: Bool?
     public var version: String?
     public var id: String?
