@@ -35,7 +35,7 @@ export interface Section {
 
 /** What needs a server, a second person's phone or other devices: not shown in the app that runs without one. */
 export const NOT_SOLO = new Set(["notify", "devices", "people", "side", "notify-device", "notify-where", "phone", "watch", "sensors", "sharing", "layout",
-  "guest", "connections", "account", "updates", "setup", "phone-owner", "language", "trust", "alarm", "calendar-wake", "open-on"]);
+  "guest", "connections", "account", "updates", "setup", "phone-owner", "language", "trust", "alarm", "calendar-wake", "open-on", "end-maker-session"]);
 /** What is about noticing someone in bed: left out in that app when the bed can't. */
 export const NEEDS_FEELING = new Set(["sleepdata", "pets", "pet-questions", "bed-stage-estimate", "in-bed-after", "up-after", "lie-in-up", "weight-units"]);
 
@@ -146,6 +146,7 @@ export const SETTINGS: Setting[] = [
   { id: "trust", section: "sleepdata", title: "When the bed and your watch or ring disagree, trust", keywords: "trust watch ring bed accuracy which counts more", rec: "Watch or ring" },
   { id: "alarm", section: "sleepdata", title: "Wake with my phone's alarm", keywords: "alarm clock snooze wake up morning follow alarm", rec: "On" },
   { id: "calendar-wake", section: "sleepdata", title: "Wake earlier for early events", keywords: "calendar meeting early event flight appointment", rec: "On" },
+  { id: "end-maker-session", section: "sleepdata", title: "End Orion's sleep tracking with my night", keywords: "orion stop end sleep tracking session recording still tracking stages morning results app", rec: "Off" },
   { id: "bed-stage-estimate", section: "sleepdata", title: "Show the bed's own sleep stage estimate", keywords: "sleep stages estimate bed deep light rem rough guide hide turn off orion watch ring", rec: "On" },
   { id: "pet-questions", section: "sleepdata", title: "Ask me about the pet", keywords: "dog cat pet question was it the dog" },
   { id: "in-bed-after", section: "sleepdata", title: "Lying down before the night starts", keywords: "start delay in bed minutes getting into bed", rec: "3 min" },

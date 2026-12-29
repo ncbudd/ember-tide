@@ -274,6 +274,10 @@ class PersonSettings(BaseModel):
     # Sleep shows the bed's own estimate of sleep stages (engine/stages.py) on nights with nothing better. Off: only
     # stages from a watch, a ring or the bed's maker are shown
     bed_stage_estimate: bool = True
+    # when my night ends here, also end the recording the bed's maker keeps of it (Orion), so its sleep stages are ready
+    # without a trip to the maker's app. Off unless chosen: it uses the call Orion's own app makes, which is not part of
+    # Orion's published API (bed_sleep.py)
+    end_maker_session: bool = False
     pet_questions: bool = True           # ask "was the pet on the bed?" after something lay on your side that didn't look like you
     # in / out of bed tuning (None = recommended): minutes lying down before the night starts, and minutes out of
     # bed before it counts as getting up (shorter trips, like the bathroom, are left out of the story)

@@ -465,6 +465,14 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
   by itself once a night is over (they got up, or the night passed), for last night and the one before, every 10 min
   with waits that grow while the maker has nothing (15 min up to 6 h), and also whenever someone opens that night.
   Stored as stage source `orion`; a night counts as complete once it is no longer being recorded and its window is past.
+  A night that is over here while the maker still records it (`still_recording`) shows "... is still recording this
+  night" on the Sleep screen (`maker_recording` on the night) and is read every 2 min, by the loop and while open there.
+  `PersonSettings.end_maker_session` (off by default, orion-cloud only): `_end_recording` then asks the driver to end
+  it (`OrionCloud.end_sleep_session`: the app's own unpublished `POST /v1/sleep-sessions/end`, old host first), once a
+  night, only when the night is over, the side reads empty and is not on again by hand, within 12 h of the night, and
+  for a night that ended on an "empty" reading not before the side has been empty for 40 min (`END_SURE_S`: it may be a
+  strip that lost its sleeper);
+  event `maker_session_ended` (`ok`). The call ends the session of the account behind the key, so only its owner's.
   Not in the demo.
 - In bed early, waiting for sleep (night.py `_sleep_tick`, engine/sleepsign.py; `Schedule.wait_for_sleep`, default on,
   phone Rhythm tab + Studio Rhythm editor under "Start when I get into bed"): a night started by getting in before

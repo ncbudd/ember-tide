@@ -140,3 +140,185 @@ async def test_a_guests_side_and_a_side_left_alone_are_not_read(tmp_path, monkey
     assert asked and not [a for a in asked if a[1] == "right"]
     bs.forget()
     assert not bs.done and not bs.last
+
+
+async def test_over_here_but_the_maker_is_still_recording(tmp_path, monkeypatch):
+    """Reported: the night ends in the morning and the side goes off, but Orion keeps its own recording open until it
+    closes it by itself or it is ended in Orion's app. The night says so, and is read again soon when looked at."""
+    n = await _night(tmp_path, "2026-11-06T07:30")
+    bs, asked, mono = _maker(n, monkeypatch, [0.5, 0.5, 6])
+    win = night_window(n.p1, D, n.c.clock.tz, n.clock.now_ts())
+    assert not bs.still_recording(n.p1, D)                                      # nothing read yet: nothing claimed
+    assert await bs.fetch(n.p1, D, win) is False
+    assert bs.still_recording(n.p1, D) and not bs.still_recording(n.p2, D)
+    mono[0] += 60
+    await bs.fetch(n.p1, D, win)
+    assert len(asked) == 1                                                      # not hammered
+    mono[0] += 90                                                               # 2.5 min after the first, not 15
+    await bs.fetch(n.p1, D, win)
+    assert len(asked) == 2 and bs.still_recording(n.p1, D)
+    mono[0] += 150
+    await bs.fetch(n.p1, D, win)                                                # ended in the maker's app meanwhile
+    assert len(asked) == 3 and not bs.still_recording(n.p1, D)
+    bs.recording.add("p1:2026-11-05")
+    bs.forget()                                                                 # another bed or account: nothing carried over
+    assert not bs.recording
+
+
+async def test_not_said_while_the_night_is_still_going_here(tmp_path, monkeypatch):
+    n = Night(tmp_path, "2026-11-05T22:20")
+    n.present("left", True)
+    await n.until("2026-11-06T03:00")
+    bs, _, _ = _maker(n, monkeypatch, [0.5])
+    win = night_window(n.p1, D, n.c.clock.tz, n.clock.now_ts())
+    await bs.fetch(n.p1, D, win)                                                # someone looks at tonight in the night
+    assert "p1:2026-11-05" in bs.recording and not bs.still_recording(n.p1, D)
+
+
+def test_the_night_says_when_the_maker_is_still_recording(tmp_path):
+    from fastapi.testclient import TestClient
+    from embertide.app import create_app
+    from embertide.config import Config
+    cfg = Config()
+    cfg.data_dir, cfg.tz, cfg.bed, cfg.web_dir, cfg.llm_url, cfg.auth = tmp_path, "America/New_York", "sim", tmp_path / "noweb", None, False
+    with TestClient(create_app(cfg)) as c:
+        assert c.post("/api/sim", json={"jump_to": "2026-11-06T13:00"}).status_code == 200
+        assert "maker_recording" not in c.get("/api/people/p1/night?date=2026-11-05").json()
+        bs = c.app.state.et_state.controller.bed_sleep
+        bs.recording.add("p1:2026-11-05")
+        assert c.get("/api/people/p1/night?date=2026-11-05").json()["maker_recording"] == "Orion"
+        assert "maker_recording" not in c.get("/api/people/p2/night?date=2026-11-05").json()
+
+
+def _ender(n, monkeypatch, answer=True):
+    calls = []
+
+    async def end_sleep_session():
+        calls.append(n.clock.now_ts())
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    monkeypatch.setattr(n.c.driver, "end_sleep_session", end_sleep_session, raising=False)
+    return calls
+
+
+async def test_the_makers_recording_is_ended_with_the_night_when_chosen(tmp_path, monkeypatch):
+    """Asked for: "I'm up" turns the side off but Orion keeps recording, so its results need a trip to Orion's app."""
+    n = await _night(tmp_path, "2026-11-06T07:30")
+    n.p1.settings.end_maker_session = True
+    bs, asked, mono = _maker(n, monkeypatch, [0.5, 6])
+    calls = _ender(n, monkeypatch)
+    mine = lambda: [a for a in asked if a == ("2026-11-05", "left")]  # noqa: E731
+    assert bs.next_sweep_s() == BS.SOON_S                                       # looked at soon after the night, not in 10 min
+    await bs.sweep()
+    assert len(calls) == 1 and len(mine()) == 1
+    ev = n.events("maker_session_ended")
+    assert len(ev) == 1 and ev[0]["ok"] is True and ev[0]["person"] == "p1" and ev[0]["night"] == "2026-11-05"
+    mono[0] += 30
+    await bs.sweep()
+    assert len(mine()) == 1                                                     # a moment for the maker to close it
+    mono[0] += 45
+    await bs.sweep()                                                            # ... then read again: 75 s later, not 15 min
+    assert len(mine()) == 2 and len(calls) == 1 and not bs.still_recording(n.p1, D)
+    assert n.store.get_stages("p1", 0, 2e9)["orion"]["segments"]
+
+
+async def test_once_a_night_even_when_the_maker_keeps_recording(tmp_path, monkeypatch):
+    n = await _night(tmp_path, "2026-11-06T07:30")
+    n.p1.settings.end_maker_session = True
+    bs, asked, mono = _maker(n, monkeypatch, [0.5])
+    calls = _ender(n, monkeypatch, False)                                       # the maker didn't take it
+    for _ in range(5):
+        await bs.sweep()
+        mono[0] += 120
+    assert len(calls) == 1 and bs.still_recording(n.p1, D)                      # the note stays, nothing is hammered
+    assert 2 <= len([a for a in asked if a == ("2026-11-05", "left")]) <= 5
+    assert n.events("maker_session_ended")[0]["ok"] is False
+
+
+async def test_a_failed_call_is_noted_and_not_repeated(tmp_path, monkeypatch):
+    from embertide.drivers.base import CommandError
+    n = await _night(tmp_path, "2026-11-06T07:30")
+    n.p1.settings.end_maker_session = True
+    bs, _, mono = _maker(n, monkeypatch, [0.5])
+    calls = _ender(n, monkeypatch, CommandError("no"))
+    await bs.sweep()
+    mono[0] += 600
+    await bs.sweep()
+    assert len(calls) == 1 and n.events("maker_session_ended")[0]["ok"] is False
+
+
+async def test_not_ended_unless_chosen_and_never_under_someone_in_bed(tmp_path, monkeypatch):
+    n = await _night(tmp_path, "2026-11-06T07:30")
+    bs, asked, mono = _maker(n, monkeypatch, [0.5])
+    calls = _ender(n, monkeypatch)
+    await bs.sweep()
+    assert calls == [] and bs.next_sweep_s() == BS.SOON_S                       # (soon only because it is still recording)
+    n.p1.settings.end_maker_session = True
+    n.present("left", True)                                                     # back on the bed
+    await n.step(8)
+    mono[0] += 20 * 60
+    await bs.sweep()
+    assert calls == []
+    before = len(asked)
+    mono[0] += 60
+    await bs.sweep()
+    assert calls == [] and len(asked) == before                                     # (nothing new is read a minute later)
+    n.present("left", False)
+    await n.step(8)
+    e = n.e(n.p1)
+    e.adjust(n.clock.now_ts(), temp_c=28.0)                                     # the side turned on by hand: they aren't done
+    await n.step(2)
+    mono[0] += 20 * 60
+    await bs.sweep()
+    assert calls == []
+    e.clear_override(n.clock.now_ts())
+    await n.step(2)
+    mono[0] += 60
+    await bs.sweep()
+    assert len(calls) == 1                                                      # the side is empty now: a minute later, not at the next read
+
+
+async def test_a_night_that_ended_on_an_empty_reading_waits_until_that_is_sure(tmp_path, monkeypatch):
+    """A bed strip can read "empty" under a still sleeper: their recording must not be cut off on that alone."""
+    n = await _night(tmp_path, "2026-11-06T07:30")
+    n.p1.settings.end_maker_session = True
+    bs, _, mono = _maker(n, monkeypatch, [0.5])
+    calls = _ender(n, monkeypatch)
+    e = n.e(n.p1)
+    e.s.up_since = n.clock.now_ts() - 600                                       # ended on "empty", ten minutes ago
+    await bs.sweep()
+    mono[0] += 60
+    await bs.sweep()
+    assert calls == []
+    e.s.up_since = n.clock.now_ts() - 41 * 60                                   # still empty forty minutes on
+    mono[0] += 60
+    await bs.sweep()
+    assert len(calls) == 1
+
+
+async def test_not_while_the_night_is_going_and_not_a_day_later(tmp_path, monkeypatch):
+    n = Night(tmp_path, "2026-11-05T22:20")
+    n.p1.settings.end_maker_session = True
+    n.present("left", True)
+    await n.until("2026-11-06T03:00")
+    n.present("left", False)                                                    # up in the night
+    await n.until("2026-11-06T03:20")
+    bs, _, mono = _maker(n, monkeypatch, [0.5])
+    calls = _ender(n, monkeypatch)
+    win = night_window(n.p1, D, n.c.clock.tz, n.clock.now_ts())
+    await bs.fetch(n.p1, D, win)                                                # someone looks at tonight
+    assert calls == []
+    n.clock.jump_to(n.clock.now_ts() + 30 * 3600)                               # found still "recording" a day and more later
+    mono[0] += 30 * 3600
+    win = night_window(n.p1, D, n.c.clock.tz, n.clock.now_ts())
+    await bs.fetch(n.p1, D, win)
+    assert calls == []
+
+
+async def test_a_bed_that_cannot_end_it_only_says_so(tmp_path, monkeypatch):
+    n = await _night(tmp_path, "2026-11-06T07:30")
+    n.p1.settings.end_maker_session = True
+    bs, _, _ = _maker(n, monkeypatch, [0.5])
+    await bs.sweep()
+    assert bs.still_recording(n.p1, D) and not n.events("maker_session_ended") and not bs.ended
