@@ -26,6 +26,8 @@ final class AppModel {
     private(set) var downLong = false
     private(set) var snapshot: Snapshot?
     private(set) var connected = false
+    /// The server's answers cannot be read by this version of the app (the reason, for a support note).
+    private(set) var unreadable: String?
     private(set) var meId: String?
     private(set) var toast: String?
     /// The server's encrypted address, waiting for the person's yes or no.
@@ -44,7 +46,11 @@ final class AppModel {
         self.live = LiveConnection(api: api, session: session, transport: transport)
         self.needServer = session.server.isEmpty
         self.meId = session.person
-        live.onSnapshot = { [weak self] s in self?.snapshot = s }
+        live.onSnapshot = { [weak self] s in
+            self?.snapshot = s
+            self?.unreadable = nil
+        }
+        live.onUnreadable = { [weak self] why in self?.unreadable = why }
         live.onConnected = { [weak self] c in self?.connected = c }
     }
 

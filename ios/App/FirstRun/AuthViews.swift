@@ -44,11 +44,14 @@ struct ConnectingView: View {
 
     var body: some View {
         AuthShell {
-            Text(model.down && model.downLong ? "Can't reach your server. Retrying…" : "Connecting…")
+            Text(model.unreadable != nil ? "This app can't read what your server sends. Update the app, then the server."
+                 : model.down && model.downLong ? "Can't reach your server. Retrying…" : "Connecting…")
                 .foregroundStyle(palette.mute)
                 .frame(maxWidth: .infinity, alignment: .center)
                 .accessibilityIdentifier("connecting")
-            if model.down && model.downLong {
+            if model.unreadable != nil {
+                ChangeServerButton()
+            } else if model.down && model.downLong {
                 Button(retrying ? "Trying…" : "Try again now") {
                     retrying = true
                     Task { await model.retryNow(); retrying = false }

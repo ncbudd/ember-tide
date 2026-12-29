@@ -106,4 +106,21 @@ final class ModelsTests: XCTestCase {
         let text = String(data: try body.data(), encoding: .utf8)
         XCTAssertEqual(text, #"{"half":0.5,"kind":"hot","minutes":5,"none":null,"on":true}"#)
     }
+
+    func testAnUnreadableAnswerSaysWhichField() {
+        func why(_ json: String) -> String {
+            do { _ = try EmberJSON.decode(Snapshot.self, from: Data(json.utf8)); return "" } catch { return EmberJSON.explain(error) }
+        }
+        XCTAssertEqual(why(#"{"now": 1, "people": "nobody"}"#), "people: not the kind of value expected")
+        XCTAssertEqual(why(#"{"people": []}"#), "the answer: no now")
+        XCTAssertEqual(why(#"{"now": 1, "people": [{"id": "p1", "name": "A", "settings": {}, "night": {"target_c": "warm"}}]}"#),
+                       "people.[0].night.targetC: not the kind of value expected")
+        XCTAssertEqual(why("not json"), "the answer: not readable")
+    }
+
+    func testARoomNoteIsAnObject() throws {
+        let json = #"{"now": 1, "people": [{"id": "p1", "name": "A", "settings": {}, "night": {"room_note": {"text": "The room is cold", "room_c": 14.5}}}]}"#
+        let s = try EmberJSON.decode(Snapshot.self, from: Data(json.utf8))
+        XCTAssertEqual(s.people[0].night.roomNote?.text, "The room is cold")
+    }
 }

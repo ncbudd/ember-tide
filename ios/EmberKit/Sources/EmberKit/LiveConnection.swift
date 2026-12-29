@@ -6,6 +6,9 @@ import Foundation
 public final class LiveConnection {
     public var onSnapshot: ((Snapshot) -> Void)?
     public var onConnected: ((Bool) -> Void)?
+    /// The server answered, but with something this app cannot read (the reason, for a log or a support note).
+    /// A newer server than this app knows is the usual cause; the screen must say so instead of showing old values.
+    public var onUnreadable: ((String) -> Void)?
 
     private let api: APIClient
     private let session: Session
@@ -41,7 +44,22 @@ public final class LiveConnection {
 
     /// One fresh snapshot, right now.
     public func refresh() async {
-        if let s = try? await api.get("/api/snapshot", as: Snapshot.self) { onSnapshot?(s) }
+        _ = await fetch()
+    }
+
+    /// Asks for the snapshot once. False when the server did not answer; an answer that cannot be read is reported.
+    private func fetch() async -> Bool {
+        guard let data = try? await api.data("GET", "/api/snapshot") else { return false }
+        take(data)
+        return true
+    }
+
+    private func take(_ data: Data) {
+        do {
+            onSnapshot?(try EmberJSON.decode(Snapshot.self, from: data))
+        } catch {
+            onUnreadable?(EmberJSON.explain(error))
+        }
     }
 
     /// How long to wait before the next try: 3 s, 6 s, 12 s, 24 s, then 30 s.
@@ -67,8 +85,7 @@ public final class LiveConnection {
                 try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
                 if Task.isCancelled { return }
                 if retryAt.timeIntervalSinceNow > 0 || wait >= LiveConnection.pollDelays[pollIndex] {
-                    if let s = try? await api.get("/api/snapshot", as: Snapshot.self) {
-                        onSnapshot?(s)
+                    if await fetch() {
                         pollIndex = 0
                     } else {
                         pollIndex = min(pollIndex + 1, LiveConnection.pollDelays.count - 1)
@@ -117,7 +134,7 @@ public final class LiveConnection {
                     pollIndex = 0
                     onConnected?(true)
                 }
-                if let s = try? EmberJSON.decode(Snapshot.self, from: data) { onSnapshot?(s) }
+                take(data)
             }
         } catch {
             // the ticket request reports a session that has ended by itself (401); anything else is tried again

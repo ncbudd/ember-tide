@@ -14,6 +14,21 @@ public enum EmberJSON {
     public static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
         try decoder.decode(type, from: data)
     }
+
+    /// Why an answer could not be read, short enough for a log line: which field, and what was wrong with it.
+    public static func explain(_ error: Error) -> String {
+        func path(_ c: DecodingError.Context) -> String {
+            let p = c.codingPath.map { $0.intValue.map { "[\($0)]" } ?? $0.stringValue }.joined(separator: ".")
+            return p.isEmpty ? "the answer" : p
+        }
+        switch error {
+        case DecodingError.typeMismatch(_, let c): return "\(path(c)): not the kind of value expected"
+        case DecodingError.valueNotFound(_, let c): return "\(path(c)): empty"
+        case DecodingError.keyNotFound(let k, let c): return "\(path(c)): no \(k.stringValue)"
+        case DecodingError.dataCorrupted(let c): return "\(path(c)): not readable"
+        default: return "not readable"
+        }
+    }
 }
 
 /// One point of a curve: a time (seconds since 1970) and a temperature in °C, sent as `[time, temp]`.
