@@ -62,7 +62,7 @@ Tick off what you can, and tell us about anything that confused you, not only th
 ## How to report a problem
 
 - Open an issue with the [bug form](https://github.com/ncbudd/ember-tide/issues/new/choose) (or the feature form for ideas). Please include:
-  the **version** (Studio → Help shows it, or open `http://<your-server>:8790/healthz`), how you run it (Docker or bare metal), the **driver** (`sim`, `orion-cloud` or `orion-mqtt`), your phone, watch and app
+  the **version** (Studio shows it at the bottom of the left menu and under Help; the Android app under Settings → App version), how you run it (Docker or bare metal), the **driver** (`sim`, `orion-cloud` or `orion-mqtt`), your phone, watch and app
   version, what happened and what you expected, and the relevant **log lines**.
 - **Remove secrets before pasting anything:** API keys, passwords, tokens, bed serial numbers, public addresses and domains.
 - **Security problems go in private**, not in a public issue: see [SECURITY.md](SECURITY.md).

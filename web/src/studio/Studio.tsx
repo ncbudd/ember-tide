@@ -52,6 +52,14 @@ export default function Studio() {
     if (!window.matchMedia("(max-width:900px)").matches) return;
     document.querySelector(".snav a.active")?.scrollIntoView({ inline: "center", block: "nearest" });
   }, [loc.pathname]);
+  // the version, and whether a newer one is out, under the bed's name: no trip to Help to find it
+  const [version, setVersion] = useState<string | null>(null);
+  const [newer, setNewer] = useState<string | null>(null);
+  useEffect(() => {
+    fetch(appServer() + "/healthz").then(r => r.json()).then(j => setVersion(typeof j?.version === "string" ? j.version : null)).catch(() => setVersion(null));
+    if (auth.state.demo) return;
+    api.get<UpdateInfo>("/api/update").then(u => setNewer(u.available && u.latest ? u.latest : null)).catch(() => setNewer(null));
+  }, [auth.state.demo]);
   return (
     <div className="studio">
       <nav className="snav" aria-label="Studio">
@@ -82,6 +90,7 @@ export default function Studio() {
           <span style={{ color: snap?.system.online ? "var(--good)" : "var(--bad)" }}>● {snap?.system.name ?? "…"}</span>
           <span>{connected ? "Live" : "Reconnecting…"}{snap && snap.speed !== 1 ? ` · ×${snap.speed}` : ""}</span>
           {snap && <span className="num">{new Date(snap.now * 1000).toLocaleString([], { ...h12(), timeZone: snap.tz, weekday: "short", hour: "numeric", minute: "2-digit" })}</span>}
+          {version && <span className="num">Version {version}{newer && <> · <NavLink to="/studio/help#updates" title={`Ember & Tide ${newer} is out`}>update available</NavLink></>}</span>}
         </div>
       </nav>
       <main className="smain">
