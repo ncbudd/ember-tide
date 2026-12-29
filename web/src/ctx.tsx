@@ -13,7 +13,8 @@ interface Ctx {
   setMe: (id: string) => void;
   me: PersonView | undefined;
   partner: PersonView | undefined;
-  act: (path: string, body?: unknown) => Promise<void>;
+  /** A tap that changes something. Answers with the new snapshot, or null when it failed (and said so). */
+  act: (path: string, body?: unknown) => Promise<Snapshot | null>;
   put: (path: string, body: unknown) => Promise<void>;
   toast: string | null;
   say: (msg: string) => void;
@@ -60,7 +61,7 @@ export function Provider({ children }: { children: ReactNode }) {
   setClockPref(me?.settings);                       // times in the app follow this person's clock choice
   const partner = snap?.people.find(p => p.id !== meId);
   const act = async (path: string, body?: unknown) => {
-    try { apply(await api.post<Snapshot>(path, body)); } catch (e) { say(`Couldn't do that: ${(e as Error).message}`); }
+    try { const s = await api.post<Snapshot>(path, body); apply(s); return s; } catch (e) { say(`Couldn't do that: ${(e as Error).message}`); return null; }
   };
   const put = async (path: string, body: unknown) => {
     try { apply(await api.put<Snapshot>(path, body)); say("Saved"); } catch (e) { say(`Couldn't save: ${(e as Error).message}`); }

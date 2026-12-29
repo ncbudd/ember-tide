@@ -6,8 +6,13 @@ import type { PersonView } from "./types";
 export type BedAction = "hot" | "cold" | "extend" | "stop" | "warmer" | "cooler" | "off" | "off_now" | "on" | "toggle" | "pause";
 export type ActionId = BedAction | "simple" | "tonight";
 
-/** One request to the server and the short line shown for it; `path` missing = only the line. */
-export type BedCommand = { path?: string; body?: unknown; say: string };
+/** One request to the server and the short line shown for it; `path` missing = only the line. The line is shown
+ *  once the server has answered, and `after` words it from what the side is really doing then: "Back on" is only
+ *  said of a side that is on. */
+export type BedCommand = { path?: string; body?: unknown; say: string; after?: (p: PersonView) => string };
+
+/** The line for a command that has been carried out, given this person's side as the server now reports it. */
+export const saidAfter = (c: BedCommand, p: PersonView | undefined): string => (p && c.after ? c.after(p) : c.say);
 
 /** Plain-language commands from a launcher or the share sheet → an action id. A command never toggles. */
 export function parseCommand(text: string): ActionId | null {
@@ -57,6 +62,9 @@ export function bedCommand(a: BedAction, p: PersonView, now: number, src: string
     }
   }
   const skip: BedCommand = { path: `${base}/tonight`, body: { action: "skip", source: src }, say: "Off for tonight" };
+  // a side that was on by hand; a server from before 0.1.56 left a flash running here, so say what is true
+  const handOff: BedCommand = { path: `${base}/adjust/clear?source=${src}`, say: "Turned off",
+    after: q => (q.night.target_c == null ? "Turned off" : "A flash is still running. X stops it.") };
   switch (a) {
     case "hot": case "cold":
       return { path: `${base}/flash`, body: { kind: a, source: src }, say: a === "hot" ? "Hot flash" : "Cold flash" };
@@ -74,17 +82,20 @@ export function bedCommand(a: BedAction, p: PersonView, now: number, src: string
     case "off":
       // already off for tonight: the same request again (the server takes a repeated Off as nothing new, and it still
       // stops a flash started since). It never turns the side back on.
-      return n.override?.manual ? { path: `${base}/adjust/clear?source=${src}`, say: "Turned off" } : skip;
+      return n.override?.manual ? handOff : skip;
     case "off_now":
       // "turn off" ends what is on: a side on by hand, or the night that is running. Sent again, or to a side that is
       // off anyway, it changes nothing: it must not cost the coming night
-      if (n.override?.manual) return { path: `${base}/adjust/clear?source=${src}`, say: "Turned off" };
+      if (n.override?.manual) return handOff;
       return n.target_c == null ? { say: "Your side is already off" } : skip;
     case "toggle":
-      if (n.override?.manual) return { path: `${base}/adjust/clear?source=${src}`, say: "Turned off" };
+      if (n.override?.manual) return handOff;
       return n.state === "skipped" ? bedCommand("on", p, now, src, step, clamp) : skip;
     case "on": {
-      if (n.state === "skipped" || n.state === "paused") return { path: `${base}/tonight`, body: { action: "resume", source: src }, say: "Back on" };
+      // resuming puts tonight's plan back; during the day that leaves the side off until wind-down, and saying
+      // "Back on" then would be wrong
+      if (n.state === "skipped" || n.state === "paused") return { path: `${base}/tonight`, body: { action: "resume", source: src }, say: "Back on",
+        after: q => (q.night.target_c != null ? "Back on" : "Tonight is back on") };
       if (n.target_c != null) return null;
       const t = p.phases[0]?.temp_c;
       return t == null ? null : { path: `${base}/adjust`, body: { temp_c: t, minutes: 60, until: "next_phase", source: src }, say: "On for an hour" };
