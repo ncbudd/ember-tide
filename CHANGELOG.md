@@ -5,6 +5,33 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.55
+
+From three reports: a fan speed for each phase on a BedJet, Orion's sleep stages sooner, and a side that comes back on
+when the bed lost sight of you. Update the server and the phone app. The watch app has no changes of its own.
+
+- **BedJet: a fan speed for each phase of your rhythm.** Studio's Rhythm editor has a new Fan column: Automatic, or
+  10% to 100%. "Warm at full fan, then the same temperature at 40%" is two phases with different fan speeds.
+  Automatic works as before. A speed you set on the BedJet's remote is left alone until the next phase that has its
+  own. Not yet run on a real BedJet by us: please tell us how the first night went.
+- **Orion: the Sleep page says when Orion is still recording your night**, and picks its sleep stages up within a
+  minute or two once that recording has ended.
+- **Orion: end its sleep tracking with your night, if you choose.** New in Settings, Sleep data, with the
+  `orion-cloud` driver, off unless you turn it on: once your night is over here and your side is empty, Orion's
+  recording of it ends too. After a night that ended because the bed read empty, it waits until the side has been
+  empty for 40 minutes. It uses the call the Orion app makes itself, which Orion doesn't publish and may change; if
+  it is refused, the timeline says so and nothing else changes. Not yet tried on a real Orion account by us. It ends
+  the recording of the Orion account the bed is connected with.
+- **In bed again after the bed lost sight of you.** When your side turned off while you lay in because the bed read
+  empty, it now comes back on at your wake temperature once you are seen in bed again within the hour (and stay five
+  minutes). Tonight shows it as "Back in bed", with Turn off. It never does that after "I'm up", Off, or a side you
+  turned off by hand.
+- Studio shows its version at the bottom of the left menu, and says when an update is available.
+- The phone's Rhythm tab and Studio's rhythm editor now each say that they edit the same rhythm.
+- The night trace also records what a bed strip still measures while it reads a side as empty and, with
+  `orion-cloud`, whether Orion itself says someone is in bed. Neither decides anything; they are there for reports
+  about a bed that lost sight of a sleeper.
+
 ## 0.1.54
 
 A simpler app: shorter Settings and Rhythm screens, and one name for each thing. Nothing was removed and your choices
