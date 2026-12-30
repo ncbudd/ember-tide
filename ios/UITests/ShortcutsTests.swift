@@ -150,8 +150,8 @@ final class ShortcutsTests: XCTestCase {
         let button = app.buttons["bench-side-\(side)"]
         for _ in 0..<3 where !button.isSelected {
             button.tap()
-            let chosen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: button)
-            _ = XCTWaiter().wait(for: [chosen], timeout: 4)
+            let end = Date().addingTimeInterval(4)
+            while !button.isSelected && Date() < end { Thread.sleep(forTimeInterval: 0.1) }
         }
         XCTAssertTrue(button.isSelected, "the bench is set to \(side)", file: file, line: line)
     }
@@ -161,24 +161,29 @@ final class ShortcutsTests: XCTestCase {
     @discardableResult
     private func press(_ id: String, _ app: XCUIApplication, failed: Bool = false, file: StaticString = #filePath, line: UInt = #line) -> String {
         let button = app.buttons["bench-\(id)"]
-        XCTAssertTrue(button.waitForExistence(timeout: 10), "the bench button \(id)", file: file, line: line)
         button.tap()
         pressed += 1
+        // The bench counts presses and says how each one ended. Its line is read several times a second: a predicate
+        // is only asked once a second, and there are more than a hundred presses.
         let kind = app.staticTexts["bench-kind"]
-        // now and then a tap made by the test does not arrive: the bench counts presses, so that shows, and it is made again
-        let heard = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label ENDSWITH %@", " \(pressed)"), object: kind)
-        if XCTWaiter().wait(for: [heard], timeout: 6) != .completed {
-            print("OUTSIDE-BENCH \(id): the tap did not arrive, once more")
-            answers.append("\(id): the tap did not arrive, once more")
-            button.tap()
+        let ended = ["said \(pressed)", "failed \(pressed)"]
+        let start = Date()
+        var again = false
+        var label = kind.label
+        while !ended.contains(label) && Date().timeIntervalSince(start) < 46 {
+            if !again && !label.hasSuffix(" \(pressed)") && Date().timeIntervalSince(start) > 6 {
+                // now and then a tap made by the test does not arrive: the count shows it, and the tap is made again
+                again = true
+                answers.append("\(id): the tap did not arrive, once more")
+                button.tap()
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+            label = kind.label
         }
-        let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@ OR label == %@", "said \(pressed)", "failed \(pressed)"),
-                                             object: kind)
-        XCTAssertEqual(XCTWaiter().wait(for: [done], timeout: 40), .completed, "an answer to \(id) (\(kind.label))", file: file, line: line)
+        XCTAssertTrue(ended.contains(label), "an answer to \(id) (\(label))", file: file, line: line)
         let said = app.staticTexts["bench-result"].label
-        print("OUTSIDE-BENCH \(id): \(kind.label) | \(said)")
-        answers.append("\(id): \(kind.label) | \(said)")
-        XCTAssertEqual(kind.label, "\(failed ? "failed" : "said") \(pressed)", "\(id) answered: \(said)", file: file, line: line)
+        answers.append("\(id): \(label) | \(said)")
+        XCTAssertEqual(label, "\(failed ? "failed" : "said") \(pressed)", "\(id) answered: \(said)", file: file, line: line)
         return said
     }
 
@@ -197,11 +202,12 @@ final class ShortcutsTests: XCTestCase {
     /// Scrolls until something is on the screen, clear of the bars at the top and the bottom.
     private func reveal(_ e: XCUIElement, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let bar = app.tabBars.firstMatch
+        let low = (bar.exists ? bar.frame.minY : app.frame.height) - 16
         for _ in 0..<20 {
             if e.exists {
-                let low = (bar.exists ? bar.frame.minY : app.frame.height) - 16
-                if e.frame.maxY <= low && e.frame.minY >= 100 { settle(e); return }
-                if e.frame.minY < 100 { drag(app, by: 0.3) } else { drag(app, by: -0.3) }
+                let at = e.frame
+                if at.maxY <= low && at.minY >= 100 { settle(e); return }
+                if at.minY < 100 { drag(app, by: 0.3) } else { drag(app, by: -0.3) }
             } else {
                 drag(app, by: -0.3)
             }
@@ -701,17 +707,35 @@ final class ShortcutsTests: XCTestCase {
         app.buttons["bench-gallery"].tap()
         XCTAssertTrue(any(app, "gallery-top").waitForExistence(timeout: 10))
 
-        // the buttons a widget offers in each state, each at least 44 points high and wide
-        func buttons(_ sample: String, _ labels: [String], file: StaticString = #filePath, line: UInt = #line) {
-            let box = any(app, "sample-\(sample)")
-            XCTAssertTrue(box.exists, sample, file: file, line: line)
-            XCTAssertEqual(box.buttons.count, labels.count, "the buttons of \(sample)", file: file, line: line)
-            for label in labels {
-                let b = box.buttons[label]
-                XCTAssertTrue(b.exists, "\(sample): \(label)", file: file, line: line)
-                XCTAssertGreaterThanOrEqual(b.frame.height, 43.5, "\(sample): \(label)", file: file, line: line)
-                XCTAssertGreaterThanOrEqual(b.frame.width, 43.5, "\(sample): \(label)", file: file, line: line)
+        // One look at the whole gallery (asking for each button by itself takes most of a second each): the buttons
+        // a widget offers in each state, each at least 44 points high and wide.
+        guard let gallery = try? app.snapshot() else { return XCTFail("the gallery could not be read") }
+        func find(_ id: String, in e: XCUIElementSnapshot) -> XCUIElementSnapshot? {
+            if e.identifier == id { return e }
+            for child in e.children { if let found = find(id, in: child) { return found } }
+            return nil
+        }
+        func all(_ type: XCUIElement.ElementType, in e: XCUIElementSnapshot) -> [XCUIElementSnapshot] {
+            e.children.flatMap { ($0.elementType == type ? [$0] : []) + all(type, in: $0) }
+        }
+        func sample(_ name: String, file: StaticString = #filePath, line: UInt = #line) -> XCUIElementSnapshot? {
+            let box = find("sample-\(name)", in: gallery)
+            XCTAssertNotNil(box, name, file: file, line: line)
+            return box
+        }
+        func buttons(_ name: String, _ labels: [String], file: StaticString = #filePath, line: UInt = #line) {
+            guard let box = sample(name, file: file, line: line) else { return }
+            let found = all(.button, in: box)
+            XCTAssertEqual(found.map { $0.label }.sorted(), labels.sorted(), "the buttons of \(name)", file: file, line: line)
+            for b in found {
+                XCTAssertGreaterThanOrEqual(b.frame.height, 43.5, "\(name): \(b.label)", file: file, line: line)
+                XCTAssertGreaterThanOrEqual(b.frame.width, 43.5, "\(name): \(b.label)", file: file, line: line)
             }
+        }
+        func reads(_ name: String, _ words: String, file: StaticString = #filePath, line: UInt = #line) {
+            guard let box = sample(name, file: file, line: line) else { return }
+            let texts = all(.staticText, in: box).map { $0.label }
+            XCTAssertTrue(texts.contains(words), "\(name): \(texts)", file: file, line: line)
         }
         buttons("small-night", ["Hot flash"])
         buttons("small-flash", ["Stop the flash"])
@@ -720,41 +744,41 @@ final class ShortcutsTests: XCTestCase {
         buttons("medium-day", ["Cooler", "Warmer", "Turn on for an hour", "Hot flash", "Cold flash"])
         buttons("medium-other", ["Cooler", "Warmer", "Turn off", "Hot flash", "Cold flash"])
         buttons("medium-skipped", ["Cooler", "Warmer", "Back on", "Hot flash", "Cold flash"])
-        XCTAssertFalse(any(app, "sample-medium-day").buttons["Cooler"].isEnabled, "nothing to make cooler on a side that is off")
+        let cooler = sample("medium-day").map { all(.button, in: $0) }?.first { $0.label == "Cooler" }
+        XCTAssertEqual(cooler?.isEnabled, false, "nothing to make cooler on a side that is off")
         // nothing to press where pressing would do nothing or cannot be allowed
-        for sample in ["guest", "leak", "stale", "signin", "offline", "noside"] {
-            buttons("small-\(sample)", [])
-            buttons("medium-\(sample)", [])
+        for which in ["guest", "leak", "stale", "signin", "offline", "noside"] {
+            buttons("small-\(which)", [])
+            buttons("medium-\(which)", [])
         }
-        XCTAssertTrue(any(app, "sample-medium-signin").staticTexts["Open the app to sign in"].exists)
-        XCTAssertTrue(any(app, "sample-medium-leak").staticTexts["Possible leak: both sides turned off"].exists)
-        XCTAssertTrue(any(app, "sample-medium-stale").staticTexts["Fall asleep · cooling · not updated"].exists)
+        reads("medium-signin", "Open the app to sign in")
+        reads("medium-leak", "Possible leak: both sides turned off")
+        reads("medium-stale", "Fall asleep · cooling · not updated")
 
-        func walk(_ name: String) {
-            let end = any(app, "gallery-end")
+        /// A picture of every screenful, from the top of the gallery to its end, or from its end back to the top.
+        func walk(_ name: String, back: Bool = false) {
+            let high = app.frame.height
+            let mark = any(app, back ? "gallery-top" : "gallery-end")
+            func there() -> Bool { back ? mark.frame.minY > 90 : mark.frame.maxY < high - 20 }
             var n = 1
             shot("\(name)-\(String(format: "%02d", n))", app)
-            while !(end.exists && end.frame.maxY < app.frame.height - 20) && n < 16 {
-                drag(app, by: -0.62)
+            while !there() && n < 16 {
+                drag(app, by: back ? 0.62 : -0.62)
                 n += 1
                 shot("\(name)-\(String(format: "%02d", n))", app)
             }
-            XCTAssertTrue(end.exists, "the end of the gallery")
+            XCTAssertTrue(there(), "the \(back ? "top" : "end") of the gallery")
         }
         walk("out-60-gallery-light")
-        app.terminate()
 
-        app = open()
-        bench(app)
-        app.buttons["bench-gallery"].tap()
-        XCTAssertTrue(any(app, "gallery-top").waitForExistence(timeout: 10))
+        // dark, from the end back to the top
         let scheme = app.buttons["gallery-scheme"]
         for _ in 0..<3 where scheme.label != "Light" {
             scheme.tap()
             Thread.sleep(forTimeInterval: 1)
         }
         XCTAssertEqual(scheme.label, "Light", "the gallery is in dark")
-        walk("out-61-gallery-dark")
+        walk("out-61-gallery-dark", back: true)
         app.terminate()
 
         app = open(Self.largeText)
