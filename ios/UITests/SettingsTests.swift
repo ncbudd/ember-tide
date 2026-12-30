@@ -224,6 +224,24 @@ final class SettingsTests: XCTestCase {
         }
         XCTFail("the wheel stands at \(wheel.value ?? ""), not at \(value)", file: file, line: line)
     }
+    /// Turn the minutes with a finger, wait until the wheel stands still, and say what it shows ("6:42").
+    private func spin(_ app: XCUIApplication, up: Bool = true) -> String {
+        let wheels = app.pickerWheels
+        XCTAssertTrue(wheels.firstMatch.waitForExistence(timeout: 10))
+        if up { wheels.element(boundBy: 1).swipeUp() } else { wheels.element(boundBy: 1).swipeDown() }
+        func now() -> String {
+            let parts = [0, 1].map { ((wheels.element(boundBy: $0).value as? String) ?? "").split(separator: " ").first.map(String.init) ?? "" }
+            return "\(parts[0]):\(parts[1].count == 1 ? "0" : "")\(parts[1])"
+        }
+        var last = ""
+        for _ in 0..<15 {
+            Thread.sleep(forTimeInterval: 1)
+            let shown = now()
+            if shown == last { break }
+            last = shown
+        }
+        return last
+    }
     private func toast(_ text: String, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         waitFor(app.staticTexts["toast"].firstMatch, "label == \"\(text)\"", file: file, line: line)
     }
@@ -633,9 +651,45 @@ final class SettingsTests: XCTestCase {
             until("the time") { self.setting("\(id)_from") as? String == saved }
         }
         XCTAssertEqual(setting("light_from") as? String, "05:10", "the other time stays")
+
+        // turned with a finger, wherever it comes to rest
+        tap("set-light-from", app)
+        let shown = spin(app)
+        shot("set-43-wheel", app)
+        app.buttons["sheet-done"].tap()
+        XCTAssertNotEqual(shown, "5:10", "it turned")
+        reads("set-light-from", "Light from, \(shown) AM", app)
         shot("set-43-schedule", app)
         back(app)
         row("appearance", says: "By time", app)
+    }
+
+    // TEMPORARY: does the shared sheet of the Rhythm tab save what its wheel shows?
+    func testSharedWheel() {
+        let app = open()
+        app.tabBars.buttons["Rhythm"].tap()
+        let time = app.buttons["rhythm-wake"]
+        XCTAssertTrue(time.waitForExistence(timeout: 20))
+        var found: [String] = []
+        for i in 0..<8 {
+            settle(time)
+            time.tap()
+            var shown = ""
+            if i < 5 {
+                shown = spin(app, up: i % 2 == 0)
+            } else {
+                let to = ["30", "50", "20"][i - 5]
+                turn(app.pickerWheels.element(boundBy: 1), to: to)
+                shown = "\(((app.pickerWheels.element(boundBy: 0).value as? String) ?? "").split(separator: " ").first ?? ""):\(to)"
+            }
+            app.buttons["sheet-done"].tap()
+            XCTAssertTrue(app.buttons["sheet-done"].waitForNonExistence(timeout: 10))
+            Thread.sleep(forTimeInterval: 1)
+            found.append("\(i < 5 ? "finger" : "jump") shows \(shown) saves \(time.label)")
+        }
+        app.tabBars.buttons["Settings"].tap()
+        Thread.sleep(forTimeInterval: 4)
+        XCTFail("WHEEL " + found.joined(separator: " | "))
     }
 
     func testTonightScreen() {

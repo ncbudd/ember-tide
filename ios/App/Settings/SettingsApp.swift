@@ -6,19 +6,13 @@ enum SettingsLook {
     static let all: [(value: String, label: String)] = [("system", "Automatic"), ("dark", "Dark"), ("light", "Light"), ("schedule", "By time")]
 }
 
-/// The time a turning wheel stands at. Not observed on purpose: a page that is drawn again while the wheel turns hands
-/// the wheel an older time, and the one it comes to rest at is then lost.
-private final class WheelTime {
-    var hm: String?
-}
-
 struct SettingsAppearance: View {
     @Environment(SettingsDesk.self) private var desk
     @Environment(\.palette) private var palette
     let me: PersonView
-    @State private var picking: TimePick?
+    @State private var picking: SettingsTimePick?
     @State private var opened = ""                               // which of the two times that is
-    @State private var wheel = WheelTime()                       // saved when the wheel closes
+    @State private var wheel = WheelTime()                       // saved when its sheet closes
 
     var body: some View {
         let s = me.settings
@@ -38,7 +32,7 @@ struct SettingsAppearance: View {
                 time("dark-from", "Dark from", s.darkFrom ?? "20:00")
             }
         }
-        .sheet(item: $picking, onDismiss: savePicked) { TimePickSheet(pick: $0, clock: Fmt.Clock(setting: s.clock)) }
+        .sheet(item: $picking, onDismiss: savePicked) { SettingsTimeSheet(pick: $0, clock: Fmt.Clock(setting: s.clock), wheel: wheel) }
     }
 
     private func means(_ look: String) -> String {
@@ -52,9 +46,8 @@ struct SettingsAppearance: View {
     private func time(_ id: String, _ title: String, _ hm: String) -> some View {
         let shown = Fmt.hm12(hm, style: Fmt.Clock(setting: me.settings.clock))
         return Button {
-            wheel.hm = nil
             opened = id
-            picking = TimePick(id: id, title: title, start: hm) { [wheel] in wheel.hm = $0 }
+            picking = SettingsTimePick(id: id, title: title, start: hm)
         } label: {
             OpenRow(title: title, value: shown).padding(.vertical, 2)
         }
@@ -64,8 +57,7 @@ struct SettingsAppearance: View {
     }
 
     private func savePicked() {
-        guard let hm = wheel.hm else { return }
-        wheel.hm = nil
+        guard let hm = wheel.take() else { return }
         let light = opened == "light-from"
         desk.change { if light { $0.lightFrom = hm } else { $0.darkFrom = hm } }
     }
