@@ -307,6 +307,16 @@ final class TonightCardsTests: XCTestCase {
         waitFor(any(app, "today-card"), "value BEGINSWITH 'Last night · 1 h ' AND NOT (value CONTAINS 'felt')")
         shot("c02-today-note-with-last-night", app)
 
+        // one thing at a time: while a care job is due, the Today note keeps its suggestion to itself
+        let title = ((morning().last?["items"] as? [[String: Any]])?.first?["title"] as? String) ?? "?"
+        waitFor(any(app, "today-card"), "value CONTAINS \"\(title)\"")
+        Bed.post("/api/care", ["title": "Check the filter", "interval_days": 1,
+                               "last_done": Self.format(Date(timeIntervalSince1970: now - 2 * 86400), "yyyy-MM-dd")])
+        app.tabBars.buttons["Rhythm"].tap()
+        app.tabBars.buttons["Tonight"].tap()               // coming back looks again
+        XCTAssertTrue(any(app, "care-tonight").waitForExistence(timeout: 20))
+        waitFor(any(app, "today-card"), "value BEGINSWITH 'Last night · 1 h ' AND NOT (value CONTAINS \"\(title)\")")
+
         // how it felt: thanks for a moment, then the card goes, here and on the server; the Today note knows
         tap(app.buttons["morning-feel-right"], in: app)
         gone(any(app, "morning-night"), "last night's card")
