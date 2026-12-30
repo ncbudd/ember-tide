@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, useVisibleInterval } from "../api";
 import { hm12, temp } from "../format";
+import { refusal } from "../refused";
 import { useSolo } from "../solo";
 
 interface Proposal { rhythm_id: string; phase_id?: string; field?: string; schedule?: string; from?: number | string; to: number | string }
@@ -34,17 +35,18 @@ export default function SleepReview({ pid, date, label, older, newer, onDate, un
   const solo = !!useSolo();                                     // no AI and no Studio there: only how it felt and what to change
   const [page, setPage] = useState<Page | null>(null);
   const [loadErr, setLoadErr] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);       // the server keeps this review to its person
   const [why, setWhy] = useState(false);
   const [done, setDone] = useState<Record<string, string>>({});
   const load = () => {
     setLoadErr(false);
     return api.get<Page>(`/api/people/${pid}/review${date ? `?date=${date}` : ""}`)
-      .then(p => { setPage(p); setLoadErr(false); })
-      .catch(() => setLoadErr(true));
+      .then(p => { setPage(p); setLoadErr(false); setRefused(null); })
+      .catch(e => { setRefused(refusal(e)); setLoadErr(true); });
   };
   useEffect(() => { setDone({}); void load(); }, [pid, date]);
   useVisibleInterval(load, page?.reviewing ? 30_000 : null, [pid, date]);
-  if (!page || (loadErr && !!date && page.date !== date)) return loadErr ? (
+  if (!page || (loadErr && !!date && page.date !== date)) return loadErr && refused ? <p className="mute">{refused}</p> : loadErr ? (
     <div style={{ display: "grid", gap: 10, justifyItems: "start" }}>
       <p className="mute">Couldn't load your nights right now.</p>
       <button type="button" className="btn" onClick={() => void load()}>Try again</button>
