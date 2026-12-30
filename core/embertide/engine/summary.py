@@ -219,7 +219,7 @@ def _moments(events: list[dict], tz: ZoneInfo, phase_names: dict[str, str] | Non
     return sorted(out + pm, key=lambda m: (m["ts"], 1 if m["kind"] == "sleep" else 0))
 
 
-def _without_taken_back(events: list[dict]) -> list[dict]:
+def without_taken_back(events: list[dict]) -> list[dict]:
     """Leave out a start that turned out to be a pet's and was taken back (engine/night.py take_back): nobody got in."""
     gone = [(e["ts"], e.get("in_bed")) for e in events if e["kind"] == "start_taken_back"]
     return [e for e in events if not (e["kind"] in ("rhythm_started", "rhythm_restarted", "sleep_anchor")
@@ -416,7 +416,7 @@ def _summarize(store: Store, person: Person, d: date, tz: ZoneInfo, now: float, 
     events = [e for e in allev if e["ts"] >= start and (e.get("person") == person.id
               or (e["kind"] in PET_KINDS and e.get("zone") == person.zone)
               or (e["kind"] in ACTIVE_KINDS and person.zone in (e.get("zones") or [])))]
-    events = _without_taken_back(events)
+    events = without_taken_back(events)
     # awake and moving, not sleeping yet (engine/active.py): counted as time before sleep, not restless sleep
     act = [(max(a, start), b) for a, b in active_windows([e for e in allev if e["kind"] in ACTIVE_KINDS], person.zone, end)
            if b >= start]

@@ -700,19 +700,26 @@ class Controller:
                 since_map.pop(zone, None)
                 return None
         grp = petq._group(now, self.clock.tz)
-        if self.store.get(f"who_asked:{p.id}") == grp:
+        asked = self.store.get(f"who_asked:{p.id}")
+        # once a night; a second time only for a start held on the phone's word over a LATER stretch, once the first
+        # question has been answered: the dog lay there first and was named, now its owner is in bed early with the
+        # phone in hand, and without a question that hold would last until the usual bedtime with nothing said
+        again = (asked == grp and by_phone and not running
+                 and petq.answered_before(self.store, p.id, grp, ep.get("began", ep["since"])))
+        if asked == f"{grp}#2" or (asked == grp and not again):
             since_map.pop(zone, None)
             return None
         if (zone, round(ep["since"])) in self.__dict__.get("_who_me", {}):
             since_map.pop(zone, None)
             return None
         steps = phone_context.steps_since(phone_context.latest(self.store, p.id), ep["since"], now)
-        if steps is not None and steps >= self.STEPS_UP:
+        if (steps is not None and steps >= self.STEPS_UP) or by_phone:
             since_map.pop(zone, None)
-            return petq.ask_live(self, zone, ep, now, "steps", steps=steps)
-        if by_phone:
-            since_map.pop(zone, None)
-            return petq.ask_live(self, zone, ep, now, "phone")
+            q = (petq.ask_live(self, zone, ep, now, "steps", steps=steps) if steps is not None and steps >= self.STEPS_UP
+                 else petq.ask_live(self, zone, ep, now, "phone"))
+            if q is not None and again:
+                self.store.put(f"who_asked:{p.id}", f"{grp}#2")
+            return q
         if ep.get("not_me"):
             since = since_map.setdefault(zone, now)
             if now - since < self.CONFLICT_HOLD_S:

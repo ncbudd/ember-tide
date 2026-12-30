@@ -321,6 +321,13 @@ def ask_live(controller, zone: str, ep: dict | None, now: float, why: str, steps
     return q
 
 
+def answered_before(store, pid: str, grp: str, began: float) -> bool:
+    """Whether this night's live question to this person is done with and was about an earlier stretch than the one that
+    began at `began`: answered (whatever the answer), and asked before this stretch began."""
+    live = [q for q in questions(store) if q["person"] == pid and q["group"] == grp and q["kind"] == "live"]
+    return bool(live) and all(q["status"] == "answered" and q["spans"] and q["spans"][0]["start"] < round(began) for q in live)
+
+
 # ---------- one stretch, both sides ----------
 LINK_GAP_S = 15 * 60          # stretches this close in time on the two sides are the same visit (a dog across the bed)
 LEARN_COVER = 0.7             # an answer from the other side teaches from this side's readings only if it covers this much

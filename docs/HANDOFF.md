@@ -263,7 +263,8 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
   "in"; stale = unknown) alone = the pet only before the usual bedtime, with a pet allowed there and readings that leave
   room for it (petq.closer_to_pet; petq.cannot_tell: a big dog that sleeps like its owner or has no signature yet; or no
   learned range yet), held 5 min: it holds off an early start and asks "Is that you in bed, or <pet>?" at once (`why`
-  "phone"; one live question a night). A phone that then goes silent keeps the hold for that stretch until bedtime. With
+  "phone"; one live question a night, and one more for a later stretch held on the phone's word once the first was
+  answered: the dog first, then its owner in bed early). A phone that then goes silent keeps the hold for that stretch until bedtime. With
   40+ steps since the stretch began (phone_context.walking_since: until a check-in 3 min after the last walk counts none,
   at most 20 min of silence) it also holds after bedtime. "It's me" (controller.who_confirmed_me) starts the night at the
   next tick and ends every guess for that stretch. A start at most 60 min old that rests on that stretch alone

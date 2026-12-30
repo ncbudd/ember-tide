@@ -197,6 +197,35 @@ async def test_one_question_a_night_and_a_quick_hop_asks_nothing(tmp_path):
     assert len(asked(r)) == 1 and not starts(r)
 
 
+async def test_the_dog_first_and_named_then_the_owner_early_is_asked_once_more(tmp_path):
+    """The dog lies there from 20:30 and Sam says so at 21:10. The dog leaves at 21:30; Sam gets in at 22:00, an hour before
+    the usual bedtime, phone in hand and the watch on its charger. Without a second question that start would be held
+    until 23:00 with nothing said: Sam is asked once more, and "It's me" starts the night. A third stretch asks nothing."""
+    r = rig(tmp_path, DAY + "20:00")
+    plan = Plan().sleep("right", "22:00", "06:50", ups=[("22:30", "22:40")])
+    step = world(plan, dog=("20:30", "21:30"), reports=[(f"{h}:{m:02d}", 4000) for h in (20, 21, 22, 23) for m in (5, 20, 35, 50)],
+                 do=[("21:10", say("yes", pet=True)), ("22:10", say("me"))])
+    await r.run(DAY + "21:59", script=step)
+    assert len(asked(r)) == 1 and not starts(r) and open_q(r) is None
+    await r.run(DAY + "22:09", script=step)
+    assert len(asked(r)) == 2 and hm(asked(r)[1]["ts"]) <= "22:07" and open_q(r)["why"] == "phone" and not starts(r)
+    await r.run(DAY + "22:12", script=step)
+    assert len(starts(r)) == 1 and hm(starts(r)[0]["in_bed"]) <= "22:01"
+    await r.run("2026-11-06T07:20", script=step)
+    assert len(asked(r)) == 2 and len(starts(r)) == 1 and not r.events("start_taken_back")
+
+
+async def test_a_second_question_needs_an_answer_to_the_first(tmp_path):
+    """The first question was never answered: the dog coming back, or Sam in bed early, asks nothing more that night."""
+    r = rig(tmp_path, DAY + "20:00")
+    step = world(Plan().sleep("right", "22:00", "06:50"), dog=("20:30", "21:30"),
+                 reports=[(f"{h}:{m:02d}", 4000) for h in (20, 21, 22, 23) for m in (5, 20, 35, 50)])
+    await r.run(DAY + "22:40", script=step)
+    assert len(asked(r)) == 1 and not starts(r)
+    await r.run(DAY + "23:10", script=step)
+    assert len(starts(r)) == 1 and len(asked(r)) == 1            # and the night still comes at the usual bedtime
+
+
 async def test_no_question_when_lying_there_would_start_nothing(tmp_path):
     """Off for tonight, paused, or a rhythm that starts on the clock: no start is being held, so there is nothing to ask."""
     def clock(x):
