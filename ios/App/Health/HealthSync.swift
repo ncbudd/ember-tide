@@ -171,6 +171,13 @@ final class HealthSync {
         if running == nil { giveBack() }
     }
 
+    private func halt() async {
+        while let running {
+            running.cancel()
+            await running.value
+        }
+    }
+
     private func giveBack() {
         guard spare != .invalid else { return }
         UIApplication.shared.endBackgroundTask(spare)
@@ -222,6 +229,10 @@ final class HealthSync {
                 await sync(asked: true)
             } else {
                 listen()
+                if running != nil {                                               // it may be on its way right now
+                    await halt()
+                    await sync(asked: false)
+                }
                 message = "Ember & Tide has stopped reading it. To take the permission back as well, open the Health app, tap your picture, then Apps."
             }
         }
@@ -238,10 +249,7 @@ final class HealthSync {
         choices.connected = false
         choices.owner = nil
         choices.asked = []
-        while let running {
-            running.cancel()
-            await running.value
-        }
+        await halt()
         progress = HealthProgress()
         nights = []
         keep()
