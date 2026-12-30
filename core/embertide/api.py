@@ -651,6 +651,28 @@ def build_router(app_state) -> APIRouter:
         from .voice import night_words
         return night_words(s, p, d)                      # story lines and the check-in question in this person's tone
 
+    # ---------- nights for the phone's health store (the app writes them into Health Connect; engine/health_export.py) ----------
+    @r.get("/people/{pid}/health-export")
+    async def health_export(pid: str, days: int = 7):
+        """What could be written: the sources this person can choose per kind of data, and the last nights with a short
+        fingerprint wherever a source has data. Only reads what is stored here; never asks the bed maker's cloud."""
+        from .engine import health_export as HX
+        c = ctl()
+        return HX.listing(c.store, find(pid), c.clock.tz, c.clock.now_ts(), days, HX.bed_of(c.driver))
+
+    @r.get("/people/{pid}/health-export/night")
+    async def health_export_night(pid: str, date: str | None = None):
+        """One finished night's data per kind and source, with the same fingerprints as the list."""
+        from .autopilot_api import _day
+        from .engine import health_export as HX
+        from .engine.rhythm import night_date
+        c = ctl()
+        d = _day(date) if date else night_date(c.clock.now())
+        n = HX.night(c.store, find(pid), d, c.clock.tz, c.clock.now_ts(), HX.bed_of(c.driver))
+        if n is None:
+            raise HTTPException(404, "no rhythm for that night")
+        return n
+
     @r.get("/people/{pid}/sleeps")
     async def sleeps(pid: str, days: int = 14):
         """Every sleep the person's watch or ring recorded (nights and naps), newest first, plus per-day totals."""
