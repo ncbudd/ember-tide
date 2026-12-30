@@ -111,7 +111,7 @@ final class HealthTests: XCTestCase {
         // switched off again: nothing of it is read any more
         flip(app, "health-weight", to: "0")
         reveal(app, "health-message", up: true)
-        says(app, "health-message", "Ember & Tide has stopped reading it. To take the permission back as well, open the Health app, tap your picture, then Apps.")
+        says(app, "health-message", "Weight: Ember & Tide has stopped reading it. To take the permission back as well, open the Health app, tap your picture, then Apps.")
         shot("health-06-off", app)
     }
 

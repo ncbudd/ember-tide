@@ -233,7 +233,7 @@ final class HealthSync {
                     await halt()
                     await sync(asked: false)
                 }
-                message = "Ember & Tide has stopped reading it. To take the permission back as well, open the Health app, tap your picture, then Apps."
+                message = "\(kind.label): Ember & Tide has stopped reading it. To take the permission back as well, open the Health app, tap your picture, then Apps."
             }
         }
     }
