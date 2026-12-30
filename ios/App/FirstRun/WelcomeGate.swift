@@ -3,7 +3,7 @@ import EmberKit
 
 /// The tabs, or in front of them the welcome, for someone who has not been through it yet: straight after signing in,
 /// joining or choosing whose phone this is, and again after "Run first-time setup again" in Settings. When the welcome
-/// ends it hands over to the tabs in the person's own colours.
+/// ends it hands over to the tabs in the person's own colours: to Tonight, or to the tab it was started from.
 struct WelcomeGate<Tabs: View>: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
