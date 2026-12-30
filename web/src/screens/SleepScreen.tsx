@@ -13,6 +13,7 @@ import { reviewNight } from "../components/reviewNight";
 import Tip from "../components/Tip";
 import { useApp } from "../ctx";
 import { clock, cToF, deltaText, sourceText, tempNum, h12 } from "../format";
+import { refusal } from "../refused";
 import SettingLink from "../settings/SettingLink";
 import { useSolo } from "../solo";
 
@@ -223,13 +224,14 @@ export default function SleepScreen() {
   useEffect(() => { api.get<{ pets: { id: string; name: string }[] }>("/api/pets").then(r => setPets(r.pets)).catch(() => setPets([])); }, []);
   // before tonight has anything, open on last night
   const [nightsErr, setNightsErr] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);       // the server keeps these nights to their person
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     if (!me) return;
     setNightsErr(false);
     api.get<Night[]>(`/api/people/${me.id}/nights?count=7`)
-      .then(n => { setNights(n); setNightsErr(false); setDate(d => d ?? (n[0]?.has_data || !n[1]?.has_data ? n[0]?.date : n[1].date) ?? null); })
-      .catch(() => setNightsErr(true));
+      .then(n => { setNights(n); setNightsErr(false); setRefused(null); setDate(d => d ?? (n[0]?.has_data || !n[1]?.has_data ? n[0]?.date : n[1].date) ?? null); })
+      .catch(e => { setRefused(refusal(e)); setNightsErr(true); });
   }, [me?.id, liveTick, retry]);
   const [nightErr, setNightErr] = useState(false);
   const [late, setLate] = useState("");
@@ -317,7 +319,9 @@ export default function SleepScreen() {
         </>;
       })()}
       {!n ? (
-        nightsErr && !nights ? (
+        nightsErr && !nights && refused ? (
+          <p className="mute">{refused}</p>
+        ) : nightsErr && !nights ? (
           <div style={{ display: "grid", gap: 10, justifyItems: "start" }}>
             <p className="mute">Couldn't load your nights right now.</p>
             <button type="button" className="btn" onClick={() => setRetry(r => r + 1)}>Try again</button>
