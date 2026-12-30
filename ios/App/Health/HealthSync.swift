@@ -287,14 +287,18 @@ final class HealthSync {
     }
 }
 
-/// Around the whole app: tells the Health part when the app is in front and whose phone it is, and when it is left.
-struct HealthFollows: ViewModifier {
+/// Tells the Health part when the app is in front and whose phone it is, and when it is left. A view of its own, behind
+/// the app and with nothing in it: what it looks at changes with every snapshot, and the screens should not be drawn
+/// again for that (a tap made at that moment can be lost).
+struct HealthFollows: View {
     @Environment(AppModel.self) private var model
     @Environment(HealthSync.self) private var health
     @Environment(\.scenePhase) private var phase
 
-    func body(content: Content) -> some View {
-        content
+    var body: some View {
+        Color.clear
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
             .onChange(of: model.stage == .main ? model.meId : nil, initial: true) { _, me in
                 if me != nil { Task { await health.settled() } }
             }

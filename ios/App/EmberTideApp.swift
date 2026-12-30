@@ -16,7 +16,7 @@ struct EmberTideApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
-                .modifier(HealthFollows())
+                .background { HealthFollows() }
                 .environment(model)
                 .environment(health)
                 .onChange(of: scenePhase, initial: true) { _, phase in
