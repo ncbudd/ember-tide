@@ -298,7 +298,9 @@ struct WelcomeTimes: View {
     @Environment(\.palette) private var palette
     @Binding var pick: WelcomeChoices
     let clock: Fmt.Clock
-    @State private var wheel: TimePick?
+    @State private var picking: TimePick?
+    @State private var opened: TimePick?                    // the same one, still there when its sheet has closed
+    @State private var wheel = WheelTime()
 
     var body: some View {
         WelcomeTitle(text: "When do you usually sleep?",
@@ -314,7 +316,20 @@ struct WelcomeTimes: View {
             WorkDaysPicker(value: $pick.workDays, showsNights: false)
         }
         .padding(.top, 4)
-        .sheet(item: $wheel) { TimePickSheet(pick: $0, clock: clock).environment(\.palette, palette) }
+        .sheet(item: $picking, onDismiss: keep) { time in
+            SettingsTimeSheet(pick: SettingsTimePick(id: time.id, title: time.title, start: time.start), clock: clock, wheel: wheel)
+                .environment(\.palette, palette)
+        }
+    }
+
+    private func open(_ time: TimePick) {
+        opened = time
+        picking = time
+    }
+    /// The time the wheel was left at.
+    private func keep() {
+        if let hm = wheel.take() { opened?.set(hm) }
+        opened = nil
     }
 
     @ViewBuilder private func night(_ title: String, _ key: String, _ times: Binding<WelcomeChoices.Night?>) -> some View {
@@ -323,11 +338,11 @@ struct WelcomeTimes: View {
                 Text(title).font(.body.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 TimeStepRow(label: "Bedtime", value: now.bedtime, clock: clock, id: "times-\(key)-bedtime",
                             change: { new in if let hm = times.wrappedValue?.bedtime { times.wrappedValue?.bedtime = new(hm) } },
-                            pick: { wheel = $0 })
+                            pick: open)
                 RowLine()
                 TimeStepRow(label: "Wake up", value: now.wake, clock: clock, id: "times-\(key)-wake",
                             change: { new in if let hm = times.wrappedValue?.wake { times.wrappedValue?.wake = new(hm) } },
-                            pick: { wheel = $0 })
+                            pick: open)
             }
             .card(palette)
             .accessibilityElement(children: .contain)

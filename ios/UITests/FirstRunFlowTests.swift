@@ -265,7 +265,10 @@ final class FirstRunFlowTests: XCTestCase {
         reads(app, "times-off-wake", "Wake up, 8:15 AM")
         tap(app, "times-off-bedtime")                                     // any time, on a wheel
         XCTAssertTrue(app.pickerWheels.firstMatch.waitForExistence(timeout: 10))
-        app.pickerWheels.element(boundBy: 1).adjust(toPickerWheelValue: "20")
+        let minutes = app.pickerWheels.element(boundBy: 1)
+        minutes.adjust(toPickerWheelValue: "20")
+        waitFor(minutes, "value BEGINSWITH '20'")
+        Thread.sleep(forTimeInterval: 1)                                  // and has come to rest
         app.buttons["sheet-done"].tap()
         reads(app, "times-off-bedtime", "Bedtime, 11:20 PM")
         shot("111-bedtime", app)
