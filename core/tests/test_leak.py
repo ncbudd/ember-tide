@@ -341,3 +341,48 @@ async def test_a_guest_side_stays_off_after_a_leak_and_a_restart(tmp_path):
     await n.step(1)
     assert n.c.household.guest["left"].on is False
     assert Household.model_validate(n.store.get("household")).guest["left"].on is False
+
+
+async def test_the_hold_survives_a_restart_on_both_sides(tmp_path):
+    """Water was found, then the server restarts (a power cut, an update): nothing may turn either side back on until
+    someone has looked and cleared it, whatever the sensor says after the restart."""
+    from embertide.engine.controller import Controller
+
+    n = Night(tmp_path, "2026-11-05T22:30", echo=False)
+    n.present("left", True)
+    n.present("right", True)
+    await n.until("2026-11-05T23:00")
+    assert n.side("left").on and n.side("right").on
+    n.e(n.p1).flash("cold", n.clock.now_ts())
+    leak = _add_leak_source(n)
+    _set_leak(n, leak, "wet")
+    await n.step(2)
+    assert not n.side("left").on and not n.side("right").on
+    assert n.store.get("leak_hold") is not None, "kept where a restart finds it"
+
+    for sensor_says in ("wet", "dry", None):                 # still wet, dried out, or the sensor has not reported yet
+        n.c._persist()
+        n.clock.advance(300)
+        n.c = Controller(n.hh, n.bed, n.store, n.clock)
+        assert n.c.leak_hold is not None
+        if sensor_says:
+            _set_leak(n, _add_leak_source(n), sensor_says)
+        await n.c.tick(force={n.p1.id, n.p2.id})
+        await n.step(5)
+        assert n.c.snapshot()["leak_hold"] is not None, sensor_says
+        assert not n.side("left").on and not n.side("right").on, sensor_says
+        # in bed, mid-night, a flash and a by-hand temperature: still off
+        n.e(n.p1).adjust(n.clock.now_ts(), temp_c=28.0, until="next_phase")
+        n.e(n.p2).flash("hot", n.clock.now_ts())
+        await n.c.tick(force={n.p1.id, n.p2.id})
+        await n.step(3)
+        assert not n.side("left").on and not n.side("right").on, sensor_says
+
+    assert len([e for e in n.c.store.events(limit=200) if e["kind"] == "leak_detected"]) == 1, "told once, not after every restart"
+    # cleared after a look: the night carries on
+    ok, err = n.c.clear_leak_hold(actor="p1")
+    assert ok and err is None
+    await n.c.tick(force={n.p1.id, n.p2.id})
+    await n.step(2)
+    assert n.c.snapshot()["leak_hold"] is None and n.store.get("leak_hold") is None
+    assert n.side("left").on and n.side("right").on

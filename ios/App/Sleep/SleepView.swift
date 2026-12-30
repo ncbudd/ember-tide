@@ -112,9 +112,15 @@ private struct SleepHome: View {
         let over = (book.nights ?? []).filter { $0.inProgress != true }
         let date = book.reviewDate
         let at = over.firstIndex { $0.date == date }
+        var newer: String?
+        if let at {
+            newer = at > 0 ? over[at - 1].date : nil
+        } else if let date {
+            newer = over.last(where: { $0.date > date })?.date      // opened from further back: the arrow leads into the loaded nights
+        }
         return SleepReviewPart(
             person: me.id, date: date, label: book.night(date)?.label ?? date.map { SleepTimes.day($0) } ?? "Last night", visit: visit,
-            older: at.flatMap { over.dropFirst($0 + 1).first?.date }, newer: at.flatMap { $0 > 0 ? over[$0 - 1].date : nil }
+            older: at.flatMap { over.dropFirst($0 + 1).first?.date }, newer: newer
         ) { book.pick($0, driver: driver) }
     }
 }

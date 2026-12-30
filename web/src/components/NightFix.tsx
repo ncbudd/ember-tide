@@ -3,6 +3,7 @@ import { api } from "../api";
 import { clock } from "../format";
 import Sheet from "./Sheet";
 import { useSolo } from "../solo";
+import { zonedTs } from "../zonedTs";
 
 /** What GET /api/people/{pid}/compare returns (engine/compare.py). */
 export interface Compare {
@@ -16,15 +17,6 @@ interface Stretch extends Span { who: "pet" | "me"; pet?: string | null }
 interface Fix { in_bed_at?: number | null; asleep_at?: number | null; woke_at?: number | null; out_at?: number | null; ups_wrong?: Span[]; ups_added?: Span[]; stretches?: Stretch[] }
 
 const TIMES: [keyof Fix & string, string][] = [["in_bed_at", "Got into bed"], ["asleep_at", "Fell asleep"], ["woke_at", "Woke up"], ["out_at", "Got up"]];
-
-/** Unix seconds for a wall-clock time in the household's time zone (not the phone's: travelling doesn't shift fixes). */
-function zonedTs(y: number, mo: number, d: number, h: number, mi: number, tz: string): number {
-  const guess = Date.UTC(y, mo - 1, d, h, mi) / 1000;
-  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
-    .formatToParts(new Date(guess * 1000)).map(x => [x.type, x.value]));
-  const back = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) / 1000;
-  return guess - (back - guess);
-}
 
 /** "HH:MM" on the night of `date` (the evening's date), in the household's zone. Morning-ish fields (woke, got up)
  *  count as the next day until 6 PM, so a lie-in to 12:30 PM still lands after the night; others flip at noon. */

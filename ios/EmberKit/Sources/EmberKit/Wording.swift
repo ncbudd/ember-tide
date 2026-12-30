@@ -296,6 +296,9 @@ extension Fmt {
             let action = isTruthy(event["with_person"]) ? "joined someone on the" : "on the"
             return "Looked like \(pet) \(action) \(side), ignored"
         case "pet_cleared": return "Pet gone from the \(side)"
+        case "start_taken_back":
+            let pet = event["pet"].string ?? ""
+            return "Night start taken back: it was probably \(pet.isEmpty ? "a pet" : pet)"
         case "guest_started": return "Guest on the \(side)"
         case "guest_stopped": return "Guest left the \(side)"
         case "guest_side_off": return "Guest side turned off"
