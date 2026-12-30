@@ -50,6 +50,8 @@ extension XCTestCase {
         let field = app.textFields["server-address"]
         XCTAssertTrue(field.waitForExistence(timeout: 30), "first screen", file: file, line: line)
         field.tap()
+        // the first keyboard of a simulator that just started takes its time, and the tap before it is lost
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { field.tap() }
         field.typeText(address)
         app.buttons["server-continue"].tap()
     }
@@ -75,6 +77,24 @@ extension XCTestCase {
 
 /// Talking to the test server directly, to put the simulated bed where a test needs it before looking at the app.
 enum Bed {
+    /// Until the server can be reached: a simulator that just started can lose its first requests for a minute or two.
+    static func reachable() {
+        guard let url = URL(string: "http://\(TestServer.address)/healthz") else { return }
+        for _ in 0..<20 {
+            var ok = false
+            let done = DispatchSemaphore(value: 0)
+            let session = URLSession(configuration: .ephemeral)
+            session.dataTask(with: URLRequest(url: url, timeoutInterval: 10)) { _, answer, _ in
+                ok = (answer as? HTTPURLResponse)?.statusCode == 200
+                done.signal()
+            }.resume()
+            done.wait()
+            session.finishTasksAndInvalidate()
+            if ok { return }
+            Thread.sleep(forTimeInterval: 1)
+        }
+    }
+
     /// POST to the open test server; fails the test when the server says no.
     @discardableResult
     static func post(_ path: String, _ body: [String: Any] = [:], file: StaticString = #filePath, line: UInt = #line) -> Any? {

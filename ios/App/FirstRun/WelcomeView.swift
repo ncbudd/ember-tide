@@ -251,6 +251,7 @@ struct WelcomeView: View {
                 .scrollDismissesKeyboard(.interactively)
                 .mask(alignment: .bottom) {
                     VStack(spacing: 0) {
+                        LinearGradient(colors: [palette.text.opacity(0), palette.text], startPoint: .top, endPoint: .bottom).frame(height: 10)
                         Rectangle()
                         LinearGradient(colors: [palette.text, palette.text.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 20)
                     }

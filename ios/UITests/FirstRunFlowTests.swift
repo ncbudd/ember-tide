@@ -7,6 +7,11 @@ final class FirstRunFlowTests: XCTestCase {
     private typealias Object = [String: Any]
     private static var before: Object?
 
+    override class func setUp() {
+        super.setUp()
+        Bed.reachable()                                   // these are the first tests of all
+    }
+
     override func setUp() {
         super.setUp()
         continueAfterFailure = false

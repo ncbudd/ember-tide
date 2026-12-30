@@ -41,6 +41,11 @@ struct ArtTime<Content: View>: View {
     }
 }
 
+extension Palette {
+    /// What glows hottest in an ember. (By day the yellow of the dark palette would be olive.)
+    var glowing: Color { isLight ? warm : warn }
+}
+
 /// 0…1…0, once in `period` seconds.
 private func swing(_ time: Double, _ period: Double, delay: Double = 0) -> Double {
     0.5 - 0.5 * cos((time + delay) * 2 * Double.pi / period)
@@ -225,7 +230,7 @@ struct PersonaSceneView: View {
             .position(x: size.width * (persona == .neutral ? 0.02 : 0.5), y: size.height + wide * down)
             .animation(reduceMotion ? nil : .easeInOut(duration: 1.8), value: look)
             Ellipse()
-                .fill(EllipticalGradient(colors: [palette.warn.opacity(light ? 0.3 : 0.45), palette.warn.opacity(0)]))
+                .fill(EllipticalGradient(colors: [palette.glowing.opacity(light ? 0.3 : 0.45), palette.glowing.opacity(0)]))
                 .frame(width: size.width * 0.6, height: 150)
                 .position(x: size.width / 2, y: size.height - 5)
                 .opacity(core)
@@ -246,7 +251,7 @@ struct PersonaSceneView: View {
     ]
 
     private var sparks: some View {
-        let color = palette.warn
+        let color = palette.glowing
         return ArtTime(moving: true) { time in
             Canvas { context, area in
                 for s in Self.drifting where time > s.delay {
@@ -391,7 +396,7 @@ struct PersonaArtView: View {
     }
 
     private func drawEmber(_ c: inout GraphicsContext, _ size: CGSize, _ time: Double) {
-        let hot = palette.warn, warm = palette.warm
+        let hot = palette.glowing, warm = palette.warm
         let stars: [Spot] = [(20, 14, 0.8), (41, 26, 0.6), (128, 12, 0.9), (143, 30, 0.6)]
         sky(&c, size, warm, stars, time)
 
@@ -433,7 +438,7 @@ struct PersonaArtView: View {
 
     /// One piece of charcoal: dark on top, lit from below, with a hot rim along its lower edge.
     private func drawCoal(_ c: inout GraphicsContext, _ points: [Corner], lit: Double, rim: Double) {
-        let hot = palette.warn, warm = palette.warm
+        let hot = palette.glowing, warm = palette.warm
         let chunk = outline(points, closed: true)
         let box = chunk.boundingRect
         let top = CGPoint(x: box.midX, y: box.minY), foot = CGPoint(x: box.midX, y: box.maxY)
@@ -467,7 +472,7 @@ struct PersonaArtView: View {
         warm.addLine(to: CGPoint(x: -8, y: 52))
         warm.closeSubpath()
         halves.fill(warm, with: .color(palette.warm))
-        halves.fill(warm, with: .radialGradient(Gradient(colors: [palette.warn.opacity(0.9), palette.warm.opacity(0), deep.opacity(0.45)]),
+        halves.fill(warm, with: .radialGradient(Gradient(colors: [palette.glowing.opacity(0.9), palette.warm.opacity(0), deep.opacity(0.45)]),
                                                 center: CGPoint(x: 8, y: 40), startRadius: 0, endRadius: 36))
         inside.fill(dot(12, 31, 3.2), with: .color(shine.opacity(0.85)))
         let near = waveLine(width: 20, y: 0, height: 1.2, period: 12, shift: 0).offsetBy(dx: 24, dy: 31)

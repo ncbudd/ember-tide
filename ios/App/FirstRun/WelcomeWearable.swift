@@ -128,7 +128,6 @@ struct WearablePickerView: View {
         }
         .foregroundStyle(palette.text)
         .padding(.horizontal, 12).padding(.vertical, 8)
-        .frame(maxHeight: .infinity)
         .frame(minHeight: 56)
         .background(palette.acc.opacity(on ? 0.09 : 0), in: shape)
         .background(palette.surf, in: shape)

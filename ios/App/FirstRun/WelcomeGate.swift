@@ -186,7 +186,7 @@ private struct FarewellView: View {
     }
 
     private var sparks: some View {
-        let color = palette.warn
+        let color = palette.glowing
         return ArtTime(moving: true) { time in
             Canvas { context, area in
                 for (k, s) in PersonaSceneView.drifting.enumerated() {
