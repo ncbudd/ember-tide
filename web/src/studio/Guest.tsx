@@ -8,6 +8,7 @@ import { useApp } from "../ctx";
 import { personaColor, stepC, tempNum, h12 } from "../format";
 import type { GuestSide, Snapshot } from "../types";
 import { clampBed } from "../bedRange";
+import { zonedTs } from "../zonedTs";
 
 /**
  * Studio → Guest mode: lend a side (or the whole bed) to a guest, with every detail: side, temperature, how soon it
@@ -26,11 +27,7 @@ function toInput(ts: number, tz: string): string {
 function fromInput(v: string, tz: string): number | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(v);
   if (!m) return null;
-  const guess = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) / 1000;
-  const back = toInput(guess, tz);                      // what that instant reads as in the household's zone
-  const b = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(back)!;
-  const offset = Date.UTC(+b[1], +b[2] - 1, +b[3], +b[4], +b[5]) / 1000 - guess;
-  return guess - offset;
+  return zonedTs(+m[1], +m[2], +m[3], +m[4], +m[5], tz);
 }
 const endText = (ts: number, tz: string) => new Date(ts * 1000).toLocaleString([], { ...h12(), timeZone: tz, weekday: "short", hour: "numeric", minute: "2-digit" });
 
