@@ -379,10 +379,13 @@ final class TonightCardsTests: XCTestCase {
         XCTAssertFalse(app.buttons["sugg-apply-\(id)"].exists, "not a second time")
         XCTAssertEqual(deep(), 15.54, accuracy: 0.1)
         shot("c05-applied", app)
-        // done, so the server no longer offers it: coming back reads that
-        XCTAssertEqual(morning().count, 0)
+        // done, so the server no longer offers it: coming back reads that. Others on the card stay
+        let left = (morning().first?["items"] as? [[String: Any]] ?? []).map { $0["id"] as? String ?? "" }
+        XCTAssertFalse(left.contains(id), "\(left)")
         app.tabBars.buttons["Rhythm"].tap()
         app.tabBars.buttons["Tonight"].tap()
+        gone(any(app, "sugg-title-\(id)"), "what was applied")
+        if !left.isEmpty { tap(app.buttons["morning-away-sugg"], in: app) }
         gone(any(app, "morning-cards"), "the last morning card, and the heading with it")
     }
 
