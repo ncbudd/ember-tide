@@ -185,7 +185,9 @@ struct TonightSheet: View {
                 rows(notHere)
             }
 
-            // TODO(tonight-cards): GuestStart ("Guest mode · lend a side, or the whole bed", owner only)
+            if state.isOwner {
+                GuestStartRow(state: state) { dismiss() }
+            }
 
             if !state.others {
                 rows([Item(id: "sheet-settings", title: "Flash and Autopilot settings",

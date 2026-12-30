@@ -24,6 +24,8 @@ private struct SleepHome: View {
     @State private var opened: OpenedNight?
     /// Goes up with every return to this tab, so the history and the review are read again too.
     @State private var visit = 0
+    /// The open question about a pet, asked here as well as on Tonight.
+    @State private var pet = PetQuestionDesk()
 
     init(me: PersonView, snap: Snapshot, book: SleepBook) {
         self.me = me
@@ -35,7 +37,7 @@ private struct SleepHome: View {
 
     var body: some View {
         Screen(title: "Sleep") {
-            // TODO(tonight-cards): PetQuestion
+            PetQuestionCard(person: me.id, desk: pet)
             Choice(options: [(.night, "Night"), (.review, "Review"), (.history, "History")], selection: $part)
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Sleep sections")
@@ -54,6 +56,9 @@ private struct SleepHome: View {
         .navigationDestination(item: $opened) { SleepNightPage(opened: $0, me: me, book: book) }
         .sensoryFeedback(.selection, trigger: part)
         .sensoryFeedback(.selection, trigger: book.date)
+        .sensoryFeedback(.success, trigger: pet.answers)
+        // read again with every return to this tab: it may have been answered on Tonight
+        .task(id: visit) { await pet.load(me.id, model) }
         .onAppear {
             visit += 1
             Task { await book.refresh(driver: driver) }
@@ -93,7 +98,9 @@ private struct SleepHome: View {
                 SleepWeekStrip(nights: Array(list.prefix(7).reversed()), open: book.open.night, date: book.date) { book.pick($0, driver: driver) }
             }
             if book.open.night == nil, !book.open.failed || book.nights == nil {
-                if book.failed && book.nights == nil {
+                if book.failed && book.nights == nil, let why = book.refused {
+                    Note(why).accessibilityIdentifier("sleep-refused")
+                } else if book.failed && book.nights == nil {
                     SleepRetry("Couldn't load your nights right now.") { await book.refresh(driver: driver) }
                 } else if book.nights?.isEmpty == true {
                     Note("No nights recorded yet.")

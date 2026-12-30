@@ -116,6 +116,8 @@ final class SleepBook {
     private(set) var nights: [SleepNight]?
     /// The list could not be fetched, and there is none from before.
     private(set) var failed = false
+    /// The server's own sentence when it keeps these nights to their person: said instead of offering "Try again".
+    private(set) var refused: String?
     private(set) var pets: [SleepPet] = []
     /// The night the person picked, while the list still begins with the same night.
     private var picked: String?
@@ -156,8 +158,10 @@ final class SleepBook {
             if let before = nights?.first?.date, before != list.first?.date { picked = nil }     // a new night began
             nights = list
             failed = false
+            refused = nil
         } catch {
             guard mine == asked else { return }
+            refused = Refusal.sentence(error)
             failed = true
         }
         if let date { await open.show(date, driver: driver) }

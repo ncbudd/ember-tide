@@ -145,7 +145,7 @@ struct SettingsSetup: View {
             Button {
                 desk.change {
                     $0.welcomed = false
-                    $0.setupSteps = []
+                    $0.setupSteps = [SetupAgain.mark]          // a second run: it starts on their own unit
                 }
             } label: {
                 OpenRow(title: "Run first-time setup again",

@@ -50,7 +50,7 @@ struct CloudStatus: Decodable, Equatable {
 }
 
 /// Connect this person's account at a maker: by signing in on the maker's page, or with a key the person makes there.
-private struct CloudConnect: View {
+struct CloudConnect: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL

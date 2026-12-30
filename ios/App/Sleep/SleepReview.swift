@@ -18,6 +18,7 @@ struct SleepReviewPart: View {
 
     @State private var page: ReviewPage?
     @State private var failed = false
+    @State private var refused: String?                 // the server keeps this review to its person
     @State private var why = false
     @State private var done: [String: String] = [:]
     /// What was applied here, as it was then: the server words the same suggestion anew from the changed rhythm.
@@ -39,6 +40,8 @@ struct SleepReviewPart: View {
                 review(page)
                 if page.last { suggestions(page) }
                 if !page.applied.isEmpty { applied(page) }
+            } else if failed, let refused {
+                Note(refused).accessibilityIdentifier("sleep-refused")
             } else if failed {
                 SleepRetry("Couldn't load your nights right now.") { await load() }
             } else {
@@ -72,8 +75,10 @@ struct SleepReviewPart: View {
             guard let p = ReviewPage(answer) else { failed = true; return }
             page = p
             failed = false
+            refused = nil
         } catch {
             guard asked == date, !Task.isCancelled else { return }
+            refused = Refusal.sentence(error)
             failed = true
         }
     }
