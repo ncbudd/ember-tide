@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   afterSwitchOn, chosen, disconnectedText, dueToWrite, fillWrite, inHealthConnect, kindLine, mayHaveWritten, mayWrite, picked, removedText,
-  serverTooOld, sourceGone, statusLine, switched, troubleText, writeBlocked, writeSummary, writeTrouble,
+  SERVER_OLD, serverTooOld, sourceGone, statusLine, statusUnderNote, switched, troubleText, writeBlocked, writeSummary, writeTrouble,
 } from "../src/healthWrite.ts";
 
 // what the server offers a home with an Orion bed and nothing else
@@ -144,6 +144,17 @@ test("every way a run can fail has its own calm sentence", () => {
   // only what the person can do something about opens the section by itself
   const s = (error) => st({ choices: { sleep: "orion" }, allowed: ["sleep"], report: { ts: NOW, nights: {}, removed: 0, failed: 0, gone: [], error } });
   assert.deepEqual(["signin", "server_old", "permission", "server", "health"].map(e => writeTrouble(s(e), OFFERS)), [true, true, true, false, false]);
+});
+
+test("with an older server the page says so once, not twice in a row", () => {
+  const s = (error, nights = {}) => st({ choices: { sleep: "orion" }, allowed: ["sleep"], report: { ts: NOW, nights, removed: 0, failed: 0, gone: [], error } });
+  assert.equal(SERVER_OLD, troubleText("server_old"));
+  // the page already says it where the switches would be: the status line under it would be the same sentence again
+  assert.equal(statusUnderNote(statusLine(s("server_old"), NOW, OFFERS), true), "");
+  // a line that says something else stays, and so does everything while the server is not an older one
+  assert.equal(statusUnderNote(statusLine(s(undefined, { sleep: 3 }), NOW, OFFERS), true), "Wrote sleep for 3 nights, just now.");
+  assert.equal(statusUnderNote(statusLine(s("server_old"), NOW, OFFERS), false), SERVER_OLD);
+  assert.equal(statusUnderNote("", true), "");
 });
 
 test("what is in Health Connect is listed per kind", () => {

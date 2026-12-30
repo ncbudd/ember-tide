@@ -7,7 +7,7 @@ import { useApp } from "../ctx";
 import { useAuth } from "../auth";
 import {
   afterSwitchOn, chosen, disconnectedText, inHealthConnect, kindLine, mayHaveWritten, mayWrite, offersFor, OFFERS_UNREACHED, picked, removedText,
-  serverTooOld, sourceGone, statusLine, switched, SWITCHED_OFF, WRITE_KINDS, writeBlocked, writeSummary, writeTrouble, type WriteOffers, type WriteStatus,
+  SERVER_OLD, serverTooOld, sourceGone, statusLine, statusUnderNote, switched, SWITCHED_OFF, WRITE_KINDS, writeBlocked, writeSummary, writeTrouble, type WriteOffers, type WriteStatus,
 } from "../healthWrite";
 import {
   healthConnect, healthDisconnect, healthOpen, healthRemoveWritten, healthSetTypes, healthSetWrites, healthStatus, healthSync, healthWriteNow,
@@ -84,14 +84,14 @@ function WritePart({ w, offers, old, unreached, blocked, busy, run, setW }: {
   });
 
   const inside = inHealthConnect(w);
-  const line = blocked ? "" : statusLine(w, Date.now(), offers);
+  const line = blocked ? "" : statusUnderNote(statusLine(w, Date.now(), offers), old);
   const off = old || !!blocked;                       // no switches: they could not work
   return <Fold id="health.write" title="Write to Health Connect" summary={blocked ? "Needs sign-in" : writeSummary(w, offers)} attention={!blocked && writeTrouble(w, offers)}>
     <p className="mute" style={{ fontSize: 13, padding: "6px 0 2px" }}>
       Ember & Tide can put your nights into Health Connect, so other health apps on this phone can use them. Nothing is written until you turn a switch on.
     </p>
     {blocked && <p style={{ fontSize: 13, padding: "6px 0" }} role="status">{blocked}</p>}
-    {!blocked && old && <p style={{ fontSize: 13, padding: "6px 0" }} role="status">Your Ember & Tide server needs an update before nights can be written.</p>}
+    {!blocked && old && <p style={{ fontSize: 13, padding: "6px 0" }} role="status">{SERVER_OLD}</p>}
     {!off && unreached && <p style={{ fontSize: 13, padding: "6px 0" }} role="status">{OFFERS_UNREACHED}</p>}
     {!off && WRITE_KINDS.map(k => {
       const all = offersFor(offers, k.key);

@@ -116,12 +116,17 @@ export function kindLine(st: WriteStatus, offers: WriteOffers | null, kind: stri
   return all.length === 1 ? `${k.what} From: ${all[0].label}.` : k.what;
 }
 
+/** What the page says, in place of the switches, when the server is from before it could hand out nights. */
+export const SERVER_OLD = "Your Ember & Tide server needs an update before nights can be written.";
+/** The status line under that note: left out when it would only be the same sentence again. */
+export const statusUnderNote = (line: string, old: boolean): string => old && line === SERVER_OLD ? "" : line;
+
 /** What went wrong on the last run, in words. `partial`: something was written or taken back before it. `null`: nothing did. */
 export function troubleText(code: string | undefined, partial = false): string | null {
   switch (code) {
     case undefined: case "": return null;
     case "signin": return "Sign in again so your nights can be written.";
-    case "server_old": return "Your Ember & Tide server needs an update before nights can be written.";
+    case "server_old": return SERVER_OLD;
     case "person": return "Your server no longer has this person, so nothing is written.";
     case "server": return partial ? "Then your server couldn't be reached, so the rest wasn't written. The next sync tries again."
       : "Your server couldn't be reached, so nothing new was written. The next sync tries again.";
