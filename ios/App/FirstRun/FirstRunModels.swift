@@ -188,10 +188,12 @@ final class FirstRunPendingLink {
 
 enum FirstRunRules {
     /// Same rule as `needsWelcome` in `web/src/screens/Welcome.tsx`:
-    /// shown until `settings.welcomed == true`; with sign-in on, only for the signed-in person themselves.
+    /// shown until `settings.welcomed == true`; with sign-in on, only for the signed-in person themselves, and never
+    /// for an account that can only look: it cannot save an answer, so the welcome would come back at every start.
     static func needsWelcome(_ me: PersonView?, auth: AuthState?) -> Bool {
         guard let me, me.settings.welcomed != true else { return false }
         let enabled = auth?.enabled == true
+        if enabled && auth?.me?.role == "viewer" { return false }
         return !enabled || auth?.me?.person == me.id
     }
 
