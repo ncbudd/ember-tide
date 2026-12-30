@@ -31,7 +31,7 @@ import { GROUPS, type GroupId, sectionById, type Surface, settingHref } from "./
 import SearchBox from "./SearchBox";
 import Suggested from "./Suggested";
 import { useSettingJump, useSettingsFilter } from "./jump";
-import { settingsReadable } from "./lock";
+import { sectionHidden, settingsReadable } from "./lock";
 // the Studio pages the owner sets up once, shown inside Settings in Studio
 import NotifyWhere from "../studio/Notifications";
 import Access from "../studio/Access";
@@ -294,7 +294,7 @@ export default function SettingsPage({ surface }: { surface: Surface }) {
         </Sect>
         {(!studio || mine) && !solo && <div data-section="account"><Account /></div>}
         {app && <Sect id="updates" summary="Check for a new version"><AppVersion /></Sect>}
-        {(!studio || mine) && !solo && <div data-section="setup"><SetupAgain person={person.id} /></div>}
+        {(!studio || mine) && !solo && !sectionHidden("setup", readOnly) && <div data-section="setup"><SetupAgain person={person.id} /></div>}
       </div>
       </FoldSearch.Provider>
       </FoldLock.Provider>

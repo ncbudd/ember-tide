@@ -1,7 +1,7 @@
 // A view-only account can still sign out. Run with `npm test` in web/.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { needsWelcome, sectionLocked, settingsReadable } from "../src/settings/lock.ts";
+import { needsWelcome, sectionHidden, sectionLocked, settingsReadable } from "../src/settings/lock.ts";
 
 test("a view-only account keeps the use of its own account: sign out, password, signed-in devices", () => {
   assert.equal(sectionLocked("account", true), false);
@@ -31,4 +31,10 @@ test("first-time setup is never shown to an account that can only look (it could
   assert.equal(needsWelcome(fresh, true, "p1", "owner"), false, "the owner looking at the partner's view does not");
   assert.equal(needsWelcome(fresh, false, null, null), true, "sign-in off: whoever opens the app");
   assert.equal(needsWelcome({ id: "p2", settings: { welcomed: true } }, true, "p2", "sleeper"), false);
+});
+
+test("a view-only account is not offered setup again or moving in from a phone: the server would refuse both", () => {
+  assert.equal(sectionHidden("setup", true), true);
+  assert.equal(sectionHidden("setup", false), false);
+  assert.equal(sectionHidden("account", true), false);
 });

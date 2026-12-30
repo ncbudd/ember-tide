@@ -10,6 +10,14 @@ export function sectionLocked(section: string, readOnly: boolean): boolean {
   return readOnly && !OWN.has(section);
 }
 
+/** The parts that only start something the server refuses to an account that can only look: setup again, moving in. */
+const STARTS: ReadonlySet<string> = new Set(["setup"]);
+
+/** Is this part of Settings left out for this account? */
+export function sectionHidden(section: string, readOnly: boolean): boolean {
+  return readOnly && STARTS.has(section);
+}
+
 /**
  * Can this account read this person's settings? To an account that may not (one that can only look and has no side of
  * its own), the server sends just the few fields the bed's screens need: colour, units, flash lengths and what a
