@@ -113,6 +113,9 @@ struct PetQuestionCard: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
+            if let problem = desk.problem {
+                ErrorLine(text: problem)                   // above the answers: below them it can be under the controls
+            }
             ForEach(q.choices) { choice in
                 let button = Button { Task { await desk.answer(choice, model) } } label: {
                     Text(choice.label).multilineTextAlignment(.center).padding(.horizontal, 12).padding(.vertical, 8)
@@ -121,9 +124,6 @@ struct PetQuestionCard: View {
                 if choice.answer == "yes" { button.buttonStyle(PrimaryButtonStyle()) } else { button.buttonStyle(SoftButtonStyle()) }
             }
             .disabled(desk.busy)
-            if let problem = desk.problem {
-                ErrorLine(text: problem)
-            }
         }
         .card(palette)
         .asGroup("pet-question")

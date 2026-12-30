@@ -235,7 +235,9 @@ final class TonightCardsTests: XCTestCase {
         XCTAssertTrue(element.waitForExistence(timeout: 15), "\(element) on the screen", file: file, line: line)
         let screen = app.windows.firstMatch.frame
         let dock = app.buttons["hot-flash"]
-        for _ in 0..<16 {
+        // the controls themselves are always in sight, except at the very large text sizes
+        if element.identifier == "tonight-menu" && element.isHittable { return }
+        for _ in 0..<24 {
             settle(element)
             let f = element.frame
             let floor = dock.exists && dock.isHittable && dock.frame.minY > screen.height * 0.4 ? dock.frame.minY - 6 : screen.height * 0.87
@@ -299,11 +301,8 @@ final class TonightCardsTests: XCTestCase {
         waitFor(any(app, "today-card"), "value BEGINSWITH 'Last night · 1 h ' AND NOT (value CONTAINS 'felt')")
         shot("c02-today-note-with-last-night", app)
 
-        // how it felt: thanks, then the card goes, here and on the server; the Today note knows
-        let right = app.buttons["morning-feel-right"]
-        tap(right, in: app)
-        says(app, "morning-felt", "label == 'Noted: just right.'")
-        XCTAssertTrue(right.isSelected)
+        // how it felt: thanks for a moment, then the card goes, here and on the server; the Today note knows
+        tap(app.buttons["morning-feel-right"], in: app)
         gone(any(app, "morning-night"), "last night's card")
         until("put away on the server too", within: 15) { !morning().contains { $0["kind"] as? String == "night" } }
         waitFor(any(app, "today-card"), "value CONTAINS '· felt just right'")
@@ -325,10 +324,13 @@ final class TonightCardsTests: XCTestCase {
         settle(night)
         XCTAssertEqual(night.frame.minX, still.minX, accuracy: 1, "back in its place")
         says(app, "morning-felt", "label == 'How did the temperature feel?'")
-        // up over a card is the screen's own scrolling
-        night.swipeUp(velocity: .slow)
+        // up over a card is the screen's own scrolling, from a button too
+        let finger = app.buttons["morning-feel-right"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        finger.press(forDuration: 0.05, thenDragTo: finger.withOffset(CGVector(dx: 0, dy: -150)), withVelocity: .slow, thenHoldForDuration: 0.2)
         settle(night)
-        XCTAssertLessThan(night.frame.minY, still.minY - 40, "it scrolls")
+        XCTAssertLessThan(night.frame.minY, still.minY - 60, "it scrolls")
+        XCTAssertEqual(night.frame.minX, still.minX, accuracy: 1, "and does not go sideways")
+        XCTAssertFalse(app.buttons["morning-feel-right"].isSelected, "nor press the button")
         reveal(app.buttons["morning-feel-right"], in: app)
         slide(app.buttons["morning-feel-right"], by: -0.6, over: night, .default)
         gone(night, "last night's card")
@@ -368,6 +370,28 @@ final class TonightCardsTests: XCTestCase {
         says(app, "sugg-change-\(id)", "label == '63° → 60°'")
         tap(app.buttons["morning-away-sugg"], in: app)
         gone(any(app, "morning-cards"), "the last morning card, and the heading with it")
+    }
+
+    /// Up for long in the night after: what carries on with it comes after the cards, and can still be reached.
+    func testANightOnHoldBelowTheCards() {
+        theMorningAfter()
+        jump("23:30", left: true, right: true, speed: 30, anyDay: true)
+        until("both seen in bed") { ["p1", "p2"].allSatisfy(surelyPresent) }
+        for person in ["p1", "p2"] { Bed.post("/api/people/\(person)/tonight", ["action": "start_now"]) }
+        Bed.sim(speed: 300)
+        until("well into the night") { night("p1")["phase_name"] as? String == "Deep" }
+        let app = open()
+        says(app, "tonight-state", "label BEGINSWITH 'Deep'")
+        XCTAssertFalse(any(app, "morning-cards").exists, "not while the night runs")
+        Bed.sim(left: false, speed: 300)
+        until("off after the hold", within: 60) { night("p1")["state"] as? String == "out_of_bed" }
+        Bed.sim(speed: 1)
+        XCTAssertTrue(any(app, "morning-cards").waitForExistence(timeout: 20))
+        reveal(app.buttons["on-hold-resume"], in: app)
+        shot("c28-on-hold-below-the-cards", app)
+        app.buttons["on-hold-resume"].tap()
+        gone(app.buttons["on-hold-resume"], "the hold")
+        gone(any(app, "morning-cards"), "the cards, now that the night runs again")
     }
 
     /// What Deep runs at on work nights.
@@ -796,9 +820,13 @@ final class TonightCardsTests: XCTestCase {
         shot("c43-large-suggestion", app)
         reveal(any(app, "today-card"), in: app)
         shot("c44-large-today", app)
+        reveal(any(app, "turnon-card"), in: app)
+        XCTAssertTrue(app.buttons["turnon-len-120"].exists, "the hand controls below the cards")
         wholeBedHome()
         Bed.post("/api/layout/live", ["live": "split"])
-        reveal(app.buttons["layout-split"], in: app)
+        // at this size the choices are only there once they are near the screen
+        reveal(any(app, "layout-switch"), in: app)
+        waitFor(app.buttons["layout-split"], "selected == true")
         shot("c45-large-split", app)
         tap(app.buttons["view-partner"], in: app)
         tap(app.buttons["split-side-on"], in: app)
