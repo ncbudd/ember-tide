@@ -1,0 +1,260 @@
+import Foundation
+import Observation
+import EmberKit
+
+// What only the first-run screens read from the server, the rules they share with the web app, and which way this bed
+// names its sides.
+
+// MARK: Server answer types
+
+struct TokenAnswer: Decodable, Sendable {
+    let ok: Bool?
+    let token: String?
+}
+
+struct ForgotAnswer: Decodable, Sendable {
+    let ok: Bool?
+    let logHint: String?
+}
+
+struct InviteInfo: Decodable, Sendable {
+    let person: String?
+    let personName: String?
+    let role: String?
+    let resetFor: String?
+}
+
+struct OrientationAnswer: Decodable, Sendable {
+    let fromFoot: Bool?
+}
+
+struct PetItem: Codable, Hashable, Sendable, Identifiable {
+    var id: String?
+    var name: String
+    var kind: String                   // "dog" | "cat" | "other"
+    var weightKg: Double
+    var size: String?                  // "small" | "medium" | "large" | nil
+    var sleepsOnBed: String            // "yes" | "sometimes" | "no"
+    var side: String                   // "left" | "right" | "both" | "either"
+
+    var json: JSONValue {
+        var obj: [String: JSONValue] = [
+            "name": .string(name),
+            "kind": .string(kind),
+            "weight_kg": .number(weightKg),
+            "sleeps_on_bed": .string(sleepsOnBed),
+            "side": .string(side),
+        ]
+        if let id { obj["id"] = .string(id) }
+        if let size { obj["size"] = .string(size) } else { obj["size"] = .null }
+        return .object(obj)
+    }
+}
+
+struct PetsAnswer: Decodable, Sendable {
+    let pets: [PetItem]?
+    let ignore: Bool?
+}
+
+struct SourceSummary: Decodable, Hashable, Sendable, Identifiable {
+    let id: String
+    let name: String
+    let role: String
+    let person: String?
+    let zone: String?
+    let enabled: Bool?
+    let driver: String?
+}
+
+struct SourcesAnswer: Decodable, Sendable {
+    let sources: [SourceSummary]?
+}
+
+// MARK: Bed orientation (GET /api/bed-orientation)
+
+enum BedSide: String, Hashable, CaseIterable, Sendable {
+    case left
+    case right
+
+    var other: BedSide { self == .left ? .right : .left }
+}
+
+/// Which way this bed names its sides. Most name them as you lie; some from the foot of the bed, so the bed's "left"
+/// zone is the right side as you lie. Zones stay the bed's own names; only labels and drawing order follow this.
+@MainActor @Observable
+final class BedOrientationStore {
+    static let shared = BedOrientationStore()
+    private static let key = "et.bedFromFoot"
+
+    private(set) var fromFoot = false
+    /// The server has answered, or could not. Until then no side is drawn: a side must not change its place just as
+    /// somebody taps it.
+    private(set) var known = false
+    @ObservationIgnored private var server: String?
+
+    private init() {}
+
+    /// Ask this server. When it does not answer, what it said last time (remembered on this phone) counts.
+    func refresh(_ model: AppModel) async {
+        let asked = model.session.server
+        if asked != server {
+            server = asked
+            known = false
+            fromFoot = (UserDefaults.standard.dictionary(forKey: Self.key) as? [String: Bool])?[asked] ?? false
+        }
+        let answer = try? await model.api.get("/api/bed-orientation", as: OrientationAnswer.self)
+        guard asked == server, !Task.isCancelled else { return }
+        if let now = answer?.fromFoot {
+            fromFoot = now
+            UserDefaults.standard.set([asked: now], forKey: Self.key)
+        }
+        known = true
+    }
+
+    /// The side as you lie for one of the bed's zones.
+    func lieSide(_ zone: BedSide) -> BedSide {
+        fromFoot ? zone.other : zone
+    }
+
+    /// Screen order, seen from the foot of the bed: the right side as you lie is on the left of the drawing.
+    var screenZones: [BedSide] {
+        [BedSide.right, BedSide.left].map { fromFoot ? $0.other : $0 }
+    }
+
+    func sideTitle(_ zone: BedSide) -> String {
+        lieSide(zone) == .left ? "Left side" : "Right side"
+    }
+
+    /// "left side" / "right side" as you lie, for the middle of a sentence.
+    func sideLower(_ zone: BedSide) -> String {
+        lieSide(zone) == .left ? "left side" : "right side"
+    }
+
+    func sideLower(_ zoneString: String) -> String {
+        sideLower(zoneString == "right" ? .right : .left)
+    }
+
+    func sideAria(_ zone: BedSide) -> String {
+        "\(sideTitle(zone)) as you lie in bed"
+    }
+}
+
+// MARK: Pending link (setup code or invite code pasted on ServerPick)
+
+/// The code out of an invite link (`…/join#code`) or a setup link (`…/#setup=code`) pasted on the first screen, so Join or
+/// Setup opens with it filled in once the server has answered.
+@MainActor @Observable
+final class FirstRunPendingLink {
+    static let shared = FirstRunPendingLink()
+    var setupCode: String?
+    var inviteCode: String?
+
+    func forget() {
+        setupCode = nil
+        inviteCode = nil
+    }
+
+    func capture(from raw: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let parts = URLComponents(string: trimmed.contains("://") ? trimmed : "http://" + trimmed),
+              let fragment = parts.fragment, !fragment.isEmpty else { return }
+        if fragment.hasPrefix("setup=") {
+            let value = String(fragment.dropFirst("setup=".count))
+            let code = value.split(separator: "&", maxSplits: 1).first.map(String.init) ?? ""
+            let decoded = code.removingPercentEncoding ?? code
+            if (4...40).contains(decoded.count) {
+                setupCode = decoded
+            }
+        } else if parts.path.lowercased().hasSuffix("/join") {
+            let decoded = fragment.removingPercentEncoding ?? fragment
+            if !decoded.isEmpty {
+                inviteCode = decoded
+            }
+        }
+    }
+
+    /// Extracts an invite code from either a raw code or a full `/join#<code>` link.
+    static func extractInviteCode(_ input: String) -> String {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let hash = trimmed.firstIndex(of: "#") {
+            let after = String(trimmed[trimmed.index(after: hash)...])
+            return (after.removingPercentEncoding ?? after).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return trimmed
+    }
+}
+
+// MARK: Rules and helpers
+
+enum FirstRunRules {
+    /// Same rule as `needsWelcome` in `web/src/screens/Welcome.tsx`:
+    /// shown until `settings.welcomed == true`; with sign-in on, only for the signed-in person themselves.
+    static func needsWelcome(_ me: PersonView?, auth: AuthState?) -> Bool {
+        guard let me, me.settings.welcomed != true else { return false }
+        let enabled = auth?.enabled == true
+        return !enabled || auth?.me?.person == me.id
+    }
+
+    /// The names a new household starts with ("Left", "Right"): not someone's name, so do not greet them with it.
+    static func isPlaceholderName(_ name: String) -> Bool {
+        let lower = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return lower == "left" || lower == "right"
+    }
+
+    /// This device's time zone, unless it cannot say or only says UTC / GMT (mirrors `deviceZone()` in `auth.tsx`).
+    static func deviceZone(_ timeZone: TimeZone = .current) -> String? {
+        let id = timeZone.identifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !id.isEmpty else { return nil }
+        let bare = id.lowercased().hasPrefix("etc/") ? String(id.lowercased().dropFirst(4)) : id.lowercased()
+        let generic: Set<String> = ["utc", "uct", "gmt", "gmt0", "gmt+0", "gmt-0", "greenwich", "universal", "zulu", "unknown", "factory"]
+        return generic.contains(bare) ? nil : id
+    }
+
+    /// Units for a brand-new person, from the phone's region: °F in the US (and its territories), Liberia and Myanmar,
+    /// °C elsewhere (mirrors `localeUnits()` in `format.ts`).
+    private static let fahrenheitRegions: Set<String> = [
+        "US", "LR", "MM", "PR", "GU", "VI", "AS", "MP", "UM", "BS", "BZ", "KY", "PW", "FM", "MH",
+    ]
+
+    static func localeUnits(_ locale: Locale = .current) -> String {
+        let region = locale.region?.identifier.uppercased() ?? ""
+        return fahrenheitRegions.contains(region) ? "F" : "C"
+    }
+
+    /// Whether the phone's locale uses a 12-hour clock ("12" or "24", mirrors `localeClock()` in `format.ts`).
+    static func localeClock(_ locale: Locale = .current) -> String {
+        guard let fmt = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: locale) else { return "24" }
+        var inQuotes = false
+        for ch in fmt {
+            if ch == "'" { inQuotes.toggle() }
+            else if !inQuotes, ch == "a" || ch == "h" || ch == "K" { return "12" }
+        }
+        return "24"
+    }
+
+    /// Other times for a rhythm, keeping the window in which getting in bed starts the night around the new bedtime.
+    static func move(_ rhythm: inout Rhythm, bedtime: String, wake: String) {
+        let bed = eveningMinutes(bedtime)
+        rhythm.schedule.bedtime = bedtime
+        rhythm.schedule.wake = wake
+        if eveningMinutes(rhythm.schedule.windowStart) > bed - 60 {
+            rhythm.schedule.windowStart = fromEveningMinutes(bed - 75)
+        }
+        if eveningMinutes(rhythm.schedule.windowEnd) < bed + 120 {
+            rhythm.schedule.windowEnd = fromEveningMinutes(min(bed + 195, eveningMinutes(wake) - 60))
+        }
+    }
+
+    /// Minutes since noon, so 01:00 sorts after 23:00 (mirrors `evening()` in `Welcome.tsx`).
+    static func eveningMinutes(_ hm: String) -> Int {
+        let parts = hm.split(separator: ":").compactMap { Int($0) }
+        guard parts.count >= 2 else { return 0 }
+        return (parts[0] * 60 + parts[1] + 12 * 60) % 1440
+    }
+
+    /// Inverse of `eveningMinutes` back to `"HH:MM"`.
+    static func fromEveningMinutes(_ minutes: Int) -> String {
+        let t = ((minutes - 12 * 60) % 1440 + 1440) % 1440
+        return String(format: "%02d:%02d", t / 60, t % 60)
+    }
+}

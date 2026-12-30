@@ -119,6 +119,8 @@ enum WorkDays {
 struct WorkDaysPicker: View {
     @Environment(\.palette) private var palette
     @Binding var value: [Int]
+    /// The two lines that say which nights that makes (the welcome leaves them out).
+    var showsNights = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -148,12 +150,14 @@ struct WorkDaysPicker: View {
                 HStack(spacing: 8) { quick }
                 VStack(alignment: .leading, spacing: 8) { quick }
             }
-            VStack(alignment: .leading, spacing: 2) {
-                let work = WorkDays.workNights(value), off = WorkDays.offNights(value)
-                Text("\(Text("Nights before a work day:").fontWeight(.semibold)) \(work.isEmpty ? "none" : Fmt.nightsText(work))")
-                Text("\(Text("Nights before a day off:").fontWeight(.semibold)) \(off.isEmpty ? "none" : Fmt.nightsText(off))")
+            if showsNights {
+                VStack(alignment: .leading, spacing: 2) {
+                    let work = WorkDays.workNights(value), off = WorkDays.offNights(value)
+                    Text("\(Text("Nights before a work day:").fontWeight(.semibold)) \(work.isEmpty ? "none" : Fmt.nightsText(work))")
+                    Text("\(Text("Nights before a day off:").fontWeight(.semibold)) \(off.isEmpty ? "none" : Fmt.nightsText(off))")
+                }
+                .font(.footnote).foregroundStyle(palette.mute)
             }
-            .font(.footnote).foregroundStyle(palette.mute)
         }
     }
 

@@ -167,6 +167,7 @@ final class AppModel {
                 live.stop()
                 snapshot = nil
                 rhythmEdits.forget()
+                tab = .tonight                       // whoever signs in next starts there, not where the last one was
             }
             return true
         } catch {
@@ -253,6 +254,7 @@ final class AppModel {
         downLong = false
         secureOffer = nil
         rhythmEdits.forget()
+        tab = .tonight
         needServer = true
     }
 

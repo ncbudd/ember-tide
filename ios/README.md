@@ -17,15 +17,16 @@ server as the web and Android apps. Studio stays a web page.
 ## Building and testing
 
 There is nothing to install on Windows or Linux: `.github/workflows/ios.yml` builds the app on a macOS runner, starts
-this repository's server three times (one open, one that asks for a sign-in, one with two weeks of nights behind
-it for the Sleep tab), runs `swift test` and the UI tests in the
+this repository's server four times (one open, one that asks for a sign-in, one with two weeks of nights behind
+it for the Sleep tab, one that nobody has set up yet), runs `swift test` and the UI tests in the
 iPhone simulator, and uploads the screenshots and logs. The UI tests run as two jobs side by side, each with its own
 servers: part 1 the classes named in the workflow's `FIRST` (artifact `ios-simulator`), part 2 every other class
 (artifact `ios-simulator-2`). The servers' clocks start at noon of the day the run began (`ios/scripts/serve.py`) and
 the tests use that one day throughout (`TestServer.day`), so a run gives the same result at any hour.
 
 On a Mac: `brew install xcodegen`, then in `ios/`: `xcodegen generate && open EmberTide.xcodeproj`. For the UI tests,
-start a server first: `cd core && ET_AUTH=off python -m embertide`.
+start a server first: `cd core && ET_AUTH=off python -m embertide`. All but `FirstRunFlowTests` expect both people to
+have been through the welcome (`{"welcomed": true}` to `PATCH /api/people/p1/settings` and p2's).
 
 ## Rules for the code
 

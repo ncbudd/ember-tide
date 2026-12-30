@@ -701,12 +701,11 @@ final class SettingsTests: XCTestCase {
     }
 
     func testSetupAgainAndMovingIn() {
-        save(["welcomed": true, "setup_steps": ["bed"]])
+        save(["welcomed": true, "setup_steps": ["persona", "you"]])
+        Bed.put("/api/people/p1/profile", ["persona": "ember"])
         let app = open()
         page("setup", "First-time setup", app)
         shot("set-45-setup", app)
-        tap("setup-again", app)
-        until("not welcomed yet") { self.setting("welcomed") as? Bool == false && (self.setting("setup_steps") as? [String]) == [] }
         tap("setup-move-in", app)
         let code = app.staticTexts["move-in-code"]
         XCTAssertTrue(code.waitForExistence(timeout: 10))
@@ -714,6 +713,21 @@ final class SettingsTests: XCTestCase {
         shot("set-46-move-in", app)
         app.buttons["move-in-close"].tap()
         XCTAssertTrue(code.waitForNonExistence(timeout: 5))
+
+        // the welcome, at once and with every question, starting on the answers so far
+        tap("setup-again", app)
+        reads("welcome-title", "Hi there", app)
+        until("not welcomed yet") { self.setting("welcomed") as? Bool == false && (self.setting("setup_steps") as? [String]) == [] }
+        XCTAssertFalse(app.tabBars.firstMatch.exists, "in front of the tabs")
+        app.buttons["welcome-next"].tap()
+        reads("welcome-title", "How do you usually sleep?", app)
+        waitFor(app.buttons["persona-ember"].firstMatch, "isSelected == true")
+        shot("set-47-setup-again", app)
+        app.buttons["welcome-skip-all"].tap()
+        reads("summary-persona", "Ember, runs cold", app)
+        app.buttons["welcome-next"].tap()
+        until("welcomed") { self.setting("welcomed") as? Bool == true }
+        XCTAssertTrue(app.buttons["settings-you"].waitForExistence(timeout: 20), "back in Settings")
     }
 
     // MARK: Finding a setting
