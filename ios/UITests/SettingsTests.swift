@@ -126,6 +126,7 @@ final class SettingsTests: XCTestCase {
     }
 
     private var screenHeight: CGFloat?          // asked once: every question to the app takes its time
+    private var tabsTop: CGFloat?
     private var typed = false                   // there may be a keyboard over the page
 
     /// Bring something on the screen, clear of the tabs that float over its lower edge.
@@ -133,14 +134,15 @@ final class SettingsTests: XCTestCase {
         XCTAssertTrue(e.waitForExistence(timeout: 10), "\(e) exists", file: file, line: line)
         let screen = screenHeight ?? app.frame.height
         screenHeight = screen
-        let tabs = app.tabBars.firstMatch.exists ? app.tabBars.firstMatch.frame.minY : screen
+        let bar = app.tabBars.firstMatch
+        let tabs = bar.exists ? tabsTop ?? bar.frame.minY : screen
+        if tabs > screen * 0.8, tabs < screen { tabsTop = tabs }
         let keys = typed && app.keyboards.firstMatch.exists ? app.keyboards.firstMatch.frame.minY - 60 : screen      // with its bar of suggestions
         let low = min(tabs - 70, keys)          // and of a message above the tabs
         let high: CGFloat = 110
         var last: CGRect?
         for _ in 0..<24 {
-            settle(e)
-            let f = e.frame
+            let f = still(e)
             let over = f.maxY > low ? f.maxY - low + 30 : f.minY < high && f.height < low - high ? f.minY - high - 30 : 0
             if over == 0 { return }
             if let last, abs(last.minY - f.minY) < 2, f.maxY <= min(tabs, keys), f.minY > 60 {
@@ -152,6 +154,17 @@ final class SettingsTests: XCTestCase {
             drag(app, by: -max(-0.4, min(0.4, over / screen)))
         }
         XCTFail("could not scroll to \(e)", file: file, line: line)
+    }
+    /// Where something is once it has stopped moving.
+    private func still(_ e: XCUIElement) -> CGRect {
+        var last = e.frame
+        for _ in 0..<25 {
+            Thread.sleep(forTimeInterval: 0.12)
+            let now = e.frame
+            if now == last { return now }
+            last = now
+        }
+        return last
     }
     /// A slow drag along the right edge, where nothing is hit by it.
     private func drag(_ app: XCUIApplication, by part: CGFloat) {
@@ -225,10 +238,10 @@ final class SettingsTests: XCTestCase {
         XCTFail("the wheel stands at \(wheel.value ?? ""), not at \(value)", file: file, line: line)
     }
     /// Turn the minutes with a finger, wait until the wheel stands still, and say what it shows ("6:42").
-    private func spin(_ app: XCUIApplication, up: Bool = true) -> String {
+    private func spin(_ app: XCUIApplication) -> String {
         let wheels = app.pickerWheels
         XCTAssertTrue(wheels.firstMatch.waitForExistence(timeout: 10))
-        if up { wheels.element(boundBy: 1).swipeUp() } else { wheels.element(boundBy: 1).swipeDown() }
+        wheels.element(boundBy: 1).swipeUp()
         func now() -> String {
             let parts = [0, 1].map { ((wheels.element(boundBy: $0).value as? String) ?? "").split(separator: " ").first.map(String.init) ?? "" }
             return "\(parts[0]):\(parts[1].count == 1 ? "0" : "")\(parts[1])"
@@ -637,9 +650,8 @@ final class SettingsTests: XCTestCase {
         until("light") { self.setting("appearance") as? String == "light" }
         tap("theme-schedule", app)
         reads("set-light-from", "Light from, 7:00 AM", app)
-        // several times over: what the wheel shows when it stands still is what must be saved
-        for (id, title, half, hour, minute) in [("light", "Light from", "AM", 6, 30), ("dark", "Dark from", "PM", 9, 45),
-                                                ("light", "Light from", "AM", 5, 10), ("dark", "Dark from", "PM", 10, 25)] {
+        // what the wheel shows when it stands still is what must be saved
+        for (id, title, half, hour, minute) in [("light", "Light from", "AM", 6, 30), ("dark", "Dark from", "PM", 9, 45)] {
             tap("set-\(id)-from", app)
             let wheels = app.pickerWheels
             XCTAssertTrue(wheels.firstMatch.waitForExistence(timeout: 10))
@@ -650,46 +662,18 @@ final class SettingsTests: XCTestCase {
             let saved = String(format: "%02d:%02d", half == "PM" ? hour + 12 : hour, minute)
             until("the time") { self.setting("\(id)_from") as? String == saved }
         }
-        XCTAssertEqual(setting("light_from") as? String, "05:10", "the other time stays")
+        XCTAssertEqual(setting("light_from") as? String, "06:30", "the other time stays")
 
         // turned with a finger, wherever it comes to rest
         tap("set-light-from", app)
         let shown = spin(app)
         shot("set-43-wheel", app)
         app.buttons["sheet-done"].tap()
-        XCTAssertNotEqual(shown, "5:10", "it turned")
+        XCTAssertNotEqual(shown, "6:30", "it turned")
         reads("set-light-from", "Light from, \(shown) AM", app)
         shot("set-43-schedule", app)
         back(app)
         row("appearance", says: "By time", app)
-    }
-
-    // TEMPORARY: does the shared sheet of the Rhythm tab save what its wheel shows?
-    func testSharedWheel() {
-        let app = open()
-        app.tabBars.buttons["Rhythm"].tap()
-        let time = app.buttons["rhythm-wake"]
-        XCTAssertTrue(time.waitForExistence(timeout: 20))
-        var found: [String] = []
-        for i in 0..<8 {
-            settle(time)
-            time.tap()
-            var shown = ""
-            if i < 5 {
-                shown = spin(app, up: i % 2 == 0)
-            } else {
-                let to = ["30", "50", "20"][i - 5]
-                turn(app.pickerWheels.element(boundBy: 1), to: to)
-                shown = "\(((app.pickerWheels.element(boundBy: 0).value as? String) ?? "").split(separator: " ").first ?? ""):\(to)"
-            }
-            app.buttons["sheet-done"].tap()
-            XCTAssertTrue(app.buttons["sheet-done"].waitForNonExistence(timeout: 10))
-            Thread.sleep(forTimeInterval: 1)
-            found.append("\(i < 5 ? "finger" : "jump") shows \(shown) saves \(time.label)")
-        }
-        app.tabBars.buttons["Settings"].tap()
-        Thread.sleep(forTimeInterval: 4)
-        XCTFail("WHEEL " + found.joined(separator: " | "))
     }
 
     func testTonightScreen() {

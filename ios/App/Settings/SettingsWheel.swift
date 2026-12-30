@@ -2,8 +2,9 @@ import SwiftUI
 import UIKit
 import EmberKit
 
-/// The wheel of a time being picked. The time is read from the wheel itself when its sheet has closed: the values
-/// SwiftUI's own `DatePicker` reports while the wheel turns can stop a few minutes short of where it comes to rest.
+/// The wheel of a time being picked. The time is read from the wheel itself when its sheet has closed. With SwiftUI's own
+/// `DatePicker` this page's tests saw the wheel come to rest at 6:30 while the last value reported was one to four
+/// minutes before that (when a test moved the wheel, not a finger; the cause was not found).
 @MainActor final class WheelTime {
     /// Its own calendar, with a day that has all 24 hours wherever the phone is.
     static let calendar: Calendar = {
