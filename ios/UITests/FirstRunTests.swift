@@ -37,13 +37,17 @@ final class FirstRunTests: XCTestCase {
         app.buttons["flash-stop"].tap()
         XCTAssertTrue(app.buttons["hot-flash"].waitForExistence(timeout: 15))
 
-        // off for tonight, and back
-        app.buttons["tonight-skip"].tap()
-        XCTAssertTrue(app.buttons["tonight-resume"].waitForExistence(timeout: 15))
-        XCTAssertEqual(app.staticTexts["tonight-temp"].label, "Off")
-        shot("05-off-tonight", app)
-        app.buttons["tonight-resume"].tap()
+        // off for tonight, and back, from the "Tonight ⋯" sheet
+        app.buttons["tonight-menu"].tap()
         XCTAssertTrue(app.buttons["tonight-skip"].waitForExistence(timeout: 15))
+        app.buttons["tonight-skip"].tap()
+        waitFor(app.staticTexts["tonight-temp"], "label == 'Off'")
+        waitFor(app.staticTexts["tonight-state"], "label == 'Off tonight'")
+        shot("05-off-tonight", app)
+        app.buttons["tonight-menu"].tap()
+        XCTAssertTrue(app.buttons["tonight-resume"].waitForExistence(timeout: 15))
+        app.buttons["tonight-resume"].tap()
+        waitFor(app.staticTexts["tonight-temp"], "label != 'Off'")
 
         // the other tabs open, and Settings knows which server this is
         app.tabBars.buttons["Rhythm"].tap()

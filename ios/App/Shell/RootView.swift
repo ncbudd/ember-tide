@@ -51,6 +51,7 @@ struct ToastView: View {
             .overlay(Capsule().strokeBorder(palette.line2, lineWidth: 1))
             .padding(.horizontal, 20).padding(.bottom, 70)
             .transition(.opacity.combined(with: .move(edge: .bottom)))
+            .allowsHitTesting(false)                                  // never in the way of the button under it
             .accessibilityIdentifier("toast")
             .accessibilityAddTraits(.isStaticText)
             .onAppear { UIAccessibility.post(notification: .announcement, argument: text) }
