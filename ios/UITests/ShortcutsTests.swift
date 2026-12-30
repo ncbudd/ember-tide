@@ -24,8 +24,34 @@ final class ShortcutsTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        warmUp()
         continueAfterFailure = false
         clean()
+    }
+
+    private static var warm = false
+
+    /// On a simulator that has just started, the first launches of the app can time out ("Failed to get background
+    /// assertion"), and these can be the first tests of a run. Until the app has come up once, a launch that does
+    /// not work is tried again and does not count against the test.
+    private func warmUp() {
+        guard !Self.warm else { return }
+        Self.warm = true
+        continueAfterFailure = true
+        let lenient = XCTExpectedFailure.Options()
+        lenient.isStrict = false
+        XCTExpectFailure("the first launches on a simulator that has just started can time out", options: lenient) {
+            _ = XCUIApplication(bundleIdentifier: "com.apple.springboard").wait(for: .runningForeground, timeout: 60)
+            for _ in 0..<4 {
+                let app = XCUIApplication()
+                app.launchArguments += ["--et-reset"]
+                app.launch()
+                if app.wait(for: .runningForeground, timeout: 20) {
+                    app.terminate()
+                    break
+                }
+            }
+        }
     }
 
     override func tearDown() {
