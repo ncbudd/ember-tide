@@ -543,6 +543,40 @@ final class HealthTests: XCTestCase {
         XCTAssertEqual(gone.asked, ["GET https://sleep.example.com/api/auth/state"])
     }
 
+    /// A connection that breaks under a request: once more, after another look whether the server is there.
+    func testALostConnectionIsTriedOnceMore() async throws {
+        let door = "GET https://sleep.example.com/api/auth/state", post = "POST https://sleep.example.com/api/people/p1/wearable"
+        let lost = Flag()
+        let once = FakeTransport { r in
+            if r.httpMethod == "POST", !lost.isSet {
+                lost.set()
+                throw URLError(.networkConnectionLost)
+            }
+            return (200, #"{"ok":true,"stored":1}"#)
+        }
+        let answer = try await HealthEngine.sender(APIClient(session: makeSession(), transport: once))("/api/people/p1/wearable", ["metric": "hr"])
+        XCTAssertEqual(answer["stored"].int, 1)
+        XCTAssertEqual(once.asked, [door, post, door, post])
+
+        let never = FakeTransport { r in
+            if r.httpMethod == "POST" { throw URLError(.networkConnectionLost) }
+            return (200, "{}")
+        }
+        do {
+            _ = try await HealthEngine.sender(APIClient(session: makeSession(), transport: never))("/api/people/p1/wearable", [:])
+            XCTFail("it never arrives")
+        } catch let e as APIError { XCTAssertNil(e.status) }
+        XCTAssertEqual(never.asked, [door, post, door, post])
+
+        // an answer is an answer
+        let no = FakeTransport { r in r.httpMethod == "POST" ? (500, "{}") : (200, "{}") }
+        do {
+            _ = try await HealthEngine.sender(APIClient(session: makeSession(), transport: no))("/api/people/p1/wearable", [:])
+            XCTFail("a server in trouble")
+        } catch let e as APIError { XCTAssertEqual(e.status, 500) }
+        XCTAssertEqual(no.asked, [door, post])
+    }
+
     // MARK: Words
 
     func testTheSummary() {

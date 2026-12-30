@@ -109,20 +109,32 @@ public struct HealthEngine: Sendable {
 extension HealthEngine {
     /// Sends to the person's own server. Working through a week of nights can take it minutes, so it gets the time; but
     /// whether it is there at all is asked first, with the usual patience.
+    ///
+    /// When the connection breaks under a request nobody knows whether it arrived. These may simply go once more (the
+    /// server keeps a reading or a night it already has only once), so one lost connection doesn't end the sync.
     public static func sender(_ api: APIClient) -> Send {
         let door = Door()
         return { path, body in
-            if await !door.open {
-                _ = try await api.json("GET", "/api/auth/state")
-                await door.opened()
+            var repeated = false
+            while true {
+                if await !door.open {
+                    _ = try await api.json("GET", "/api/auth/state")
+                    await door.set(true)
+                }
+                let began = Date()
+                do {
+                    return try await api.json("POST", path, body: body, limit: APIClient.slow)
+                } catch let e as APIError where e.status == nil && !repeated && !Task.isCancelled && Date().timeIntervalSince(began) < 60 {
+                    repeated = true
+                    await door.set(false)
+                }
             }
-            return try await api.json("POST", path, body: body, limit: APIClient.slow)
         }
     }
 
     private actor Door {
         private(set) var open = false
-        func opened() { open = true }
+        func set(_ now: Bool) { open = now }
     }
 }
 
