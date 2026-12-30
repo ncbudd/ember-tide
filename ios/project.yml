@@ -60,7 +60,7 @@ targets:
         NSLocalNetworkUsageDescription: Ember & Tide connects to your own server on your home network.
         # Apple Health is only read (no NSHealthUpdateUsageDescription in the app: it never writes to it). iOS wakes the app
         # when there is something new; the refresh is there for when it doesn't.
-        NSHealthShareUsageDescription: Ember & Tide sends what you choose here (such as sleep stages and heart rate) to your own server at home, to show it next to your nights and to tune your bed's temperature. It goes nowhere else.
+        NSHealthShareUsageDescription: Ember & Tide sends what you choose here (such as sleep stages and heart rate) to your own server, to show it next to your nights and to tune your bed's temperature. The app sends it nowhere else.
         UIBackgroundModes:
           - fetch
         BGTaskSchedulerPermittedIdentifiers:

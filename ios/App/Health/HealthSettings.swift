@@ -44,7 +44,7 @@ private struct HealthStatusCard: View {
             } else {
                 line("Connect Apple Health so your nights and Autopilot can use your watch or ring: sleep stages and heart rate most of all.",
                      palette.text, "health-intro")
-                Note("Read only. It goes to your own server and nowhere else. Choose what to share below.")
+                Note("Read only. The app sends it to your own server and nowhere else. Choose what to share below.")
                 Button(health.doing == .connecting ? "Connecting…" : "Connect Apple Health") { Task { await health.connect() } }
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(health.doing != nil || health.choices.shared.isEmpty)
