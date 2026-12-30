@@ -5,6 +5,32 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.56
+
+Fixes from a full review of the app before 1.0, and one from a night a dog started. Update the server and the phone
+app. The watch app has no changes of its own.
+
+- **A large dog that sleeps like you no longer starts your night while your phone says you're up.** The bed holds off
+  and asks "Is that you in bed, or <pet>?", and "It's me" starts the night at once. A start made on the dog minutes
+  ago is taken back, and the timeline says so.
+- **An Off command never turns a side back on.** "Off tonight" from a link, a shortcut or a typed command no longer
+  turns the side back on when it is sent a second time.
+- **An edit to your rhythm or schedule is no longer undone by leaving the tab.** Changing a temperature or a time and
+  quickly switching tabs no longer brings back the earlier value.
+- **Notifications turned off on a phone stay off.** Opening the app again no longer turns them back on.
+- Turning off a side that was on by hand now also stops a hot or cold flash, so the side really goes off.
+- After turning a side back on during the day, the app now says "Tonight is back on" instead of "Back on" while the
+  side is still off.
+- A suggestion you applied is no longer offered again one step further.
+- Opening an older night from Sleep, History shows that night's review, not last night's.
+- "What is this based on?" in Sleep, Review names your watch or ring only on nights it recorded something, and says
+  what the bed measured itself.
+- "Fix this night" and a guest stay's end time are no longer an hour off on the nights the clocks change.
+- Sleep history no longer shows an average like "7 h 60".
+- The wake time under tonight's chart no longer prints over the hour before it.
+- A morning card that could not be put away comes back and says so. On the demo, a card you put away stays away until
+  the demo resets.
+
 ## 0.1.55
 
 From three reports: a fan speed for each phase on a BedJet, Orion's sleep stages sooner, and a side that comes back on
