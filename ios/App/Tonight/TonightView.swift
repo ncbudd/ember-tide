@@ -132,7 +132,7 @@ struct TonightView: View {
     @ViewBuilder private func content(_ state: TonightState, _ sizes: TonightSizes) -> some View {
         top(state)
         if let hold = state.snap.leakHold { LeakNote(state: state, hold: hold) }
-        // TODO(tonight-cards): LayoutSwitch (a home with the whole-bed layout)
+        LayoutSwitchView(state: state)
         if !TonightState.wholeBedSolo(state.snap) { whose(state) }
 
         if state.mode != .both && state.special {
@@ -146,7 +146,8 @@ struct TonightView: View {
             HorizonView(people: state.mode == .both ? state.snap.people : [state.target], now: state.snap.now,
                         tz: state.snap.tz, fahrenheit: state.fahrenheit, clockStyle: state.clockStyle,
                         gradient: state.mode != .both, height: sizes.chart, showsKey: sizes.key)
-            // TODO(tonight-cards): SoloNote (top), MorningCards (on "Me")
+            // TODO(tonight-cards): SoloNote (top)
+            if state.mode == .me { MorningCardsView(state: state) }
             if !bannerShows(state.snap) {
                 TonightNotes(state: state, phones: phones) { await loadPhones(state.me.id) }
             }
@@ -193,13 +194,15 @@ struct TonightView: View {
         ], trough: palette.surf)
     }
 
-    /// Lent to a guest, or split with this side off: until those cards are here, one line that says so.
-    private func special(_ state: TonightState) -> some View {
-        // TODO(tonight-cards): GuestCard, SplitOffCard
-        Text(Fmt.stateText[state.sideOff ? "split_off" : "guest"] ?? "")
-            .font(.body.weight(.medium))
-            .card(palette)
-            .accessibilityIdentifier("tonight-state")
+    /// Lent to a guest, or split with this side off.
+    @ViewBuilder private func special(_ state: TonightState) -> some View {
+        if state.mode != .both && state.sideOff {
+            SplitOffCardView(person: state.target)
+        } else if state.night.guest != nil {
+            GuestCardView(person: state.target)
+        } else {
+            SplitOffCardView(person: state.target, compact: state.mode == .both)
+        }
     }
 
     /// The middle of the screen: a running flash, the way to turn an idle side on, or the plan.
@@ -214,7 +217,7 @@ struct TonightView: View {
                 .showWhole()
         } else if state.showTurnOn {
             if !state.others { PracticeBedNote(driver: state.snap.system?.driver).showWhole() }
-            // TODO(tonight-cards): TodayCard (on your own side)
+            if !state.others { TodayCardView(state: state).showWhole() }
             TurnOnCard(state: state, tempC: onC ?? state.firstPhaseC, minutes: $onMinutes) { turnOn(state) }
                 .showWhole()
         } else if state.manualOn {

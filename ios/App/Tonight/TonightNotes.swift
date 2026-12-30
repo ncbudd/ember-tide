@@ -62,9 +62,9 @@ struct TonightNotes: View {
             AwayQuestion(state: state, question: question)
         } else if let away = state.night.away {
             AwayNote(state: state, away: away).showWhole()
+        } else {
+            TonightSecondaryNotes(state: state)
         }
-        // TODO(tonight-cards): PetQuestion (else, on "Me" and out of bed)
-        // TODO(tonight-cards): CareTonight (else)
     }
 }
 

@@ -185,7 +185,9 @@ struct TonightSheet: View {
                 rows(notHere)
             }
 
-            // TODO(tonight-cards): GuestStart ("Guest mode · lend a side, or the whole bed", owner only)
+            if state.isOwner {
+                GuestStartRow { dismiss() }
+            }
 
             if !state.others {
                 // TODO(settings-link): the Settings tab opens the page itself once it follows `settingJump`
