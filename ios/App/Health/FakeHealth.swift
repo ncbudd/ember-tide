@@ -12,16 +12,21 @@ import EmberKit
 /// Instead of `fake`: `silent` answers like Apple Health does when the person refused everything (no error, and
 /// nothing to read), `broken` cannot show Apple's sheet, `missing` is a device without Apple Health.
 /// `-et-health-late 1` adds what the watch only hands over later: a reading from the night, and more steps.
+/// `written`: see WrittenHealth.swift.
 final class FakeHealth: HealthPhone, @unchecked Sendable {
     private let mode: String
-    private var samples: [HealthKind: [HealthSample]] = [:]
-    private var totals: [HealthKind: [HealthHour]] = [:]
+    private(set) var samples: [HealthKind: [HealthSample]] = [:]
+    private(set) var totals: [HealthKind: [HealthHour]] = [:]
 
     /// Nil unless a test asks for it.
-    static func asked() -> FakeHealth? {
+    static func asked() -> (any HealthPhone)? {
         let set = UserDefaults.standard
         guard let mode = set.string(forKey: "et-health") else { return nil }
-        return FakeHealth(mode, woke: set.double(forKey: "et-health-woke"), late: set.bool(forKey: "et-health-late"))
+        let woke = set.double(forKey: "et-health-woke"), late = set.bool(forKey: "et-health-late")
+        #if targetEnvironment(simulator)
+        if mode == "written" { return WrittenHealth(FakeHealth("fake", woke: woke, late: false), woke: woke, late: late) }
+        #endif
+        return FakeHealth(mode, woke: woke, late: late)
     }
 
     private init(_ mode: String, woke: Double, late: Bool) {

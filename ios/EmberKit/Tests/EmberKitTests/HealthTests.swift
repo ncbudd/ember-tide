@@ -210,6 +210,7 @@ final class HealthTests: XCTestCase {
         XCTAssertNil(kept.progress.cursors[.respRate], "and the rest was not tried")
         XCTAssertNil(kept.progress.synced)
         XCTAssertEqual(kept.progress.trouble, "Couldn't reach your server. The rest goes with the next sync.")
+        XCTAssertEqual(kept.progress.newest, [:], "nothing has arrived")
         for status in [500, 503, 429] {
             server.refuse { _, _ in status }
             end = await sync([.hr])

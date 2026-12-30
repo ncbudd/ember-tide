@@ -63,7 +63,7 @@ public struct HealthProgress: Codable, Equatable, Sendable {
     /// The same for the nightly temperature: the end of a night, and the difference.
     public var temps: [Int: Double] = [:]
     public var nights: [HealthSleep.Sent] = []
-    /// The newest reading of each kind that Apple Health has handed over.
+    /// The newest reading of each kind that has arrived: Apple Health handed it over, and the server has what was made of it.
     public var newest: [HealthKind: Double] = [:]
     public var synced: Double?
     public var report: HealthReport?

@@ -238,21 +238,88 @@ final class HealthTests: XCTestCase {
         let app = open(data: nil)
         page(app)
         app.buttons["health-connect"].tap()
-        Thread.sleep(forTimeInterval: 8)
-        shot("health-40-sheet", app)
-        let tree = XCTAttachment(string: app.debugDescription)
-        tree.name = "health-sheet-tree"
-        tree.lifetime = .keepAlways
-        add(tree)
-        let all = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Turn On All' OR identifier CONTAINS 'AllCategory'")).firstMatch
-        XCTAssertTrue(all.waitForExistence(timeout: 20), "Apple's sheet")
-        all.tap()
-        shot("health-41-sheet-on", app)
-        let allow = app.buttons["Allow"].firstMatch
-        waitFor(allow, "isEnabled == true", timeout: 10)
-        allow.tap()
+        allowAll(app, "health-40-sheet")
         says(app, "health-summary", "Nothing new since the last sync.", timeout: 60)
-        shot("health-42-after-sheet", app)
+        shot("health-41-after-sheet", app)
+    }
+
+    /// The made-up data goes through the simulator's own Apple Health (see WrittenHealth.swift), and what the app then
+    /// sends is compared number by number: the queries, the units, the hours and the marks are the real ones. At the
+    /// end somebody sleeps on for twenty minutes, and nobody taps anything.
+    func testThroughTheSimulatorsAppleHealth() throws {
+        woke -= 86400 + 90                       // a day earlier: the past by the simulator's own clock as well
+        var app = try openThroughRelay(data: "written") { _ in nil }
+        page(app)
+        fold(app, "health.day", open: true)
+        for kind in ["exercise", "caffeine", "steps", "active_kcal", "weight"] { flip(app, "health-\(kind)", to: "1") }
+        reveal(app, "health-connect", up: true)
+        app.buttons["health-connect"].tap()
+        allowAll(app, "health-50-sheet")
+        says(app, "health-summary", "Added 292 heart rate, 3 sleep nights, 48 breathing, 24 blood oxygen, 3 resting heart rate, 1 body temperature, 1 workout,"
+             + " 1 caffeine entry, 20 hours of steps, 20 hours of active calories, 1 weigh-in.", timeout: 120)
+        shot("health-51-real", app)
+
+        let relay = try XCTUnwrap(self.relay)
+        var sent: [String: [[Double]]] = [:]
+        for body in relay.posts("/wearable") {
+            let metric = body["metric"] as? String ?? ""
+            XCTAssertNil(sent[metric], "\(metric) went twice")
+            sent[metric] = body["points"] as? [[Double]]
+            XCTAssertEqual(body["device"] as? String, metric == "steps" || metric == "active_kcal" ? "Apple Health" : "Ember & Tide")
+        }
+        let hour = 3600.0, ups = [woke - 2 * 86400, woke - 86400, woke]
+        func nightly(_ count: Int, _ step: Double, _ value: (Int) -> Double) -> [[Double]] {
+            ups.flatMap { up in (0..<count).map { [up - 8 * hour + Double($0) * step, value($0)] } }
+        }
+        let inBed = nightly(96, 300) { 52 + Double(($0 * 7) % 9) }
+        let after: [[Double]] = (1...4).map { [woke + Double($0) * 1800, 70 + Double($0)] }
+        XCTAssertEqual(sent["hr"], inBed + after)
+        XCTAssertEqual(sent["resp_rate"], nightly(16, 1800) { 13.5 + Double($0 % 4) / 2 })
+        XCTAssertEqual(sent["spo2"], nightly(8, hour) { 95 + Double($0 % 3) })
+        XCTAssertEqual(sent["resting_hr"], [[ups[0] - 7 * hour, 53], [ups[1] - 7 * hour, 52], [ups[2] - 7 * hour, 51]])
+        XCTAssertEqual(sent["body_temp"], [[woke + 1800, 36.7]])
+        XCTAssertEqual(sent["exercise_min"], [[woke - 12.25 * hour, 45]])
+        XCTAssertEqual(sent["caffeine_mg"], [[woke + hour, 95]])
+        XCTAssertEqual(sent["weight_kg"], [[woke + 2160, 72.4]])
+        let whole = (woke / hour).rounded() * hour
+        let up = (0..<30).filter { $0 < 13 || $0 > 22 }
+        let steps: [[Double]] = up.map { [whole - Double(29 - $0) * hour, 400 + Double($0 * 10)] }
+        let energy: [[Double]] = up.map { [whole - Double(29 - $0) * hour, 40 + Double($0)] }
+        XCTAssertEqual(sent["steps"], steps)
+        XCTAssertEqual(sent["active_kcal"], energy)
+        XCTAssertNil(sent["hrv"])
+        let minutes: [Double] = [0, 12, 45, 95, 130, 150, 215, 250, 290, 330, 336, 400, 450, 480]
+        let nights = relay.posts("/stages").compactMap { $0["segments"] as? [[String: Any]] }
+        XCTAssertEqual(nights.count, 3)
+        for (night, up) in zip(nights, ups) {
+            XCTAssertEqual(night.compactMap { $0["stage"] as? String },
+                           ["awake", "light", "deep", "light", "rem", "light", "deep", "light", "rem", "awake", "light", "rem", "light"])
+            let edges: [Double] = minutes.map { up - 8 * hour + $0 * 60 }
+            XCTAssertEqual(night.compactMap { $0["start"] as? Double }, Array(edges.dropLast()))
+            XCTAssertEqual(night.compactMap { $0["end"] as? Double }, Array(edges.dropFirst()))
+        }
+
+        // the app is started again; a little later there is more of the last night
+        app.terminate()
+        relay.forget()
+        app = open(again: true, data: "written", ["-et-health-late", "1"])
+        for _ in 0..<60 where relay.posts("/stages").isEmpty { Thread.sleep(forTimeInterval: 1) }
+        let more = try XCTUnwrap(relay.posts("/stages").first?["segments"] as? [[String: Any]], "sent without a tap")
+        XCTAssertEqual(more.count, 13)
+        XCTAssertEqual(more.last?["end"] as? Double, woke + 1200)
+        XCTAssertEqual(relay.posts("/stages").count, 1)
+        XCTAssertEqual(relay.posts("/wearable").count, 0, "everything else had been sent")
+    }
+
+    private func allowAll(_ app: XCUIApplication, _ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let all = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Turn On All'")).firstMatch
+        XCTAssertTrue(all.waitForExistence(timeout: 45), "Apple's sheet", file: file, line: line)
+        settle(all)
+        all.tap()
+        let allow = app.buttons["Allow"].firstMatch
+        waitFor(allow, "isEnabled == true", timeout: 10, file: file, line: line)
+        shot(name, app)
+        allow.tap()
     }
 
     // MARK: Helpers
@@ -285,12 +352,12 @@ final class HealthTests: XCTestCase {
         return settings(app, file: file, line: line)
     }
 
-    private func openThroughRelay(_ rule: @escaping (String) -> (Int, String)?, file: StaticString = #filePath, line: UInt = #line) throws -> XCUIApplication {
+    private func openThroughRelay(data: String = "fake", _ rule: @escaping (String) -> (Int, String)?, file: StaticString = #filePath, line: UInt = #line) throws -> XCUIApplication {
         let r = try HealthRelay(to: TestServer.address)
         r.rule = rule
         relay = r
         let app = XCUIApplication()
-        app.launchArguments += ["--et-reset"] + arguments("fake")
+        app.launchArguments += ["--et-reset"] + arguments(data)
         app.launch()
         typeServer(app, "127.0.0.1:\(r.port)", file: file, line: line)
         let who = app.buttons["who-p2"]
@@ -394,6 +461,17 @@ private final class HealthRelay: @unchecked Sendable {
     }
     var port: UInt16 { listener.port?.rawValue ?? 0 }
 
+    /// The requests that were passed on, in the order they came.
+    private var requests: [(id: Int, what: String, body: Data)] = []
+    private var count = 0
+
+    /// The bodies of those that send something to a path with this end.
+    func posts(_ end: String) -> [[String: Any]] {
+        queue.sync { requests.filter { $0.what.hasPrefix("POST ") && $0.what.hasSuffix(end) } }
+            .compactMap { try? JSONSerialization.jsonObject(with: $0.body) as? [String: Any] }
+    }
+    func forget() { queue.sync { requests = [] } }
+
     init(to address: String) throws {
         let parts = address.split(separator: ":")
         host = NWEndpoint.Host(String(parts[0]))
@@ -430,15 +508,21 @@ private final class HealthRelay: @unchecked Sendable {
                 let server = NWConnection(host: self.host, port: self.to, using: .tcp)
                 server.start(queue: self.queue)
                 server.send(content: Data(head.utf8) + bytes[end.lowerBound...], completion: .contentProcessed { _ in })
-                self.pipe(c, server)
+                self.count += 1
+                let id = self.count
+                self.requests.append((id, what, Data(bytes[end.upperBound...])))
+                self.pipe(c, server) { [weak self] data in
+                    if let i = self?.requests.firstIndex(where: { $0.id == id }) { self?.requests[i].body.append(data) }
+                }
             }
         }
     }
 
-    private func pipe(_ client: NWConnection, _ server: NWConnection) {
+    private func pipe(_ client: NWConnection, _ server: NWConnection, _ heard: @escaping (Data) -> Void) {
         func forward(_ from: NWConnection, _ to: NWConnection) {
             from.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, done, error in
                 if let data, !data.isEmpty {
+                    if from === client { heard(data) }
                     to.send(content: data, completion: .contentProcessed { _ in })
                 }
                 if done || error != nil {

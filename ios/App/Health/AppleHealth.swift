@@ -10,7 +10,7 @@ final class AppleHealth: HealthPhone, @unchecked Sendable {
 
     var available: Bool { HKHealthStore.isHealthDataAvailable() }
 
-    private func sampleType(_ kind: HealthKind) -> HKSampleType? {
+    func sampleType(_ kind: HealthKind) -> HKSampleType? {
         switch kind {
         case .skinTemp: return HKQuantityType(.appleSleepingWristTemperature)
         case .hr: return HKQuantityType(.heartRate)
@@ -28,7 +28,7 @@ final class AppleHealth: HealthPhone, @unchecked Sendable {
         }
     }
 
-    private func sentIn(_ kind: HealthKind) -> HKUnit? {
+    func sentIn(_ kind: HealthKind) -> HKUnit? {
         switch kind {
         case .skinTemp, .bodyTemp: return .degreeCelsius()
         case .hr, .respRate, .restingHr: return HKUnit.count().unitDivided(by: .minute())

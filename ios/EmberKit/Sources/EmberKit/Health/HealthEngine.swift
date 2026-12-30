@@ -164,8 +164,8 @@ private struct Pass {
             let page = try await reader.page(kind, since: cursor.anchor, from: max(cursor.from, now - HealthPlan.furthest), limit: HealthPlan.page)
             for (device, list) in devices(page.samples) {
                 let left = list.filter { !cursor.taken.contains($0.id) }
-                seen(kind, device, left)
                 try await post(kind, device, HealthBodies.points(kind, left))
+                arrived(kind, device, left)
                 cursor.taken.formUnion(left.map(\.id))
                 progress.cursors[kind] = cursor
                 await keep()
@@ -183,8 +183,8 @@ private struct Pass {
             try Task.checkCancellation()
             let page = try await reader.page(kind, since: mark, from: now - HealthPlan.first, limit: HealthPlan.page)
             for (device, list) in devices(page.samples) {
-                seen(kind, device, list)
                 try await post(kind, device, HealthBodies.points(kind, list))
+                arrived(kind, device, list)
             }
             mark = page.next
             if page.samples.isEmpty || mark == nil { break }
@@ -195,7 +195,7 @@ private struct Pass {
         Dictionary(grouping: samples, by: \.source.device).sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
     }
 
-    private mutating func seen(_ kind: HealthKind, _ device: String, _ samples: [HealthSample]) {
+    private mutating func arrived(_ kind: HealthKind, _ device: String, _ samples: [HealthSample]) {
         report.count(kind, device, samples.count)
         if let last = samples.map(\.end).max() { newest(kind, last) }
     }
@@ -226,16 +226,17 @@ private struct Pass {
         let to = (now / hour).rounded(.down) * hour
         guard to > from else { return }
         var told = progress.hours[kind] ?? [:]
-        var points: [(t: Double, v: Double)] = []
+        var points: [(t: Double, v: Double)] = [], last: Double?
         for h in try await reader.hours(kind, from: from, to: to) where h.total.isFinite && h.start >= from && h.start + hour <= to {
             let end = h.start + hour
             let total = kind == .steps ? h.total.rounded() : HealthBodies.tenth(h.total)
             let before = told[Int(end)]
-            if total > 0 { newest(kind, end) }
+            if total > 0 { last = max(last ?? 0, end) }
             if total > 0 ? (again || before != total) : (before ?? 0) > 0 { points.append((t: end, v: total)) }
         }
-        report.count(kind, "Apple Health", points.count)
         try await post(kind, "Apple Health", points)
+        report.count(kind, "Apple Health", points.count)
+        if let last { newest(kind, last) }
         for p in points { told[Int(p.t)] = p.v }
         progress.hours[kind] = told.filter { Double($0.key) > now - HealthPlan.trail - 86400 }
         progress.complete[kind] = now
@@ -247,8 +248,7 @@ private struct Pass {
         let from = HealthPlan.from(now: now, last: progress.complete[kind], again: again)
         // a night that began before the window may run into it
         let (staged, plain) = HealthSleep.nights(try await reader.all(kind, from: from - 86400, to: now))
-        for n in staged where n.end > from { report.count(kind, n.device, 1); newest(kind, n.end) }
-        for s in plain where s.end > from { newest(kind, s.end) }
+        for n in staged where n.end > from { report.count(kind, n.device, 1) }
         let kept = HealthSleep.chosen(staged)
         for night in HealthSleep.replacing(progress.nights, with: kept, from: staged) where night.end > from {
             let print = HealthSleep.print(night)
@@ -268,6 +268,7 @@ private struct Pass {
             progress.nights.append(HealthSleep.Sent(start: night.start, end: night.end, print: print))
             await keep()
         }
+        if let last = (staged.map(\.end) + plain.map(\.end)).max(), last > from { newest(kind, last) }
         let bare = HealthSleep.bare(plain.filter { $0.end > from }, kept).count
         if bare > 0 {
             report.note("\(bare) night\(bare > 1 ? "s" : "") of sleep came without sleep stages, so the bed's estimate is used for \(bare > 1 ? "those nights" : "that night").")
@@ -278,16 +279,16 @@ private struct Pass {
     mutating func nightly(_ kind: HealthKind) async throws {
         let from = HealthPlan.from(now: now, last: progress.complete[kind], again: again)
         let samples = try await reader.all(kind, from: from - HealthTemps.usualOver, to: now)
-        if let last = samples.map(\.end).max() { newest(kind, last) }
         let compared = HealthTemps.compared(samples).filter { $0.t > from }
         for (device, list) in Dictionary(grouping: compared, by: \.device).sorted(by: { $0.key < $1.key }) {
             let points = list.filter { again || progress.temps[Int($0.t)] != $0.v }.map { (t: $0.t, v: $0.v) }
             guard !points.isEmpty else { continue }
-            report.count(kind, device, points.count)
             try await post(kind, device, points)
+            report.count(kind, device, points.count)
             for p in points { progress.temps[Int(p.t)] = p.v }
             await keep()
         }
+        if let last = samples.map(\.end).max() { newest(kind, last) }
         let most = HealthTemps.nights(samples).map(\.count).max() ?? 0
         if compared.isEmpty, (1...HealthTemps.needed).contains(most) {
             report.note("Skin temperature: \(most) of \(HealthTemps.needed) nights so far. After that each new night is compared with them.")
