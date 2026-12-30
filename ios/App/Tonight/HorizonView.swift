@@ -159,8 +159,9 @@ struct HorizonView: View {
         return Domain(x0: x0, x1: x1, maxWake: wakes.max() ?? x1, lo: (temps.min() ?? 18) - 1, hi: (temps.max() ?? 24) + 1)
     }
 
-    /// Every other full hour (of the home's clock), and tonight's wake.
-    private func hourTicks(domain: Domain) -> [Double] {
+    /// Every other full hour (of the home's clock), and tonight's wake; an hour whose label would touch the wake
+    /// time's is left out. `room` is the width one label needs.
+    private func hourTicks(domain: Domain, width: CGFloat, room: CGFloat) -> [Double] {
         var hours: [Double] = []
         let zone = tz.flatMap { TimeZone(identifier: $0) } ?? .current
         let shift = Double(zone.secondsFromGMT(for: Date(timeIntervalSince1970: domain.x0)))
@@ -169,13 +170,7 @@ struct HorizonView: View {
             hours.append(t)
             t += 3600
         }
-        var ticks = hours.enumerated().compactMap { $0.offset % 2 == 0 ? $0.element : nil }
-        if ticks.isEmpty || domain.maxWake - (ticks.last ?? 0) >= 45 * 60 {
-            ticks.append(domain.maxWake)
-        } else if let last = ticks.last, abs(domain.maxWake - last) >= 60 {
-            ticks[ticks.count - 1] = domain.maxWake
-        }
-        return ticks
+        return HorizonTicks.ticks(hours: hours, wake: domain.maxWake, x: { Double(x($0, domain, width)) }, room: Double(room))
     }
 
     private func formatTick(_ ts: Double) -> String {
@@ -275,7 +270,8 @@ struct HorizonView: View {
         )
 
         // Hour ticks
-        for tick in hourTicks(domain: domain) {
+        let wakeLabel = ctx.resolve(Text(formatTick(domain.maxWake)).font(.caption2))
+        for tick in hourTicks(domain: domain, width: W, room: wakeLabel.measure(in: size).width + 8) {
             let tx = xOf(tick)
             let anchor: UnitPoint = tx > W - 26 ? .bottomTrailing : (tx < 22 ? .bottomLeading : .bottom)
             ctx.draw(

@@ -736,7 +736,8 @@ class Autopilot:
         base = self.baseline(p, start)
         room_all, hum_all = self.room(start - 3600, end)
         usual = self.room_usual(p, start)
-        started = [x for x in evs_all if x["kind"] == "rhythm_started"]
+        from .summary import without_taken_back
+        started = [x for x in without_taken_back(evs_all) if x["kind"] == "rhythm_started"]   # not a start that was a pet's
         in_bed = min((x.get("in_bed") or x["ts"]) for x in started) if started else start
         again = [x["in_bed"] for x in evs_all if x["kind"] == "rhythm_restarted" and x.get("in_bed") and start - 4 * 3600 <= x["in_bed"] <= end]
         if again:

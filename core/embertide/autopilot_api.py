@@ -907,7 +907,11 @@ def _release(c, p, items: list[dict], show_all: bool = False) -> dict:
         if k.startswith("ap-") and not (v or {}).get("forever") and now - float((v or {}).get("ts") or 0) < SNOOZE_NIGHTS * 86400:
             key = "-".join(k.split("-")[:3])
             snoozed[key] = max(snoozed.get(key, 0), float(v["ts"]) + SNOOZE_NIGHTS * 86400)
-    items = [x for x in items if x["id"] not in dis
+    # one that was applied is done: it is worked out against the rhythm as it is now, so it would come back one step
+    # further. (Its id carries the night, or the newest night of the pattern: new nights make a new suggestion, and
+    # undoing it brings it back.)
+    applied = c.store.get(f"applied_insights:{p.id}", {}) or {}
+    items = [x for x in items if x["id"] not in dis and x["id"] not in applied
              and not (x.get("kind") == "pattern" and f"ap-{x.get('phase')}-{x.get('direction')}" in never)
              and not (x.get("kind") == "pattern" and f"ap-{x.get('phase')}-{x.get('direction')}" in snoozed)]
     if not pol.suggest_manual:
