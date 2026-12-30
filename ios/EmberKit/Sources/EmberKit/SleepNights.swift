@@ -219,6 +219,17 @@ public struct ReviewSuggestion: Hashable, Sendable, Identifiable {
     public let detail: String
     /// Kept exactly as the server wrote it: applying it sends it back.
     public let proposal: JSONValue
+
+    /// Nil without an id: it could be neither applied nor put away.
+    public init?(_ json: JSONValue) {
+        guard let id = json["id"].string else { return nil }
+        self.id = id
+        source = json["source"].string ?? "suggestion"
+        kind = json["kind"].string
+        title = json["title"].string ?? ""
+        detail = json["detail"].string ?? ""
+        proposal = json["proposal"]
+    }
 }
 public struct ReviewApplied: Hashable, Sendable, Identifiable {
     public let id: String
@@ -249,11 +260,7 @@ public struct ReviewPage: Hashable, Sendable {
         reviewing = json["reviewing"].bool ?? false
         reviewOn = json["review_on"].bool ?? false
         basis = (json["basis"].array ?? []).compactMap(\.string)
-        suggestions = (json["suggestions"].array ?? []).compactMap { s in
-            guard let id = s["id"].string else { return nil }
-            return ReviewSuggestion(id: id, source: s["source"].string ?? "suggestion", kind: s["kind"].string,
-                                    title: s["title"].string ?? "", detail: s["detail"].string ?? "", proposal: s["proposal"])
-        }
+        suggestions = (json["suggestions"].array ?? []).compactMap { ReviewSuggestion($0) }
         applied = (json["applied"].array ?? []).compactMap { a in
             guard let id = a["id"].string else { return nil }
             return ReviewApplied(id: id, change: a["change"].string, canUndo: a["can_undo"].bool ?? false)

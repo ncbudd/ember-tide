@@ -18,12 +18,15 @@ struct SleepHistoryPart: View {
     }
     @State private var nights: [SleepNight]?
     @State private var failed = false
+    @State private var refused: String?                 // the server keeps these nights to their person
     @State private var show = Show.all
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if let nights {
                 content(nights.filter { $0.inProgress != true })
+            } else if failed, let refused {
+                Note(refused).accessibilityIdentifier("sleep-refused")
             } else if failed {
                 SleepRetry("Couldn't load your nights right now.") { await load() }
             } else {
@@ -40,7 +43,8 @@ struct SleepHistoryPart: View {
             guard !Task.isCancelled else { return }
             nights = list
             failed = false
-        } catch { if !Task.isCancelled { failed = true } }
+            refused = nil
+        } catch { if !Task.isCancelled { refused = Refusal.sentence(error); failed = true } }
     }
 
     private func shown(_ over: [SleepNight]) -> [SleepNight] {

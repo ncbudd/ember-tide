@@ -1,8 +1,8 @@
 """Start the server for the iPhone app's tests with its clock already at a set time: `serve.py 2026-12-30T12:00`.
 
 A server started after midnight is still inside "last night" (a night runs from noon to noon), so the minutes before
-the tests set the clock would count as a night that nobody slept. The time is local to ET_TZ; everything else is
-`python -m embertide` with the same environment.
+the tests set the clock would count as a night that nobody slept. The time is local to ET_TZ (New York's when that is
+empty: a server that has yet to be told its zone); everything else is `python -m embertide` with the same environment.
 """
 import os
 import runpy
@@ -14,7 +14,7 @@ from embertide import clock
 
 
 def main(when: str) -> None:
-    at = datetime.fromisoformat(when).replace(tzinfo=ZoneInfo(os.environ.get("ET_TZ", "UTC"))).timestamp()
+    at = datetime.fromisoformat(when).replace(tzinfo=ZoneInfo(os.environ.get("ET_TZ") or "America/New_York")).timestamp()
     made = clock.Clock.__init__
 
     def at_that_time(self, *a, **k):

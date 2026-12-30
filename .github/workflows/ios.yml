@@ -69,7 +69,7 @@ jobs:
           set -o pipefail
           swift test 2>&1 | tee "$RUNNER_TEMP/kit.log" | grep -vE "^\\[[0-9]+/[0-9]+\\]|Test Case .* (started|passed)" | tail -250
 
-      - name: Start three servers with a simulated bed
+      - name: Start four servers with a simulated bed
         if: env.RUN != 'no'
         run: |
           # one day for the whole run, and every clock starts at its noon: a server started after midnight would
@@ -80,9 +80,9 @@ jobs:
           "$PY" -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --quiet ./core
           cd core
-          start() {   # port, sign-in on|off
+          start() {   # port, sign-in on|off, time zone (New York; empty: it has to be told one)
             mkdir -p "$RUNNER_TEMP/data-$1"
-            ET_AUTH=$2 ET_TZ=America/New_York ET_DATA_DIR="$RUNNER_TEMP/data-$1" ET_PORT=$1 ET_HOST=127.0.0.1 \
+            TZ=UTC ET_AUTH=$2 ET_TZ=${3-America/New_York} ET_DATA_DIR="$RUNNER_TEMP/data-$1" ET_PORT=$1 ET_HOST=127.0.0.1 \
               nohup "$RUNNER_TEMP/venv/bin/python" ../ios/scripts/serve.py "${DAY}T12:00" > "$RUNNER_TEMP/server-$1.log" 2>&1 &
             for i in $(seq 1 40); do curl -sf "http://127.0.0.1:$1/healthz" > /dev/null && break; sleep 1; done
             curl -sf "http://127.0.0.1:$1/healthz"; echo
@@ -92,13 +92,26 @@ jobs:
           mkdir -p "$RUNNER_TEMP/data-8792"
           "$RUNNER_TEMP/venv/bin/python" ../ios/scripts/seed-nights.py "$RUNNER_TEMP/data-8792" "$DAY"
           start 8792 off      # open, with two weeks of nights behind it: the Sleep tests
+          start 8793 on ""    # new: no account and no time zone yet
+          setup_code() { ET_AUTH=on ET_DATA_DIR="$RUNNER_TEMP/data-$1" "$RUNNER_TEMP/venv/bin/python" -m embertide setup-code | sed -n 's/^First-time setup code: //p'; }
           # an owner account for this run only, with a password made here and never printed
           PASS=$(openssl rand -hex 12)
           echo "::add-mask::$PASS"
-          CODE=$(ET_AUTH=on ET_DATA_DIR="$RUNNER_TEMP/data-8791" "$RUNNER_TEMP/venv/bin/python" -m embertide setup-code | sed -n 's/^First-time setup code: //p')
-          curl -sf -o /dev/null -H 'X-Embertide: 1' -H 'content-type: application/json' -X POST http://127.0.0.1:8791/api/auth/setup \
+          CODE=$(setup_code 8791)
+          curl -sf -o /dev/null -c "$RUNNER_TEMP/owner.jar" -H 'X-Embertide: 1' -H 'content-type: application/json' -X POST http://127.0.0.1:8791/api/auth/setup \
             -d "{\"username\":\"tester\",\"password\":\"$PASS\",\"person\":\"p1\",\"setup_code\":\"$CODE\",\"tz\":\"America/New_York\"}"
           echo "TEST_RUNNER_ET_TEST_PASSWORD=$PASS" >> "$GITHUB_ENV"
+          # the new one's setup code, and its log, where it writes the code for a forgotten password
+          CODE=$(setup_code 8793)
+          echo "::add-mask::$CODE"
+          echo "TEST_RUNNER_ET_TEST_SETUP_CODE=$CODE" >> "$GITHUB_ENV"
+          echo "TEST_RUNNER_ET_TEST_SETUP_LOG=$RUNNER_TEMP/server-8793.log" >> "$GITHUB_ENV"
+          # everybody else has been through the welcome (FirstRunFlowTests asks for it again)
+          for who in 8790/api/people/p1 8790/api/people/p2 8791/api/people/p1 8791/api/people/p2 8792/api/people/p1 8792/api/people/p2; do
+            curl -sf -o /dev/null -b "$RUNNER_TEMP/owner.jar" -H 'X-Embertide: 1' -H 'content-type: application/json' \
+              -X PATCH "http://127.0.0.1:$who/settings" -d '{"welcomed":true}'
+          done
+          rm "$RUNNER_TEMP/owner.jar"
           # an evening, both sides in bed
           curl -sf -o /dev/null -H 'X-Embertide: 1' -H 'content-type: application/json' -X POST http://127.0.0.1:8790/api/sim \
             -d "{\"jump_to\":\"${DAY}T22:20\",\"presence\":{\"left\":true,\"right\":true}}"
@@ -119,6 +132,7 @@ jobs:
           TEST_RUNNER_ET_TEST_SERVER: 127.0.0.1:8790
           TEST_RUNNER_ET_TEST_AUTH_SERVER: 127.0.0.1:8791
           TEST_RUNNER_ET_TEST_NIGHTS_SERVER: 127.0.0.1:8792
+          TEST_RUNNER_ET_TEST_SETUP_SERVER: 127.0.0.1:8793
           TEST_RUNNER_ET_TEST_USER: tester
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 scripts/pick-simulator.py)
