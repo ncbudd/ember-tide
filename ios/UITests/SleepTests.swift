@@ -633,6 +633,7 @@ final class SleepTests: XCTestCase {
         XCTAssertTrue(e.waitForExistence(timeout: 15), "\(id) is on the page", file: file, line: line)
         let screen = app.windows.firstMatch.frame
         for _ in 0..<25 {
+            settle(e)
             let f = e.frame
             let middle = min(max(f.midY, f.minY + 20), f.maxY)
             if middle > screen.height * 0.14 && min(f.maxY, f.minY + screen.height * 0.6) < screen.height * 0.86 && e.isHittable { return }

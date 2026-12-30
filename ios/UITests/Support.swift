@@ -50,6 +50,18 @@ extension XCTestCase {
         app.buttons["server-continue"].tap()
     }
 
+    /// Wait until something stays where it is. A tap on a list that is still sliding only stops the slide, and one
+    /// made while a section is opening lands on whatever is passing by.
+    func settle(_ element: XCUIElement) {
+        var last = element.frame
+        for _ in 0..<25 {
+            Thread.sleep(forTimeInterval: 0.12)
+            let now = element.frame
+            if now == last { return }
+            last = now
+        }
+    }
+
     /// Wait until an element's label satisfies a predicate format such as "label BEGINSWITH 'Hot flash'".
     func waitFor(_ element: XCUIElement, _ format: String, timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
         let e = XCTNSPredicateExpectation(predicate: NSPredicate(format: format), object: element)
