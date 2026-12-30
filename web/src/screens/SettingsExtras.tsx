@@ -8,6 +8,7 @@ import { MoveInSheet } from "../components/MoveIn";
 import OuraConnect, { CloudConnect } from "./Oura";
 import WearablePicker from "./WearablePicker";
 import WebNotifications, { IphoneLimits } from "./WebNotifications";
+import { againSettings } from "../welcomeUnits";
 
 /** Settings sections added with first-time setup, kept here so Settings.tsx only gains a line each. */
 
@@ -77,7 +78,7 @@ export function SetupAgain({ person }: { person: string }) {
       {move && <MoveInSheet onClose={() => setMove(false)} />}
       <button type="button" className="row rowbtn" disabled={busy} onClick={async () => {
         setBusy(true);
-        try { await api.patch(`/api/people/${person}/settings`, { welcomed: false, setup_steps: [] }); }
+        try { await api.patch(`/api/people/${person}/settings`, againSettings()); }
         catch (e) { say(`Couldn't start setup again: ${(e as Error).message}`); }
         finally { setBusy(false); }
       }}>

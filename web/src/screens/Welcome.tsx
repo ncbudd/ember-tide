@@ -4,6 +4,7 @@ import { Chevron, useAuth } from "../auth";
 import { pushBack } from "../components/back";
 import { BrandMark, FinishMark, PersonaArt, PersonaScene, playFinale, type SceneMode, useKeyboardRoom, usePauseWhenHidden } from "../components/FirstRunArt";
 import { useApp } from "../ctx";
+import { startUnits, stepsDone } from "../welcomeUnits";
 import { colorKey, hm12, localeClock, localeUnits, personaColor, scrollBehavior, weight, weightUnit } from "../format";
 import { askNotifications, pushEnable } from "../native";
 import BedSidePicker, { personHalves, type Side, sideLower, sideTitle } from "../components/BedSidePicker";
@@ -25,11 +26,7 @@ import WebNotifications, { IphoneLimits } from "./WebNotifications";
  * chosen. Steps already done (settings.setup_steps) are skipped next time.
  */
 
-export function needsWelcome(me: PersonView | undefined, enabled: boolean, myPerson: string | null | undefined): boolean {
-  if (!me || me.settings.welcomed) return false;
-  // with sign-in on, only the person themselves sees it (the owner peeking at the partner's view must not use it up)
-  return !enabled || myPerson === me.id;
-}
+export { needsWelcome } from "../settings/lock";
 
 type Persona = "ember" | "tide" | "neutral";
 type ApMode = "off" | "suggest" | "act";
@@ -66,7 +63,7 @@ export default function Welcome({ me, onDone }: { me: PersonView; onDone: () => 
   const { snap, rhythmEdits } = useApp();
   const owner = !auth.state.enabled || auth.isOwner;
   const s0 = me.settings;
-  const done0 = useRef(new Set(s0.setup_steps ?? []));
+  const done0 = useRef(new Set(stepsDone(s0.setup_steps)));
   const [i, setI] = useState(0);
   const [dir, setDir] = useState<"f" | "b">("f");           // which way the next screen slides in
   const [leaving, setLeaving] = useState(false);             // Start was tapped: the hand-off to Tonight is playing
@@ -80,7 +77,7 @@ export default function Welcome({ me, onDone }: { me: PersonView; onDone: () => 
   // choices (each starts on what's already saved, so Next always works)
   const named = !placeholderName(me.name);
   const [name, setName] = useState(named ? me.name : "");
-  const [units, setUnits] = useState<"F" | "C">(s0.welcomed ? s0.units : localeUnits());   // a new person starts on their region's unit
+  const [units, setUnits] = useState<"F" | "C">(startUnits(s0, localeUnits()));   // a new person starts on their region's unit
   const [side, setSide] = useState<Side>(me.zone as Side);
   const color = s0.color || colorKey(me);
   const [mode, setMode] = useState<"full" | "simple">(s0.app_mode === "simple" ? "simple" : "full");
