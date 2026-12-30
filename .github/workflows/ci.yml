@@ -34,6 +34,7 @@ jobs:
       commands: |
         npm ci
         npx tsc --noEmit -p .
+        npm test
         npm run build
         npm run starts
 
