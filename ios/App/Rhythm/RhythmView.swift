@@ -111,7 +111,7 @@ struct RhythmView: View {
 
         SectionHeader("Phases · tap one to change it")
         RhythmPhasesCard(r: r, now: tonight ? me.night.phaseId : nil, fahrenheit: me.settings.fahrenheit, clock: clock,
-                         range: rhythmBedRange(model.snapshot), open: $openPhase, editor: editor) { picking = $0 }
+                         range: model.snapshot?.bedLimits ?? 10...45, open: $openPhase, editor: editor) { picking = $0 }
 
         studioNote                                                        // TODO(solo): there is no Studio on a phone alone
     }

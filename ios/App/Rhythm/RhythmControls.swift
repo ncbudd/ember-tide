@@ -41,33 +41,7 @@ struct TipLabel: View {
         HStack(spacing: 0) {
             Text(text).font(.body).foregroundStyle(muted ? palette.mute : palette.text)
                 .fixedSize(horizontal: false, vertical: true)
-            RhythmTip(text: tip, label: about)
-        }
-    }
-}
-
-/// The shared `Tip`, in a popover as wide as the web app's: without a fixed width it is only as tall as one line, and
-/// longer texts are cut off.
-private struct RhythmTip: View {
-    @Environment(\.palette) private var palette
-    let text: String
-    let label: String
-    @State private var showing = false
-
-    var body: some View {
-        Button { showing = true } label: {
-            Image(systemName: "info.circle").font(.body).foregroundStyle(palette.mute)
-                .frame(width: 44, height: 44).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .accessibilityHint(text)
-        .popover(isPresented: $showing) {
-            Text(text).font(.subheadline).foregroundStyle(palette.text)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(width: 260, alignment: .leading)
-                .padding(16)
-                .presentationCompactAdaptation(.popover)
+            Tip(text: tip, label: about)
         }
     }
 }

@@ -100,11 +100,3 @@ struct RhythmPhasesCard: View {
         .padding(.top, 4).padding(.bottom, 16)
     }
 }
-
-/// What the connected bed can do, in °C (the web app's `bedRange.ts`): Warmer and Cooler stop there.
-func rhythmBedRange(_ snapshot: Snapshot?) -> ClosedRange<Double> {
-    let h = snapshot?.household
-    guard let low = h?.minC ?? h?.userMinC, let high = h?.maxC ?? h?.userMaxC,
-          low.isFinite, high.isFinite, high > low else { return 10...45 }
-    return low...high
-}
