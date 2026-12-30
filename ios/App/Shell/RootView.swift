@@ -8,8 +8,8 @@ struct RootView: View {
     @Environment(\.colorScheme) private var system
 
     var body: some View {
-        let light = Appearance.isLight(settings: model.me?.settings ?? model.snapshot?.people.first?.settings, system: system)
-        let palette = light ? Palette.light : Palette.dark
+        let chosen = Appearance.chosen(settings: model.me?.settings ?? model.snapshot?.people.first?.settings)
+        let palette = (chosen ?? system) == .light ? Palette.light : Palette.dark
         ZStack(alignment: .bottom) {
             palette.bg.ignoresSafeArea()
             Group {
@@ -19,7 +19,7 @@ struct RootView: View {
                 case .setup: SetupNeededView()
                 case .signIn: SignInView()
                 case .whoAmI: WhoAmIView()
-                case .main: MainTabs()
+                case .main: WelcomeGate { MainTabs() }
                 }
             }
             if let toast = model.toast { ToastView(text: toast) }
@@ -27,7 +27,7 @@ struct RootView: View {
         .environment(\.palette, palette)
         .foregroundStyle(palette.text)
         .tint(palette.acc)
-        .preferredColorScheme(light ? .light : .dark)
+        .preferredColorScheme(chosen)                // nil follows the phone: asking for a look here would hide the phone's own
         .animation(.easeOut(duration: 0.2), value: model.toast)
         .sheet(item: Binding(get: { model.secureOffer.map(SecureAddress.init) }, set: { if $0 == nil { model.secureOffer = nil } })) { offer in
             SecureOfferView(address: offer.id).environment(\.palette, palette)

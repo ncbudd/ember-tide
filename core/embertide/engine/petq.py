@@ -136,6 +136,8 @@ def _dist_sig(hr, br, sig) -> float | None:
     return sum(parts) / len(parts) if parts else None
 
 
+SIG_REACH = 2.5          # readings further than this many spreads from a pet's signature aren't that pet's
+CLEARLY = 0.7            # clearly closer to one than to the other: at most this much of the other's distance
 ADULT_SLEEP = {"hr": [48.0, 72.0], "br": [11.0, 18.0]}   # a sleeping adult, when the person's own range lacks one
 
 
@@ -167,14 +169,29 @@ def closer_to_pet(hr, br, rng: dict | None, sigs: dict[str, dict]) -> str | None
         d = _dist_sig(hr, br, sig)
         if d is not None and (best_d is None or d < best_d):
             best, best_d = pid, d
-    if best is None or best_d > 2.5:
+    if best is None or best_d > SIG_REACH:
         return None
     if not distinct(sigs[best], rng):
         return None                                  # this pet sleeps like the person: its signature can't tell them apart
     dp = _dist_range(hr, br, rng)
-    if dp is not None and best_d >= dp * 0.7:
+    if dp is not None and best_d >= dp * CLEARLY:
         return None
     return best
+
+
+def cannot_tell(pets, hr, br, rng: dict | None, sigs: dict[str, dict] | None) -> bool:
+    """Whether one of these pets could lie there with these readings and heart rate and breathing can't tell it from the
+    person: a big, slow-hearted pet whose signature isn't known yet, or the readings are within its reach and either it
+    sleeps like the person (not distinct) or they aren't clearly closer to the person. Never a cat or a small dog: their
+    heart gives them away. No reading at all tells nothing apart either."""
+    for p in pets:
+        if p.fast_heart:
+            continue
+        sig = (sigs or {}).get(p.id)
+        d = _dist_sig(hr, br, sig) if sig else None
+        if d is None or (d <= SIG_REACH and (not distinct(sig, rng) or _dist_range(hr, br, rng) > d * CLEARLY)):
+            return True
+    return False
 
 
 # ---------- questions ----------
@@ -214,6 +231,9 @@ def consider(controller, zone: str, ep: dict, now: float) -> dict | None:
         if pet_id and not ep.get("with_person") and not ep.get("active"):
             away.hold(controller, person.id, zone, ep, pet_id)
         return None
+    if any(q["kind"] == "live" and q["status"] == "answered" and q["person"] == person.id and q["zone"] == zone and q["spans"]
+           and round(ep.get("began", ep["since"])) <= q["spans"][0]["start"] <= ep["last_on"] for q in questions(controller.store)):
+        return None                                  # they said who this is while it lay there: not asked again
     pet_ticks, ticks, in_bed = ep.get("pet_ticks", 0), max(1, ep.get("ticks", 0)), ep.get("in_bed_ticks", 0)
     if ep.get("with_person"):
         return None                                  # the pet joined you: nothing to learn about either of you
@@ -233,7 +253,8 @@ def consider(controller, zone: str, ep: dict, now: float) -> dict | None:
     for q in reversed(qs):
         if q["person"] == person.id and q["status"] == "open" and q["group"] == grp and q["zone"] == zone:
             q["spans"].append(span)
-            q["kind"] = "pet" if "pet" in (q["kind"], kind) else kind
+            if not (q["kind"] == "live" and ep.get("goes_on")):       # still lying there: "Is that you?" stays the question
+                q["kind"] = "pet" if "pet" in (q["kind"], kind) else kind
             if len(names) == 1:
                 q["pets"] = [names[0].id]
             _link(controller, qs, q, now)
@@ -264,11 +285,13 @@ def live_sign(q: dict) -> str:
             n = int(n)
             return f"Your phone counted {n} step{'s' if n != 1 else ''} since then"
         return "Your phone counted you walking around"
+    if q.get("why") == "phone":
+        return "Your phone isn't charging by the bed"
     return "Your phone says you're up"
 
 
 def ask_live(controller, zone: str, ep: dict | None, now: float, why: str, steps: int | None = None) -> dict | None:
-    """Signs disagree right now (the side sees someone, the watch or phone steps say otherwise): ask right away."""
+    """Signs disagree right now (the side sees someone, the watch, the phone or its steps say otherwise): ask right away."""
     hh = controller.household
     pets = fitting_pets(hh, zone)
     person = next((p for p in hh.people if p.zone == zone), None)
@@ -296,6 +319,13 @@ def ask_live(controller, zone: str, ep: dict | None, now: float, why: str, steps
     store.event(now, "pet_question", person.id, "pets", zone=zone, question=q["id"], about="live", why=why,
                 **({"steps": int(steps)} if steps is not None else {}))
     return q
+
+
+def answered_before(store, pid: str, grp: str, began: float) -> bool:
+    """Whether this night's live question to this person is done with and was about an earlier stretch than the one that
+    began at `began`: answered (whatever the answer), and asked before this stretch began."""
+    live = [q for q in questions(store) if q["person"] == pid and q["group"] == grp and q["kind"] == "live"]
+    return bool(live) and all(q["status"] == "answered" and q["spans"] and q["spans"][0]["start"] < round(began) for q in live)
 
 
 # ---------- one stretch, both sides ----------
@@ -463,7 +493,7 @@ def answer(controller, qid: str, pid: str, ans: str, pet_id: str | None, now: fl
         q["learned"] = "person"
         if q.get("kind") == "live":
             span_start = q["spans"][0]["start"] if q.get("spans") else now
-            controller.__dict__.setdefault("_who_me", {})[(q["zone"], round(span_start))] = now
+            controller.who_confirmed_me(q["zone"], span_start, now)
     q.update(status="answered", answer=ans, answered_pet=pet_id if ans == "yes" else None, answered_at=now)
     spans_kept = [{"start": x["start"], "end": x["end"]} for x in q["spans"]]
     for x in q["spans"]:

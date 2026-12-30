@@ -518,7 +518,7 @@ final class TonightTests: XCTestCase {
         XCTAssertTrue(app.buttons["on-hold-resume"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["turnon-start"].exists, "carry on with the night, not a by-hand session")
         shot("t27-on-hold", app)
-        app.buttons["on-hold-resume"].tap()
+        tap(app.buttons["on-hold-resume"], in: app)             // the morning's cards can be above it
         gone(app.buttons["on-hold-resume"], "the hold")
         says(app, "tonight-temp", "label != 'Off'")
     }
@@ -696,6 +696,8 @@ final class TonightTests: XCTestCase {
         Bed.post("/api/people/p1/flash/stop")
         jump("14:00", left: false, right: false)
         XCTAssertTrue(any(app, "turnon-card").waitForExistence(timeout: 20))
+        // at this size the lengths are far below the cards, and only there once scrolled to
+        for _ in 0..<12 where !app.buttons["turnon-len-120"].exists { app.swipeUp() }
         tap(app.buttons["turnon-len-120"], in: app)
         shot("t46-large-day", app)
     }

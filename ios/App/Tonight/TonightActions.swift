@@ -185,10 +185,11 @@ struct TonightSheet: View {
                 rows(notHere)
             }
 
-            // TODO(tonight-cards): GuestStart ("Guest mode · lend a side, or the whole bed", owner only)
+            if state.isOwner {
+                GuestStartRow(state: state) { dismiss() }
+            }
 
             if !state.others {
-                // TODO(settings-link): the Settings tab opens the page itself once it follows `settingJump`
                 rows([Item(id: "sheet-settings", title: "Flash and Autopilot settings",
                            detail: "what the flash buttons do, and what Autopilot may change") {
                     dismiss()

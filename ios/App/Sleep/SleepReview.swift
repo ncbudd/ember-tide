@@ -18,6 +18,7 @@ struct SleepReviewPart: View {
 
     @State private var page: ReviewPage?
     @State private var failed = false
+    @State private var refused: String?                 // the server keeps this review to its person
     @State private var why = false
     @State private var done: [String: String] = [:]
     /// What was applied here, as it was then: the server words the same suggestion anew from the changed rhythm.
@@ -39,6 +40,8 @@ struct SleepReviewPart: View {
                 review(page)
                 if page.last { suggestions(page) }
                 if !page.applied.isEmpty { applied(page) }
+            } else if failed, let refused {
+                Note(refused).accessibilityIdentifier("sleep-refused")
             } else if failed {
                 SleepRetry("Couldn't load your nights right now.") { await load() }
             } else {
@@ -72,8 +75,10 @@ struct SleepReviewPart: View {
             guard let p = ReviewPage(answer) else { failed = true; return }
             page = p
             failed = false
+            refused = nil
         } catch {
             guard asked == date, !Task.isCancelled else { return }
+            refused = Refusal.sentence(error)
             failed = true
         }
     }
@@ -160,11 +165,15 @@ struct SleepReviewPart: View {
 
     // MARK: Tonight's suggestions
 
-    /// Without those already applied from this night: the server still offers them, another step further, and a second
-    /// tap would change the bed twice.
+    /// Without those already applied from this night: a server before 0.1.56 still offers them, another step further,
+    /// and a second tap would change the bed twice. What was applied on this screen stays on it, saying so; a newer
+    /// server no longer sends it, so it is put back from what was kept.
     private func open(_ p: ReviewPage) -> [ReviewSuggestion] {
         let applied = Set(p.applied.map(\.id))
-        return p.suggestions.compactMap { s in kept[s.id] ?? (applied.contains(s.id) ? nil : s) }
+        let offered = p.suggestions.compactMap { s in kept[s.id] ?? (applied.contains(s.id) ? nil : s) }
+        let shown = Set(offered.map(\.id))
+        let gone = kept.values.filter { !shown.contains($0.id) }.sorted { $0.id < $1.id }
+        return gone + offered
     }
 
     @ViewBuilder private func suggestions(_ p: ReviewPage) -> some View {

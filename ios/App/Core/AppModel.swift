@@ -48,6 +48,8 @@ final class AppModel {
     @ObservationIgnored private(set) lazy var rhythmEdits: RhythmEdits = makeRhythmEdits()
 
     @ObservationIgnored private var toastTask: Task<Void, Never>?
+    /// The tap that was sent last: the next one waits for its answer.
+    @ObservationIgnored private var lastAct: Task<Void, Never>?
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var longTask: Task<Void, Never>?
     @ObservationIgnored private var active = false
@@ -167,6 +169,7 @@ final class AppModel {
                 live.stop()
                 snapshot = nil
                 rhythmEdits.forget()
+                tab = .tonight                       // whoever signs in next starts there, not where the last one was
             }
             return true
         } catch {
@@ -253,6 +256,7 @@ final class AppModel {
         downLong = false
         secureOffer = nil
         rhythmEdits.forget()
+        tab = .tonight
         needServer = true
     }
 
@@ -283,10 +287,22 @@ final class AppModel {
 
     // MARK: Doing things
 
-    /// A tap that changes something: the server answers with the new snapshot, shown at once.
+    /// A tap that changes something: the server answers with the new snapshot, shown at once. Taps go out one after
+    /// the other, in the order they were made: two quick presses of Warmer sent side by side could be answered the
+    /// wrong way round, and the screen then showed the first one's answer, one step short, until the bed's next news.
     func act(_ path: String, _ body: JSONValue = [:]) async {
-        do { snapshot = try await api.post(path, body, as: Snapshot.self) } catch { say("Couldn't do that: \(error.localizedDescription)") }
+        let before = lastAct
+        let mine = Task { [weak self] in
+            await before?.value
+            guard let self else { return }
+            do { self.snapshot = try await self.api.post(path, body, as: Snapshot.self) } catch { self.say("Couldn't do that: \(error.localizedDescription)") }
+        }
+        lastAct = mine
+        await mine.value
     }
+
+    /// A change made elsewhere than through `act` was answered with the new snapshot: show it at once.
+    func show(_ answer: Snapshot) { snapshot = answer }
 
     /// Save a few of this person's settings.
     func saveSettings(_ changes: JSONValue, for person: String) async {
