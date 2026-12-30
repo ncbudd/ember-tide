@@ -138,3 +138,17 @@ async def test_a_check_in_from_the_notification_puts_the_night_card_away(tmp_pat
     nt.use_action(nt.new_action(n.p1.id, Action("Too warm", "feel_warm")))
     assert n.store.get(f"feedback:{n.p1.id}:2026-11-05")["temp"] == "warm"
     assert mo.feed(n.c, n.p1, n.clock.now_ts())["cards"] == []                # answered: nothing left to ask on Tonight
+
+
+def test_a_card_put_away_at_home_is_kept_by_the_server(tmp_path, monkeypatch):
+    monkeypatch.setattr(mo, "waiting_suggestions", lambda *a, **k: list(SUGG))
+    with make(tmp_path) as tc:
+        def cards(pid):
+            f = tc.get(f"/api/people/{pid}/morning", headers=H).json()
+            assert set(f) == {"night", "cards"}                 # no demo id here: the app sends the dismissal to the server
+            return [x["id"] for x in f["cards"] if x["kind"] == "sugg"]
+        card = cards("p1")[0]
+        assert cards("p2") == [card]
+        assert tc.post("/api/people/p1/morning/dismiss", json={"id": card}, headers=H).json() == {"ok": True, "night": card[len("sugg-"):]}
+        assert cards("p1") == [] and cards("p2") == [card]      # gone on every device of theirs, the other person's stays
+        assert tc.post("/api/people/nobody/morning/dismiss", json={"id": card}, headers=H).status_code == 404

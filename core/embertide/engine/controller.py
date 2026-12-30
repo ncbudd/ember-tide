@@ -191,6 +191,7 @@ class Controller:
         if wv is not None:
             votes.append(wv)
         pg = self._pet_check(zone, votes, ep)
+        self._take_back(zone, pg, self.clock.now_ts())
         if ep is not None and pg:
             if pg.get("suspected"):
                 ep["pet_ticks"] = ep.get("pet_ticks", 0) + 1
@@ -231,7 +232,8 @@ class Controller:
             self.fused[zone]["pet"] = pg
         if ep is not None and ep.get("ident"):
             self.fused[zone]["watch"] = {k: ep["ident"].get(k) for k in ("state", "watch", "pad", "diff", "why")}
-            self.fused[zone]["watch"]["held"] = "not_me" if ep.get("not_me") else ("me" if ep.get("me_seen") else None)
+            self.fused[zone]["watch"]["held"] = ("not_me" if ep.get("not_me") else
+                                                 ("me" if ep.get("me_seen") and not ep.get("said_me") else None))
         return present
 
     def _personal_signals(self, zone: str) -> dict | None:
@@ -261,12 +263,16 @@ class Controller:
         people = [p for p in self.household.people if p.zone == zone]
         e = self.engines.get(people[0].id) if people else None
         if ep is not None and (not on and now - ep["last_on"] >= self.EPISODE_GAP_S or now - ep["since"] >= self.EPISODE_MAX_S):
+            ep["goes_on"] = on
             self._episode_done(zone, ep, now)
             eps.pop(zone, None)
             last_end[zone] = ep["last_on"]
-            ep = None
+            was, ep = ep, None
             if on:                                       # ran long: carry on as a fresh piece
                 ep = eps[zone] = self._new_episode(zone, now, e, last_end.get(zone), cont=True)
+                ep.update(began=was["began"], began_empty=was["began_empty"], vouched=was["vouched"] or was["me_seen"])
+                if was.get("said_me"):
+                    ep.update(said_me=True, me_seen=True)
         if ep is None:
             if not on:
                 return None
@@ -304,7 +310,10 @@ class Controller:
         back_soon = bool(e and e.s.in_bed and e.s.started and (last_end is None or now - last_end < 1200))
         return {"since": now, "last_on": now, "ticks": 0, "in_bed_ticks": 0, "pet_ticks": 0, "pad": [], "readings": [],
                 "empty_side": not back_soon and not cont, "me_seen": False, "not_me": False, "nm_since": None,
-                "ident": None, "ident_at": 0.0}
+                "ident": None, "ident_at": 0.0,
+                # the whole stretch, also when it is handed on in pieces: since when, on an otherwise empty side, and
+                # whether their phone (by the bed, on a charger) ever said it's them
+                "began": now, "began_empty": not back_soon, "vouched": False}
 
     def _episode_done(self, zone: str, ep: dict, now: float) -> None:
         try:
@@ -529,18 +538,26 @@ class Controller:
             except Exception:  # noqa: BLE001
                 out["away"] = False
         # outside a running night (by day, in the evening before it starts): their watch and phone may say whether it's
-        # them (pets.py). Phone evidence only counts before the usual bedtime, to hold off an EARLY start
+        # them (pets.py). The phone alone only counts before the usual bedtime, to hold off an EARLY start, with steps
+        # also after it; and a start that is minutes old and rests on nothing but this stretch is looked at again
         e = self.engines.get(p.id)
         running = bool(e and e.s.started and e.s.state != "done")
         out["pre_start"] = not running
         n = e.night if e else None
         now_ = self.clock.now_ts()
-        out["early"] = not running and not (n is not None and n.bedtime <= now_ < n.end)
+        out["early"] = not (n is not None and n.bedtime <= now_ < n.end)
         try:
-            from .phone_context import bedside_state, latest
-            out["phone"] = bedside_state(self.store, latest(self.store, p.id), zone, now_) if not running else None
+            from .phone_context import bedside_state, fresh, gone_quiet, latest, walking_since
+            cur = latest(self.store, p.id)
+            state = bedside_state(self.store, cur, zone, now_)
+            if ep is not None and (state == "in" or out["phone_down"] or (cur and fresh(cur, "charging", "charging", now_))):
+                ep["vouched"] = True
+            out["fresh_start"] = running and self._fresh_start(p, e, ep, now_)
+            if not running or out["fresh_start"]:
+                out["phone"] = state or ("silent" if gone_quiet(cur, now_) else None)
+                out["walking"] = ep is not None and (walking_since(cur, ep["since"], now_) or 0) >= self.STEPS_UP
         except Exception:  # noqa: BLE001
-            out["phone"] = None
+            out["phone"], out["walking"], out["fresh_start"] = None, False, False
         if ep is not None:
             trust = getattr(p.settings.autopilot, "trust_more", "wearable")
             if (ep.get("ident") or {}).get("state") == "me" or ep.get("me_seen"):
@@ -613,17 +630,57 @@ class Controller:
     CONFLICT_AFTER_START_S = 60 * 60
     STEPS_UP = 40
 
+    def _fresh_start(self, p: Person, e: NightEngine, ep: dict | None, now: float) -> bool:
+        """The night started within CONFLICT_AFTER_START_S and only because something has lain there since before it: not
+        by hand or on the schedule, no word from their watch or phone (by the bed, on a charger) in this stretch that it's
+        them, nothing changed by hand since, and not the sleeper back from a trip. Such a start can be a pet's, made while
+        the phone was silent, and may be taken back (_take_back)."""
+        s = e.s
+        if (ep is None or not s.started or s.started_by != "presence" or s.state not in ("rhythm", "out_of_bed_hold")
+                or s.in_bed is None or now - s.in_bed > self.CONFLICT_AFTER_START_S):
+            return False
+        if ep["began"] > s.in_bed or not ep["began_empty"] or ep["me_seen"] or ep["vouched"]:
+            return False
+        o, f = s.override, s.flash
+        if (o and o.set_ts >= s.in_bed and o.source != "autopilot") or (f and f.start >= s.in_bed):
+            return False                                 # they changed it since: someone is using this side
+        pair = self._whole_pair()
+        if pair is not None:                             # one person, both sides: they may be lying on the other one
+            other = pair[1].zone if p.zone == pair[0].zone else pair[0].zone
+            return self.presence.present(other) is not True
+        return True
+
+    def _take_back(self, zone: str, pg: dict | None, now: float) -> None:
+        """Their night runs since minutes ago and the phone has now said long enough that it isn't them lying there (pets.py
+        judges a running night by the phone only while _fresh_start): undo the start. The question follows (_who_check)."""
+        if not (pg and pg.get("suspected") and pg.get("evidence") == "phone"):
+            return
+        p = next((x for x in self.household.people if x.zone == zone), None)
+        e = self.engines.get(p.id) if p else None
+        if e is not None and e.s.started and e.s.state != "done":
+            e.take_back(now, pet=pg.get("pet"), evidence="phone")
+
+    def _start_held(self, p: Person, e: NightEngine | None, now: float) -> bool:
+        """Would lying down start this side's night right now?"""
+        n = e.night if e else None
+        rh = next((r for r in p.rhythms if n is not None and r.id == n.rhythm_id), None)
+        off = e is None or e.off_tonight or bool(e.s.pause_until and now < e.s.pause_until)
+        return bool(rh and rh.schedule.start_on_presence and n.window_start <= now < n.wake - 3600 and not off)
+
     def _who_check(self, zone: str, pg: dict | None, ep: dict | None, now: float) -> dict | None:
-        """Ask right away ("Is that you in bed, or <pet>?") when the side looks occupied and the watch or phone steps disagree."""
+        """Ask right away ("Is that you in bed, or <pet>?") when the side looks occupied and the watch, the phone or its
+        steps disagree."""
         from . import away, petq, phone_context
 
         since_map = self.__dict__.setdefault("_who_since", {})
         p = next((x for x in self.household.people if x.zone == zone), None)
+        # the pet guess that rests on the phone alone is worth asking about: they may be in bed early, phone in hand
+        by_phone = bool(pg and pg.get("suspected") and pg.get("evidence") == "phone")
         if (p is None or zone in self.household.guest or away.is_away(self.store, p.id, now)
                 or not petq.fitting_pets(self.household, zone) or not getattr(p.settings, "pet_questions", True)
                 or self.presence.present(zone) is not True or self.active_since is not None
                 or ep is None
-                or (pg and (pg.get("suspected") or pg.get("with_person")))
+                or (pg and (pg.get("suspected") or pg.get("with_person")) and not by_phone)
                 or (ep.get("ident") or {}).get("state") == "me" or ep.get("me_seen")):
             since_map.pop(zone, None)
             return None
@@ -639,20 +696,30 @@ class Controller:
                 n = e.projected(now) if e else None
             except Exception:  # noqa: BLE001
                 n = None
-            if not (n and n.precool - 1800 <= now <= n.end):
+            if not (self._start_held(p, e, now) if by_phone else n and n.precool - 1800 <= now <= n.end):
                 since_map.pop(zone, None)
                 return None
         grp = petq._group(now, self.clock.tz)
-        if self.store.get(f"who_asked:{p.id}") == grp:
+        asked = self.store.get(f"who_asked:{p.id}")
+        # once a night; a second time only for a start held on the phone's word over a LATER stretch, once the first
+        # question has been answered: the dog lay there first and was named, now its owner is in bed early with the
+        # phone in hand, and without a question that hold would last until the usual bedtime with nothing said
+        again = (asked == grp and by_phone and not running
+                 and petq.answered_before(self.store, p.id, grp, ep.get("began", ep["since"])))
+        if asked == f"{grp}#2" or (asked == grp and not again):
             since_map.pop(zone, None)
             return None
         if (zone, round(ep["since"])) in self.__dict__.get("_who_me", {}):
             since_map.pop(zone, None)
             return None
         steps = phone_context.steps_since(phone_context.latest(self.store, p.id), ep["since"], now)
-        if steps is not None and steps >= self.STEPS_UP:
+        if (steps is not None and steps >= self.STEPS_UP) or by_phone:
             since_map.pop(zone, None)
-            return petq.ask_live(self, zone, ep, now, "steps", steps=steps)
+            q = (petq.ask_live(self, zone, ep, now, "steps", steps=steps) if steps is not None and steps >= self.STEPS_UP
+                 else petq.ask_live(self, zone, ep, now, "phone"))
+            if q is not None and again:
+                self.store.put(f"who_asked:{p.id}", f"{grp}#2")
+            return q
         if ep.get("not_me"):
             since = since_map.setdefault(zone, now)
             if now - since < self.CONFLICT_HOLD_S:
@@ -678,10 +745,29 @@ class Controller:
             e = self.engines.get(p.id)
             if (e and e.s.started and e.s.in_bed is not None and e.s.in_bed >= span_start - 120
                     and e.s.state in ("waiting", "rhythm", "out_of_bed_hold", "out_of_bed")):
-                e._end_flash(now, "pet")
-                e.s.started, e.s.in_bed, e.s.reanchor = False, None, None
+                e.take_back(now, pet=pet_name, evidence="answer")
                 undid = True
         self.store.event(now, "who_answer", p.id if p else None, "app", zone=zone, pet=pet_id, undid_start=undid)
+
+    def who_confirmed_me(self, zone: str, span_start: float, now: float) -> None:
+        """The owner said "It's me" to a live question: this stretch isn't called a pet again (a scale that weighs a pet
+        still says so), and if they're lying there with the night not started, it starts at the next tick."""
+        self.__dict__.setdefault("_who_me", {})[(zone, round(span_start))] = now
+        ep = (self.__dict__.get("_eps") or {}).get(zone)
+        if ep is None or span_start < round(ep["began"]):
+            return                                       # answered later: that stretch is over
+        ep.update(said_me=True, me_seen=True, not_me=False, nm_since=None, pet_ticks=0, evidence=None, pet_id=None)
+        guard = self.__dict__.get("_pets")
+        if guard is not None:
+            guard.state.pop(zone, None)
+        p = next((x for x in self.household.people if x.zone == zone), None)
+        e = self.engines.get(p.id) if p else None
+        if e is not None and not e.s.started and self.presence.present(zone) is True:
+            # they have been lying there all along: counted from when the stretch began, or from their last walk if the
+            # phone counted one since (the dog was there first), and the minutes asked before a start have passed
+            from .phone_context import last_walk, latest
+            since = max(ep["began"], last_walk(latest(self.store, p.id), ep["began"]) or 0)
+            e.s.presence_since = min(since, now - sched_confirm(p, e))
 
     # ---------- loop ----------
     async def start(self) -> None:
@@ -1030,7 +1116,7 @@ class Controller:
             info[p.id] = {"gate": True, "why": "phone on the charger"}
             return True
         if ep and ep.get("me_seen") and not ep.get("not_me"):
-            info[p.id] = {"gate": True, "why": "their watch matched the bed"}
+            info[p.id] = {"gate": True, "why": "they said it's them" if ep.get("said_me") else "their watch matched the bed"}
             return True
         h = [x for x in (self.__dict__.get("_settle_hist") or {}).get(p.zone, []) if x[0] >= max(since, now - self.SETTLE_S)]
         seen = [x for x in h if x[1] is not None]

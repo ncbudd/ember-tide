@@ -14,6 +14,7 @@ import json
 import logging
 import random
 import re
+import secrets
 import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -260,6 +261,8 @@ def build_demo_household() -> Household:
 async def seed_demo_store(store: Store, tz_name: str, now_ts: float, household: Household | None = None, nights: int = 7) -> Household:
     """Populate `store` with the demo household, sim sources, and `nights` past nights ending at `now_ts`."""
     store.clear_all()
+    # a new id for this run of the demo: the morning cards a visitor put away (kept on their own device) come back with it
+    store.put("demo_run", secrets.token_hex(4))
     hh = household or build_demo_household()
     tz = ZoneInfo(tz_name)
     now_dt = datetime.fromtimestamp(now_ts, tz)
