@@ -174,10 +174,10 @@ def basis(s: dict, fb: dict, worn: list[str] | None = None) -> list[str]:
     return out
 
 
-def worn_that_night(c, p, night) -> list[str]:
+def worn_that_night(c, p, night, now: float) -> list[str]:
     """What this person's watch or ring recorded on one night, of the things a review reads."""
     from .summary import night_window
-    win = night_window(p, night, c.clock.tz, c.clock.now_ts())
+    win = night_window(p, night, c.clock.tz, now)
     if not win:
         return []
     out = []
@@ -205,10 +205,11 @@ def review_page(c, p, night, now: float) -> dict:
         if applied_night(c, a) == d:
             applied.append({"id": iid, "change": change_text(p, a), "ts": a.get("ts"),
                             "can_undo": a.get("before") is not None and now - float(a.get("ts") or 0) < UNDO_DAYS * 86400})
-    return {"date": d, "last": last, "has_data": bool(s.get("has_data")) and not s.get("idle"), "feel": fb.get("temp"),
+    shown = bool(s.get("has_data")) and not s.get("idle")       # a night that never ran has nothing to look back at
+    return {"date": d, "last": last, "has_data": shown, "feel": fb.get("temp"),
             "review": rv if rv and rv.get("answer") else None,
             "reviewing": bool(not rv and started and now - float(started) < REVIEW_WAIT_S),
             "review_on": bool(p.settings.autopilot.ai_review),
-            "basis": basis(s, fb, worn_that_night(c, p, night)) if s.get("has_data") else [],
+            "basis": basis(s, fb, worn_that_night(c, p, night, now)) if shown else [],
             "suggestions": waiting_suggestions(c, p, now) if last else [],
             "applied": sorted(applied, key=lambda x: -(x["ts"] or 0))}
