@@ -160,11 +160,15 @@ struct SleepReviewPart: View {
 
     // MARK: Tonight's suggestions
 
-    /// Without those already applied from this night: the server still offers them, another step further, and a second
-    /// tap would change the bed twice.
+    /// Without those already applied from this night: a server before 0.1.56 still offers them, another step further,
+    /// and a second tap would change the bed twice. What was applied on this screen stays on it, saying so; a newer
+    /// server no longer sends it, so it is put back from what was kept.
     private func open(_ p: ReviewPage) -> [ReviewSuggestion] {
         let applied = Set(p.applied.map(\.id))
-        return p.suggestions.compactMap { s in kept[s.id] ?? (applied.contains(s.id) ? nil : s) }
+        let offered = p.suggestions.compactMap { s in kept[s.id] ?? (applied.contains(s.id) ? nil : s) }
+        let shown = Set(offered.map(\.id))
+        let gone = kept.values.filter { !shown.contains($0.id) }.sorted { $0.id < $1.id }
+        return gone + offered
     }
 
     @ViewBuilder private func suggestions(_ p: ReviewPage) -> some View {
