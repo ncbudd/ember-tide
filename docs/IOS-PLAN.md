@@ -1,27 +1,48 @@
 # Ember & Tide on iPhone and Apple Watch: plan
 
-Status: research + groundwork (Swift sources in `web/ios-native/`, not compiled yet). Written 2026-11-07.
+Status: **being built as a fully native app** (decided 2026-12-29). The code is in [`ios/`](../ios/README.md) on the
+branch `feat/ios-native`; every push is compiled and tested on GitHub's macOS runners in an iPhone simulator, against
+a real server with a simulated bed. First written 2026-11-07 as a plan for a web-app shell; the parts of that plan
+that no longer apply are marked.
 
-## Recommendation in short
+## Decision in short
 
-- **Same approach as Android:** a Capacitor 8 iOS shell around the existing web app (one UI codebase, already
-  phone/tablet aware), plus small native Swift pieces for what the web can't do: Apple Health, push with
-  buttons, widgets, Live Activity, Siri, Control Center, Apple Watch.
-- **The web app runs unchanged:** the native plugins keep the Android plugin names and methods (`EmberNative`,
-  `EmberHealth`, `EmberPush`).
-- **Build without buying a Mac first:** use a rented cloud Mac (about $75–125 a month, cancel any time) or
-  Codemagic's free 500 macOS minutes a month to compile and sign. A used Mac mini (M1/M2) is the long-term answer
-  if this becomes regular work.
-- **Distribute through TestFlight:** testers install a link from Apple's TestFlight app, with no App Store
-  review for internal testers.
-- **This needs the paid Apple Developer Program ($99 a year).** Push notifications and TestFlight require it, and
-  free 7-day provisioning would make the partner's phone stop working every week.
+- **Fully native:** SwiftUI for iOS 17 and later, no web view and no third-party packages. Same screens, same words
+  and the same server API as the web and Android apps.
+- **One shared Swift package (`ios/EmberKit`)** holds everything that is not a screen: the server client, the live
+  connection, the models, the wording, and what a command does to the bed. The app, the widgets, Siri and the watch
+  app all use it, so they cannot disagree. It has its own unit tests, including more than 3,700 wording cases generated from
+  the web app's own formatting code.
+- **Built without owning a Mac:** GitHub Actions macOS runners (free for a public repository) compile, run the unit
+  tests and drive the app in a simulator with screenshots (`.github/workflows/ios.yml`).
+- **Apple Health** (HealthKit) supplies the watch or ring data, sent to the same `/wearable` and `/stages` routes
+  as Android's Health Connect.
+- **Commands are explicit, never toggles:** "Off tonight", "Turn off" and "Turn on" from Siri, a widget, Control
+  Center or the watch mean exactly that however often they are sent (`EmberKit/BedCommand.swift`).
+- **Distribution through TestFlight** needs the paid Apple Developer Program ($99 a year); so do push
+  notifications. Until then the app runs in the simulator only.
+
+### Where it stands
+
+| Part | State |
+|---|---|
+| Server client, live connection, sign-in, models, wording (`EmberKit`) | done, unit tested |
+| First run: server address, sign-in, who is using this phone | done, tested in the simulator |
+| Tonight, Rhythm, Sleep | in progress |
+| Settings, first-time setup, Tonight's cards, the Simple app | next |
+| Apple Health | after the screens |
+| Push with buttons (APNs, Notification Service Extension) | after the screens; needs the developer account to try on a phone |
+| Widgets, Live Activity, Control Center, Siri | after the screens (the command logic is done and tested) |
+| Apple Watch app | last |
+
+The older Swift sketches in `web/ios-native/` were written for the web-app shell and were never compiled. They stay
+as notes for the native pieces (push decryption, Health reading, widgets) and go away when those are built.
 
 ## What it does (feature map)
 
 | Feature | iPhone / Watch | Android today |
 |---|---|---|
-| The app (Tonight, Rhythm, Sleep, Settings, Simple app) | Capacitor iOS shell, same web app | Capacitor Android |
+| The app (Tonight, Rhythm, Sleep, Settings, Simple app) | native SwiftUI | Capacitor Android |
 | Watch or ring data | **Apple Health** (HealthKit): Apple Watch, Oura, Withings… → same `/wearable` + `/stages` | Health Connect |
 | Push with buttons ("Turn it off", "Wait an hour") | FCM → APNs, decrypted in a Notification Service Extension, buttons via notification categories | FCM / UnifiedPush |
 | Running flash on the lock screen | **Live Activity** + Dynamic Island: countdown, "+5 min", "Stop" | ongoing notification |
@@ -32,7 +53,7 @@ Status: research + groundwork (Swift sources in `web/ios-native/`, not compiled 
 | Watch sign-in | phone hands it over (WatchConnectivity) | Wear Data Layer |
 | Token storage | Keychain (shared access group for extensions) | app-private prefs |
 
-## Architecture
+## Architecture (the web-app shell plan; superseded for the app itself, still the outline for the native pieces)
 
 - **App target** (Capacitor): `EmberBridgeViewController` registers three local plugins.
   - `EmberNativePlugin` stores the sign-in for widgets and the watch, starts and ends the flash Live Activity,
@@ -139,7 +160,7 @@ carry. The pieces are in place so the HealthKit plugin drops in exactly like Hea
    send a test notification; add the widget.
 6. Make the server changes above (apns block, platform on registration) in the same pass, with tests.
 
-## Web app changes needed (small)
+## Web app changes needed (not needed any more: the native app does not load the web app)
 
 - **Platform-aware wording:** "Health Connect" → "Apple Health" on iOS (`screens/HealthConnect.tsx`, Settings
   card titles). The Android-only Quick Settings and widget hints get iOS equivalents ("Add the widget", "Add Hot
@@ -157,11 +178,12 @@ carry. The pieces are in place so the HealthKit plugin drops in exactly like Hea
 | **Rented cloud Mac** (MacinCloud, Rentamac, MyRemoteMac…) | ~$75–125/month dedicated M2/M4; ~$1/hour pay-as-you-go | yes (copy the repo over) | low: real Xcode over remote desktop | Best first step: wire the targets once, build, upload to TestFlight. Cancel after. |
 | **Codemagic** CI | free 500 macOS min/month; then ~$0.10/min | yes: any Git URL / self-hosted Git (verify bare URL in their docs) | medium: needs the Xcode project committed + signing set up via App Store Connect API key | Good for repeat builds after the project exists. |
 | **Xcode Cloud** | some hours included with the membership; more is paid | yes with **self-managed GitLab** (e.g. on the home server) | medium | Apple-native TestFlight uploads. Needs the project created in Xcode once. |
-| **GitHub Actions macOS runners** | free minutes for public repos, paid for private | **no** | medium | Ruled out while the code stays off GitHub. |
+| **GitHub Actions macOS runners** | free minutes for public repos, paid for private | **no** | medium | **Chosen** once the repository became public: simulator builds and tests on every push. Signed builds for TestFlight will run there too. |
 | **Used Mac mini (M1/M2)** | ~$350–500 one-off | yes | low | Best long-term: also runs the iOS Simulator and watch pairing locally. |
 
-`npx cap add ios` works on Windows (verified: it generates the Xcode project with Swift Package Manager). Compiling,
-signing and running need macOS.
+The Xcode project is generated from `ios/project.yml` with XcodeGen on the runner, so nothing needs a Mac at home.
+Signing for a real phone needs the developer account's certificate and profile as repository secrets, added by the
+owner.
 
 ## What the owner has to do (the assistant never types Apple passwords)
 
@@ -177,7 +199,7 @@ signing and running need macOS.
 6. A privacy policy URL is required for HealthKit apps, even in TestFlight external testing. One short page on the
    home server is enough.
 
-## Build order
+## Build order (the web-app shell plan; the native order is the table at the top)
 
 1. **Shell:** `cap add ios`, wire `EmberNativePlugin` and sign-in. Run the web app on an iPhone against the
    server: Tonight, Simple app, Settings. Fix CORS/ATS. (~1 session on a Mac.)
@@ -192,9 +214,8 @@ signing and running need macOS.
 
 ## Risks
 
-- **No Mac on hand:** the first wiring needs interactive Xcode. A rented Mac for a weekend covers it.
-- **Unverified code:** the Swift here hasn't been compiled. Expect small API fixes in Xcode (it follows the
-  current documented APIs).
+- **No Mac on hand:** everything is compiled and tested on hosted runners. What that cannot show is a real phone:
+  push delivery, Apple Health with real data, the watch, and battery use need a signed build on a device.
 - **iOS background limits:**
   - HealthKit background delivery is best-effort (hourly at most for most types).
   - Widgets refresh on iOS's schedule (about every 15 min, more after a button press).
