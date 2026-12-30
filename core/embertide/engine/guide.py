@@ -20,6 +20,11 @@ def _hm(ts: float, tz, style: str = "24") -> str:
     return fmt_clock(ts, style, tz)
 
 
+# Under this long in bed is a lie-down, a nap or a pet, not a night: it says nothing about when someone goes to bed or
+# gets up (Autopilot leaves the same nights out).
+REAL_NIGHT_MIN = 180
+
+
 def _shift(hm: str, minutes: int) -> str:
     h, m = (int(x) for x in hm.split(":"))
     t = (h * 60 + m + minutes) % (24 * 60)
@@ -108,12 +113,13 @@ def tuning_guide(c, p, now: float) -> list[dict]:
         caf_mg = sum(v for src in c.store.sample_sources(f"wear:{p.id}:caffeine_mg:")
                      for t, v in c.store.samples(src, n["in_bed_at"] - 8 * 3600, n["in_bed_at"]))
         rows.append({"date": n["date"], "rh": rh, "rn": rn, "in_bed": n["in_bed_at"], "out": n.get("out_at"),
+                     "short": n.get("in_bed_min") is not None and n["in_bed_min"] < REAL_NIGHT_MIN,
                      "settle": n.get("time_to_settle_min"), "late_exercise": ex_min, "late_caffeine": caf_mg,
                      "late_event": late_event, "away": away, "lights_off": lo,
                      "ups_light": _ups_with_light(c, n["in_bed_at"] + 1800, (n.get("out_at") or rn.wake) - 600)})
     if len(rows) < 3:
         return out
-    typical = [r for r in rows if not r["late_event"] and not r["away"]]
+    typical = [r for r in rows if not r["late_event"] and not r["away"] and not r["short"]]
 
     # 1. bedtime set too early / too late, and 2. getting up well before / after wake: per rhythm (weeknights and
     # weekends can drift differently, and must not cancel each other out)
