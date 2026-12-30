@@ -237,10 +237,16 @@ final class TonightCardsTests: XCTestCase {
         let dock = app.buttons["hot-flash"]
         // the controls themselves are always in sight, except at the very large text sizes
         if element.identifier == "tonight-menu" && element.isHittable { return }
+        let tabs = app.tabBars.firstMatch
+        let floor = dock.exists && dock.isHittable && !dock.frame.isEmpty && app.buttons["tonight-menu"].isHittable && dock.frame.minY > screen.height * 0.4
+            ? dock.frame.minY - 6
+            : tabs.exists && tabs.isHittable ? tabs.frame.minY - 2 : screen.height * 0.97
+        var last = CGRect.null
         for _ in 0..<24 {
             settle(element)
             let f = element.frame
-            let floor = dock.exists && dock.isHittable && dock.frame.minY > screen.height * 0.4 ? dock.frame.minY - 6 : screen.height * 0.87
+            if f == last && element.isHittable { return }      // the page ends here
+            last = f
             let above = f.minY < screen.height * 0.08, below = min(f.maxY, f.minY + screen.height * 0.35) > floor
             if !above && !below { return }
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: above ? 0.3 : 0.6))
@@ -373,14 +379,19 @@ final class TonightCardsTests: XCTestCase {
     }
 
     /// Up for long in the night after: what carries on with it comes after the cards, and can still be reached.
-    func testANightOnHoldBelowTheCards() {
-        theMorningAfter()
-        jump("23:30", left: true, right: true, speed: 30, anyDay: true)
-        until("both seen in bed") { ["p1", "p2"].allSatisfy(surelyPresent) }
-        for person in ["p1", "p2"] { Bed.post("/api/people/\(person)/tonight", ["action": "start_now"]) }
+    func testANightOnHoldBelowTheCards() throws {
+        asleep(from: "23:30")
         Bed.sim(speed: 300)
         until("well into the night") { night("p1")["phase_name"] as? String == "Deep" }
-        let app = open()
+        Bed.sim(speed: 1)
+        let feed = """
+            {"night":"2026-11-05","cards":[
+             {"id":"night-2026-11-05","kind":"night","in_bed_min":486,"settle_min":10,"times_up":1,"feel":null},
+             {"id":"sugg-2026-11-05","kind":"sugg","items":[{"id":"manual-1","source":"suggestion","kind":"manual",
+              "title":"You made Late night 2°F cooler last night","detail":"Add it to your rhythm?",
+              "proposal":{"rhythm_id":"weeknights","phase_id":"late","field":"temp_c","from":22.22,"to":21.1}}]}]}
+            """
+        let app = try openThrough { $0.hasSuffix("/p1/morning") ? (200, feed) : nil }
         says(app, "tonight-state", "label BEGINSWITH 'Deep'")
         XCTAssertFalse(any(app, "morning-cards").exists, "not while the night runs")
         Bed.sim(left: false, speed: 300)
@@ -671,6 +682,7 @@ final class TonightCardsTests: XCTestCase {
         shot("c19-guest-form", app)
         tap(app.buttons["Warmer, Temperature"], in: app)
         tap(app.buttons["45 min"], in: app)
+        Thread.sleep(forTimeInterval: 0.6)
         shot("c20-guest-form-end", app)
         tap(app.buttons["guest-start"], in: app)
         toast(app, "label == 'Right side in guest mode'")

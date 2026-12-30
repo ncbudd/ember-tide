@@ -7,6 +7,7 @@ import EmberKit
 struct GuestCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var palette
+    @Environment(\.dynamicTypeSize) private var textSize
     let state: TonightState
     let guest: GuestSide
 
@@ -21,6 +22,10 @@ struct GuestCard: View {
 
     var body: some View {
         let side = BedSideNaming.shared.title(state.target.zone)
+        // at the very large text sizes Warmer and Cooler come below, side by side: next to "Turn off" they are too narrow
+        let large = textSize.isAccessibilitySize
+        let controls = large ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+        let steps = large ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 12))
         VStack(alignment: .leading, spacing: 14) {
             CardKicker("\(side) · guest").accessibilityIdentifier("guest-title")
             VStack(alignment: .leading, spacing: 6) {
@@ -33,7 +38,7 @@ struct GuestCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("guest-line")
             }
-            HStack(spacing: 12) {
+            controls {
                 Button {
                     taps += 1
                     Task { await model.act("\(path)/set", ["on": .bool(!on)]) }
@@ -43,11 +48,11 @@ struct GuestCard: View {
                 .buttonStyle(SideButtonStyle(on: on))
                 .accessibilityAddTraits(on ? .isSelected : [])
                 .accessibilityIdentifier("guest-power")
-                VStack(spacing: 12) {
+                steps {
                     step("plus", "Warmer", 1)
                     step("minus", "Cooler", -1)
                 }
-                .frame(width: min(stepWidth, 150))
+                .frame(width: large ? nil : stepWidth)
             }
             .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 0) {
