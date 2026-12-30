@@ -121,3 +121,16 @@ def test_schedule_times_in_text_follow_the_clock_style():
     from embertide.engine.guide import _say_hm
     assert _say_hm("00:00", "12") == "12:00 AM" and _say_hm("23:15", "12") == "11:15 PM"
     assert _say_hm("00:00", "24") == "00:00" and _say_hm("07:30", "24") == "07:30"
+
+
+async def test_a_few_minutes_in_bed_are_not_a_night_to_time_the_rhythm_by(tmp_path):
+    # lay down for half an hour each evening and went somewhere else: nothing about when this person wakes
+    n = CtxNight(tmp_path, "2026-10-31T12:00")
+    for d in WEEK:
+        await n.until(f"{d}T22:20", dt=180)
+        n.present("left", True)
+        await n.until(f"{d}T22:50", dt=180)
+        n.present("left", False)
+        await n.until(f"{nxt(d)}T13:00", dt=300)
+    g = ids(tuning_guide(n.c, n.p1, n.clock.now_ts()))
+    assert not any(k.startswith("guide-wake") or k.startswith("guide-bedtime") for k in g), g
