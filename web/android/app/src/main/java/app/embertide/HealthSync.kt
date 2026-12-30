@@ -39,7 +39,8 @@ import kotlinx.coroutines.sync.withLock
 
 /**
  * Reads what the phone's Health Connect has (watch or ring at night, plus optional day context) and hands it to the
- * server's import, which lines it up with the bed and drops duplicates. Only reads; never writes. The person picks
+ * server's import, which lines it up with the bed and drops duplicates. Only reads; never writes, and never reads
+ * back a record this app wrote into Health Connect itself (HealthMerge.ownRecord). The person picks
  * which kinds of data to share (Settings → Watch or ring); only those are asked for and read. First sync covers the
  * last 7 days; every later one re-reads at least the last 48 hours, because watch apps write a night's data into
  * Health Connect hours late (HealthMerge explains the window). The server drops what it already has.
@@ -141,15 +142,37 @@ object HealthSync {
         return o
     }
 
-    /** Every page of one record type (Health Connect returns at most a page at a time; the token fetches the next). */
-    private suspend fun <T : Record> readAll(cl: HealthConnectClient, type: KClass<T>, from: Instant, to: Instant, cut: MutableSet<String>): List<T> {
+    /**
+     * Leaves out what this app wrote into Health Connect itself (HealthMerge.ownRecord), for every kind of record, and
+     * counts it. A debug build lets its own pretend watch through (HealthTestData: maker "Test", no client record id).
+     */
+    private class Own(c: Context) {
+        private val pkg: String = c.packageName
+        private val debug = (c.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        var skipped = 0
+
+        fun <T : Record> others(records: List<T>): List<T> {
+            val keep = HealthMerge.othersOnly(records, pkg, { it.metadata.dataOrigin.packageName },
+                { debug && it.metadata.device?.manufacturer == "Test" && it.metadata.clientRecordId == null })
+            skipped += records.size - keep.size
+            return keep
+        }
+    }
+
+    /**
+     * Every page of one record type (Health Connect returns at most a page at a time; the token fetches the next),
+     * without the records this app wrote itself.
+     */
+    private suspend fun <T : Record> readAll(cl: HealthConnectClient, type: KClass<T>, from: Instant, to: Instant, cut: MutableSet<String>, own: Own): List<T> {
         val out = ArrayList<T>()
         var token: String? = null
+        var seen = 0
         do {
             val r = cl.readRecords(ReadRecordsRequest(type, TimeRangeFilter.between(from, to), pageSize = 5000, pageToken = token))
-            out += r.records
+            seen += r.records.size
+            out += own.others(r.records)
             token = r.pageToken?.takeIf { it.isNotEmpty() }
-        } while (token != null && out.size < MAX_RECORDS)
+        } while (token != null && seen < MAX_RECORDS)
         if (token != null) cut += type.simpleName ?: "records"
         return out
     }
@@ -248,13 +271,14 @@ object HealthSync {
         val from = Instant.ofEpochMilli(HealthMerge.readFrom(now.toEpochMilli(), last, full))
         val qFrom = Instant.ofEpochMilli(HealthMerge.queryFrom(from.toEpochMilli()))
         val cut = LinkedHashSet<String>()
+        val own = Own(c)
         val tally = Tally()
         fun origin(m: Metadata) = appName(m.dataOrigin.packageName)
 
         val all = LinkedHashMap<String, Series>()
         val read = JSONObject()
         if (use("hr")) {
-            val rs = readAll(cl, HeartRateRecord::class, qFrom, now, cut)
+            val rs = readAll(cl, HeartRateRecord::class, qFrom, now, cut, own)
             read.put("heart_rate", rs.sumOf { it.samples.size })
             for (r in rs) {
                 val s = series(all, "hr", r.metadata)
@@ -264,22 +288,22 @@ object HealthSync {
             }
         }
         if (use("hrv")) {
-            val rs = readAll(cl, HeartRateVariabilityRmssdRecord::class, qFrom, now, cut)
+            val rs = readAll(cl, HeartRateVariabilityRmssdRecord::class, qFrom, now, cut, own)
             read.put("hrv", rs.size)
             rs.forEach { series(all, "hrv", it.metadata).add(it.time, it.heartRateVariabilityMillis); tally.add("hrv", origin(it.metadata), 1, it.time.toEpochMilli(), it.time.toEpochMilli()) }
         }
         if (use("resp_rate")) {
-            val rs = readAll(cl, RespiratoryRateRecord::class, qFrom, now, cut)
+            val rs = readAll(cl, RespiratoryRateRecord::class, qFrom, now, cut, own)
             read.put("breathing", rs.size)
             rs.forEach { series(all, "resp_rate", it.metadata).add(it.time, it.rate); tally.add("breathing", origin(it.metadata), 1, it.time.toEpochMilli(), it.time.toEpochMilli()) }
         }
         if (use("spo2")) {
-            val rs = readAll(cl, OxygenSaturationRecord::class, qFrom, now, cut)
+            val rs = readAll(cl, OxygenSaturationRecord::class, qFrom, now, cut, own)
             read.put("spo2", rs.size)
             rs.forEach { series(all, "spo2", it.metadata).add(it.time, it.percentage.value); tally.add("spo2", origin(it.metadata), 1, it.time.toEpochMilli(), it.time.toEpochMilli()) }
         }
         if (use("skin_temp") && SKIN in have) {
-            val rs = readAll(cl, SkinTemperatureRecord::class, qFrom, now, cut)
+            val rs = readAll(cl, SkinTemperatureRecord::class, qFrom, now, cut, own)
             read.put("skin_temp", rs.sumOf { it.deltas.size })
             for (r in rs) {
                 val base = r.baseline?.inCelsius
@@ -290,26 +314,26 @@ object HealthSync {
             }
         }
         if (use("resting_hr")) {
-            val rs = readAll(cl, RestingHeartRateRecord::class, qFrom, now, cut)
+            val rs = readAll(cl, RestingHeartRateRecord::class, qFrom, now, cut, own)
             read.put("resting_hr", rs.size)
             rs.forEach { series(all, "resting_hr", it.metadata).add(it.time, it.beatsPerMinute.toDouble()); tally.add("resting_hr", origin(it.metadata), 1, it.time.toEpochMilli(), it.time.toEpochMilli()) }
         }
         if (use("body_temp")) {
             var n = 0
             if (perm(BodyTemperatureRecord::class) in have) {
-                val rs = readAll(cl, BodyTemperatureRecord::class, qFrom, now, cut)
+                val rs = readAll(cl, BodyTemperatureRecord::class, qFrom, now, cut, own)
                 n += rs.size
                 rs.forEach { series(all, "body_temp", it.metadata).add(it.time, it.temperature.inCelsius); tally.add("body_temp", origin(it.metadata), 1, it.time.toEpochMilli(), it.time.toEpochMilli()) }
             }
             if (perm(BasalBodyTemperatureRecord::class) in have) {
-                val rs = readAll(cl, BasalBodyTemperatureRecord::class, qFrom, now, cut)
+                val rs = readAll(cl, BasalBodyTemperatureRecord::class, qFrom, now, cut, own)
                 n += rs.size
                 rs.forEach { series(all, "body_temp", it.metadata).add(it.time, it.temperature.inCelsius); tally.add("body_temp", origin(it.metadata), 1, it.time.toEpochMilli(), it.time.toEpochMilli()) }
             }
             read.put("body_temp", n)
         }
         if (use("exercise")) {
-            val rs = readAll(cl, ExerciseSessionRecord::class, qFrom, now, cut)
+            val rs = readAll(cl, ExerciseSessionRecord::class, qFrom, now, cut, own)
             read.put("exercise", rs.size)
             rs.forEach {
                 val min = (it.endTime.toEpochMilli() - it.startTime.toEpochMilli()) / 60000.0
@@ -318,22 +342,22 @@ object HealthSync {
             }
         }
         if (use("steps")) {
-            val rs = readAll(cl, StepsRecord::class, qFrom, now, cut)
+            val rs = readAll(cl, StepsRecord::class, qFrom, now, cut, own)
             read.put("steps", rs.size)
             rs.forEach { hourly(series(all, "steps", it.metadata), it.endTime, it.count.toDouble(), now, qFrom); tally.add("steps", origin(it.metadata), 1, it.startTime.toEpochMilli(), it.endTime.toEpochMilli()) }
         }
         if (use("active_kcal")) {
-            val rs = readAll(cl, ActiveCaloriesBurnedRecord::class, qFrom, now, cut)
+            val rs = readAll(cl, ActiveCaloriesBurnedRecord::class, qFrom, now, cut, own)
             read.put("active_kcal", rs.size)
             rs.forEach { hourly(series(all, "active_kcal", it.metadata), it.endTime, it.energy.inKilocalories, now, qFrom); tally.add("active_kcal", origin(it.metadata), 1, it.startTime.toEpochMilli(), it.endTime.toEpochMilli()) }
         }
         if (use("caffeine")) {
-            val rs = readAll(cl, NutritionRecord::class, qFrom, now, cut).filter { (it.caffeine?.inMilligrams ?: 0.0) > 0 }
+            val rs = readAll(cl, NutritionRecord::class, qFrom, now, cut, own).filter { (it.caffeine?.inMilligrams ?: 0.0) > 0 }
             read.put("caffeine", rs.size)
             rs.forEach { series(all, "caffeine_mg", it.metadata).add(it.startTime, it.caffeine!!.inMilligrams); tally.add("caffeine", origin(it.metadata), 1, it.startTime.toEpochMilli(), it.startTime.toEpochMilli()) }
         }
         if (use("weight")) {
-            val rs = readAll(cl, WeightRecord::class, qFrom, now, cut)
+            val rs = readAll(cl, WeightRecord::class, qFrom, now, cut, own)
             read.put("weight", rs.size)
             rs.forEach { series(all, "weight_kg", it.metadata).add(it.time, Math.round(it.weight.inKilograms * 10) / 10.0); tally.add("weight", origin(it.metadata), 1, it.time.toEpochMilli(), it.time.toEpochMilli()) }
         }
@@ -377,7 +401,7 @@ object HealthSync {
         if (use("sleep")) {
             // Sleep sessions start the evening before and are often written the next morning: read them from a day
             // before the window, and send each one that's new or changed since it was last sent (by id + last change).
-            val recs = readAll(cl, SleepSessionRecord::class, qFrom, now, cut)
+            val recs = readAll(cl, SleepSessionRecord::class, qFrom, now, cut, own)
             recs.forEach { tally.add("sleep", origin(it.metadata), it.stages.size, it.startTime.toEpochMilli(), it.endTime.toEpochMilli()) }
             read.put("sleep", recs.size)
             sessionsNoStages = recs.count { it.stages.isEmpty() }
@@ -415,10 +439,10 @@ object HealthSync {
 
         val window = "${from}..${now} (query from $qFrom)"
         tally.log(window)
-        android.util.Log.i(TAG, "sent: stored $stored, already there $already, dropped copies $dropped")
+        android.util.Log.i(TAG, "sent: stored $stored, already there $already, dropped copies $dropped, skipped ${own.skipped} records this app wrote itself")
         val report = JSONObject().put("ts", now.toEpochMilli()).put("from", from.toEpochMilli()).put("query_from", qFrom.toEpochMilli())
             .put("read", read).put("detail", tally.json())
-            .put("stored", stored).put("already", already).put("copies_skipped", dropped)
+            .put("stored", stored).put("already", already).put("copies_skipped", dropped).put("own_skipped", own.skipped)
             .put("warnings", JSONArray(warnings.toList())).put("notes", JSONArray(notes.toList())).put("nights_rechecked", nights)
         val sentJson = JSONObject()
         for ((k, v) in sentNow) sentJson.put(k, v)

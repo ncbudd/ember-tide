@@ -73,6 +73,56 @@ class HealthMergeTest {
         assertEquals(listOf("b", "c"), kept.map { it.id })
     }
 
+    private val me = "app.embertide"
+
+    @Test
+    fun whatThisAppWroteItselfIsNeverReadBack() {
+        assertTrue(HealthMerge.ownRecord(me, me))
+        assertFalse(HealthMerge.ownRecord("com.sec.android.app.shealth", me))
+        assertFalse(HealthMerge.ownRecord("app.embertide.other", me))        // another app, however alike its name
+        assertFalse(HealthMerge.ownRecord("", me))
+        // only a debug build's pretend watch gets through
+        assertFalse(HealthMerge.ownRecord(me, me, debugTestData = true))
+        assertFalse(HealthMerge.ownRecord("com.fitbit.FitbitMobile", me, debugTestData = true))
+    }
+
+    private class Rec(val id: String, val origin: String, val test: Boolean = false)
+
+    @Test
+    fun everyKindOfRecordLosesThisAppsOwn() {
+        // the same rule for a sleep session, a heart-rate series or a single reading: only where it came from counts
+        val all = listOf(Rec("watch-1", "com.sec.android.app.shealth"), Rec("mine-1", me), Rec("copy-1", "nl.appyhapps.healthsync"),
+            Rec("mine-2", me), Rec("debug-watch", me, test = true))
+        val kept = HealthMerge.othersOnly(all, me, { it.origin }, { it.test })
+        assertEquals(listOf("watch-1", "copy-1", "debug-watch"), kept.map { it.id })
+        assertEquals(listOf("watch-1", "copy-1"), HealthMerge.othersOnly(all, me, { it.origin }).map { it.id })   // a release build
+        assertEquals(emptyList<String>(), HealthMerge.othersOnly(all.filter { it.origin == me && !it.test }, me, { it.origin }).map { it.id })
+    }
+
+    @Test
+    fun aNightThisAppWroteNeverBeatsTheWatchOrBecomesTheNight() {
+        // the night this app wrote has more stage entries than the watch's own: without the rule it would be picked
+        val origins = mapOf("mine" to me, "watch" to "com.fitbit.FitbitMobile")
+        val mine = HealthMerge.Session("mine", 0, 8 * h, 9 * h, false, 300)
+        val watch = HealthMerge.Session("watch", 5 * 60_000L, 8 * h, 9 * h, false, 120)
+        assertEquals(listOf("mine"), HealthMerge.pickSessions(listOf(mine, watch)).map { it.id })
+        val read = HealthMerge.othersOnly(listOf(mine, watch), me, { origins.getValue(it.id) })
+        assertEquals(listOf("watch"), HealthMerge.pickSessions(read).map { it.id })
+        // and with no watch at all, nothing is sent: the bed's own night is not uploaded as a wearable's
+        assertEquals(emptyList<String>(), HealthMerge.pickSessions(HealthMerge.othersOnly(listOf(mine), me, { origins.getValue(it.id) })).map { it.id })
+    }
+
+    @Test
+    fun aSeriesThisAppWroteIsNotTakenForAnOriginalThatMakesAWatchReadingACopy() {
+        // dropCopies drops a copying app's reading when an "original" app has one at the same moment. This app's own
+        // written heart rate must not count as that original: it is gone before the copies are judged
+        val origins = listOf(me, "nl.appyhapps.healthsync")
+        val series = listOf(HealthMerge.Pts("hr", false, pts(0.0, 60.0)), HealthMerge.Pts("hr", true, pts(0.0, 60.0)))
+        val read = HealthMerge.othersOnly(series.indices.toList(), me, { origins[it] }).map { series[it] }
+        assertEquals(0, HealthMerge.dropCopies(read))
+        assertEquals(2, read.single().points.size)
+    }
+
     @Test
     fun aSessionIsSentWhenNewOrChangedOnly() {
         val s = HealthMerge.Session("x", 0, 8 * h, 9 * h, false, 100)

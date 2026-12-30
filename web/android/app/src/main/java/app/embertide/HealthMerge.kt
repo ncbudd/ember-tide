@@ -29,6 +29,20 @@ object HealthMerge {
     /** Where to start the Health Connect query so a record that began before the window but runs into it is found. */
     fun queryFrom(fromMs: Long): Long = fromMs - RECORD_SPAN_MS
 
+    /**
+     * Is this a record this app wrote into Health Connect itself (the nights it writes there when the person turned
+     * that on)? The reader skips every one of them, sleep sessions and every series alike: read back, a night written
+     * from the bed would be uploaded as "a watch" and then outrank the bed it came from. Decided on the app that
+     * wrote the record and nothing else, so it also holds while writing is off, after a reinstall, and for records an
+     * older version wrote. `debugTestData`: the debug build's pretend watch (HealthTestData) is let through.
+     */
+    fun ownRecord(origin: String, ownPackage: String, debugTestData: Boolean = false): Boolean =
+        origin == ownPackage && !debugTestData
+
+    /** `records` without the ones this app wrote itself. */
+    fun <T> othersOnly(records: List<T>, ownPackage: String, origin: (T) -> String, debugTestData: (T) -> Boolean = { false }): List<T> =
+        records.filter { !ownRecord(origin(it), ownPackage, debugTestData(it)) }
+
     /** One series of readings from one app: (seconds, value) pairs. */
     class Pts(val metric: String, val fromSyncApp: Boolean, val points: MutableList<Pair<Double, Double>>)
 
