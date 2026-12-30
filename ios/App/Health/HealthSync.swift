@@ -7,7 +7,8 @@ import EmberKit
 
 /// Shares this phone's health data with the person's side of the bed: what they chose, what has been sent, and when to
 /// look for more. It looks when the app comes to the front, when Apple Health has news (also in the background), a few
-/// times a day when iOS allows it, and when somebody taps "Sync now".
+/// times a day when iOS allows it, and when somebody taps "Sync now". The other direction, the person's nights written
+/// into Apple Health, is `writing`: it follows every look.
 @MainActor @Observable
 final class HealthSync {
     /// Something the person asked for that is still going on.
@@ -23,6 +24,8 @@ final class HealthSync {
     /// What the server has for the last nights.
     private(set) var nights: [WearableNight] = []
     let available: Bool
+    /// The person's nights written into Apple Health, when they turned that on.
+    let writing: HealthWriting
 
     @ObservationIgnored private let phone: any HealthPhone
     @ObservationIgnored private let model: AppModel
@@ -45,15 +48,19 @@ final class HealthSync {
         phone = AppleHealth()
         #endif
         available = phone.available
+        writing = HealthWriting(model: model)
         // now and not later: when Apple Health wakes the app in the background, this is all of it that runs
         open()
     }
 
     // MARK: What the page and the Settings tab show
 
-    var row: String { HealthWords.row(available: available, connected: choices.connected, synced: progress.synced, now: HealthClock.now) }
+    var row: String {
+        if available, !choices.connected, writing.active { return HealthWriteWords.row }
+        return HealthWords.row(available: available, connected: choices.connected, synced: progress.synced, now: HealthClock.now)
+    }
     var needsALook: Bool {
-        choices.connected && (!choices.notAsked.isEmpty || progress.trouble != nil || progress.report?.warnings.isEmpty == false)
+        (choices.connected && (!choices.notAsked.isEmpty || progress.trouble != nil || progress.report?.warnings.isEmpty == false)) || writing.needsALook
     }
 
     // MARK: Whose data it is
@@ -79,6 +86,12 @@ final class HealthSync {
     /// The app is in front, and knows whose phone this is.
     func settled() async {
         open()
+        writing.arrive()
+        await settledReading()
+        await writing.catchUp()
+    }
+
+    private func settledReading() async {
         guard choices.connected, let here else { return }
         if let owner = choices.owner, owner.isSame(as: here) {
             if owner != here {                                                    // the same server at a new address
@@ -94,7 +107,7 @@ final class HealthSync {
 
     /// The app goes to the background: ask iOS for a moment later on, in case Apple Health's own wake-ups fail.
     func plan() {
-        guard choices.connected else { return }
+        guard choices.connected || writing.active else { return }
         let request = BGAppRefreshTaskRequest(identifier: Self.refresh)
         request.earliestBeginDate = Date(timeIntervalSinceNow: 6 * 3600)
         try? BGTaskScheduler.shared.submit(request)
@@ -145,8 +158,15 @@ final class HealthSync {
         await task.value
     }
 
-    /// One at a time.
+    /// Read, then write: a night the watch has just handed over may be one the person wants written back with the
+    /// bed's own readings.
     private func sync(again: Bool = false, asked: Bool) async {
+        await read(again: again, asked: asked)
+        await writing.catchUp(afterRead: true)
+    }
+
+    /// One at a time.
+    private func read(again: Bool = false, asked: Bool) async {
         while let running { await running.value }
         let kinds = choices.shared.filter(choices.asked.contains)
         guard let owner, !kinds.isEmpty else { return }

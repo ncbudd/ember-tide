@@ -37,10 +37,6 @@ targets:
         PRODUCT_NAME: EmberTide
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
-      configs:
-        Debug:
-          # only the tests write into (the simulator's) Apple Health: App/Health/WrittenHealth.swift
-          "INFOPLIST_KEY_NSHealthUpdateUsageDescription[sdk=iphonesimulator*]": Made-up data for a test in the simulator.
     info:
       path: App/Info.plist
       properties:
@@ -69,9 +65,12 @@ targets:
         INAlternativeAppNames:
           - INAlternativeAppName: Ember and Tide
         ETSharedKeychainGroup: $(AppIdentifierPrefix)app.embertide.shared
-        # Apple Health is only read (no NSHealthUpdateUsageDescription in the app: it never writes to it). iOS wakes the app
-        # when there is something new; the refresh is there for when it doesn't.
+        # Apple Health is read (App/Health/AppleHealth.swift), and written only when the person turned that on: their
+        # own nights, each kind with a switch of its own (App/Health/HealthWriter.swift). iOS wakes the app when there
+        # is something new to read; the refresh is there for when it doesn't, and for the writing. (A debug build's
+        # tests also write made-up data into the simulator's Apple Health: App/Health/WrittenHealth.swift.)
         NSHealthShareUsageDescription: Ember & Tide sends what you choose here (such as sleep stages and heart rate) to your own server, to show it next to your nights and to tune your bed's temperature. The app sends it nowhere else.
+        NSHealthUpdateUsageDescription: Ember & Tide writes your nights from your own server into Apple Health (your sleep, heart rate and breathing rate), only what you switch on here, so other health apps can use them.
         UIBackgroundModes:
           - fetch
         BGTaskSchedulerPermittedIdentifiers:
