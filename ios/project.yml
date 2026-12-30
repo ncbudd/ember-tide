@@ -24,14 +24,23 @@ targets:
     platform: iOS
     sources:
       - path: App
+      # Siri, widgets, Control Center: what the app shares with its widget extension (see Intents/SETUP.md)
+      - path: Intents
+        excludes: ["*.md"]
+      - path: Widgets/Views
     dependencies:
       - package: EmberKit
+      - target: EmberTideWidgets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.embertide
         PRODUCT_NAME: EmberTide
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
+      configs:
+        Debug:
+          # only the tests write into (the simulator's) Apple Health: App/Health/WrittenHealth.swift
+          "INFOPLIST_KEY_NSHealthUpdateUsageDescription[sdk=iphonesimulator*]": Made-up data for a test in the simulator.
     info:
       path: App/Info.plist
       properties:
@@ -54,6 +63,65 @@ targets:
           NSAllowsArbitraryLoads: true
           NSAllowsLocalNetworking: true
         NSLocalNetworkUsageDescription: Ember & Tide connects to your own server on your home network.
+        # Siri, widgets, Control Center: the Lock Screen card while a flash runs, the name Siri also hears, and the
+        # Keychain group the widgets read their key for one side from
+        NSSupportsLiveActivities: true
+        INAlternativeAppNames:
+          - INAlternativeAppName: Ember and Tide
+        ETSharedKeychainGroup: $(AppIdentifierPrefix)app.embertide.shared
+        # Apple Health is only read (no NSHealthUpdateUsageDescription in the app: it never writes to it). iOS wakes the app
+        # when there is something new; the refresh is there for when it doesn't.
+        NSHealthShareUsageDescription: Ember & Tide sends what you choose here (such as sleep stages and heart rate) to your own server, to show it next to your nights and to tune your bed's temperature. The app sends it nowhere else.
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - app.embertide.health-sync
+    # Written to this path by XcodeGen, like the Info.plist. In the simulator these need no developer account; on a
+    # phone the app id must have HealthKit with Background Delivery switched on.
+    entitlements:
+      path: App/EmberTide.entitlements
+      properties:
+        # the app's own group first: its sign-in stays where only the app can read it
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)app.embertide
+          - $(AppIdentifierPrefix)app.embertide.shared
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.background-delivery: true
+  # Home Screen and Lock Screen widgets, Control Center buttons and the Lock Screen card while a flash runs
+  EmberTideWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+      - path: Intents
+        excludes: ["*.md"]
+      # the app's own palette: one copy of the colours for the app and its widgets
+      - path: App/Core/Theme.swift
+    dependencies:
+      - package: EmberKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.embertide.widgets
+        PRODUCT_NAME: EmberTideWidgets
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Ember & Tide
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+        ETSharedKeychainGroup: $(AppIdentifierPrefix)app.embertide.shared
+    entitlements:
+      path: Widgets/EmberTideWidgets.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)app.embertide.shared
   EmberTideUITests:
     type: bundle.ui-testing
     platform: iOS

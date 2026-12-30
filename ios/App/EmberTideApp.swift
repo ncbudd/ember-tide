@@ -3,16 +3,26 @@ import EmberKit
 
 @main
 struct EmberTideApp: App {
-    @State private var model = AppModel.live()
+    @State private var model: AppModel
+    @State private var health: HealthSync
     @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        let model = AppModel.live()
+        _model = State(initialValue: model)
+        _health = State(initialValue: HealthSync(model: model))
+    }
 
     var body: some Scene {
         WindowGroup {
             RootView()
+                .background { HealthFollows() }
                 .environment(model)
+                .environment(health)
                 .onChange(of: scenePhase, initial: true) { _, phase in
                     if phase == .active { model.becameActive() } else if phase == .background { model.becameInactive() }
                 }
         }
+        .backgroundTask(.appRefresh(HealthSync.refresh)) { await health.refreshed() }
     }
 }

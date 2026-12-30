@@ -12,6 +12,9 @@ server as the web and Android apps. Studio stays a web page.
 | `App/Core/` | `AppModel` (what every screen shares, which tab is up, `openSetting`), `Theme` (colours, button styles), `Kit` and `KitMore` (rows, switches, steppers, sheets, `Fold` sections, `Tip`, the work-days picker, `SettingLink`). |
 | `App/Shell/` | Which screen is up, the tabs, the banners. |
 | `App/<Area>/` | One folder per area: `FirstRun`, `Tonight`, `Rhythm`, `Sleep`, `Settings`, `Simple`, `Health`. |
+| `App/Shortcuts/` | Siri and Shortcuts (`SiriIntents.swift`: the intents and the phrases Siri knows), the page in Settings, what keeps the widgets and the Lock Screen card in step with the app (`OutsideDesk.swift`), and a test bench and widget gallery that exist only in debug builds started with `--et-outside`. |
+| `Intents/` | What the app and its widget extension both compile: the button intents of the widgets, Control Center and the Lock Screen card, and where the widgets' key is kept. `SETUP.md` lists what is left for the owner of the Apple developer account. |
+| `Widgets/` | The widget extension (`EmberTideWidgets`): Home Screen and Lock Screen widgets, Control Center buttons (iOS 18), the Lock Screen card while a flash runs. `Widgets/Views/` is also compiled into the app, for the gallery. The logic of all of it is in `EmberKit/Sources/EmberKit/Shortcuts/`. |
 | `UITests/` | Tests that drive the app in the simulator against a real server with the simulated bed, and keep screenshots. |
 
 ## Building and testing
@@ -19,9 +22,9 @@ server as the web and Android apps. Studio stays a web page.
 There is nothing to install on Windows or Linux: `.github/workflows/ios.yml` builds the app on a macOS runner, starts
 this repository's server four times (one open, one that asks for a sign-in, one with two weeks of nights behind
 it for the Sleep tab, one that nobody has set up yet), runs `swift test` and the UI tests in the
-iPhone simulator, and uploads the screenshots and logs. The UI tests run as two jobs side by side, each with its own
-servers: part 1 the classes named in the workflow's `FIRST` (artifact `ios-simulator`), part 2 every other class
-(artifact `ios-simulator-2`). The servers' clocks start at noon of the day the run began (`ios/scripts/serve.py`) and
+iPhone simulator, and uploads the screenshots and logs. The UI tests run as three jobs, each with its own
+servers: part 1 the classes named in the workflow's `FIRST` (artifact `ios-simulator`), part 2 those in `SECOND`
+(`ios-simulator-2`), part 3 every other class (`ios-simulator-3`). The servers' clocks start at noon of the day the run began (`ios/scripts/serve.py`) and
 the tests use that one day throughout (`TestServer.day`), so a run gives the same result at any hour.
 
 On a Mac: `brew install xcodegen`, then in `ios/`: `xcodegen generate && open EmberTide.xcodeproj`. For the UI tests,
