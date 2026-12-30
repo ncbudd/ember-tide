@@ -46,7 +46,7 @@ struct LeakNote: View {
 }
 
 /// At most one calm note at a time, the most important first: two phones sending for you, away (the morning's question
-/// before the note), then the ones that are still to come here.
+/// before the note), then an open question about a pet, then a care job that is due.
 struct TonightNotes: View {
     let state: TonightState
     let phones: PhonesInfo?

@@ -213,6 +213,11 @@ final class TonightCardsTests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
     }
 
+    /// On the screen right now, on whichever tab is open (a tab that is not open may keep its views).
+    private func shown(_ app: XCUIApplication, _ id: String) -> Bool {
+        app.descendants(matching: .any).matching(identifier: id).allElementsBoundByIndex.contains { $0.exists && $0.isHittable }
+    }
+
     /// Wait for something to be there and to read like this.
     private func says(_ app: XCUIApplication, _ id: String, _ format: String, timeout: TimeInterval = 20,
                       file: StaticString = #filePath, line: UInt = #line) {
@@ -623,6 +628,11 @@ final class TonightCardsTests: XCTestCase {
             says(app, "pet-\(choice["answer"] as? String ?? "")", "label == \"\(choice["label"] as? String ?? "?")\"")
         }
         shot("c08-pet-question", app)
+        // the Sleep tab asks it too
+        app.tabBars.buttons["Sleep"].tap()
+        until("the question on the Sleep tab") { shown(app, "pet-title") }
+        shot("c08-pet-question-sleep", app)
+        app.tabBars.buttons["Tonight"].tap()
         tap(app.buttons["pet-yes"], in: app)
         says(app, "pet-said", "label == 'Thanks. Ember & Tide will know it better next time.'")
         shot("c09-pet-thanks", app)
@@ -630,6 +640,10 @@ final class TonightCardsTests: XCTestCase {
         XCTAssertNil(question())
         let pets = (Bed.get("/api/pets/learned") as? [String: Any])?["pets"] as? [[String: Any]]
         XCTAssertEqual((pets?.first?["visits"] as? [[String: Any]])?.count, 1, "the visit is Biscuit's")
+        // answered on Tonight, so the Sleep tab stops asking
+        app.tabBars.buttons["Sleep"].tap()
+        XCTAssertTrue(app.staticTexts["screen-title"].waitForExistence(timeout: 10))
+        until("no question left on the Sleep tab") { !shown(app, "pet-title") }
     }
 
     /// Asked while someone lies there and the phone counts steps. Not shown to someone who is in bed.
