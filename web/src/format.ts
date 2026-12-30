@@ -231,6 +231,7 @@ export function eventText(e: { kind: string; source?: string | null; [k: string]
     case "notification_action": return typeof e.label === "string" ? `Tapped “${e.label}” in a notification` : "Tapped a notification button";
     case "pet_suspected": return `Looked like ${typeof e.pet === "string" && e.pet ? e.pet : "a pet"} ${e.with_person ? "joined someone on the" : "on the"} ${side}, ignored`;
     case "pet_cleared": return `Pet gone from the ${side}`;
+    case "start_taken_back": return `Night start taken back: it was probably ${typeof e.pet === "string" && e.pet ? e.pet : "a pet"}`;
     case "guest_started": return `Guest on the ${side}`;
     case "guest_stopped": return `Guest left the ${side}`;
     case "guest_side_off": return `Guest side turned off`;
