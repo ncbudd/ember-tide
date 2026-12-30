@@ -15,10 +15,13 @@ struct SwipeAway: ViewModifier {
         abs(dx) >= width * 0.3 || (abs(dx) >= 40 && abs(speed) >= 500 && (dx < 0) == (speed < 0))
     }
 
+    /// Fainter the further it is out.
+    private var shown: Double { leaving ? 0 : max(0.35, 1 - Double(abs(x)) / 500) }
+
     func body(content: Content) -> some View {
         content
             .offset(x: x)
-            .opacity(leaving ? 0 : max(0.35, 1 - abs(x) / 500))
+            .opacity(shown)
             .background {
                 SidewaysPan { if !leaving { x = $0 } } onEnd: { dx, speed in
                     guard !leaving else { return }
