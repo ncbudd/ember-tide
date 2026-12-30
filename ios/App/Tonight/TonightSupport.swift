@@ -16,42 +16,6 @@ enum AdjustUntil: String, Hashable {
     case night = "night"
 }
 
-/// The connected bed's temperature range (°C), from the server's snapshot (same rules as `web/src/bedRange.ts`).
-struct BedRange: Equatable {
-    let minC: Double
-    let maxC: Double
-
-    init(snapshot: Snapshot?) {
-        let h = snapshot?.household
-        let lo = h?.minC ?? h?.userMinC
-        let hi = h?.maxC ?? h?.userMaxC
-        if let lo, let hi, lo.isFinite, hi.isFinite, hi > lo {
-            minC = lo
-            maxC = hi
-        } else {
-            minC = 10.0
-            maxC = 45.0
-        }
-    }
-
-    /// Hold a temperature to the bed's range, rounded to 0.01 °C.
-    func clamp(_ c: Double) -> Double {
-        min(maxC, max(minC, (c * 100).rounded() / 100))
-    }
-
-    /// At (or past) the upper limit: Warmer does nothing more.
-    func atMax(_ c: Double?) -> Bool {
-        guard let c else { return false }
-        return c >= maxC - 0.05
-    }
-
-    /// At (or past) the lower limit: Cooler does nothing more.
-    func atMin(_ c: Double?) -> Bool {
-        guard let c else { return false }
-        return c <= minC + 0.05
-    }
-}
-
 /// Derived state for the Tonight screen, matching `web/src/screens/Tonight.tsx`.
 struct TonightState {
     let snap: Snapshot
@@ -71,7 +35,9 @@ struct TonightState {
     var canAdjust: Bool { !others || target.settings.partnerCanAdjust == true }
     var canFlash: Bool { !others || target.settings.partnerCanFlash == true }
     var stepC: Double { Fmt.stepC(fahrenheit: fahrenheit) }
-    var bedRange: BedRange { BedRange(snapshot: snap) }
+    /// At what the bed can do: Warmer, or Cooler, changes nothing more.
+    func atMax(_ c: Double?) -> Bool { c.map { $0 >= snap.bedLimits.upperBound - 0.05 } ?? false }
+    func atMin(_ c: Double?) -> Bool { c.map { $0 <= snap.bedLimits.lowerBound + 0.05 } ?? false }
 
     var activeFlash: FlashState? {
         guard let fl = night.flash, let end = fl.end, snap.now < end else { return nil }

@@ -106,9 +106,9 @@ struct TonightDock: View {
     var body: some View {
         VStack(spacing: 10) {
             row(flash("Hot flash", "Cool down fast", "snowflake", palette.cool, kind: "hot"),
-                step("plus", "Warmer", 1, stopped: state.bedRange.atMax(shownC)))
+                step("plus", "Warmer", 1, stopped: state.atMax(shownC)))
             row(flash("Cold flash", "Warm up fast", "sun.max", palette.warm, kind: "cold"),
-                step("minus", "Cooler", -1, stopped: state.bedRange.atMin(shownC)))
+                step("minus", "Cooler", -1, stopped: state.atMin(shownC)))
 
             if state.others {
                 quiet(state.canAdjust ? "These change \(state.target.name)'s side"

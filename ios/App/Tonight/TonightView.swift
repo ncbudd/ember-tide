@@ -245,7 +245,7 @@ struct TonightView: View {
     private func nudge(_ state: TonightState, _ sign: Double) {
         nudges += 1
         if state.showTurnOn {
-            onC = state.bedRange.clamp((onC ?? state.firstPhaseC) + sign * state.stepC)
+            onC = BedCommand.hold((onC ?? state.firstPhaseC) + sign * state.stepC, to: state.snap.bedLimits)
         } else {
             let lasts = state.manualOn ? AdjustUntil.nextPhase : until
             act(state, "adjust", ["delta_c": .number(sign * state.stepC), "until": .string(lasts.rawValue)])

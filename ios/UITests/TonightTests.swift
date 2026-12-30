@@ -146,7 +146,10 @@ final class TonightTests: XCTestCase {
     /// Tap something, scrolling to it first when it is further down.
     private func tap(_ element: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: 15), "\(element) on the screen", file: file, line: line)
-        for _ in 0..<6 where !element.isHittable || underDock(element, app) { app.swipeUp(velocity: .slow) }
+        for _ in 0..<6 where !element.isHittable || underDock(element, app) {
+            app.swipeUp(velocity: .slow)
+            settle(element)
+        }
         element.tap()
     }
 
