@@ -17,7 +17,8 @@ server as the web and Android apps. Studio stays a web page.
 ## Building and testing
 
 There is nothing to install on Windows or Linux: `.github/workflows/ios.yml` builds the app on a macOS runner, starts
-this repository's server twice (one open, one that asks for a sign-in), runs `swift test` and the UI tests in the
+this repository's server three times (one open, one that asks for a sign-in, one with two weeks of nights behind
+it for the Sleep tab), runs `swift test` and the UI tests in the
 iPhone simulator, and uploads the screenshots and logs as the `ios-simulator` artifact.
 
 On a Mac: `brew install xcodegen`, then in `ios/`: `xcodegen generate && open EmberTide.xcodeproj`. For the UI tests,

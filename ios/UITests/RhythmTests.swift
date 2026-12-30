@@ -115,7 +115,8 @@ final class RhythmTests: XCTestCase {
         XCTAssertTrue(e.waitForExistence(timeout: 10), "\(e) exists", file: file, line: line)
         let low = app.tabBars.firstMatch.frame.minY - 80                  // and of a message above them
         for _ in 0..<14 {
-            if e.frame.maxY > low { drag(app, by: -0.25) } else if e.frame.minY < 60 { drag(app, by: 0.25) } else { return }
+            settle(e)
+            if e.frame.maxY > low { drag(app, by: -0.25) } else if e.frame.minY < 70 { drag(app, by: 0.25) } else { return }
         }
         XCTFail("could not scroll to \(e)", file: file, line: line)
     }
@@ -129,7 +130,10 @@ final class RhythmTests: XCTestCase {
     private func tap(_ id: String, _ app: XCUIApplication, times: Int = 1, file: StaticString = #filePath, line: UInt = #line) {
         let b = app.buttons[id].firstMatch
         reveal(b, app, file: file, line: line)
-        for _ in 0..<times { b.tap() }
+        for _ in 0..<times {
+            b.tap()
+            settle(b)                           // the row may move as what it changed is drawn
+        }
     }
     private func reads(_ id: String, _ label: String, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         waitFor(app.descendants(matching: .any).matching(identifier: id).firstMatch, "label == \"\(label)\"", file: file, line: line)
