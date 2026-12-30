@@ -70,18 +70,6 @@ struct SourcesAnswer: Decodable, Sendable {
     let sources: [SourceSummary]?
 }
 
-struct CloudAccountStatus: Decodable, Hashable, Sendable {
-    let available: Bool?
-    let connected: Bool?
-    let needsReconnect: Bool?
-    let connectedAt: Double?
-    let lastSync: Double?
-    let lastError: String?
-    let connect: String?               // "signin" | "key"
-    let keyExpires: String?
-    let keyExpiresSoon: Bool?
-}
-
 // MARK: Bed orientation (GET /api/bed-orientation)
 
 enum BedSide: String, Hashable, CaseIterable, Sendable {

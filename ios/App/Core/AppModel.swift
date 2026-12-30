@@ -290,6 +290,9 @@ final class AppModel {
         do { snapshot = try await api.post(path, body, as: Snapshot.self) } catch { say("Couldn't do that: \(error.localizedDescription)") }
     }
 
+    /// A change made elsewhere than through `act` was answered with the new snapshot: show it at once.
+    func show(_ answer: Snapshot) { snapshot = answer }
+
     /// Save a few of this person's settings.
     func saveSettings(_ changes: JSONValue, for person: String) async {
         do {

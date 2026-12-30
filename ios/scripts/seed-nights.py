@@ -1,7 +1,7 @@
-"""Fill a data folder with two weeks of past nights for the iPhone app's Sleep tests: `seed-nights.py <data folder>`.
+"""Fill a data folder with two weeks of past nights for the iPhone app's Sleep tests: `seed-nights.py <data folder> [YYYY-MM-DD]`.
 
 The nights come from the same simulated bed the demo uses; a few of them are then turned into the kinds a test wants
-to see. Counted back from the morning the tests start at (today, 10:30 in New York):
+to see. Counted back from the morning the tests start at (that day, or today, 10:30 in New York):
 
   1  last night: a watch's and a ring's sleep stages, the ring's numbers, a nap the day before, changes made in the
      night, a review
@@ -36,10 +36,11 @@ def adjust(store, day, hm: str, phase: str, delta: float, total: float) -> None:
     store.event(at(day, hm), "adjust", PID, "app", delta_c=delta, total_delta_c=total, phase=phase)
 
 
-def main(folder: str) -> None:
+def main(folder: str, day: str | None = None) -> None:
     Path(folder).mkdir(parents=True, exist_ok=True)
     store = Store(Path(folder) / "embertide.db")
-    now = datetime.now(TZ).replace(hour=10, minute=30, second=0, microsecond=0)
+    today = datetime.fromisoformat(day).replace(tzinfo=TZ) if day else datetime.now(TZ)
+    now = today.replace(hour=10, minute=30, second=0, microsecond=0)
     hh = build_demo_household()
     p1, p2 = hh.people
     p1.name, p2.name = "Left", "Right"
@@ -114,4 +115,4 @@ def main(folder: str) -> None:
     print("seeded", ", ".join(f"{i}: {night[i]}" for i in range(1, 8)))
 
 
-main(sys.argv[1])
+main(*sys.argv[1:3])

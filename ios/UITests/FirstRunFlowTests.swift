@@ -307,9 +307,9 @@ final class FirstRunFlowTests: XCTestCase {
         reads(app, "trust-why", "If your watch is often loose or off at night.")
         shot("116-garmin", app)
         tap(app, "wearable-direct")
-        XCTAssertTrue(app.secureTextFields["cloud-key"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.secureTextFields["key-field"].waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["cloud-connect"].isEnabled)
-        reveal(app, "cloud-key")
+        reveal(app, "key-field")
         shot("117-garmin-directly", app)
         next(app)
 

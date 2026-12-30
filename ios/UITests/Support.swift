@@ -11,6 +11,15 @@ enum TestServer {
     static var address: String { env("ET_TEST_SERVER") ?? "127.0.0.1:8790" }
     /// A second server that asks for a sign-in, with one owner account made for this run.
     static var signInAddress: String { env("ET_TEST_AUTH_SERVER") ?? "127.0.0.1:8791" }
+    /// The day the servers' clocks were started on (New York), "2026-12-30": the same for the whole run, also when the
+    /// run goes past midnight.
+    static let day: String = env("ET_TEST_DAY") ?? {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        f.timeZone = TimeZone(identifier: "America/New_York")
+        return f.string(from: Date())
+    }()
     static var username: String { env("ET_TEST_USER") ?? "" }
     static var password: String { env("ET_TEST_PASSWORD") ?? "" }
     /// A server nobody has set up yet, its one-time setup code, and the file it logs to.
@@ -124,10 +133,7 @@ enum Bed {
                     file: StaticString = #filePath, line: UInt = #line) {
         var body: [String: Any] = ["speed": speed]
         if let time {
-            let day = DateFormatter()
-            day.dateFormat = "yyyy-MM-dd"
-            day.timeZone = TimeZone(identifier: "America/New_York")
-            body["jump_to"] = "\(day.string(from: Date()))T\(time)"
+            body["jump_to"] = "\(TestServer.day)T\(time)"
         }
         var presence: [String: Bool] = [:]
         if let left { presence["left"] = left }
