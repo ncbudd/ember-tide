@@ -41,6 +41,10 @@ final class AppModel {
     /// The server's encrypted address, waiting for the person's yes or no.
     var secureOffer: String?
 
+    /// Rhythm edits on their way to the server: kept here and not in the Rhythm tab, so they outlive it, and end with
+    /// the sign-in. Whoever else reads or saves a rhythm waits for `rhythmEdits.settled` first.
+    @ObservationIgnored private(set) lazy var rhythmEdits: RhythmEdits = makeRhythmEdits()
+
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var longTask: Task<Void, Never>?
@@ -154,6 +158,7 @@ final class AppModel {
             } else {
                 live.stop()
                 snapshot = nil
+                rhythmEdits.forget()
             }
             return true
         } catch {
@@ -213,6 +218,7 @@ final class AppModel {
                 meId = nil
                 auth = nil
                 snapshot = nil
+                rhythmEdits.forget()
                 needServer = false
                 becameActive()                       // a home http address is offered its https one next
                 return
@@ -238,6 +244,7 @@ final class AppModel {
         down = false
         downLong = false
         secureOffer = nil
+        rhythmEdits.forget()
         needServer = true
     }
 

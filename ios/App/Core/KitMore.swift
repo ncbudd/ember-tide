@@ -82,7 +82,9 @@ struct Tip: View {
         .popover(isPresented: $showing) {
             Text(text).font(.subheadline).foregroundStyle(palette.text)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(16).frame(maxWidth: 320)
+                // a fixed width: with only a largest width the popover is one line tall and longer texts are cut off
+                .frame(width: 260, alignment: .leading)
+                .padding(16)
                 .presentationCompactAdaptation(.popover)
         }
     }
