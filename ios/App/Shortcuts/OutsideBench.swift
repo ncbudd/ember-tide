@@ -77,6 +77,7 @@ struct OutsideBench: View {
                                 Button(choice.rawValue) { side = choice }
                                     .buttonStyle(SoftButtonStyle(tint: side == choice ? palette.acc : nil))
                                     .accessibilityIdentifier("bench-side-\(choice.rawValue)")
+                                    .accessibilityAddTraits(side == choice ? .isSelected : [])
                             }
                         }
                         grid("Siri and Shortcuts (the app's sign-in)", siri)
@@ -141,17 +142,17 @@ struct OutsideBench: View {
     private var siri: [Bit] {
         let whose = side
         return [
-            Bit("hot", "Hot flash") { var i = HotFlashIntent(); i.side = whose; return try await i.perform().value ?? "" },
-            Bit("cold", "Cold flash") { var i = ColdFlashIntent(); i.side = whose; return try await i.perform().value ?? "" },
-            Bit("extend", "More time") { var i = MoreFlashTimeIntent(); i.side = whose; return try await i.perform().value ?? "" },
-            Bit("stop", "Stop flash") { var i = StopFlashIntent(); i.side = whose; return try await i.perform().value ?? "" },
-            Bit("warmer", "Warmer") { var i = WarmerIntent(); i.side = whose; return try await i.perform().value ?? "" },
-            Bit("cooler", "Cooler") { var i = CoolerIntent(); i.side = whose; return try await i.perform().value ?? "" },
-            Bit("off", "Off tonight") { var i = OffTonightIntent(); i.side = whose; return try await i.perform().value ?? "" },
-            Bit("offnow", "Turn off") { var i = TurnOffIntent(); i.side = whose; return try await i.perform().value ?? "" },
-            Bit("on", "Back on") { var i = TurnOnIntent(); i.side = whose; return try await i.perform().value ?? "" },
-            Bit("pause", "Pause") { var i = PauseIntent(); i.side = whose; return try await i.perform().value ?? "" },
-            Bit("status", "How is my bed") { var i = BedStatusIntent(); i.side = whose; return try await i.perform().value ?? "" },
+            Bit("hot", "Hot flash") { let i = HotFlashIntent(); i.side = whose; return try await i.perform().value ?? "" },
+            Bit("cold", "Cold flash") { let i = ColdFlashIntent(); i.side = whose; return try await i.perform().value ?? "" },
+            Bit("extend", "More time") { let i = MoreFlashTimeIntent(); i.side = whose; return try await i.perform().value ?? "" },
+            Bit("stop", "Stop flash") { let i = StopFlashIntent(); i.side = whose; return try await i.perform().value ?? "" },
+            Bit("warmer", "Warmer") { let i = WarmerIntent(); i.side = whose; return try await i.perform().value ?? "" },
+            Bit("cooler", "Cooler") { let i = CoolerIntent(); i.side = whose; return try await i.perform().value ?? "" },
+            Bit("off", "Off tonight") { let i = OffTonightIntent(); i.side = whose; return try await i.perform().value ?? "" },
+            Bit("offnow", "Turn off") { let i = TurnOffIntent(); i.side = whose; return try await i.perform().value ?? "" },
+            Bit("on", "Back on") { let i = TurnOnIntent(); i.side = whose; return try await i.perform().value ?? "" },
+            Bit("pause", "Pause") { let i = PauseIntent(); i.side = whose; return try await i.perform().value ?? "" },
+            Bit("status", "How is my bed") { let i = BedStatusIntent(); i.side = whose; return try await i.perform().value ?? "" },
             Bit("open", "Open Tonight") {
                 _ = try await OpenTonightIntent().perform()
                 close()
@@ -172,8 +173,8 @@ struct OutsideBench: View {
         for one in pressed {
             bits.append(Bit(one.id, one.name) { try await BedButtonIntent(one.action, from: one.from).perform().value ?? "" })
         }
-        bits.append(Bit("c-on", "Control: on") { var i = SetSidePowerIntent(); i.value = true; return try await i.perform().value ?? "" })
-        bits.append(Bit("c-off", "Control: off") { var i = SetSidePowerIntent(); i.value = false; return try await i.perform().value ?? "" })
+        bits.append(Bit("c-on", "Control: on") { let i = SetSidePowerIntent(); i.value = true; return try await i.perform().value ?? "" })
+        bits.append(Bit("c-off", "Control: off") { let i = SetSidePowerIntent(); i.value = false; return try await i.perform().value ?? "" })
         return bits
     }
 

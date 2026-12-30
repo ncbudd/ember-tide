@@ -55,6 +55,7 @@ struct SettingsShortcuts: View {
                     Spacer(minLength: 0)
                 }
                 .frame(minHeight: 52)
+                .padding(.vertical, 6)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("siri-\(phrase.id)")
             }
@@ -68,26 +69,26 @@ struct SettingsShortcuts: View {
         SectionHeader("Widgets and buttons")
         SettingsCard {
             Row("On the Home Screen", detail: Self.homeSteps)
-                .accessibilityElement(children: .combine).accessibilityIdentifier("where-home")
+                .padding(.vertical, 8).accessibilityElement(children: .combine).accessibilityIdentifier("where-home")
             RowLine()
             Row("On the Lock Screen", detail: "Touch and hold the Lock Screen, tap Customize, then add a widget under the clock and pick Ember & Tide.")
-                .accessibilityElement(children: .combine).accessibilityIdentifier("where-lock")
+                .padding(.vertical, 8).accessibilityElement(children: .combine).accessibilityIdentifier("where-lock")
             if #available(iOS 18.0, *) {
                 RowLine()
                 Row("In Control Center", detail: "Open Control Center, touch and hold an empty spot, tap Add a Control, and search for Ember & Tide: Hot flash, Cold flash, and a switch for your side.")
-                    .accessibilityElement(children: .combine).accessibilityIdentifier("where-control")
+                    .padding(.vertical, 8).accessibilityElement(children: .combine).accessibilityIdentifier("where-control")
             }
             RowLine()
             Row("While a flash runs", detail: cardAllowed
                 ? "The Lock Screen shows the time left, with a few minutes more and Stop."
                 : "The Lock Screen can show the time left, with a few minutes more and Stop. Live Activities are turned off for Ember & Tide in the Settings app, so it does not show now.")
-                .accessibilityElement(children: .combine).accessibilityIdentifier("where-card")
+                .padding(.vertical, 8).accessibilityElement(children: .combine).accessibilityIdentifier("where-card")
         }
 
         SectionHeader("What they can reach")
         SettingsCard {
             Row("Widgets on this phone", detail: widgets)
-                .accessibilityElement(children: .combine).accessibilityIdentifier("widgets-state")
+                .padding(.vertical, 8).accessibilityElement(children: .combine).accessibilityIdentifier("widgets-state")
         }
         Note(model.auth?.enabled == true
              ? "Widgets and Control Center buttons carry a key that only reaches your own side: flashes, warmer and cooler, off and on. It cannot change settings, the other side or a guest side, and it stops working when you sign out. Siri and Shortcuts run in the app with your sign-in, as if you had tapped the button yourself."

@@ -64,7 +64,7 @@ struct FlashCardButton: View {
         Button(intent: BedButtonIntent(action, from: "notification")) {
             Text(words).font(.subheadline.weight(.medium)).foregroundStyle(palette.text).lineLimit(1)
                 .padding(.horizontal, 16)
-                .frame(minWidth: 84, minHeight: 44)
+                .frame(minWidth: 84, maxWidth: .infinity, minHeight: 44)          // two of them side by side or stacked: the same width
                 .background(palette.raise, in: Capsule())
                 .overlay(Capsule().strokeBorder(palette.line2, lineWidth: 1))
                 .contentShape(Capsule())
@@ -81,6 +81,7 @@ struct FlashIslandSymbol: View {
         Image(systemName: card.symbol)
             .foregroundStyle(card.hot ? Palette.dark.cool : Palette.dark.warm)
             .accessibilityLabel(card.title)
+            .dynamicTypeSize(...DynamicTypeSize.large)                       // the space beside the camera does not grow
     }
 }
 
@@ -88,13 +89,16 @@ struct FlashIslandTime: View {
     let card: FlashLive
     let now: Date
     var body: some View {
-        if card.ends > now {
-            Text(timerInterval: min(now, card.ends)...card.ends, countsDown: true)
-                .monospacedDigit().foregroundStyle(Palette.dark.text)
-                .multilineTextAlignment(.trailing)
-        } else {
-            Image(systemName: "checkmark").foregroundStyle(Palette.dark.mute).accessibilityLabel("Flash over")
+        Group {
+            if card.ends > now {
+                Text(timerInterval: min(now, card.ends)...card.ends, countsDown: true)
+                    .monospacedDigit().foregroundStyle(Palette.dark.text)
+                    .multilineTextAlignment(.trailing).lineLimit(1)
+            } else {
+                Image(systemName: "checkmark").foregroundStyle(Palette.dark.mute).accessibilityLabel("Flash over")
+            }
         }
+        .dynamicTypeSize(...DynamicTypeSize.large)
     }
 }
 
@@ -115,6 +119,6 @@ struct FlashIslandWide: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .dynamicTypeSize(...DynamicTypeSize.large)
     }
 }

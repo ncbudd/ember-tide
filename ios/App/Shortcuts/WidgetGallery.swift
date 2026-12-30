@@ -107,6 +107,7 @@ struct WidgetGallery: View {
                     HStack(spacing: 6) {
                         FlashIslandSymbol(card: flash)
                         Text(flash.title).font(.subheadline.weight(.medium)).foregroundStyle(Palette.dark.text)
+                            .dynamicTypeSize(...DynamicTypeSize.large)
                     }
                     Spacer()
                     FlashIslandTime(card: flash, now: now).font(.title3.weight(.medium)).frame(maxWidth: 90)

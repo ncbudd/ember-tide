@@ -11,6 +11,8 @@ final class ShortcutsTests: XCTestCase {
     private var pressed = 0
     /// Undone at the end of a test on the server that asks for a sign-in.
     private var undo: [() -> Void] = []
+    /// Every answer the bench gave in this test, kept with the test's results.
+    private var answers: [String] = []
 
     override func setUp() {
         super.setUp()
@@ -19,6 +21,13 @@ final class ShortcutsTests: XCTestCase {
     }
 
     override func tearDown() {
+        if !answers.isEmpty {
+            let kept = XCTAttachment(string: answers.joined(separator: "\n"))
+            kept.name = "bench-answers"
+            kept.lifetime = .keepAlways
+            add(kept)
+            answers = []
+        }
         undo.reversed().forEach { $0() }
         undo = []
         clean()
@@ -129,7 +138,15 @@ final class ShortcutsTests: XCTestCase {
     }
 
     /// Whose side the Siri intents on the bench are run for: "mine", "other" or "both".
-    private func whose(_ side: String, _ app: XCUIApplication) { app.buttons["bench-side-\(side)"].tap() }
+    private func whose(_ side: String, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let button = app.buttons["bench-side-\(side)"]
+        for _ in 0..<3 where !button.isSelected {
+            button.tap()
+            let chosen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: button)
+            _ = XCTWaiter().wait(for: [chosen], timeout: 4)
+        }
+        XCTAssertTrue(button.isSelected, "the bench is set to \(side)", file: file, line: line)
+    }
 
     /// Presses one button of the bench (one intent's `perform()`) and gives back the sentence it answered with.
     /// `failed` says whether the intent is expected to end as an error, which is how Siri is told it did not work.
@@ -140,11 +157,19 @@ final class ShortcutsTests: XCTestCase {
         button.tap()
         pressed += 1
         let kind = app.staticTexts["bench-kind"]
+        // now and then a tap made by the test does not arrive: the bench counts presses, so that shows, and it is made again
+        let heard = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label ENDSWITH %@", " \(pressed)"), object: kind)
+        if XCTWaiter().wait(for: [heard], timeout: 6) != .completed {
+            print("OUTSIDE-BENCH \(id): the tap did not arrive, once more")
+            answers.append("\(id): the tap did not arrive, once more")
+            button.tap()
+        }
         let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@ OR label == %@", "said \(pressed)", "failed \(pressed)"),
                                              object: kind)
         XCTAssertEqual(XCTWaiter().wait(for: [done], timeout: 40), .completed, "an answer to \(id) (\(kind.label))", file: file, line: line)
         let said = app.staticTexts["bench-result"].label
         print("OUTSIDE-BENCH \(id): \(kind.label) | \(said)")
+        answers.append("\(id): \(kind.label) | \(said)")
         XCTAssertEqual(kind.label, "\(failed ? "failed" : "said") \(pressed)", "\(id) answered: \(said)", file: file, line: line)
         return said
     }
@@ -383,15 +408,14 @@ final class ShortcutsTests: XCTestCase {
         XCTAssertEqual(flash("p1")?.kind, "hot")
         XCTAssertEqual(flash("p1")?.source, "widget")
         let before = flash("p1")?.left ?? 0
-        let card = press("card", app)                                        // the Lock Screen card, where the simulator allows one
-        XCTAssertTrue(["not allowed on this phone", "none"].contains(card) || card.hasPrefix("1 · \(called("p1")) · Hot flash · "), card)
+        // the Lock Screen card is up, once, for this flash
+        XCTAssertEqual(pressUntil("card", app, contains: "Hot flash"), "1 · \(called("p1")) · Hot flash · +5 min")
         shot("out-21-widget-flash", app)
         XCTAssertEqual(press("l-extend", app), moreWords())
         XCTAssertGreaterThan(flash("p1")?.left ?? 0, before + 30)
         XCTAssertEqual(press("l-stop", app), "Flash stopped")
         XCTAssertEqual(flash("p1")?.left ?? 0, 0)
-        let after = press("card", app)
-        XCTAssertTrue(after == "not allowed on this phone" || after == "none", after)
+        XCTAssertEqual(pressUntil("card", app, contains: "none"), "none", "the card is taken away with the flash")
 
         // Control Center
         XCTAssertEqual(press("c-hot", app), "Hot flash")
@@ -495,9 +519,11 @@ final class ShortcutsTests: XCTestCase {
         XCTAssertEqual(press("w-hot", app), "Hot flash")
         XCTAssertEqual(flash("p1", on: bed())?.kind, "hot")
         XCTAssertEqual(flash("p1", on: bed())?.source, "widget")
+        XCTAssertEqual(pressUntil("card", app, contains: "Hot flash"), "1 · \(left) · Hot flash · +5 min")
         XCTAssertEqual(press("l-extend", app), "5 more minutes")
         XCTAssertEqual(press("l-stop", app), "Flash stopped")
         XCTAssertEqual(flash("p1", on: bed())?.left ?? 0, 0)
+        XCTAssertEqual(pressUntil("card", app, contains: "none"), "none")
         XCTAssertEqual(press("c-on", app), "On for an hour")                 // midday on this server: nothing is planned right now
         XCTAssertNotNil(night("p1")["target_c"] as? Double)
         XCTAssertEqual(press("c-on", app), "Your side is already on")
@@ -697,7 +723,12 @@ final class ShortcutsTests: XCTestCase {
         bench(app)
         app.buttons["bench-gallery"].tap()
         XCTAssertTrue(any(app, "gallery-top").waitForExistence(timeout: 10))
-        app.buttons["gallery-scheme"].tap()
+        let scheme = app.buttons["gallery-scheme"]
+        for _ in 0..<3 where scheme.label != "Light" {
+            scheme.tap()
+            Thread.sleep(forTimeInterval: 1)
+        }
+        XCTAssertEqual(scheme.label, "Light", "the gallery is in dark")
         walk("out-61-gallery-dark")
         app.terminate()
 

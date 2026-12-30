@@ -35,8 +35,8 @@ struct BedWidgetView: View {
             case .inline: inline
             }
         }
-        // a widget has a fixed size: its text grows with the phone's setting only as far as still fits
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        // a widget has a fixed size, so its text does not grow past the standard size: larger, a line would be cut off
+        .dynamicTypeSize(...DynamicTypeSize.large)
     }
 
     // MARK: Home Screen
@@ -68,7 +68,6 @@ struct BedWidgetView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .dynamicTypeSize(...DynamicTypeSize.large)
     }
 
     /// The words on the left; on the right, three buttons of 44 points and their gaps.
@@ -177,7 +176,7 @@ struct BedWidgetView: View {
     }
 
     private var rectangular: some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 4) {
                 Image(systemName: glyph).font(.caption.weight(.semibold)).accessibilityHidden(true)
                 Text(status?.name ?? "Ember & Tide").font(.headline).lineLimit(1)
@@ -191,10 +190,11 @@ struct BedWidgetView: View {
                 } else {
                     Text(status.on ? "\(status.temp) · \(status.short)" : status.short).font(.subheadline).lineLimit(1)
                 }
+                // two lines where one is not enough ("Starts pre-conditioning at 9:30 PM · bedtime 10:15 PM")
                 Text(ends != nil ? status.next : (status.next.isEmpty ? status.state : status.next))
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                    .font(.caption2).foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.85)
             } else {
-                Text(board.trouble?.note ?? "").font(.subheadline).lineLimit(2).minimumScaleFactor(0.8)
+                Text(board.trouble?.note ?? "").font(.footnote).lineLimit(3).minimumScaleFactor(0.75)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

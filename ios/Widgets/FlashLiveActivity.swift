@@ -14,6 +14,7 @@ struct FlashLiveActivity: Widget {
                     HStack(spacing: 6) {
                         FlashIslandSymbol(card: context.state)
                         Text(context.state.title).font(.subheadline.weight(.medium)).foregroundStyle(Palette.dark.text).lineLimit(1)
+                            .dynamicTypeSize(...DynamicTypeSize.large)
                     }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
