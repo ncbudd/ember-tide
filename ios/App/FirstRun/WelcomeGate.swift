@@ -156,33 +156,48 @@ private struct FarewellView: View {
 
     // a glow from the middle of the lower edge, big enough to reach the upper corners
     private func ember(_ size: CGSize) -> some View {
-        let r = size.height * 1.6
-        let glow: [Gradient.Stop] = [
-            .init(color: palette.warm.opacity(0.3), location: 0), .init(color: palette.warm.opacity(0.13), location: 0.38),
-            .init(color: palette.warm.opacity(0.13), location: 0.66), .init(color: palette.warm.opacity(0.85), location: 0.74),
-            .init(color: palette.warm.opacity(0.4), location: 0.8), .init(color: palette.warm.opacity(0), location: 0.92),
-        ]
-        let ground: [Gradient.Stop] = [.init(color: palette.bg, location: 0), .init(color: palette.bg, location: 0.72), .init(color: palette.bg.opacity(0), location: 0.8)]
+        let scale: CGFloat = leaving ? 1.08 : covering ? 1 : 0.02
         return ZStack {
-            Circle()
-                .fill(RadialGradient(stops: ground, center: .center, startRadius: 0, endRadius: r))
-                .overlay(Circle().fill(RadialGradient(stops: glow, center: .center, startRadius: 0, endRadius: r)))
-                .frame(width: r * 2, height: r * 2)
-                .scaleEffect(leaving ? 1.08 : covering ? 1 : 0.02)
+            glow(size.height * 1.6)
+                .scaleEffect(scale)
                 .opacity(leaving ? 0 : 1)
                 .animation(Self.calm, value: covering)
                 .animation(.easeInOut(duration: 1.1), value: leaving)
                 .position(x: size.width / 2, y: size.height)
-            ArtTime(moving: true) { time in
-                Canvas { context, area in
-                    for (k, s) in PersonaSceneView.drifting.enumerated() {
-                        let u = (time - Double(k) * 0.09) / 1.9
-                        guard u > 0, u < 1 else { continue }
-                        let x = area.width * s.x + s.dx * 2 * CGFloat(u)
-                        let y = area.height * CGFloat(1 - 0.88 * (1 - (1 - u) * (1 - u)))
-                        let dot = Path(ellipseIn: CGRect(x: x - s.size / 2, y: y - s.size / 2, width: s.size, height: s.size))
-                        context.fill(dot, with: .color(palette.warn.opacity(u < 0.12 ? u / 0.12 : 1 - (u - 0.12) / 0.88)))
-                    }
+            sparks
+        }
+    }
+
+    private func glow(_ radius: CGFloat) -> some View {
+        let warm = palette.warm, bg = palette.bg
+        let ground: [Gradient.Stop] = [
+            .init(color: bg, location: 0), .init(color: bg, location: 0.72), .init(color: bg.opacity(0), location: 0.8),
+        ]
+        let light: [Gradient.Stop] = [
+            .init(color: warm.opacity(0.3), location: 0), .init(color: warm.opacity(0.13), location: 0.38),
+            .init(color: warm.opacity(0.13), location: 0.66), .init(color: warm.opacity(0.85), location: 0.74),
+            .init(color: warm.opacity(0.4), location: 0.8), .init(color: warm.opacity(0), location: 0.92),
+        ]
+        return ZStack {
+            Circle().fill(RadialGradient(stops: ground, center: .center, startRadius: 0, endRadius: radius))
+            Circle().fill(RadialGradient(stops: light, center: .center, startRadius: 0, endRadius: radius))
+        }
+        .frame(width: radius * 2, height: radius * 2)
+    }
+
+    private var sparks: some View {
+        let color = palette.warn
+        return ArtTime(moving: true) { time in
+            Canvas { context, area in
+                for (k, s) in PersonaSceneView.drifting.enumerated() {
+                    let u: Double = (time - Double(k) * 0.09) / 1.9
+                    guard u > 0, u < 1 else { continue }
+                    let left: Double = (1 - u) * (1 - u)
+                    let x: CGFloat = area.width * s.x + s.dx * 2 * CGFloat(u)
+                    let y: CGFloat = area.height * CGFloat(1 - 0.88 * (1 - left))
+                    let dot = Path(ellipseIn: CGRect(x: x - s.size / 2, y: y - s.size / 2, width: s.size, height: s.size))
+                    let bright: Double = u < 0.12 ? u / 0.12 : 1 - (u - 0.12) / 0.88
+                    context.fill(dot, with: .color(color.opacity(bright)))
                 }
             }
         }
