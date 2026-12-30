@@ -5,6 +5,7 @@ import { useApp } from "../ctx";
 import { hm12, temp } from "../format";
 import { morningAway, suggKey } from "./morningAway";
 import { useSwipeAway } from "./useSwipeAway";
+import { hoursMin } from "../hoursMin";
 
 interface Proposal { rhythm_id: string; phase_id?: string; field?: string; schedule?: string; from?: number | string; to: number | string }
 interface Sugg { id: string; source: "suggestion" | "guide"; kind?: string; title: string; detail: string; proposal: Proposal | null }
@@ -29,7 +30,7 @@ export function morningVisible(state: string): boolean {
   return state !== "rhythm" && state !== "out_of_bed_hold";
 }
 
-const hm = (min?: number | null) => (min == null ? "—" : `${Math.floor(min / 60)} h ${String(Math.round(min % 60)).padStart(2, "0")}`);
+const hm = (min?: number | null) => { if (min == null) return "—"; const [h, m] = hoursMin(min); return `${h} h ${String(m).padStart(2, "0")}`; };
 
 /**
  * "This morning" on Tonight: last night in brief with the check-in, its review (shown at once as "Reviewing your
