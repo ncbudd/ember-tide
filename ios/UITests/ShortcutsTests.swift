@@ -14,6 +14,19 @@ final class ShortcutsTests: XCTestCase {
     /// Every answer the bench gave in this test, kept with the test's results.
     private var answers: [String] = []
 
+    /// This evening, both sides in bed: where the run starts, whatever the tests before these did with the clock.
+    override class func setUp() {
+        super.setUp()
+        Bed.reachable()
+        Bed.sim(time: "22:20", left: true, right: true)
+    }
+
+    /// And the same for the tests after these.
+    override class func tearDown() {
+        Bed.sim(time: "22:20", left: true, right: true)
+        super.tearDown()
+    }
+
     override func setUp() {
         super.setUp()
         continueAfterFailure = false
@@ -210,12 +223,19 @@ final class ShortcutsTests: XCTestCase {
 
     /// Nothing on the page sticks out past the sides of the screen.
     private func fits(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        let wide = app.frame.width
-        let rows = ["hot", "cold", "more", "stop", "warmer", "cooler", "off", "on", "pause", "status"].map { "siri-\($0)" }
-            + ["where-home", "where-lock", "where-control", "where-card", "widgets-state"]
-        for e in app.buttons.allElementsBoundByIndex + rows.map({ any(app, $0) }) where e.exists && e.frame.width > 0 {
+        // one look at the whole screen: asking for each row by itself takes a second or more a row
+        guard let screen = try? app.snapshot() else { return XCTFail("the screen could not be read", file: file, line: line) }
+        let wide = screen.frame.width
+        var left: [XCUIElementSnapshot] = [screen]
+        var checked = 0
+        while let e = left.popLast() {
+            left.append(contentsOf: e.children)
+            let row = e.identifier.hasPrefix("siri-") || e.identifier.hasPrefix("where-") || e.identifier == "widgets-state"
+            guard e.elementType == .button || row, e.frame.width > 0 else { continue }
+            checked += 1
             XCTAssertTrue(e.frame.minX >= -1 && e.frame.maxX <= wide + 1, "\(e.identifier) \(e.label) \(e.frame)", file: file, line: line)
         }
+        XCTAssertGreaterThan(checked, 0, "something on the screen to check", file: file, line: line)
     }
 
     /// iOS offers to keep a password that was just typed; its question takes the next tap.
@@ -402,7 +422,7 @@ final class ShortcutsTests: XCTestCase {
         let built = press("built", app)
         XCTAssertTrue(built.hasPrefix("extension app.embertide.widgets for com.apple.widgetkit-extension, same keychain group, "), built)
         XCTAssertFalse(built.contains("no intents metadata"), built)
-        XCTAssertTrue(built.contains(" · app "), built)
+        XCTAssertTrue(built.contains(" · app 14 actions, 10 shortcuts, "), built)      // twelve for Siri, two for the widgets
         let reads = press("widget", app)
         XCTAssertTrue(reads.hasPrefix("\(called("p1")) | "), reads)
         XCTAssertTrue(reads.contains(" | \(phase)"), reads)
@@ -471,13 +491,18 @@ final class ShortcutsTests: XCTestCase {
     func testWidgetsCarryOnlyAKeyForOneSide() throws {
         try XCTSkipIf(TestServer.password.isEmpty, "no sign-in server in this run")
         let owner = try Door.token(TestServer.username, TestServer.password)
-        undo.append {
+        // nothing running on either side, before as well as after: it is midday there, so both sides are off
+        func rest() {
             for person in ["p1", "p2"] {
                 Door.call("POST", "/api/people/\(person)/flash/stop", [:], owner)
                 Door.call("POST", "/api/people/\(person)/adjust/clear", [:], owner)
                 Door.call("POST", "/api/people/\(person)/tonight", ["action": "skip"], owner)
                 Door.call("POST", "/api/people/\(person)/tonight", ["action": "resume"], owner)
             }
+        }
+        rest()
+        undo.append {
+            rest()
             Door.call("POST", "/api/auth/logout", [:], owner)
         }
         func bed() -> [String: Any] { Door.call("GET", "/api/snapshot", nil, owner) }
