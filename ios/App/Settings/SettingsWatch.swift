@@ -20,15 +20,14 @@ struct SettingsPhone: View {
 struct SettingsWatch: View {
     let me: PersonView
     var body: some View {
-        // TODO(health): HealthConnect
-        SettingsComingSoon()
+        HealthSettings(me: me)
         Fold(id: "settings.oura", title: "Oura ring, direct", summary: "Through Oura's cloud") {
-            Note("Only needed if Apple Health doesn't bring your ring's temperature or HRV. Readings that arrive both ways are counted once.")
+            Note("Apple Health doesn't bring your ring's temperature, HRV or scores: connect it here for those. Readings that arrive both ways are counted once.")
             CloudConnect(provider: "oura", name: "Oura", person: me.id)
         }
         .settingRow("oura")
         Fold(id: "settings.garmin", title: "Garmin, direct", summary: "With your own Garmin key") {
-            Note("Only needed if Apple Health doesn't bring your Garmin's HRV. Readings that arrive both ways are counted once.")
+            Note("Apple Health doesn't bring your Garmin's HRV: connect it here for that. Readings that arrive both ways are counted once.")
             CloudConnect(provider: "garmin", name: "Garmin", person: me.id)
         }
         .settingRow("garmin")

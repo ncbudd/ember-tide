@@ -5,11 +5,11 @@ name: iOS
 # "to run locally" (which the simulator's Keychain needs).
 #
 # To run only some UI tests on a push, end the commit message with e.g. [only:TonightTests] (a test class) or
-# [only:TonightTests/testHotFlash]: part 1 runs them and part 2 does nothing.
+# [only:TonightTests/testHotFlash]: part 1 runs them and the other parts do nothing.
 #
-# The UI tests run in two parts side by side, each with its own servers (one job would take longer than an hour and a
-# half): part 1 the classes named in FIRST below, part 2 every other class. Screenshots and logs: `ios-simulator` for
-# part 1, `ios-simulator-2` for part 2.
+# The UI tests run in three parts, each with its own servers (one job would take several hours): part 1 the classes
+# named in FIRST below, part 2 those in SECOND, part 3 every other class. Screenshots and logs: `ios-simulator` for
+# part 1, `ios-simulator-2` and `ios-simulator-3` for the others.
 
 on:
   push:
@@ -28,14 +28,15 @@ jobs:
     runs-on: macos-15
     permissions:
       contents: read
-    timeout-minutes: 90
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2]
+        part: [1, 2, 3]
     env:
       PART: ${{ matrix.part }}
       FIRST: FirstRunTests FirstRunFlowTests RhythmTests SettingsTests
+      SECOND: TonightTests TonightCardsTests
       HEAD_MESSAGE: ${{ github.event.head_commit.message }}
       XCODEGEN_VERSION: "2.49.1"
       XCODEGEN_SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
@@ -142,8 +143,10 @@ jobs:
             for t in "${PICKED[@]}"; do ONLY+=("-only-testing:EmberTideUITests/$t"); done
           elif [[ "$PART" == 1 ]]; then
             for t in $FIRST; do ONLY+=("-only-testing:EmberTideUITests/$t"); done
+          elif [[ "$PART" == 2 ]]; then
+            for t in $SECOND; do ONLY+=("-only-testing:EmberTideUITests/$t"); done
           else
-            for t in $FIRST; do ONLY+=("-skip-testing:EmberTideUITests/$t"); done
+            for t in $FIRST $SECOND; do ONLY+=("-skip-testing:EmberTideUITests/$t"); done
           fi
           echo "This part: ${ONLY[*]}"
           mkdir -p build
