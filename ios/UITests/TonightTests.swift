@@ -79,6 +79,14 @@ final class TonightTests: XCTestCase {
 
     private func present(_ id: String) -> Bool { (side(id)["presence"] as? [String: Any])?["present"] as? Bool == true }
 
+    /// In bed, and the bed's scale says so too. After a jump the scale is silent for a moment: the bed alone then already
+    /// says "in bed", and the scale's first ten seconds (of the bed's own clock) say "nobody" again.
+    private func surelyPresent(_ id: String) -> Bool {
+        let fusion = (side(id)["presence"] as? [String: Any])?["fusion"] as? [String: Any]
+        let scale = (fusion?["votes"] as? [[String: Any]])?.first { ($0["signal"] as? String)?.hasPrefix("weight:") == true }
+        return present(id) && scale?["value"] as? Double == 1
+    }
+
     private func side(_ id: String) -> [String: Any] {
         let snap = Bed.get("/api/snapshot") as? [String: Any]
         return (snap?["people"] as? [[String: Any]])?.first { $0["id"] as? String == id } ?? [:]
@@ -98,7 +106,7 @@ final class TonightTests: XCTestCase {
     /// Both in bed with the night running, from `time` on.
     private func asleep(from time: String) {
         jump(time, left: true, right: true, speed: 30)
-        until("both seen in bed") { ["p1", "p2"].allSatisfy(present) }
+        until("both seen in bed") { ["p1", "p2"].allSatisfy(surelyPresent) }
         for person in ["p1", "p2"] { Bed.post("/api/people/\(person)/tonight", ["action": "start_now"]) }
         Bed.sim(speed: 1)
         until("the night running") { ["p1", "p2"].allSatisfy { night($0)["state"] as? String == "rhythm" } }
