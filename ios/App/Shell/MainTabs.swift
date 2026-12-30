@@ -81,6 +81,10 @@ struct Screen<Content: View>: View {
             .frame(maxWidth: .infinity)
         }
         .background(palette.bg)
+        // a tab's first screen has no bar, so what scrolls up must not show through under the clock
+        .safeAreaInset(edge: .top, spacing: 0) {
+            Color.clear.frame(height: 0).background(palette.bg, ignoresSafeAreaEdges: .top)
+        }
     }
 }
 

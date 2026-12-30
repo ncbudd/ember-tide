@@ -73,6 +73,16 @@ enum Bed {
         send("PATCH", path, body, file: file, line: line)
     }
 
+    @discardableResult
+    static func put(_ path: String, _ body: [String: Any], file: StaticString = #filePath, line: UInt = #line) -> Any? {
+        send("PUT", path, body, file: file, line: line)
+    }
+
+    @discardableResult
+    static func delete(_ path: String, file: StaticString = #filePath, line: UInt = #line) -> Any? {
+        send("DELETE", path, nil, file: file, line: line)
+    }
+
     /// The simulated bed's clock and who is in it. `time` is the server's local time, "22:20" for tonight.
     static func sim(time: String? = nil, left: Bool? = nil, right: Bool? = nil, speed: Double = 1,
                     file: StaticString = #filePath, line: UInt = #line) {
