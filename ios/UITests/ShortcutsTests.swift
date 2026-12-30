@@ -31,25 +31,35 @@ final class ShortcutsTests: XCTestCase {
 
     private static var warm = false
 
-    /// On a simulator that has just started, the first launches of the app can time out ("Failed to get background
-    /// assertion"), and these can be the first tests of a run. Until the app has come up once, a launch that does
-    /// not work is tried again and does not count against the test.
+    /// These can be the first tests of a run, and on a simulator that has just started the first launches of the app
+    /// can time out ("Failed to get background assertion") and its first requests to the server can be lost. Until
+    /// the app has come up and reached the server once, what does not work is tried again and does not count
+    /// against the test.
     private func warmUp() {
         guard !Self.warm else { return }
         Self.warm = true
         continueAfterFailure = true
         let lenient = XCTExpectedFailure.Options()
         lenient.isStrict = false
-        XCTExpectFailure("the first launches on a simulator that has just started can time out", options: lenient) {
+        XCTExpectFailure("the first launches and requests on a simulator that has just started can fail", options: lenient) {
             _ = XCUIApplication(bundleIdentifier: "com.apple.springboard").wait(for: .runningForeground, timeout: 60)
-            for _ in 0..<4 {
+            var reached = false
+            for _ in 0..<4 where !reached {
                 let app = XCUIApplication()
                 app.launchArguments += ["--et-reset"]
                 app.launch()
-                if app.wait(for: .runningForeground, timeout: 20) {
-                    app.terminate()
-                    break
+                guard app.wait(for: .runningForeground, timeout: 20) else { continue }
+                let field = app.textFields["server-address"]
+                guard field.waitForExistence(timeout: 30) else { continue }
+                field.tap()
+                if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { field.tap() }
+                field.typeText(TestServer.address)
+                let who = app.buttons["who-p1"]
+                for _ in 0..<10 where !reached {
+                    app.buttons["server-continue"].tap()
+                    reached = who.waitForExistence(timeout: 15)
                 }
+                app.terminate()
             }
         }
     }
