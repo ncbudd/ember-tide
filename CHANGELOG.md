@@ -30,6 +30,18 @@ app. The watch app has no changes of its own.
 - The wake time under tonight's chart no longer prints over the hour before it.
 - A morning card that could not be put away comes back and says so. On the demo, a card you put away stays away until
   the demo resets.
+- Suggestions for your bedtime and wake time no longer count "nights" of only a few minutes (a lie-down, a nap, a pet
+  on the bed), which could suggest moving your wake time to the evening.
+- A "Is that you in bed, or your pet?" question that has been answered no longer stays in the phone's notifications.
+- When your work days go back to Monday to Friday, your rhythms are called "Weeknights" and "Weekends" again.
+- A view-only account can open Settings and sign out. Before, Settings showed an error or had Sign out switched off,
+  and first-time setup kept coming back.
+- The Sleep tab tells a view-only account that nights are each person's own, instead of "Couldn't load your nights"
+  with a "Try again" that never worked.
+- "Run first-time setup again" no longer switches your temperatures between °C and °F when the phone's region uses
+  the other one.
+- "How did the temperature feel?" no longer says "Noted" or "Saved" for an answer that could not be saved; it asks
+  again instead.
 
 ## 0.1.55
 
