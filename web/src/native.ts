@@ -3,6 +3,7 @@ import { App as CapApp } from "@capacitor/app";
 import { handleBack } from "./components/back";
 import { api, appServer, appToken, isApp } from "./api";
 import type { Snapshot, UpdateArtifact } from "./types";
+import { autoEnablePush, notePushChoice, pushTurnedOff } from "./pushChoice";
 
 interface EmberNative {
   configure(o: { server: string; token: string; person: string }): Promise<void>;
@@ -38,9 +39,10 @@ export async function nativeSignedIn(person: string | null) {
     void (async () => {
       try {
         const st = await Push.sync();          // set up earlier: make sure the server has this phone for this account
-        if (!st.method && st.fcm_available) {
+        // never set up here and not turned off here by hand (that choice stays): ask the server
+        if (autoEnablePush(st, true, pushTurnedOff())) {
           const mine = await api.get<{ fcm: boolean }>("/api/notify/me/push");
-          if (mine.fcm) await Push.enable({ method: "fcm" });   // Google push ready on both ends: just turn it on
+          if (autoEnablePush(st, mine.fcm, pushTurnedOff())) await Push.enable({ method: "fcm" });   // Google push ready on both ends: just turn it on
         }
       } catch { /* no push on this server or build */ }
     })();
@@ -181,13 +183,15 @@ interface EmberPushApi {
 }
 const Push = registerPlugin<EmberPushApi>("EmberPush");
 export const pushStatus = () => Push.status();
-export const pushEnable = (method: "auto" | "fcm" | "up" = "auto") => Push.enable({ method });
+export const pushEnable = (method: "auto" | "fcm" | "up" = "auto") => { notePushChoice(true); return Push.enable({ method }); };
 export const askNotifications = () => Native.requestNotifications();
-export const pushDisable = () => Push.disable();
+/** "Turn off on this phone": remembered, so starting the app or signing in again doesn't turn them back on. */
+export const pushDisable = () => { notePushChoice(false); return Push.disable(); };
 export const pushTest = () => Push.test();
 /** Take one kind of notification (e.g. "pet_question") off this phone: it was answered here or elsewhere. */
 export async function pushClear(kind: string) { if (isApp()) { try { await Push.clear({ kind }); } catch { /* older app */ } } }
-/** Before signing out: take this phone off the server while the session still works. */
+/** Before signing out: take this phone off the server while the session still works. Not the person's choice about
+ *  notifications: whatever they chose on this phone still holds when they sign in again. */
 export async function pushBeforeSignOut() { if (isApp()) { try { await Push.disable(); } catch { /* ignore */ } } }
 
 /* ---------- From this phone (Android app only) ---------- */

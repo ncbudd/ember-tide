@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import SleepStageBar, { STAGE_COLORS, STAGE_ORDER, stageLabel, stageTotal, type SleepStage, type StageTotals } from "./SleepStageBar";
+import { hoursMin } from "../hoursMin";
 
 interface HNight {
   date: string; label: string; in_progress: boolean; has_data: boolean; away?: boolean; slept_away?: boolean; in_bed_min?: number; time_to_settle_min?: number | null;
@@ -11,7 +12,7 @@ interface HNight {
 const FEEL: Record<string, [string, string]> = { cold: ["Too cold", "tide"], right: ["Just right", "good"], warm: ["Too warm", "ember"] };
 type Filter = "all" | "applied" | "feel";
 
-const hm = (min?: number) => (min == null ? "—" : `${Math.floor(min / 60)} h ${String(Math.round(min % 60)).padStart(2, "0")}`);
+const hm = (min?: number) => { if (min == null) return "—"; const [h, m] = hoursMin(min); return `${h} h ${String(m).padStart(2, "0")}`; };
 
 /** Sleep → History: the last 30 nights, newest first, each with its check-in, whether it was reviewed and what was
  *  applied from it. Tapping a night opens its review. */
