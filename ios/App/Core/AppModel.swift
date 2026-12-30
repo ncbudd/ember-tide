@@ -38,6 +38,8 @@ final class AppModel {
     /// A setting some other screen asked to see (a registry id such as "autopilot"); the Settings tab opens it and
     /// sets this back to nil.
     var settingJump: String?
+    /// A night (or its review) some other screen asked to see; the Sleep tab opens it and sets this back to nil.
+    var sleepJump: SleepJump?
     /// The server's encrypted address, waiting for the person's yes or no.
     var secureOffer: String?
 
@@ -107,6 +109,12 @@ final class AppModel {
     func openSetting(_ id: String) {
         settingJump = id
         tab = .settings
+    }
+
+    /// Show a night in the Sleep tab, or its review: last night when no date ("2026-11-05") is given.
+    func openSleep(_ part: SleepPart = .night, night: String? = nil) {
+        sleepJump = SleepJump(night: night, part: part)
+        tab = .sleep
     }
 
     // MARK: Coming and going
