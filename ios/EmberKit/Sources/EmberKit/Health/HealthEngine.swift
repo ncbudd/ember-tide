@@ -263,7 +263,8 @@ private struct Pass {
                 report.note("A night of sleep from \(night.device) couldn't be used, so the bed's estimate is shown for it.")
             }
             sent = true
-            progress.nights.removeAll { ($0.start < night.end && $0.end > night.start) || $0.end < now - 2 * HealthPlan.furthest }
+            let old = now - 2 * HealthPlan.furthest
+            progress.nights.removeAll { ($0.start < night.end && $0.end > night.start) || $0.end < old }
             progress.nights.append(HealthSleep.Sent(start: night.start, end: night.end, print: print))
             await keep()
         }
