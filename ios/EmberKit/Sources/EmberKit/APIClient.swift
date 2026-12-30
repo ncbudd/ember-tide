@@ -41,13 +41,59 @@ public final class URLSessionTransport: NSObject, HTTPTransport, URLSessionTaskD
     }
 
     public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        return (data, http)
+        var mayRepeat = true
+        while true {
+            let attempt = Attempt()
+            do {
+                let (data, response) = try await session.data(for: request, delegate: attempt)
+                guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+                return (data, http)
+            } catch {
+                let seen = attempt.seen
+                guard mayRepeat, Self.neverArrived(error, reusedConnection: seen.reused, anyAnswer: seen.answered) else { throw error }
+                mayRepeat = false
+            }
+        }
+    }
+
+    /// The server closes a connection that has been quiet for a few seconds. A request sent at that very moment goes
+    /// into the closed connection and comes back as "the network connection was lost" without ever having arrived,
+    /// so it is sent once more on a new connection, also when it changes something (browsers do the same). Anything
+    /// else is not repeated: a connection that was new, or one that got any part of an answer, may have carried the
+    /// request to the server.
+    static func neverArrived(_ error: Error, reusedConnection: Bool, anyAnswer: Bool) -> Bool {
+        guard let e = error as? URLError, e.code == .networkConnectionLost else { return false }
+        return reusedConnection && !anyAnswer
     }
 
     /// For the live connection: a WebSocket on the same session (same no-cookie, no-redirect rules).
     public func webSocket(with url: URL) -> URLSessionWebSocketTask { session.webSocketTask(with: url) }
+}
+
+/// What one try of a request went through: whether it used a connection that was already open, and whether any part
+/// of an answer came back. (Also refuses redirects, like the session itself.)
+final class Attempt: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var reused = false
+    private var answered = false
+
+    var seen: (reused: Bool, answered: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        return (reused, answered)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        guard let last = metrics.transactionMetrics.last else { return }
+        lock.lock()
+        reused = last.isReusedConnection
+        answered = last.response != nil || last.countOfResponseHeaderBytesReceived > 0
+        lock.unlock()
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
 }
 
 struct TimedOut: Error {}
