@@ -120,16 +120,17 @@ struct SimpleNightView: View {
     var body: some View {
         GeometryReader { geo in
             let wide = widthClass == .regular && geo.size.width > geo.size.height
+            let edges = EdgeInsets(top: 14, leading: widthClass == .regular ? 32 : 20, bottom: 12, trailing: widthClass == .regular ? 32 : 20)
             Group {
                 if wide {
-                    beside(geo.size)
+                    beside(geo.size).padding(edges)
                 } else if textSize.isAccessibilitySize {
-                    ScrollView { stacked(geo.size, fitted: false) }.scrollBounceBehavior(.basedOnSize)
+                    // very large text: everything under each other, scrolling to the edge of the screen
+                    ScrollView { stacked(geo.size, fitted: false).padding(edges) }.scrollBounceBehavior(.basedOnSize)
                 } else {
-                    stacked(geo.size, fitted: true)
+                    stacked(geo.size, fitted: true).padding(edges)
                 }
             }
-            .padding(.horizontal, widthClass == .regular ? 32 : 20).padding(.top, 14).padding(.bottom, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(palette.bg.ignoresSafeArea())

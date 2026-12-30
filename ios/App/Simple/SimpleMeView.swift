@@ -6,7 +6,6 @@ import EmberKit
 struct SimpleMeView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var palette
-    @Environment(\.dynamicTypeSize) private var textSize
     @State private var taps = 0
 
     var body: some View {
@@ -79,15 +78,7 @@ struct SimpleMeView: View {
         let options = [(value: "system", label: "Like my phone"), (value: "light", label: "Light"), (value: "dark", label: "Dark")]
         return VStack(alignment: .leading, spacing: 8) {
             Text("Look").font(.body)
-            if textSize.isAccessibilitySize {
-                VStack(spacing: 6) {
-                    ForEach(options, id: \.value) { option in
-                        Choice(options: [option], selection: Binding(get: { now }, set: { save(["appearance": .string($0)], me) }))
-                    }
-                }
-            } else {
-                Choice(options: options, selection: Binding(get: { now }, set: { save(["appearance": .string($0)], me) }))
-            }
+            SimpleChoice(options: options, selected: now) { save(["appearance": .string($0)], me) }
         }
         .padding(.vertical, 12)
         .asGroup("simple-look")
@@ -123,6 +114,39 @@ struct SimpleMeView: View {
             }
         }
         .card(palette)
+    }
+}
+
+/// A few choices, one of them chosen, as `Choice`: but each as wide as its words need ("Like my phone" is long), and
+/// under each other when they do not fit beside each other.
+private struct SimpleChoice: View {
+    @Environment(\.palette) private var palette
+    let options: [(value: String, label: String)]
+    let selected: String
+    let choose: (String) -> Void
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) { ForEach(options, id: \.value) { one($0, beside: true) } }
+            VStack(spacing: 6) { ForEach(options, id: \.value) { one($0, beside: false) } }
+        }
+    }
+
+    private func one(_ option: (value: String, label: String), beside: Bool) -> some View {
+        let on = option.value == selected
+        return Button { choose(option.value) } label: {
+            Text(option.label)
+                .font(.subheadline.weight(on ? .semibold : .regular))
+                .lineLimit(beside ? 1 : nil)
+                .fixedSize(horizontal: beside, vertical: !beside)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(on ? palette.bg : palette.text)
+                .background(on ? palette.acc : palette.raise, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
