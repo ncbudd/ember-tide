@@ -31,6 +31,7 @@ import { GROUPS, type GroupId, sectionById, type Surface, settingHref } from "./
 import SearchBox from "./SearchBox";
 import Suggested from "./Suggested";
 import { useSettingJump, useSettingsFilter } from "./jump";
+import { settingsReadable } from "./lock";
 // the Studio pages the owner sets up once, shown inside Settings in Studio
 import NotifyWhere from "../studio/Notifications";
 import Access from "../studio/Access";
@@ -109,6 +110,13 @@ export default function SettingsPage({ surface }: { surface: Surface }) {
   useSettingJump(flow, !!person);
 
   if (!snap || !person) return null;
+  if (!settingsReadable(person.settings)) return (          // an account that can only look, on someone's side
+    <div className={`settings${studio ? " settings-studio" : " screen"}`}>
+      <div className="row set-top"><div><h1 className="set-h">Settings</h1></div></div>
+      <div className="box mute" role="note">This account can look but not change anything. {person.name}'s settings are their own, so they aren't shown here.</div>
+      {auth.state.enabled && <div className="settings-flow"><div data-section="account"><Account /></div></div>}
+    </div>
+  );
   const s: PersonSettings = { ...person.settings, ...over };
   const partner = snap.people.find(p => p.id !== person.id);
   const mine = person.id === own;

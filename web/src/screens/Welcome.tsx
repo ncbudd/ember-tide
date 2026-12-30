@@ -25,11 +25,7 @@ import WebNotifications, { IphoneLimits } from "./WebNotifications";
  * chosen. Steps already done (settings.setup_steps) are skipped next time.
  */
 
-export function needsWelcome(me: PersonView | undefined, enabled: boolean, myPerson: string | null | undefined): boolean {
-  if (!me || me.settings.welcomed) return false;
-  // with sign-in on, only the person themselves sees it (the owner peeking at the partner's view must not use it up)
-  return !enabled || myPerson === me.id;
-}
+export { needsWelcome } from "../settings/lock";
 
 type Persona = "ember" | "tide" | "neutral";
 type ApMode = "off" | "suggest" | "act";
