@@ -52,21 +52,22 @@ extension EnvironmentValues {
 
 /// Light or dark, decided only by the phone's setting, the person's choice, or their schedule.
 enum Appearance {
-    static func isLight(settings: PersonSettings?, system: ColorScheme, now: Date = Date(), calendar: Calendar = .current) -> Bool {
-        guard let s = settings else { return system == .light }
+    /// The look the settings ask for; nil when it is the phone's own.
+    static func chosen(settings: PersonSettings?, now: Date = Date(), calendar: Calendar = .current) -> ColorScheme? {
+        guard let s = settings else { return nil }
         switch s.appearance {
-        case "light": return true
-        case "dark": return false
+        case "light": return .light
+        case "dark": return .dark
         case "schedule":
             func mins(_ hm: String?) -> Int? {
                 let parts = (hm ?? "").split(separator: ":").compactMap { Int($0) }
                 return parts.count == 2 ? parts[0] * 60 + parts[1] : nil
             }
-            guard let lf = mins(s.lightFrom), let df = mins(s.darkFrom) else { return system == .light }
+            guard let lf = mins(s.lightFrom), let df = mins(s.darkFrom) else { return nil }
             let c = calendar.dateComponents([.hour, .minute], from: now)
             let cur = (c.hour ?? 0) * 60 + (c.minute ?? 0)
-            return lf < df ? (cur >= lf && cur < df) : (cur >= lf || cur < df)
-        default: return system == .light
+            return (lf < df ? (cur >= lf && cur < df) : (cur >= lf || cur < df)) ? .light : .dark
+        default: return nil
         }
     }
 }

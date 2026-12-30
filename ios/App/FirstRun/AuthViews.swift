@@ -192,6 +192,7 @@ struct ChangeServerButton: View {
             model.changeServer()
         }
         .buttonStyle(LinkButtonStyle())
+        .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity, alignment: .center)
         .accessibilityIdentifier("change-server")
     }

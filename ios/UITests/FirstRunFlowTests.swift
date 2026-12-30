@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// Whose phone this is, the welcome with everything it asks and saves, and a server from its first setup through a
@@ -523,7 +524,44 @@ final class FirstRunFlowTests: XCTestCase {
         app.launchArguments += ["--et-reset"]
         if !dark { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"] }
         app.launch()
+        looks(dark: dark, app)
         return app
+    }
+
+    /// The ground near the top left corner is dark, or light, within a few seconds.
+    private func looks(dark: Bool, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        var red = -1
+        for _ in 0..<20 {
+            red = -1
+            if let whole = app.screenshot().image.cgImage,
+               let point = whole.cropping(to: CGRect(x: 12, y: whole.height / 6, width: 1, height: 1)) {
+                var bytes = [UInt8](repeating: 0, count: 4)
+                bytes.withUnsafeMutableBytes { room in
+                    let paper = CGContext(data: room.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+                    paper?.draw(point, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                }
+                red = Int(bytes[0])
+            }
+            if red >= 0, (red < 100) == dark { return }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        XCTFail("the screen is not \(dark ? "dark" : "light"): red \(red)", file: file, line: line)
+    }
+
+    /// The first request of a simulator that just started can get lost: Continue once more, then.
+    private func opens(_ app: XCUIApplication, _ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        if !element.waitForExistence(timeout: 25), app.buttons["server-continue"].exists { tap(app, "server-continue") }
+        XCTAssertTrue(element.waitForExistence(timeout: 40), "the server's own first screen", file: file, line: line)
+    }
+
+    /// Before anybody's settings are known the phone decides, also when it changes while the app is open.
+    func testTheAppFollowsThePhonesLook() {
+        let app = launch(dark: true)
+        XCUIDevice.shared.appearance = .light
+        looks(dark: false, app)
+        XCUIDevice.shared.appearance = .dark
+        looks(dark: true, app)
     }
 
     func testSigningInInTheDarkAndVeryLarge() throws {
@@ -532,7 +570,7 @@ final class FirstRunFlowTests: XCTestCase {
             let app = launch(dark: dark), number = dark ? 160 : 170
             shot("\(number)-a-first-screen", app)
             typeServer(app, TestServer.signInAddress)
-            XCTAssertTrue(app.textFields["username"].waitForExistence(timeout: 25))
+            opens(app, app.textFields["username"])
             Thread.sleep(forTimeInterval: 1.2)
             shot("\(number)-b-sign-in", app)
             tap(app, "forgot-password")
@@ -605,7 +643,7 @@ final class FirstRunFlowTests: XCTestCase {
         for dark in [true, false] {
             let look = launch(dark: dark), number = dark ? 158 : 159
             typeServer(look, TestServer.newAddress)
-            XCTAssertTrue(look.buttons["setup-start"].waitForExistence(timeout: 25))
+            opens(look, look.buttons["setup-start"])
             Thread.sleep(forTimeInterval: 1.2)
             shot("\(number)-a-new-server", look)
             tap(look, "setup-start")

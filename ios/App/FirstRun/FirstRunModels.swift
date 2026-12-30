@@ -37,8 +37,6 @@ struct PetItem: Codable, Hashable, Sendable, Identifiable {
     var sleepsOnBed: String            // "yes" | "sometimes" | "no"
     var side: String                   // "left" | "right" | "both" | "either"
 
-    var stableId: String { id ?? "\(name)-\(kind)-\(weightKg)" }
-
     var json: JSONValue {
         var obj: [String: JSONValue] = [
             "name": .string(name),
@@ -82,10 +80,6 @@ struct CloudAccountStatus: Decodable, Hashable, Sendable {
     let connect: String?               // "signin" | "key"
     let keyExpires: String?
     let keyExpiresSoon: Bool?
-}
-
-struct CloudConnectAnswer: Decodable, Sendable {
-    let url: String?
 }
 
 // MARK: Bed orientation (GET /api/bed-orientation)
