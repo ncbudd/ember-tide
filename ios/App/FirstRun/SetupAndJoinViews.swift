@@ -532,6 +532,11 @@ struct JoinView: View {
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(busy || password.isEmpty || passwordAgain.isEmpty)
                 .accessibilityIdentifier("join-submit")
+
+            Button("Go to sign in", action: onBack)
+                .buttonStyle(LinkButtonStyle())
+                .frame(maxWidth: .infinity, alignment: .center)
+                .accessibilityIdentifier("join-back-signin")
         }
     }
 

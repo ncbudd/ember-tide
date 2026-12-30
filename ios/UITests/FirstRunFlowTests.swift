@@ -22,6 +22,7 @@ final class FirstRunFlowTests: XCTestCase {
 
     override func tearDown() {
         XCUIApplication().terminate()
+        XCUIDevice.shared.appearance = .light
         putBack()
         super.tearDown()
     }
@@ -510,10 +511,46 @@ final class FirstRunFlowTests: XCTestCase {
     }
 
     func testVeryLargeText() {
+        lookAtAll(launch(dark: false), 140, lower: true)
+    }
+
+    // MARK: Before anybody is signed in
+
+    /// A new phone set to dark, or else to very large text.
+    private func launch(dark: Bool) -> XCUIApplication {
+        XCUIDevice.shared.appearance = dark ? .dark : .light
         let app = XCUIApplication()
-        app.launchArguments += ["--et-reset", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        app.launchArguments += ["--et-reset"]
+        if !dark { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"] }
         app.launch()
-        lookAtAll(app, 140, lower: true)
+        return app
+    }
+
+    func testSigningInInTheDarkAndVeryLarge() throws {
+        try XCTSkipIf(TestServer.password.isEmpty, "no sign-in server in this run")
+        for dark in [true, false] {
+            let app = launch(dark: dark), number = dark ? 160 : 170
+            shot("\(number)-a-first-screen", app)
+            typeServer(app, TestServer.signInAddress)
+            XCTAssertTrue(app.textFields["username"].waitForExistence(timeout: 25))
+            Thread.sleep(forTimeInterval: 1.2)
+            shot("\(number)-b-sign-in", app)
+            tap(app, "forgot-password")
+            reads(app, "forgot-title", "Reset your password")
+            shot("\(number)-c-forgot", app)
+            tap(app, "auth-back")
+            tap(app, "open-join")
+            reads(app, "join-title", "Join with an invite")
+            XCTAssertFalse(app.buttons["join-check"].isEnabled)
+            shot("\(number)-d-join", app)
+            type(app, "join-code", "not-a-real-invite\n")
+            refuses(app, "This invite link has expired or was already used. Ask for a new one.")
+            shot("\(number)-e-used-invite", app)
+            tap(app, "join-retry")
+            tap(app, "auth-back")
+            XCTAssertTrue(app.textFields["username"].waitForExistence(timeout: 10))
+            app.terminate()
+        }
     }
 
     // MARK: A new server
@@ -564,6 +601,21 @@ final class FirstRunFlowTests: XCTestCase {
     func testANewServerAForgottenPasswordAndAnInvite() throws {
         try XCTSkipIf(TestServer.setupCode.isEmpty, "no new server in this run")
         let first = "first-\(UUID().uuidString.prefix(8))", second = "second-\(UUID().uuidString.prefix(8))"
+
+        for dark in [true, false] {
+            let look = launch(dark: dark), number = dark ? 158 : 159
+            typeServer(look, TestServer.newAddress)
+            XCTAssertTrue(look.buttons["setup-start"].waitForExistence(timeout: 25))
+            Thread.sleep(forTimeInterval: 1.2)
+            shot("\(number)-a-new-server", look)
+            tap(look, "setup-start")
+            reads(look, "setup-title", "Make your account")
+            shot("\(number)-b-owner-account", look)
+            drag(look, by: -0.45)
+            shot("\(number)-c-owner-account-lower", look)
+            look.terminate()
+        }
+        XCUIDevice.shared.appearance = .light
 
         // setting it up
         let app = XCUIApplication()
