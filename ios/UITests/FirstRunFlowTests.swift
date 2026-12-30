@@ -7,6 +7,7 @@ import XCTest
 final class FirstRunFlowTests: XCTestCase {
     private typealias Object = [String: Any]
     private static var before: Object?
+    private static var phoneIsDark = false
 
     override class func setUp() {
         super.setUp()
@@ -23,7 +24,7 @@ final class FirstRunFlowTests: XCTestCase {
 
     override func tearDown() {
         XCUIApplication().terminate()
-        XCUIDevice.shared.appearance = .light
+        if Self.phoneIsDark { try? phone(dark: false) }
         putBack()
         super.tearDown()
     }
@@ -511,15 +512,40 @@ final class FirstRunFlowTests: XCTestCase {
         lookAtAll(freshApp(), 130)
     }
 
-    func testVeryLargeText() {
-        lookAtAll(launch(dark: false), 140, lower: true)
+    func testVeryLargeText() throws {
+        lookAtAll(try launch(dark: false), 140, lower: true)
     }
 
     // MARK: Before anybody is signed in
 
+    /// The phone's own dark mode, with the switch a simulator has under Settings, Developer. (XCUIDevice's `appearance`
+    /// changes nothing on the simulators of iOS 26: Apple's own apps stay light too.)
+    private func phone(dark: Bool) throws {
+        if Self.phoneIsDark == dark { return }
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        settings.launch()
+        let row = settings.staticTexts["Developer"]
+        for _ in 0..<8 where !(row.exists && row.isHittable) { settings.swipeUp() }
+        guard row.exists, row.isHittable else {
+            shot("189-no-developer-row", settings)
+            throw XCTSkip("this simulator has no dark mode switch")
+        }
+        settle(row)
+        row.tap()
+        let look = settings.switches["Dark Appearance"]
+        guard look.waitForExistence(timeout: 15) else {
+            shot("189-no-dark-switch", settings)
+            throw XCTSkip("this simulator has no dark mode switch")
+        }
+        if (look.value as? String) != (dark ? "1" : "0") { look.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap() }
+        waitFor(look, "value == '\(dark ? 1 : 0)'")
+        Self.phoneIsDark = dark
+        settings.terminate()
+    }
+
     /// A new phone set to dark, or else to very large text.
-    private func launch(dark: Bool) -> XCUIApplication {
-        XCUIDevice.shared.appearance = dark ? .dark : .light
+    private func launch(dark: Bool) throws -> XCUIApplication {
+        try phone(dark: dark)
         let app = XCUIApplication()
         app.launchArguments += ["--et-reset"]
         if !dark { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"] }
@@ -555,37 +581,27 @@ final class FirstRunFlowTests: XCTestCase {
     }
 
     /// Before anybody's settings are known the phone decides, also when it changes while the app is open.
-    func testTheAppFollowsThePhonesLook() {
-        let phone = XCUIDevice.shared, settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+    func testTheAppFollowsThePhonesLook() throws {
+        try phone(dark: false)
         let app = XCUIApplication()
         app.launchArguments += ["--et-reset"]
         app.launch()
-        shot("180-app-\(phone.appearance.rawValue)", app)
-        phone.appearance = .dark
-        Thread.sleep(forTimeInterval: 4)
-        shot("181-app-\(phone.appearance.rawValue)", app)
-        settings.launch()
-        shot("182-settings-\(phone.appearance.rawValue)", settings)
+        looks(dark: false, app)
+        try phone(dark: true)
         app.activate()
-        Thread.sleep(forTimeInterval: 2)
-        shot("183-app-\(phone.appearance.rawValue)", app)
-        app.terminate()
-        app.launch()
-        shot("184-app-\(phone.appearance.rawValue)", app)
-        phone.appearance = .light
-        Thread.sleep(forTimeInterval: 4)
-        phone.appearance = .dark
-        Thread.sleep(forTimeInterval: 4)
-        shot("185-app-\(phone.appearance.rawValue)", app)
         looks(dark: true, app)
-        phone.appearance = .light
+        shot("165-followed-to-dark", app)
+        try phone(dark: false)
+        app.activate()
         looks(dark: false, app)
     }
 
     func testSigningInInTheDarkAndVeryLarge() throws {
         try XCTSkipIf(TestServer.password.isEmpty, "no sign-in server in this run")
         for dark in [true, false] {
-            let app = launch(dark: dark), number = dark ? 160 : 170
+            guard let app = try? launch(dark: dark) else { continue }        // no dark mode here: the rest still counts
+            let number = dark ? 160 : 170
+            looks(dark: dark, app)
             shot("\(number)-a-first-screen", app)
             typeServer(app, TestServer.signInAddress)
             opens(app, app.textFields["username"])
@@ -659,7 +675,8 @@ final class FirstRunFlowTests: XCTestCase {
         let first = "first-\(UUID().uuidString.prefix(8))", second = "second-\(UUID().uuidString.prefix(8))"
 
         for dark in [true, false] {
-            let look = launch(dark: dark), number = dark ? 158 : 159
+            guard let look = try? launch(dark: dark) else { continue }
+            let number = dark ? 158 : 159
             typeServer(look, TestServer.newAddress)
             opens(look, look.buttons["setup-start"])
             Thread.sleep(forTimeInterval: 1.2)
@@ -671,7 +688,6 @@ final class FirstRunFlowTests: XCTestCase {
             shot("\(number)-c-owner-account-lower", look)
             look.terminate()
         }
-        XCUIDevice.shared.appearance = .light
 
         // setting it up
         let app = XCUIApplication()
