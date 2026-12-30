@@ -63,7 +63,7 @@ struct TonightNotes: View {
         } else if let away = state.night.away {
             AwayNote(state: state, away: away).showWhole()
         } else {
-            TonightSecondaryNotes(state: state)
+            TonightLateNotes(state: state)
         }
     }
 }

@@ -32,6 +32,7 @@ struct TonightView: View {
             // TODO(tonight-cards): Simple (the night screen, instead of everything here while it is on)
             // TODO(tonight-cards): the keys of a hardware keyboard
             screen(state)
+                .modifier(TonightCardsLoader(state: state))
                 .background(palette.bg)
                 .sheet(isPresented: $menu) {
                     TonightSheet(state: state, askingEnd: $askingEnd) { endNight(state) }
@@ -132,7 +133,7 @@ struct TonightView: View {
     @ViewBuilder private func content(_ state: TonightState, _ sizes: TonightSizes) -> some View {
         top(state)
         if let hold = state.snap.leakHold { LeakNote(state: state, hold: hold) }
-        LayoutSwitchView(state: state)
+        LayoutSwitch(state: state)
         if !TonightState.wholeBedSolo(state.snap) { whose(state) }
 
         if state.mode != .both && state.special {
@@ -196,12 +197,10 @@ struct TonightView: View {
 
     /// Lent to a guest, or split with this side off.
     @ViewBuilder private func special(_ state: TonightState) -> some View {
-        if state.mode != .both && state.sideOff {
-            SplitOffCardView(person: state.target)
-        } else if state.night.guest != nil {
-            GuestCardView(person: state.target)
+        if let guest = state.night.guest, !(state.sideOff && state.mode != .both) {
+            GuestCard(state: state, guest: guest)
         } else {
-            SplitOffCardView(person: state.target, compact: state.mode == .both)
+            SplitOffCard(state: state, compact: state.mode == .both)
         }
     }
 
@@ -217,7 +216,9 @@ struct TonightView: View {
                 .showWhole()
         } else if state.showTurnOn {
             if !state.others { PracticeBedNote(driver: state.snap.system?.driver).showWhole() }
-            if !state.others { TodayCardView(state: state).showWhole() }
+            if !state.others {
+                TodayCard(state: state, quiet: bannerShows(state.snap) || TonightNotes.urgent(state, phones)).showWhole()
+            }
             TurnOnCard(state: state, tempC: onC ?? state.firstPhaseC, minutes: $onMinutes) { turnOn(state) }
                 .showWhole()
         } else if state.manualOn {

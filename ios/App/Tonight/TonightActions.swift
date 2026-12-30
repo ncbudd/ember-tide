@@ -186,7 +186,7 @@ struct TonightSheet: View {
             }
 
             if state.isOwner {
-                GuestStartRow { dismiss() }
+                GuestStartRow(state: state) { dismiss() }
             }
 
             if !state.others {
