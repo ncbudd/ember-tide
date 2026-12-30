@@ -29,12 +29,17 @@ import kotlin.reflect.KClass
  * between leaves the night "started", and the next run does it again.
  *
  * It works for the account that is signed in when a run starts. Before every call to Health Connect and every change
- * to the list it checks that this is still so, and stops if not. The reader never reads these records back
- * (HealthMerge.ownRecord).
+ * to the list it checks that this is still so, and stops if not. Without a session (signed out, or a server with
+ * sign-in off) nothing runs, like the read sync. The reader never reads these records back (HealthMerge.ownRecord),
+ * nor another app's copies of them.
+ *
+ * Kept on the phone: `hc_write` (the choices), `hc_written` (the list), `hc_write_report` (the last run), all three
+ * stamped with the person and the server's own id; `hc_write_full` (look at 30 nights next time); `hc_wrote` (the
+ * kinds this phone has ever written, whoever for: what "Remove" and "Disconnect" go by when the list is gone).
  */
 object HealthWriter {
     private const val TAG = "EmberHealth"
-    private const val FAILED_NIGHTS = 2                // this many nights refused in one run: leave the rest to the next run
+    private const val FAILED_NIGHTS = 2                // this many nights failed in one run: leave the rest to the next run
     private val lock = Mutex()                         // one run at a time (Sync now, app open and the 6-hour job can overlap)
 
     private val TYPES: Map<String, KClass<out Record>> = linkedMapOf(
@@ -51,24 +56,29 @@ object HealthWriter {
     /** Something on the way went wrong; `code` is what the settings page explains. */
     private class Trouble(val code: String, cause: Throwable? = null) : Exception(code, cause)
 
+    /** Whose the choices and the list are right now: the person, on the server known by its own id (else its address). */
+    private fun whoNow(c: Context) = HealthWrite.who(HealthWrite.serverKey(Ember.serverId(c), Ember.server(c)), Ember.person(c))
+
     /** The account a run works for. */
     private class Who(c: Context) {
         val server: String = Ember.server(c)
         val person: String = Ember.person(c)
         private val token: String = Ember.token(c)
-        val key = HealthWrite.who(server, person)
+        val key = whoNow(c)
 
         fun check(c: Context) {
-            if (!(Ember.ready(c) && server == Ember.server(c) && person == Ember.person(c) && token == Ember.token(c))) throw Stopped()
+            if (!(Ember.ready(c) && server == Ember.server(c) && person == Ember.person(c) && token == Ember.token(c) && key == whoNow(c))) throw Stopped()
         }
     }
-
-    private fun whoNow(c: Context) = HealthWrite.who(Ember.server(c), Ember.person(c))
 
     /** What the signed-in person chose: kind → source. */
     fun choices(c: Context): Map<String, String> = HealthWrite.readChoices(Ember.prefs(c).getString("hc_write", null), whoNow(c))
 
     private fun written(c: Context) = HealthWrite.readWritten(Ember.prefs(c).getString("hc_written", null), whoNow(c))
+
+    /** The kinds this phone has ever written into Health Connect, for whichever person (until "Remove" deleted them). */
+    private fun everWritten(c: Context): Set<String> =
+        (Ember.prefs(c).getString("hc_wrote", "") ?: "").split(",").filter { it in HealthWrite.KINDS }.toSet()
 
     /** Save the choices (kinds left out are off). A changed choice makes the next run look at the last 30 nights. */
     fun setChoices(c: Context, choices: Map<String, String>) {
@@ -81,11 +91,19 @@ object HealthWriter {
         }
     }
 
-    /** The list changes only for the account the run started for, and is on disk before the next step. */
-    private fun keep(c: Context, who: Who, written: Map<String, HealthWrite.Written>, today: LocalDate) {
+    /**
+     * The list changes only for the account the run started for, and is on disk before the next step. `full`: a night
+     * was set back to "started" that may be older than a week, so the next run looks at 30. `wrote`: kinds about to be
+     * written.
+     */
+    private fun keep(c: Context, who: Who, written: Map<String, HealthWrite.Written>, today: LocalDate, full: Boolean = false,
+                     wrote: Set<String> = emptySet()) {
         synchronized(Ember::class.java) {
             who.check(c)
-            Ember.prefs(c).edit().putString("hc_written", HealthWrite.writtenJson(who.key, HealthWrite.prune(written, today))).commit()
+            val e = Ember.prefs(c).edit().putString("hc_written", HealthWrite.writtenJson(who.key, HealthWrite.prune(written, today)))
+            if (full) e.putBoolean("hc_write_full", true)
+            if (wrote.isNotEmpty()) e.putString("hc_wrote", (everWritten(c) + wrote).joinToString(","))
+            e.commit()
         }
     }
 
@@ -95,9 +113,13 @@ object HealthWriter {
         o.put("choices", JSONObject(chosen as Map<*, *>))
         val report = Ember.prefs(c).getString("hc_write_report", null)?.let { try { JSONObject(it) } catch (e: org.json.JSONException) { null } }
         if (report != null && report.optString("who") == whoNow(c)) { report.remove("who"); o.put("report", report) }
+        val list = written(c)
         val sums = JSONObject()
-        for ((kind, s) in HealthWrite.summary(written(c))) sums.put(kind, JSONObject().put("nights", s.nights).put("newest", s.newest).put("source", s.source))
+        for ((kind, s) in HealthWrite.summary(list)) sums.put(kind, JSONObject().put("nights", s.nights).put("newest", s.newest).put("source", s.source))
         o.put("written", sums)
+        o.put("refused", HealthWrite.refusedNights(list, chosen.keys))
+        val ever = everWritten(c)
+        o.put("wrote", JSONArray(HealthWrite.KINDS.filter { it in ever }))
         if (o.getString("sdk") != "available") return o
         val have = HealthSync.client(c).permissionController.getGrantedPermissions()
         o.put("allowed", JSONArray(HealthWrite.KINDS.filter { perm(it) in have }))
@@ -121,11 +143,14 @@ object HealthWriter {
         try { runLocked(c, again) } catch (e: Stopped) { null }
     }
 
-    private fun ask(c: Context, who: Who, path: String): String {
+    /** One answer of the server. `list`: the list of nights. null: that night is no night any more, pass it over. */
+    private fun ask(c: Context, who: Who, path: String, list: Boolean): String? {
         val body = try {
             Ember.call(c, "GET", "/api/people/${who.person}$path", null)
         } catch (e: Ember.HttpError) {
-            throw Trouble(when (e.code) { 401, 403 -> "signin"; 404, 405 -> "server_old"; else -> "server" }, e)
+            val code = HealthWrite.trouble(e.code, e.body, list)
+            if (code != HealthWrite.NO_NIGHT) throw Trouble(code, e)
+            null
         } catch (e: Exception) {
             throw Trouble("server", e)
         }
@@ -145,86 +170,99 @@ object HealthWriter {
         val prefs = Ember.prefs(c)
         val full = again || prefs.getBoolean("hc_write_full", false)
         val nowS = System.currentTimeMillis() / 1000
-        val done = LinkedHashMap<String, Int>()            // kind → nights written
+        val done = LinkedHashSet<String>()                 // night|kind written; a night counts once however often the run came back to it
+        val failed = LinkedHashSet<String>()               // nights that did not go through: not tried again in this run
         var removed = 0
-        var failed = 0
         var error: String? = null
         var gone: Set<String> = emptySet()
+        var outlook: HealthWrite.Outlook? = null
+        var today = LocalDate.now()
         try {
-            val listing = try { HealthWrite.parseListing(ask(c, who, "/health-export?days=${HealthWrite.lookBack(full)}")) }
+            val listing = try { HealthWrite.parseListing(ask(c, who, "/health-export?days=${HealthWrite.lookBack(full)}", true) ?: throw Trouble("server")) }
                 catch (e: HealthWrite.BadAnswer) { throw Trouble("server", e) }
             gone = HealthWrite.gone(listing, use)
-            val today = listing.nights.maxOfOrNull { it.date }?.let { LocalDate.parse(it) } ?: LocalDate.now()
+            outlook = HealthWrite.outlook(listing, use)
+            today = listing.nights.maxOfOrNull { it.date }?.let { LocalDate.parse(it) } ?: today
             var written = written(c)
             for (pass in 0 until 2) {                      // a second look: nights the first pass unsettled
-                val steps = HealthWrite.plan(listing, use, written, again && pass == 0)
+                val steps = HealthWrite.plan(listing, use, written, again && pass == 0, failed)
                 if (steps.isEmpty()) break
-                for ((date, group) in steps.groupBy { it.date }) {
+                nights@ for ((date, group) in steps.groupBy { it.date }) {
                     for (st in group.filterIsInstance<HealthWrite.Remove>()) {
                         val k = HealthWrite.key(date, st.kind)
                         val w = written[k] ?: continue
-                        who.check(c)
-                        cl.deleteRecords(TYPES.getValue(st.kind), TimeRangeFilter.between(Instant.ofEpochSecond(w.from), Instant.ofEpochSecond(w.to + 1)))
+                        if (!w.refused) {                  // (of a refused night nothing is in Health Connect)
+                            // The delete can take records of a neighbouring night with it (the evening start was moved
+                            // since): those nights are set back to "started" first, and the next run looks at 30 nights.
+                            val marked = HealthWrite.unsettled(written, st.kind, w.from, w.to + 1, k)
+                            if (HealthWrite.unsettledAny(written, marked)) { written = marked; keep(c, who, written, today, full = true) }
+                            who.check(c)
+                            cl.deleteRecords(TYPES.getValue(st.kind), TimeRangeFilter.between(Instant.ofEpochSecond(w.from), Instant.ofEpochSecond(w.to + 1)))
+                            removed++
+                        }
                         written = written - k
                         keep(c, who, written, today)
-                        removed++
                     }
                     val writes = group.filterIsInstance<HealthWrite.Write>()
                     if (writes.isEmpty()) continue
-                    val night = try { HealthWrite.parseNight(ask(c, who, "/health-export/night?date=$date")) }
-                        catch (e: HealthWrite.BadAnswer) { failed++; android.util.Log.w(TAG, "write: the night of $date could not be read: ${e.message}"); continue }
+                    val body = ask(c, who, "/health-export/night?date=$date", false) ?: continue
+                    val night = try { HealthWrite.parseNight(body) }
+                        catch (e: HealthWrite.BadAnswer) { failed += date; android.util.Log.w(TAG, "write: the night of $date could not be read: ${e.message}"); continue }
                     if (!night.over || night.date != date) continue
-                    // The records are built first: when Health Connect's own checks refuse one, nothing of the night is touched.
-                    val jobs = try {
-                        writes.mapNotNull { st ->
-                            val e = night.entries[st.kind]?.get(st.source) ?: return@mapNotNull null       // changed since the list was read: the next run
-                            val recs = HealthWrite.records(who.person, night, e)
-                            val version = HealthWrite.nextVersion(written[HealthWrite.key(date, st.kind)]?.version, nowS)
-                            Job(st.kind, e, recs, version, recs.map { record(it, night, e.label, version) })
-                        }
-                    } catch (e: IllegalArgumentException) {
-                        failed++
-                        android.util.Log.w(TAG, "write: the night of $date does not fit Health Connect: ${e.message}")
-                        continue
-                    }
-                    if (jobs.isEmpty()) continue
-                    for (j in jobs) {
-                        val k = HealthWrite.key(date, j.kind)
-                        written = HealthWrite.started(HealthWrite.unsettled(written, j.kind, night.spanStart, night.spanEnd, k),
-                            k, j.entry.source, HealthWrite.range(j.recs), j.version, j.recs.size)
-                    }
-                    keep(c, who, written, today)           // "started" is on disk before anything is deleted
-                    try {
-                        for (j in jobs) {
+                    val span = TimeRangeFilter.between(Instant.ofEpochSecond(night.spanStart), Instant.ofEpochSecond(night.spanEnd))
+                    for (st in writes) {
+                        val e = night.entries[st.kind]?.get(st.source) ?: continue       // changed since the list was read: the next run
+                        val k = HealthWrite.key(date, st.kind)
+                        val type = TYPES.getValue(st.kind)
+                        val version = HealthWrite.nextVersion(written[k]?.version, nowS)
+                        val recs = HealthWrite.records(who.person, night, e)
+                        // Built before anything is touched. Health Connect's own checks refusing a record here is the
+                        // same as refusing it on insert: the night is left out (below), not tried again as it is.
+                        val out: List<Record>? = try { recs.map { record(it, night, HealthWrite.deviceName(e), version) } }
+                            catch (ex: IllegalArgumentException) { android.util.Log.w(TAG, "write: ${st.kind} of $date does not fit Health Connect: ${ex.message}"); null }
+                        val marked = HealthWrite.unsettled(written, st.kind, night.spanStart, night.spanEnd, k)
+                        val disturbed = HealthWrite.unsettledAny(written, marked)
+                        written = HealthWrite.started(marked, k, e.source, HealthWrite.range(recs), version, recs.size)
+                        keep(c, who, written, today, full = disturbed, wrote = setOf(st.kind))     // "started" is on disk before anything is deleted
+                        var accepted = out != null
+                        try {
                             who.check(c)
-                            cl.deleteRecords(TYPES.getValue(j.kind), TimeRangeFilter.between(Instant.ofEpochSecond(night.spanStart), Instant.ofEpochSecond(night.spanEnd)))
+                            cl.deleteRecords(type, span)       // this app's own records of this kind in the night's span, whatever wrote them
+                            if (out != null) {
+                                try {
+                                    for (chunk in HealthWrite.chunks(out)) {
+                                        who.check(c)
+                                        cl.insertRecords(chunk)
+                                    }
+                                } catch (ex: IllegalArgumentException) {
+                                    android.util.Log.w(TAG, "write: Health Connect did not accept ${st.kind} of $date: ${ex.message}")
+                                    accepted = false
+                                    who.check(c)
+                                    cl.deleteRecords(type, span)   // whatever part of it went in comes out again
+                                }
+                            }
+                        } catch (ex: SecurityException) {
+                            throw ex
+                        } catch (ex: Stopped) {
+                            throw ex
+                        } catch (ex: kotlinx.coroutines.CancellationException) {
+                            throw ex
+                        } catch (ex: Exception) {
+                            // It stays "started" and is done again by the next run, not by this one. One night that does
+                            // not go through does not hold up the others; several is Health Connect saying "not now"
+                            // (it limits how much an app may write).
+                            failed += date
+                            android.util.Log.w(TAG, "write: Health Connect did not take ${st.kind} of $date: $ex")
+                            if (failed.size >= FAILED_NIGHTS) throw Trouble("health", ex)
+                            continue@nights
                         }
-                        for (chunk in HealthWrite.chunks(jobs.flatMap { it.out })) {
-                            who.check(c)
-                            cl.insertRecords(chunk)
-                        }
-                    } catch (e: SecurityException) {
-                        throw e
-                    } catch (e: Stopped) {
-                        throw e
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        // This night stays "started" and is done again next time. One refused night does not hold up the
-                        // others; several in a row is Health Connect saying "not now" (it limits how much an app may write).
-                        failed++
-                        android.util.Log.w(TAG, "write: Health Connect did not take the night of $date: $e")
-                        if (failed >= FAILED_NIGHTS) throw Trouble("health", e)
-                        continue
+                        if (accepted) { written = HealthWrite.finished(written, k, e.rev); done += k }
+                        else written = HealthWrite.refused(written, k, e.source, e.rev, version)
+                        keep(c, who, written, today)
                     }
-                    for (j in jobs) {
-                        written = HealthWrite.finished(written, HealthWrite.key(date, j.kind), j.entry.rev)
-                        done[j.kind] = (done[j.kind] ?: 0) + 1
-                    }
-                    keep(c, who, written, today)
                 }
             }
-            if (failed > 0) error = "health"
+            if (failed.isNotEmpty()) error = "health"
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Stopped) {
@@ -239,30 +277,34 @@ object HealthWriter {
             error = "health"
             android.util.Log.w(TAG, "write stopped: $e")
         }
-        android.util.Log.i(TAG, "write: nights written $done, taken back $removed, failed $failed" + (error?.let { ", $it" } ?: ""))
+        val counted = HealthWrite.counted(done)
+        android.util.Log.i(TAG, "write: nights written $counted, taken back $removed, failed ${failed.size}" + (error?.let { ", $it" } ?: ""))
         val nights = JSONObject()
-        for ((kind, n) in done) nights.put(kind, n)
+        for ((kind, n) in counted) nights.put(kind, n)
         val report = JSONObject().put("who", who.key).put("ts", System.currentTimeMillis()).put("nights", nights).put("removed", removed)
-            .put("failed", failed).put("gone", JSONArray(gone.toList())).put("full", full)
+            .put("failed", failed.size).put("gone", JSONArray(gone.toList())).put("full", full)
+        outlook?.let { report.put("have", JSONObject(it.have as Map<*, *>)).put("late", JSONArray(it.late.toList())) }
         if (error != null) report.put("error", error)
         synchronized(Ember::class.java) {
             who.check(c)
+            // "Look at 30 nights" ends only when this run did, without trouble, for the choices as they still are and
+            // with every chosen kind allowed; a choice changed meanwhile, or a night left "started", keeps it.
+            val same = choices(c) == chosen && use.size == chosen.size
+            val next = HealthWrite.fullNext(prefs.getBoolean("hc_write_full", false), full, error, same, written(c), today)
             val e = prefs.edit().putString("hc_write_report", report.toString())
-            if (full && error == null) e.remove("hc_write_full")
+            if (next) e.putBoolean("hc_write_full", true) else e.remove("hc_write_full")
             e.commit()
         }
         report.remove("who")
         return report
     }
 
-    private class Job(val kind: String, val entry: HealthWrite.Entry, val recs: List<HealthWrite.Rec>, val version: Long, val out: List<Record>)
-
-    /** One Health Connect record. The device is named after the source ("Orion's sleep stages"), its type unknown: these
+    /** One Health Connect record. The device is the source's short name ("Orion", "Orion bed"), its type unknown: these
      *  are readings a bed or a ring took by itself, handed on by this app. */
-    private fun record(r: HealthWrite.Rec, n: HealthWrite.Night, label: String, version: Long): Record {
+    private fun record(r: HealthWrite.Rec, n: HealthWrite.Night, name: String, version: Long): Record {
         fun at(s: Long) = Instant.ofEpochSecond(s)
         fun off(s: Long) = HealthWrite.offset(n.tz, n.offsetS, s)
-        val meta = Metadata.autoRecorded(Device(type = Device.TYPE_UNKNOWN, model = label.take(60)), r.id, version)
+        val meta = Metadata.autoRecorded(Device(type = Device.TYPE_UNKNOWN, model = name), r.id, version)
         return when (r) {
             is HealthWrite.SleepRec -> SleepSessionRecord(startTime = at(r.start), startZoneOffset = off(r.start), endTime = at(r.end),
                 endZoneOffset = off(r.end), metadata = meta, stages = r.stages.map { SleepSessionRecord.Stage(at(it.start), at(it.end), it.type) })
@@ -275,8 +317,10 @@ object HealthWriter {
     /**
      * "Remove what Ember & Tide wrote": turns writing off, then deletes this app's sleep, heart rate and breathing rate
      * from Health Connect, for all time and whoever it was written for. Health Connect only lets an app delete its own
-     * records, so nothing a watch or another app wrote can go. A kind that may no longer be written can't be deleted
-     * either; those come back as `not_removed`. (A debug build's pretend watch night goes too: it is this app's.)
+     * records, so nothing a watch or another app wrote can go; and only of a kind it may still write. Every kind it may
+     * not write is said in the answer: `not_removed` when this phone knows it wrote that kind (it is still there),
+     * `not_checked` when it does not know (it could not look). (A debug build's pretend watch night goes too: it is
+     * this app's.)
      */
     suspend fun removeAll(c: Context): JSONObject = lock.withLock {
         setChoices(c, emptyMap())                          // first: whatever happens next, nothing is written again
@@ -285,17 +329,20 @@ object HealthWriter {
         val cl = HealthSync.client(c)
         val have = cl.permissionController.getGrantedPermissions()
         var written = written(c)
-        val left = ArrayList<String>()
-        for (kind in HealthWrite.KINDS) {
-            val listed = written.keys.any { it.endsWith("|$kind") }
-            if (perm(kind) !in have) { if (listed) left += kind; continue }
+        val listed = written.keys.map { it.substringAfter('|') }.toSet()
+        val ever = everWritten(c)
+        val allowed = HealthWrite.KINDS.filter { perm(it) in have }.toSet()
+        for (kind in allowed) {
             cl.deleteRecords(TYPES.getValue(kind), TimeRangeFilter.before(Instant.now().plusSeconds(2 * 86400L)))
             written = written.filterKeys { !it.endsWith("|$kind") }
             synchronized(Ember::class.java) {
-                if (whoNow(c) == who.key) Ember.prefs(c).edit().putString("hc_written", HealthWrite.writtenJson(who.key, written)).commit()
+                val e = Ember.prefs(c).edit().putString("hc_wrote", (everWritten(c) - kind).joinToString(","))
+                if (whoNow(c) == who.key) e.putString("hc_written", HealthWrite.writtenJson(who.key, written))
+                e.commit()
             }
         }
         Ember.prefs(c).edit().remove("hc_write_report").apply()
-        status(c).put("not_removed", JSONArray(left))
+        val rest = HealthWrite.leftover(allowed, listed, ever)
+        status(c).put("not_removed", JSONArray(rest.left)).put("not_checked", JSONArray(rest.unchecked))
     }
 }

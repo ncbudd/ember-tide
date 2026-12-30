@@ -310,7 +310,202 @@ class HealthWriteTest {
         assertEquals(2, HealthWrite.plan(list(), mapOf("sleep" to "bed"), HealthWrite.readWritten(saved, p2)).size)
     }
 
+    @Test
+    fun movingToTheServersSecureAddressKeepsTheChoicesAndTheList() {
+        val home = "http://192.168.1.20:8790"
+        val secure = "https://bed.home.example"
+        // the phone knows the server by its own id: the person accepts the https address
+        val h = HealthWrite.handover(home, "4f1d2c3b5a697887", "p1", secure, "4f1d2c3b5a697887", "p1")
+        assertTrue(h.keep)
+        assertEquals(h.from, h.to)                                  // nothing to restamp: the stamp never held the address
+        assertEquals("4f1d2c3b5a697887", h.serverId)
+        val choices = HealthWrite.choicesJson(h.from, all)
+        val saved = HealthWrite.writtenJson(h.from, afterWriting())
+        assertEquals(all, HealthWrite.readChoices(choices, h.to))
+        assertTrue(HealthWrite.plan(list(), all, HealthWrite.readWritten(saved, h.to)).isEmpty())
+        // and back to the home address when the internet is down: still the same server
+        assertTrue(HealthWrite.handover(secure, "4f1d2c3b5a697887", "p1", home, "4f1d2c3b5a697887", "p1").keep)
+    }
+
+    @Test
+    fun onlyAnotherServerOrAnotherPersonEndsTheWriting() {
+        val a = "http://192.168.1.20:8790"
+        assertFalse(HealthWrite.handover(a, "id-one", "p1", a, "id-two", "p1").keep)                 // another server behind the same address
+        assertFalse(HealthWrite.handover(a, "id-one", "p1", "https://other.example", "id-two", "p1").keep)
+        assertFalse(HealthWrite.handover(a, "id-one", "p1", a, "id-one", "p2").keep)                 // another person
+        assertFalse(HealthWrite.handover("", "", "", a, "id-one", "p1").keep)                        // the very first time: nothing to keep
+        assertFalse(HealthWrite.handover(a, "id-one", "p1", a, "id-one", "").keep)
+        // an id that is not known on one side: the address decides, and another address may be another server
+        assertFalse(HealthWrite.handover(a, "", "p1", "https://bed.home.example", "id-one", "p1").keep)
+        assertFalse(HealthWrite.handover(a, "id-one", "p1", "https://bed.home.example", "", "p1").keep)
+        assertEquals("", HealthWrite.handover(a, "id-one", "p1", "https://bed.home.example", "", "p1").serverId)
+        // the same address, the id not handed over this time (the server did not answer): the known id stays
+        val quiet = HealthWrite.handover(a, "id-one", "p1", a, "", "p1")
+        assertTrue(quiet.keep)
+        assertEquals("id-one", quiet.serverId)
+        assertEquals(quiet.from, quiet.to)
+    }
+
+    @Test
+    fun whenTheServersIdIsLearnedTheChoicesAndTheListGoAlong() {
+        val a = "http://192.168.1.20:8790"
+        val h = HealthWrite.handover(a, "", "p1", a, "id-one", "p1")
+        assertTrue(h.keep)
+        assertEquals(HealthWrite.who(a, "p1"), h.from)
+        assertEquals(HealthWrite.who(HealthWrite.serverKey("id-one", a), "p1"), h.to)
+        val choices = HealthWrite.restamp(HealthWrite.choicesJson(h.from, all), h.from, h.to)
+        val saved = HealthWrite.restamp(HealthWrite.writtenJson(h.from, afterWriting()), h.from, h.to)
+        assertEquals(all, HealthWrite.readChoices(choices, h.to))
+        assertTrue(HealthWrite.readChoices(choices, h.from).isEmpty())
+        assertEquals(afterWriting().keys, HealthWrite.readWritten(saved, h.to).keys)
+        assertTrue(HealthWrite.readWritten(saved, h.to).values.all { it.done })
+        // a text that is somebody else's, or no JSON at all, is handed back as it is
+        val other = HealthWrite.choicesJson("someone else", all)
+        assertEquals(other, HealthWrite.restamp(other, h.from, h.to))
+        assertEquals("junk", HealthWrite.restamp("junk", h.from, h.to))
+        assertNull(HealthWrite.restamp(null, h.from, h.to))
+    }
+
+    @Test
+    fun onlyAServerThatDoesNotKnowTheListIsAnOldServer() {
+        assertEquals("server_old", HealthWrite.trouble(404, """{"detail":"Not Found"}""", true))
+        assertEquals("server_old", HealthWrite.trouble(405, """{"detail":"Method Not Allowed"}""", true))
+        assertEquals("person", HealthWrite.trouble(404, """{"detail":"unknown person p9"}""", true))          // it knows the route, not the person
+        assertEquals("person", HealthWrite.trouble(404, """{"detail":"unknown person p9"}""", false))
+        assertEquals(HealthWrite.NO_NIGHT, HealthWrite.trouble(404, """{"detail":"no rhythm for that night"}""", false))   // passed over, no trouble
+        assertEquals("server", HealthWrite.trouble(405, "", false))
+        assertEquals("signin", HealthWrite.trouble(401, "", true))
+        assertEquals("signin", HealthWrite.trouble(403, "", false))
+        assertEquals("server", HealthWrite.trouble(500, "", true))
+        assertEquals("server", HealthWrite.trouble(502, "<html>", false))
+    }
+
+    @Test
+    fun theReportSaysWhatTheChosenSourcesHave() {
+        // the maker has not scored the newest finished night yet; the bed's heart rate for it is there
+        val l = HealthWrite.parseListing("""{"kinds":{"sleep":[{"id":"orion","label":"Orion's sleep stages"},{"id":"bed","label":"x"}],"hr":[{"id":"bed","label":"y"}]},
+            "nights":[{"date":"2026-11-06","over":false,"revs":{}},
+                      {"date":"2026-11-05","over":true,"revs":{"sleep":{"bed":"b1"},"hr":{"bed":"h1"}}},
+                      {"date":"2026-11-04","over":true,"revs":{"sleep":{"orion":"o1","bed":"b2"},"hr":{"bed":"h2"}}}]}""")
+        val o = HealthWrite.outlook(l, mapOf("sleep" to "orion", "hr" to "bed"))
+        assertEquals(mapOf("sleep" to 1, "hr" to 2), o.have)
+        assertEquals(setOf("sleep"), o.late)
+        // nothing late once it arrived, nor when the night has nothing from anyone (away), nor for a source that is gone
+        assertEquals(emptySet<String>(), HealthWrite.outlook(list(), all).late)
+        assertEquals(mapOf("sleep" to 2, "hr" to 2, "resp_rate" to 2), HealthWrite.outlook(list(), all).have)
+        val first = HealthWrite.parseListing("""{"kinds":{"sleep":[{"id":"orion","label":"x"}]},"nights":[{"date":"2026-11-06","over":false,"revs":{}},{"date":"2026-11-05","over":true,"revs":{}}]}""")
+        assertEquals(mapOf("sleep" to 0), HealthWrite.outlook(first, mapOf("sleep" to "orion")).have)           // no finished night to write yet
+        assertEquals(emptySet<String>(), HealthWrite.outlook(first, mapOf("sleep" to "orion")).late)
+        assertEquals(emptySet<String>(), HealthWrite.outlook(l, mapOf("sleep" to "oura")).late)
+    }
+
+    @Test
+    fun theShortNameOfASourceIsWhatHealthConnectShowsAsTheDevice() {
+        val named = night.replace(""""label":"Orion's sleep stages","rev"""", """"label":"Orion's sleep stages","name":"Orion","rev"""")
+            .replace(""""label":"Your Orion bed's sensors","rev":"99fa81eef2cc"""", """"label":"Your Orion bed's sensors","name":"Orion bed","rev":"99fa81eef2cc"""")
+        val n = HealthWrite.parseNight(named)
+        assertEquals("Orion", HealthWrite.deviceName(n.entries.getValue("sleep").getValue("orion")))
+        assertEquals("Orion bed", HealthWrite.deviceName(n.entries.getValue("hr").getValue("bed")))
+        assertEquals("Orion's sleep stages", n.entries.getValue("sleep").getValue("orion").label)       // the sentence stays the label
+        // a server from before it sent names: never the sentence
+        val old = HealthWrite.parseNight(night)
+        assertEquals("Ember & Tide", HealthWrite.deviceName(old.entries.getValue("sleep").getValue("orion")))
+        val offers = HealthWrite.parseListing("""{"kinds":{"sleep":[{"id":"orion","label":"Orion's sleep stages","name":"Orion"},{"id":"bed","label":"x"}]},"nights":[]}""")
+        assertEquals(listOf("Orion", ""), offers.kinds.getValue("sleep").map { it.name })
+    }
+
     // ───────────── keeping the list ─────────────
+
+    @Test
+    fun aNightHealthConnectRefusedIsLeftOutAndNotAskedForOnEveryRun() {
+        val k = "2026-11-05|sleep"
+        var w = afterWriting()
+        w = HealthWrite.refused(HealthWrite.started(w, k, "orion", Pair(100L, 200L), 7L, 1), k, "orion", "59dcba3cb3db", 7L)
+        assertTrue(w.getValue(k).refused)
+        assertFalse(w.getValue(k).done)
+        assertFalse(w.getValue(k).started)
+        assertTrue(steps(written = w).isEmpty())                                           // the same data: not tried again
+        assertTrue(steps(written = HealthWrite.readWritten(HealthWrite.writtenJson(me, w), me)).isEmpty())     // nor after a restart
+        assertTrue(HealthWrite.readWritten(HealthWrite.writtenJson(me, w), me).getValue(k).refused)
+        assertEquals(1, HealthWrite.summary(w).getValue("sleep").nights)                    // it is not counted as being in Health Connect
+        assertEquals(1, HealthWrite.refusedNights(w, setOf("sleep", "hr")))
+        assertEquals(0, HealthWrite.refusedNights(w, setOf("hr")))
+        // its data changed, the source changed, or the person asked to write again: tried again
+        val changed = w + (k to HealthWrite.Written("orion", "an older rev", 0, 0, 7, 0, refused = true))
+        assertEquals(listOf("write 2026-11-05 sleep"), steps(written = changed))
+        assertEquals(listOf("write 2026-11-05 sleep"), steps(choices = all + ("sleep" to "bed"), written = w).filter { it.startsWith("write 2026-11-05") })
+        assertTrue("write 2026-11-05 sleep" in steps(written = w, again = true))
+        // it holds up neither the other nights nor the end of "look at 30 nights"
+        assertFalse(HealthWrite.fullNext(true, true, null, true, w, LocalDate.parse("2026-11-06")))
+        // and a neighbour's delete has nothing of it to take
+        assertTrue(HealthWrite.unsettled(w, "sleep", 0, Long.MAX_VALUE, "x").getValue(k).refused)
+    }
+
+    @Test
+    fun aNightThatFailedIsNotTriedAgainInTheSameRunAndCountsOnce() {
+        // pass 0 could not write 11-05; pass 1 plans again and must leave it to the next run
+        val w = HealthWrite.started(emptyMap(), "2026-11-05|sleep", "orion", Pair(100L, 200L), 1L, 1)
+        val again = HealthWrite.plan(list(), all, w, false, setOf("2026-11-05"))
+        assertTrue(again.none { it.date == "2026-11-05" })
+        assertTrue(again.any { it.date == "2026-11-04" })
+        assertTrue(HealthWrite.plan(list(), all, w).any { it.date == "2026-11-05" })       // the next run does
+        // a night written in the first pass, set back and written once more in the second, is one night
+        val done = linkedSetOf("2026-11-05|sleep", "2026-11-05|hr", "2026-11-04|sleep")
+        done += "2026-11-05|sleep"
+        assertEquals(mapOf("sleep" to 2, "hr" to 1), HealthWrite.counted(done))
+        assertTrue(HealthWrite.counted(emptySet()).isEmpty())
+    }
+
+    @Test
+    fun lookingAtThirtyNightsEndsOnlyWhenARunDidItForTheSameChoices() {
+        val today = LocalDate.parse("2026-11-06")
+        val w = afterWriting()
+        assertFalse(HealthWrite.fullNext(true, true, null, true, w, today))                 // done
+        assertTrue(HealthWrite.fullNext(true, true, null, false, w, today))                 // a choice changed while it ran: the new choice still needs its 30 nights
+        assertTrue(HealthWrite.fullNext(true, true, "server", true, w, today))              // it did not get through
+        assertTrue(HealthWrite.fullNext(true, false, null, true, w, today))                 // the flag was set after this run began (it looked at 7)
+        assertFalse(HealthWrite.fullNext(false, false, null, true, w, today))
+        // a night set back to "started" may be older than the week a usual run looks at: 30 next time
+        val old = w + ("2026-10-20|hr" to HealthWrite.Written("bed", "", 100, 200, 1, 3))
+        assertTrue(HealthWrite.fullNext(false, false, null, true, old, today))
+        assertTrue(HealthWrite.fullNext(false, true, null, true, old, today))
+        // ... but not for one that no list reaches any more
+        val ancient = w + ("2026-09-20|hr" to HealthWrite.Written("bed", "", 100, 200, 1, 3))
+        assertFalse(HealthWrite.fullNext(true, true, null, true, ancient, today))
+    }
+
+    @Test
+    fun takingANightBackAlsoSetsItsNeighbourBackWhenTheDeleteReachesIt() {
+        // 11-04's heart rate was written when the evening began later: its records reach into what 11-03's removal deletes
+        val w = mapOf("2026-11-03|hr" to HealthWrite.Written("bed", "a", 1000, 5000, 1, 3), "2026-11-04|hr" to HealthWrite.Written("bed", "b", 4800, 9000, 1, 3),
+            "2026-11-05|hr" to HealthWrite.Written("bed", "c", 9500, 12000, 1, 3))
+        val gone = w.getValue("2026-11-03|hr")
+        val marked = HealthWrite.unsettled(w, "hr", gone.from, gone.to + 1, "2026-11-03|hr")
+        assertTrue(HealthWrite.unsettledAny(w, marked))
+        assertTrue(marked.getValue("2026-11-04|hr").started)
+        assertTrue(marked.getValue("2026-11-05|hr").done)
+        // side by side, as nights usually are: nothing is set back, and nothing asks for 30 nights
+        val apart = w + ("2026-11-04|hr" to HealthWrite.Written("bed", "b", 5001, 9000, 1, 3))
+        assertFalse(HealthWrite.unsettledAny(apart, HealthWrite.unsettled(apart, "hr", gone.from, gone.to + 1, "2026-11-03|hr")))
+        // the night that is being written again is not "unsettled" by its own rewrite
+        val self = HealthWrite.unsettled(w, "hr", 4500, 9500, "2026-11-04|hr")
+        assertFalse(HealthWrite.unsettledAny(w.filterKeys { it != "2026-11-03|hr" }, self.filterKeys { it != "2026-11-03|hr" }))
+    }
+
+    @Test
+    fun removingSaysEveryKindItCouldNotDeleteOrLookAt() {
+        // everything allowed: nothing to say
+        var l = HealthWrite.leftover(setOf("sleep", "hr", "resp_rate"), setOf("sleep"), setOf("sleep"))
+        assertTrue(l.left.isEmpty() && l.unchecked.isEmpty())
+        // after a disconnect nothing is allowed. Sleep is on the list, heart rate was written once for someone else
+        l = HealthWrite.leftover(emptySet(), setOf("sleep"), setOf("hr"))
+        assertEquals(listOf("sleep", "hr"), l.left)
+        assertEquals(listOf("resp_rate"), l.unchecked)                 // no note of it, no way to look: said, not passed over
+        // only sleep was ever allowed and written
+        l = HealthWrite.leftover(setOf("sleep"), setOf("sleep"), setOf("sleep"))
+        assertTrue(l.left.isEmpty())
+        assertEquals(listOf("hr", "resp_rate"), l.unchecked)
+    }
 
     @Test
     fun aNightWhoseRecordsADeleteMayHaveTakenIsWrittenAgain() {

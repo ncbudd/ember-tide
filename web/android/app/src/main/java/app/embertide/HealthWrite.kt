@@ -20,7 +20,10 @@ import java.time.ZoneOffset
  * - A night counts as written only once every record of it went in. It is marked "started" before anything is
  *   deleted, so a run that stops half way is done again the next time.
  * - The list of what was written, and the choices, belong to one person on one server ("who"). Read for anyone else
- *   they are empty.
+ *   they are empty. The server is known by its own id, not by the address it is reached at: moving to its https
+ *   address changes nothing (handover).
+ * - A night Health Connect refuses as invalid is left out and remembered as refused, so it is neither tried again on
+ *   every run nor counted as written; it is tried again when its data changes.
  */
 object HealthWrite {
     const val SLEEP = "sleep"
@@ -40,12 +43,61 @@ object HealthWrite {
 
     fun lookBack(full: Boolean) = if (full) FULL_DAYS else BACK_DAYS
 
-    /** Who the choices and the list belong to. */
+    /** Who the choices and the list belong to. `server`: serverKey(). */
     fun who(server: String, person: String) = "$server|$person"
+
+    /** What stands for the server in `who`: its own id (the `id` in its /healthz answer) when the app knows it, else its address. */
+    fun serverKey(id: String, address: String) = if (id.isNotEmpty()) "id:$id" else address
+
+    /**
+     * What becomes of the choices and the list when the app is told who it works for (after sign-in and on every start).
+     * `keep`: still the same person on the same server. `from`, `to`: their stamp before and after; when these differ
+     * the kept texts are restamped (restamp). `serverId`: the id to remember.
+     */
+    class Handover(val serverId: String, val keep: Boolean, val from: String, val to: String)
+
+    /**
+     * The same person on the same server? The person must be the same. The server is the same when both ids are known
+     * and equal, whatever the address (the https address instead of the home one). When an id is not known, the
+     * address decides: the same address is the same server, another address may be another server. A new id that is not
+     * given keeps the old one as long as the address is the same.
+     */
+    fun handover(oldAddress: String, oldId: String, oldPerson: String, newAddress: String, newId: String, newPerson: String): Handover {
+        val id = if (newId.isNotEmpty()) newId else if (newAddress == oldAddress) oldId else ""
+        val sameServer = if (oldId.isNotEmpty() && newId.isNotEmpty()) oldId == newId else oldAddress == newAddress
+        return Handover(id, sameServer && oldPerson == newPerson && newPerson.isNotEmpty(),
+            who(serverKey(oldId, oldAddress), oldPerson), who(serverKey(id, newAddress), newPerson))
+    }
+
+    /** A kept text (choices, list or report) stamped `from` comes back stamped `to`; anything else comes back as it is. */
+    fun restamp(saved: String?, from: String, to: String): String? {
+        if (saved.isNullOrEmpty() || from == to) return saved
+        val top = try { Json.parse(saved) as? Map<*, *> } catch (e: BadAnswer) { null } ?: return saved
+        if (top["who"] != from) return saved
+        val out = LinkedHashMap<Any?, Any?>(top)
+        out["who"] = to
+        return Json.text(out)
+    }
+
+    const val NO_NIGHT = "no_night"
+
+    /**
+     * What a refused request means, for the settings page. `list`: it was the list of nights (the first thing a run
+     * asks). Only the list route missing altogether means a server from before it could do this; a server that knows
+     * the route answers 404 for a person it does not have, and for a night that has no rhythm (NO_NIGHT: that night is
+     * passed over, it is not trouble).
+     */
+    fun trouble(code: Int, body: String, list: Boolean): String = when {
+        code == 401 || code == 403 -> "signin"
+        code == 404 && body.contains("unknown person") -> "person"
+        list && (code == 404 || code == 405) -> "server_old"
+        !list && code == 404 -> NO_NIGHT
+        else -> "server"
+    }
 
     // ───────────── the server's answers ─────────────
 
-    class Offer(val id: String, val label: String)
+    class Offer(val id: String, val label: String, val name: String = "")
     class NightRevs(val date: String, val over: Boolean, val revs: Map<String, Map<String, String>>)
     class Listing(val kinds: Map<String, List<Offer>>, val nights: List<NightRevs>)
 
@@ -53,7 +105,13 @@ object HealthWrite {
 
     /** One kind of one night from one source: a sleep (with or without stages) or a series of readings. */
     class Entry(val kind: String, val source: String, val label: String, val rev: String,
-                val start: Long, val end: Long, val stages: List<Stage>, val points: List<Pair<Long, Double>>)
+                val start: Long, val end: Long, val stages: List<Stage>, val points: List<Pair<Long, Double>>, val name: String = "")
+
+    /** The few words Health Connect shows as the device behind a record: the source's short name ("Orion", "Orion bed"),
+     *  never its sentence. A server from before it sent one: the app's own name. */
+    fun deviceName(e: Entry): String = e.name.ifEmpty { "Ember & Tide" }
+
+    private fun shortName(v: Any?): String = (v as? String)?.trim()?.take(40) ?: ""
 
     class Night(val date: String, val over: Boolean, val spanStart: Long, val spanEnd: Long, val tz: String, val offsetS: Int,
                 val entries: Map<String, Map<String, Entry>>)
@@ -77,7 +135,7 @@ object HealthWrite {
             kinds[k as String] = (v as? List<*>).orEmpty().mapNotNull { o ->
                 val m = o as? Map<*, *> ?: return@mapNotNull null
                 val id = m["id"] as? String ?: return@mapNotNull null
-                if (id.isEmpty()) null else Offer(id, (m["label"] as? String)?.takeIf { it.isNotBlank() } ?: id)
+                if (id.isEmpty()) null else Offer(id, (m["label"] as? String)?.takeIf { it.isNotBlank() } ?: id, shortName(m["name"]))
             }
         }
         val nights = ArrayList<NightRevs>()
@@ -117,7 +175,8 @@ object HealthWrite {
                 val rev = m["rev"] as? String ?: continue
                 if (src !is String || src.isEmpty() || rev.isEmpty()) continue
                 val label = (m["label"] as? String)?.takeIf { it.isNotBlank() } ?: src
-                val e = if (kind == SLEEP) sleep(src, label, rev, m, lo, hi) else series(kind, src, label, rev, m, lo, hi)
+                val name = shortName(m["name"])
+                val e = if (kind == SLEEP) sleep(src, label, name, rev, m, lo, hi) else series(kind, src, label, name, rev, m, lo, hi)
                 if (e != null) per[src] = e
             }
             entries[kind] = per
@@ -125,7 +184,7 @@ object HealthWrite {
         return Night(date, top["over"] == true, lo, hi, top["tz"] as? String ?: "", (whole(top["utc_offset_s"]) ?: 0L).toInt(), entries)
     }
 
-    private fun sleep(src: String, label: String, rev: String, m: Map<*, *>, lo: Long, hi: Long): Entry? {
+    private fun sleep(src: String, label: String, name: String, rev: String, m: Map<*, *>, lo: Long, hi: Long): Entry? {
         val start = whole(m["start"]) ?: return null
         val end = whole(m["end"]) ?: return null
         if (start < lo || end > hi || end <= start) return null
@@ -143,10 +202,10 @@ object HealthWrite {
             stages += Stage(a, b, g.type)
             last = b
         }
-        return Entry(SLEEP, src, label, rev, start, end, stages, emptyList())
+        return Entry(SLEEP, src, label, rev, start, end, stages, emptyList(), name)
     }
 
-    private fun series(kind: String, src: String, label: String, rev: String, m: Map<*, *>, lo: Long, hi: Long): Entry? {
+    private fun series(kind: String, src: String, label: String, name: String, rev: String, m: Map<*, *>, lo: Long, hi: Long): Entry? {
         // what Health Connect accepts: a heart rate of 1 to 300, a breathing rate of 0 to 1000
         val ok: (Double) -> Boolean = if (kind == HR) { v -> v >= 1.0 && v <= 300.0 } else { v -> v > 0.0 && v <= 1000.0 }
         val seen = HashSet<Long>()
@@ -160,7 +219,7 @@ object HealthWrite {
             if (!ok(value) || !seen.add(t)) null else Pair(t, value)
         }.sortedBy { it.first }
         if (points.isEmpty()) return null
-        return Entry(kind, src, label, rev, points.first().first, points.last().first, emptyList(), points)
+        return Entry(kind, src, label, rev, points.first().first, points.last().first, emptyList(), points, name)
     }
 
     // ───────────── the records of one entry ─────────────
@@ -228,9 +287,13 @@ object HealthWrite {
      * One kind of one night in Health Connect. `rev` empty: started, not finished (written again on the next run).
      * `from`..`to`: the seconds its records cover. `version`: what the records were stamped with; the next write of
      * the same night uses a higher one, so Health Connect takes it over the older record.
+     * `refused`: Health Connect did not accept this night as it is (`rev`, from `source`); nothing of it is in there,
+     * and it is left alone until its data or its source changes, or the person asks to write again.
      */
-    class Written(val source: String, val rev: String, val from: Long, val to: Long, val version: Long, val records: Int) {
-        val done: Boolean get() = rev.isNotEmpty()
+    class Written(val source: String, val rev: String, val from: Long, val to: Long, val version: Long, val records: Int,
+                  val refused: Boolean = false) {
+        val done: Boolean get() = rev.isNotEmpty() && !refused
+        val started: Boolean get() = rev.isEmpty()
     }
 
     fun key(date: String, kind: String) = "$date|$kind"
@@ -245,14 +308,17 @@ object HealthWrite {
             val from = whole(m["from"]) ?: continue
             val to = whole(m["to"]) ?: continue
             if (to < from) continue
-            out[k] = Written(m["src"] as? String ?: continue, m["rev"] as? String ?: "", from, to, whole(m["v"]) ?: 0L, (whole(m["n"]) ?: 0L).toInt())
+            out[k] = Written(m["src"] as? String ?: continue, m["rev"] as? String ?: "", from, to, whole(m["v"]) ?: 0L, (whole(m["n"]) ?: 0L).toInt(),
+                m["x"] == true)
         }
         return out
     }
 
     fun writtenJson(who: String, written: Map<String, Written>): String =
         Json.text(mapOf("who" to who, "nights" to written.mapValues { (_, w) ->
-            mapOf("src" to w.source, "rev" to w.rev, "from" to w.from, "to" to w.to, "v" to w.version, "n" to w.records.toLong())
+            val m = linkedMapOf<String, Any>("src" to w.source, "rev" to w.rev, "from" to w.from, "to" to w.to, "v" to w.version, "n" to w.records.toLong())
+            if (w.refused) m["x"] = true
+            m
         }))
 
     private fun mine(saved: String?, who: String): Map<*, *>? {
@@ -286,13 +352,16 @@ object HealthWrite {
      * Connect allows writing. Only finished nights are touched. A night is written when nothing is written of it yet,
      * when it was written from another source, or when its data changed (another rev); `again` writes every night
      * that has something, whatever the list says (the person may have deleted it in Health Connect). A kind whose
-     * source is not offered any more is left exactly as it is.
+     * source is not offered any more is left exactly as it is. A night Health Connect refused is not asked for again
+     * while its data and source are the same (only `again` does). `skip`: nights that already failed in this run; they
+     * wait for the next one.
      */
-    fun plan(listing: Listing, choices: Map<String, String>, written: Map<String, Written>, again: Boolean = false): List<Step> {
+    fun plan(listing: Listing, choices: Map<String, String>, written: Map<String, Written>, again: Boolean = false,
+             skip: Set<String> = emptySet()): List<Step> {
         val stale = gone(listing, choices)
         val out = ArrayList<Step>()
         for (n in listing.nights.sortedByDescending { it.date }) {
-            if (!n.over) continue
+            if (!n.over || n.date in skip) continue
             for (kind in KINDS) {
                 val src = choices[kind] ?: continue
                 if (kind in stale) continue
@@ -315,6 +384,71 @@ object HealthWrite {
     fun finished(written: Map<String, Written>, k: String, rev: String): Map<String, Written> {
         val w = written[k] ?: return written
         return written + (k to Written(w.source, rev, w.from, w.to, w.version, w.records))
+    }
+
+    /** Health Connect did not accept this night (its checks refused the records): on the list as refused, with the rev
+     *  that was refused, so the same data is not tried again on every run. Nothing of it is in Health Connect. */
+    fun refused(written: Map<String, Written>, k: String, source: String, rev: String, version: Long) =
+        written + (k to Written(source, rev, 0L, 0L, version, 0, refused = true))
+
+    /** How many nights of the kinds that are on Health Connect did not accept. */
+    fun refusedNights(written: Map<String, Written>, kinds: Set<String>): Int =
+        written.filter { it.value.refused && it.key.substringAfter('|') in kinds }.keys.map { it.substringBefore('|') }.toSet().size
+
+    /** Did `after` set a written night back to "started" that `before` had as written? */
+    fun unsettledAny(before: Map<String, Written>, after: Map<String, Written>): Boolean =
+        before.any { (k, w) -> w.done && after[k]?.done == false }
+
+    /** Nights written in a run, per kind: each night once, however often the run came back to it. `keys`: key(date, kind). */
+    fun counted(keys: Set<String>): Map<String, Int> {
+        val out = LinkedHashMap<String, Int>()
+        for (kind in KINDS) keys.count { it.substringAfter('|') == kind }.let { if (it > 0) out[kind] = it }
+        return out
+    }
+
+    /**
+     * Should the next run look at the last 30 nights instead of the last week (`hc_write_full`)? `flag`: what is kept
+     * now (a choice changed since, or an earlier run left it). Yes while a night within those 30 is "started": a run
+     * stopped half way or a delete took its records, and it may be older than a week. No once a run that looked at
+     * all 30 came through without trouble for the choices it began with; choices changed on the way keep it. A night
+     * Health Connect refused is not "started" and holds nothing up.
+     */
+    fun fullNext(flag: Boolean, ranFull: Boolean, error: String?, sameChoices: Boolean, written: Map<String, Written>, today: LocalDate): Boolean {
+        val oldest = today.minusDays(FULL_DAYS.toLong()).toString()
+        if (written.any { it.value.started && it.key.substringBefore('|') >= oldest }) return true
+        return if (ranFull && error == null && sameChoices) false else flag
+    }
+
+    /**
+     * What the chosen sources have, for the settings page: per kind how many of the finished nights in the list the
+     * chosen source has (`have`), and the kinds whose source has nothing for the newest finished night although that
+     * night has data from elsewhere (`late`: the bed maker has not scored it yet, a ring's account has not synced).
+     */
+    class Outlook(val have: Map<String, Int>, val late: Set<String>)
+
+    fun outlook(listing: Listing, choices: Map<String, String>): Outlook {
+        val over = listing.nights.filter { it.over }.sortedByDescending { it.date }
+        val stale = gone(listing, choices)
+        val have = LinkedHashMap<String, Int>()
+        val late = LinkedHashSet<String>()
+        for ((kind, src) in choices) {
+            have[kind] = over.count { it.revs[kind]?.containsKey(src) == true }
+            val newest = over.firstOrNull() ?: continue
+            if (kind !in stale && newest.revs[kind]?.containsKey(src) != true && newest.revs.values.any { it.isNotEmpty() }) late += kind
+        }
+        return Outlook(have, late)
+    }
+
+    /**
+     * After "Remove": the kinds this app may no longer write, which it therefore could not delete. `left`: kinds it
+     * knows it wrote (on the list, or ever written on this phone): those records are still there. `unchecked`: the
+     * others: it could not look.
+     */
+    class Leftover(val left: List<String>, val unchecked: List<String>)
+
+    fun leftover(allowed: Set<String>, listed: Set<String>, everWritten: Set<String>): Leftover {
+        val no = KINDS.filter { it !in allowed }
+        return Leftover(no.filter { it in listed || it in everWritten }, no.filter { it !in listed && it !in everWritten })
     }
 
     /**

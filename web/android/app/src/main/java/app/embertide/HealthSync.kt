@@ -159,26 +159,35 @@ object HealthSync {
         private val debug = (c.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
         var skipped = 0
 
+        private fun test(r: Record) = debug && r.metadata.device?.manufacturer == "Test" && r.metadata.clientRecordId == null
+
         fun <T : Record> others(records: List<T>): List<T> {
-            val keep = HealthMerge.othersOnly(records, pkg, { it.metadata.dataOrigin.packageName },
-                { debug && it.metadata.device?.manufacturer == "Test" && it.metadata.clientRecordId == null })
+            val keep = HealthMerge.othersOnly(records, pkg, { it.metadata.dataOrigin.packageName }, { test(it) })
             skipped += records.size - keep.size
             return keep
+        }
+
+        /** (what this app wrote itself, everything else). For the kinds it writes: its own records are needed once more,
+         *  to find other apps' copies of them, before they are left out. */
+        fun <T : Record> split(records: List<T>): Pair<List<T>, List<T>> {
+            val (mine, rest) = records.partition { HealthMerge.ownRecord(it.metadata.dataOrigin.packageName, pkg, test(it)) }
+            skipped += mine.size
+            return Pair(mine, rest)
         }
     }
 
     /**
      * Every page of one record type (Health Connect returns at most a page at a time; the token fetches the next),
-     * without the records this app wrote itself.
+     * without the records this app wrote itself (`own` null: with them; the caller splits them off, Own.split).
      */
-    private suspend fun <T : Record> readAll(cl: HealthConnectClient, type: KClass<T>, from: Instant, to: Instant, cut: MutableSet<String>, own: Own): List<T> {
+    private suspend fun <T : Record> readAll(cl: HealthConnectClient, type: KClass<T>, from: Instant, to: Instant, cut: MutableSet<String>, own: Own?): List<T> {
         val out = ArrayList<T>()
         var token: String? = null
         var seen = 0
         do {
             val r = cl.readRecords(ReadRecordsRequest(type, TimeRangeFilter.between(from, to), pageSize = 5000, pageToken = token))
             seen += r.records.size
-            out += own.others(r.records)
+            out += own?.others(r.records) ?: r.records
             token = r.pageToken?.takeIf { it.isNotEmpty() }
         } while (token != null && seen < MAX_RECORDS)
         if (token != null) cut += type.simpleName ?: "records"
@@ -238,8 +247,8 @@ object HealthSync {
         else -> pkg.substringAfterLast('.').take(60)
     }
 
-    private class Series(val metric: String, val device: String, val pkg: String, val relative: Boolean = false) {
-        val merge = HealthMerge.Pts(metric, pkg in SYNC_APPS, ArrayList())
+    private class Series(val metric: String, val device: String, val pkg: String, val relative: Boolean = false, own: Boolean = false) {
+        val merge = HealthMerge.Pts(metric, !own && pkg in SYNC_APPS, ArrayList(), own)
         val points: MutableList<Pair<Double, Double>> get() = merge.points        // seconds, value
         fun add(t: Instant, v: Double) { points += Pair(t.toEpochMilli() / 1000.0, v) }
     }
@@ -285,8 +294,12 @@ object HealthSync {
 
         val all = LinkedHashMap<String, Series>()
         val read = JSONObject()
+        // What this app wrote itself (heart rate, breathing rate, sleep) is never sent. It is kept aside here only to
+        // find other apps' copies of it (HealthMerge.dropCopiesOfOwn, copiesOfOwn), and dropped after that.
+        fun mine(metric: String) = all.getOrPut("$metric|own") { Series(metric, "", c.packageName, own = true) }
         if (use("hr")) {
-            val rs = readAll(cl, HeartRateRecord::class, qFrom, now, cut, own)
+            val (wrote, rs) = own.split(readAll(cl, HeartRateRecord::class, qFrom, now, cut, null))
+            for (r in wrote) r.samples.forEach { mine("hr").add(it.time, it.beatsPerMinute.toDouble()) }
             read.put("heart_rate", rs.sumOf { it.samples.size })
             for (r in rs) {
                 val s = series(all, "hr", r.metadata)
@@ -301,7 +314,8 @@ object HealthSync {
             rs.forEach { series(all, "hrv", it.metadata).add(it.time, it.heartRateVariabilityMillis); tally.add("hrv", origin(it.metadata), 1, it.time.toEpochMilli(), it.time.toEpochMilli()) }
         }
         if (use("resp_rate")) {
-            val rs = readAll(cl, RespiratoryRateRecord::class, qFrom, now, cut, own)
+            val (wrote, rs) = own.split(readAll(cl, RespiratoryRateRecord::class, qFrom, now, cut, null))
+            wrote.forEach { mine("resp_rate").add(it.time, it.rate) }
             read.put("breathing", rs.size)
             rs.forEach { series(all, "resp_rate", it.metadata).add(it.time, it.rate); tally.add("breathing", origin(it.metadata), 1, it.time.toEpochMilli(), it.time.toEpochMilli()) }
         }
@@ -369,6 +383,9 @@ object HealthSync {
             read.put("weight", rs.size)
             rs.forEach { series(all, "weight_kg", it.metadata).add(it.time, Math.round(it.weight.inKilograms * 10) / 10.0); tally.add("weight", origin(it.metadata), 1, it.time.toEpochMilli(), it.time.toEpochMilli()) }
         }
+        // another app's copies of what this app wrote go first, then what this app wrote itself
+        var ownCopies = HealthMerge.dropCopiesOfOwn(all.values.map { it.merge })
+        all.values.removeAll { it.merge.own }
         // the same reading copied by another app (Health Sync copying Samsung Health): keep the original
         val copyApps = all.values.filter { it.merge.fromSyncApp }.map { appName(it.pkg) }.toSortedSet()
         val dropped = HealthMerge.dropCopies(all.values.map { it.merge })
@@ -409,16 +426,19 @@ object HealthSync {
         if (use("sleep")) {
             // Sleep sessions start the evening before and are often written the next morning: read them from a day
             // before the window, and send each one that's new or changed since it was last sent (by id + last change).
-            val recs = readAll(cl, SleepSessionRecord::class, qFrom, now, cut, own)
+            val (wrote, others) = own.split(readAll(cl, SleepSessionRecord::class, qFrom, now, cut, null))
+            fun session(r: SleepSessionRecord) = HealthMerge.Session(r.metadata.id, r.startTime.toEpochMilli(), r.endTime.toEpochMilli(),
+                r.metadata.lastModifiedTime.toEpochMilli(), r.metadata.dataOrigin.packageName in SYNC_APPS, r.stages.size)
+            // another app's copy of a night this app wrote is not a watch's night
+            val copies = HealthMerge.copiesOfOwn(others.map { session(it) }, wrote.map { session(it) })
+            ownCopies += copies.size
+            val recs = others.filter { it.metadata.id !in copies }
             recs.forEach { tally.add("sleep", origin(it.metadata), it.stages.size, it.startTime.toEpochMilli(), it.endTime.toEpochMilli()) }
             read.put("sleep", recs.size)
             sessionsNoStages = recs.count { it.stages.isEmpty() }
             val withStages = recs.filter { it.stages.isNotEmpty() }
             val byId = withStages.associateBy { it.metadata.id }
-            val picked = HealthMerge.pickSessions(withStages.map {
-                HealthMerge.Session(it.metadata.id, it.startTime.toEpochMilli(), it.endTime.toEpochMilli(),
-                    it.metadata.lastModifiedTime.toEpochMilli(), it.metadata.dataOrigin.packageName in SYNC_APPS, it.stages.size)
-            })
+            val picked = HealthMerge.pickSessions(withStages.map { session(it) })
             for (ps in picked) {
                 val r = byId[ps.id] ?: continue
                 if (!HealthMerge.needsSending(ps, sentBefore, full)) { sentNow[ps.id] = ps.modifiedMs; sessionsSame++; continue }
@@ -443,14 +463,15 @@ object HealthSync {
         }
         if (sessions > 0) stored.put("sleep_sessions", sessions)
         if (sessionsSame > 0) already.put("sleep_sessions", sessionsSame)
+        if (ownCopies > 0) notes += "Another app had copied what Ember & Tide wrote into Health Connect ($ownCopies ${if (ownCopies == 1) "entry" else "entries"}); the copies were left out."
         if (cut.isNotEmpty()) notes += "Health Connect had more than could be read in one go (${cut.joinToString()}); the rest comes on the next sync."
 
         val window = "${from}..${now} (query from $qFrom)"
         tally.log(window)
-        android.util.Log.i(TAG, "sent: stored $stored, already there $already, dropped copies $dropped, skipped ${own.skipped} records this app wrote itself")
+        android.util.Log.i(TAG, "sent: stored $stored, already there $already, dropped copies $dropped, skipped ${own.skipped} records this app wrote itself and $ownCopies copies of them")
         val report = JSONObject().put("ts", now.toEpochMilli()).put("from", from.toEpochMilli()).put("query_from", qFrom.toEpochMilli())
             .put("read", read).put("detail", tally.json())
-            .put("stored", stored).put("already", already).put("copies_skipped", dropped).put("own_skipped", own.skipped)
+            .put("stored", stored).put("already", already).put("copies_skipped", dropped).put("own_skipped", own.skipped).put("own_copies_skipped", ownCopies)
             .put("warnings", JSONArray(warnings.toList())).put("notes", JSONArray(notes.toList())).put("nights_rechecked", nights)
         val sentJson = JSONObject()
         for ((k, v) in sentNow) sentJson.put(k, v)

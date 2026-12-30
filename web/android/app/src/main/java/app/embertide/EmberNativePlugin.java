@@ -20,7 +20,8 @@ public class EmberNativePlugin extends Plugin {
 
     @PluginMethod
     public void configure(PluginCall call) {
-        Ember.configure(getContext(), call.getString("server", ""), call.getString("token", ""), call.getString("person", ""));
+        Ember.configure(getContext(), call.getString("server", ""), call.getString("token", ""), call.getString("person", ""),
+                call.getString("serverId", ""));
         PhoneSources.INSTANCE.schedule(getContext());          // back after a sign-out (no-op when no source is on)
         final android.content.Context app = getContext().getApplicationContext();
         new Thread(() -> {

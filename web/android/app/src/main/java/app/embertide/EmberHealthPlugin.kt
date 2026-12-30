@@ -86,12 +86,14 @@ class EmberHealthPlugin : Plugin() {
     fun sync(call: PluginCall) {
         val full = call.getBoolean("full", false) == true
         scope.launch {
-            try {
-                val report = HealthSync.sync(context, full)
-                reply(call, report)
-            } catch (e: Exception) { call.reject(e.message ?: "sync failed") }
-            // after reading: write the nights the person asked to have in Health Connect (its own report says how it went)
+            var report: JSONObject? = null
+            var failed: Exception? = null
+            try { report = HealthSync.sync(context, full) } catch (e: Exception) { failed = e }
+            // After reading, and before answering: write the nights the person asked to have in Health Connect (its own
+            // report says how it went). The page asks for the write status as soon as this call answers, so that
+            // status has to be this run's.
             try { HealthWriter.run(context) } catch (e: Exception) { android.util.Log.w("EmberHealth", "write after sync failed: $e") }
+            if (report != null) reply(call, report) else call.reject(failed?.message ?: "sync failed")
         }
     }
 
@@ -120,6 +122,9 @@ class EmberHealthPlugin : Plugin() {
         if (o == null) { call.reject("choices missing"); return }
         val choices = LinkedHashMap<String, String>()
         for (k in o.keys()) o.optString(k).takeIf { it.isNotEmpty() }?.let { choices[k] = it }
+        // Like the read sync: nothing runs without the account's session. Refused here, before anything is saved and
+        // before Health Connect is asked for a permission that could not be used. (Switching everything off always works.)
+        if (choices.isNotEmpty() && !Ember.ready(context)) { call.reject("Sign in first"); return }
         HealthWriter.setChoices(context, choices)
         scope.launch {
             try {
@@ -170,14 +175,24 @@ class EmberHealthPlugin : Plugin() {
         call.resolve()
     }
 
+    /**
+     * Gives every Health Connect permission back, the ones for writing too, and turns writing off. After that this app
+     * can no longer delete what it wrote there, so {remove: true} deletes it first (and only then gives the
+     * permissions back); the answer then carries `write`: the write status with `not_removed` / `not_checked`.
+     * Without it, what was written stays in Health Connect.
+     */
     @PluginMethod
     fun disconnect(call: PluginCall) {
+        val remove = call.getBoolean("remove", false) == true
         scope.launch {
             try {
+                val write = if (remove) HealthWriter.removeAll(context) else null
                 HealthSync.client(context).permissionController.revokeAllPermissions()
-                HealthWriter.setChoices(context, emptyMap())       // writing is off too (what was written stays in Health Connect)
+                HealthWriter.setChoices(context, emptyMap())
                 HealthSync.unschedule(context)
-                reply(call, HealthSync.status(context))
+                val st = HealthSync.status(context)
+                if (write != null) st.put("write", write)
+                reply(call, st)
             } catch (e: Exception) { call.reject(e.message ?: "disconnect failed") }
         }
     }
