@@ -911,6 +911,21 @@ class NightEngine:
         s.absent_since = s.out_since = s.presence_since = None
         s.sleep_at = s.sleep_why = s.late_wait = None
 
+    def take_back(self, now: float, **why) -> None:
+        """The start was a pet's, not theirs (controller): as if nobody had got in. The side goes back to where the evening
+        has it (getting ready, or off before that), and getting in starts the night as always. What they set for the
+        whole night stays; a change made for a phase of the false start ends with it."""
+        s = self.s
+        self._end_flash(now, "pet")
+        o = s.override
+        if o and o.until == "next_phase" and not o.manual and o.phase_id is not None:
+            s.override = None
+            self._ev(now, "adjust_ended", reason="start taken back")
+        self._ev(now, "start_taken_back", in_bed=s.in_bed, **why)       # (summary.py leaves that start out)
+        s.started, s.in_bed, s.started_by, s.reanchor = False, None, None, None
+        s.absent_since = s.out_since = s.presence_since = None
+        s.sleep_at = s.sleep_why = s.late_wait = None
+
     # ---------- in bed early: wait for a sign of sleep before the night moves on ----------
     # Getting in before the usual bedtime (to read, to watch something) starts the night as always, but the bed holds
     # the getting-in ("Fall asleep") temperature: the in-bed phases after it (e.g. "Deep" at in-bed + 40 min) count
