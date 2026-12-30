@@ -179,6 +179,7 @@ struct TonightDock: View {
                     Text(detail).font(.caption).foregroundStyle(palette.mute)
                 }
                 .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
         .buttonStyle(DockButtonStyle(tint: tint))

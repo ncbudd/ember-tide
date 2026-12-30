@@ -16,7 +16,6 @@ struct HorizonView: View {
     var height: CGFloat = 140
 
     @State private var scrub: Scrub?
-    @State private var drag: (start: CGPoint, sideways: Bool)?
     @State private var hide: Task<Void, Never>?
 
     private struct Scrub { let t: Double; let x: CGFloat }
@@ -48,25 +47,12 @@ struct HorizonView: View {
             draw(&ctx, size: size, people: active, domain: domain)
         }
         .frame(width: width, height: height)
-        .contentShape(Rectangle())
-        .onTapGesture(coordinateSpace: .local) { point in
-            look(at: point.x, width: width, domain: domain)
-            fade(after: 1.8)
+        .overlay {
+            ScrubArea { x, sliding in
+                look(at: x, width: width, domain: domain)
+                if sliding { fade(after: 8) }             // should the end of the slide never be reported
+            } onEnd: { fade(after: 1.8) }
         }
-        // next to the screen's own scrolling, not instead of it: a sideways slide reads the curve, an up or down one
-        // scrolls as usual
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 8)
-                .onChanged { v in
-                    if drag?.start != v.startLocation {
-                        drag = (v.startLocation, abs(v.translation.width) > abs(v.translation.height))
-                    }
-                    guard drag?.sideways == true else { return }
-                    look(at: v.location.x, width: width, domain: domain)
-                    fade(after: 8)                    // should the end of the slide never be reported
-                }
-                .onEnded { _ in if drag?.sideways == true { fade(after: 1.8) } }
-        )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Tonight's temperature rhythm for \(active.map(\.name).joined(separator: " and "))")
         .accessibilityValue(spoken(at: scrub?.t ?? now, active))
@@ -361,13 +347,17 @@ struct HorizonView: View {
                 line.addLine(to: CGPoint(x: ix, y: H - pads.b))
                 ctx.stroke(line, with: .color(color.opacity(0.45)), lineWidth: 1)
                 if single && H >= 80 {
-                    // to the left of its line when a flash or the dot of right now is where the words would go
+                    // to the left of its line when a flash or the dot of right now is where the words would go, and
+                    // there at the end the plan does not run through
                     let flash = person.night.flash?.start.map(xOf), dot = xOf(min(max(now, domain.x0), domain.x1))
                     let taken = [flash, dot].contains { x in x.map { $0 >= ix - 2 && $0 < ix + 44 } ?? false }
+                    let left = taken && ix > 40
+                    let before = interp(person.curve ?? [], at: inBed - 600).map(yOf) ?? H
+                    let low = left && before < pads.t + 26
                     ctx.draw(
                         Text("in bed").font(.caption2).foregroundStyle(color),
-                        at: CGPoint(x: taken && ix > 40 ? ix - 4 : ix + 3, y: pads.t),
-                        anchor: taken && ix > 40 ? .topTrailing : .topLeading
+                        at: CGPoint(x: left ? ix - 4 : ix + 3, y: low ? H - pads.b - 2 : pads.t),
+                        anchor: left ? (low ? .bottomTrailing : .topTrailing) : .topLeading
                     )
                 }
             }

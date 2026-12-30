@@ -30,7 +30,7 @@ struct TonightView: View {
         if let me = model.me, let snap = model.snapshot {
             let state = derive(me, snap)
             // TODO(tonight-cards): Simple (the night screen, instead of everything here while it is on)
-            screen(state)
+            Group { if UserDefaults.standard.bool(forKey: "et-diag") { TapDiag() } else { screen(state) } }
                 .background(palette.bg)
                 .sheet(isPresented: $menu) {
                     TonightSheet(state: state, askingEnd: $askingEnd) { endNight(state) }
@@ -154,7 +154,7 @@ struct TonightView: View {
             } else {
                 now(state)
                 if state.morning {
-                    GettingUp(state: state, asking: $askingEnd) { endNight(state) }
+                    GettingUp(state: state, asking: $askingEnd) { endNight(state) }.showWhole()
                 }
             }
         }

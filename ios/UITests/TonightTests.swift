@@ -140,8 +140,16 @@ final class TonightTests: XCTestCase {
     /// Tap something, scrolling to it first when it is further down.
     private func tap(_ element: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: 15), "\(element) on the screen", file: file, line: line)
-        for _ in 0..<6 where !element.isHittable { app.swipeUp(velocity: .slow) }
+        for _ in 0..<6 where !element.isHittable || underDock(element, app) { app.swipeUp(velocity: .slow) }
         element.tap()
+    }
+
+    /// Scrolled under the controls at the bottom: "hittable" to the test, but a tap there would press a control.
+    private func underDock(_ element: XCUIElement, _ app: XCUIApplication) -> Bool {
+        let dock = app.buttons["hot-flash"]
+        guard dock.exists, dock.isHittable, app.buttons["adjust-until"].frame != element.frame else { return false }
+        let ids = ["hot-flash", "cold-flash", "warmer", "cooler", "tonight-menu", "adjust-until"]
+        return !ids.contains(element.identifier) && element.frame.maxY > dock.frame.minY
     }
 
     private func openMenu(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
@@ -279,7 +287,7 @@ final class TonightTests: XCTestCase {
         waitFor(app.buttons["adjust-until"], "label == 'Changes last the rest of the night'")
         for n in 1...3 {
             app.buttons["cooler"].tap()
-            until("\(n) cooler") { abs(((night("p1")["override"] as? [String: Any])?["delta_c"] as? Double ?? 9) - (1 - Double(n)) * 5 / 9) < 0.02 }
+            until("\(n) cooler") { abs(((night("p1")["override"] as? [String: Any])?["delta_c"] as? Double ?? 0) - (1 - Double(n)) * 5 / 9) < 0.02 }
         }
         says(app, "tonight-next", "label == '-2° from your rhythm · rest of the night'")
         says(app, "plan-late", "label CONTAINS '63°' AND label CONTAINS 'usually 65°'")
@@ -672,30 +680,34 @@ final class TonightTests: XCTestCase {
         shot("t47-larger-text", app)
     }
 
-    /// Diagnosis: does every tap on a button inside the scrolling part arrive?
+    /// Diagnosis: do taps get lost?
     func testZTapsLand() {
         continueAfterFailure = true
         jump("14:00", left: false, right: false)
+        let app = open(["-et-diag", "YES"])
+        for id in ["d-live", "d-dis", "d-still", "d-scroll"] {
+            for _ in 0..<30 { app.buttons[id].tap(); Thread.sleep(forTimeInterval: .random(in: 0...0.7)) }
+        }
+        Thread.sleep(forTimeInterval: 2)
+        XCTFail("COUNTS " + app.staticTexts["d-text"].label)
+    }
+
+    func testZTapsOnTheScreen() {
+        continueAfterFailure = true
+        jump("14:00", left: false, right: false)
         let app = open()
-        Bed.post("/api/people/p1/adjust", ["temp_c": 19.44, "minutes": 30, "until": "next_phase"])
+        Bed.post("/api/people/p1/adjust", ["temp_c": 19.44, "minutes": 600, "until": "next_phase"])
         XCTAssertTrue(app.buttons["manual-extend"].waitForExistence(timeout: 15))
-        func end() -> Double { (night("p1")["override"] as? [String: Any])?["end_ts"] as? Double ?? 0 }
         func temp() -> Double { night("p1")["target_c"] as? Double ?? 0 }
         var lost: [String] = []
-        for n in 1...12 {
-            let before = end()
-            app.buttons["manual-extend"].tap()
+        for n in 1...40 {
+            let before = temp(), up = n % 2 == 0
+            Thread.sleep(forTimeInterval: .random(in: 0...1))
+            app.buttons[up ? "warmer" : "cooler"].tap()
             let limit = Date().addingTimeInterval(4)
-            while Date() < limit && end() < before + 600 { Thread.sleep(forTimeInterval: 0.2) }
-            if end() < before + 600 { lost.append("extend \(n)") }
+            while Date() < limit && abs(temp() - before) < 0.3 { Thread.sleep(forTimeInterval: 0.2) }
+            if abs(temp() - before) < 0.3 { lost.append("\(n)") }
         }
-        for n in 1...8 {
-            let before = temp()
-            app.buttons["warmer"].tap()
-            let limit = Date().addingTimeInterval(4)
-            while Date() < limit && temp() < before + 0.3 { Thread.sleep(forTimeInterval: 0.2) }
-            if temp() < before + 0.3 { lost.append("warmer \(n)") }
-        }
-        XCTAssertEqual(lost, [], "lost taps")
+        XCTFail("LOST \(lost.count) of 40: \(lost)")
     }
 }

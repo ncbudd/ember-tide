@@ -20,8 +20,9 @@ struct TonightSizes: Equatable {
         let perPoint = m.points > 0 ? m.number / m.points : 1.2
         let back = usual.chart - m.chart + usual.number * perPoint - m.number
         let give = usual.chart - least.chart + (usual.number - least.number) * perPoint
-        // the lowest thing that can be made to fit; what cannot stays below, a scroll away
-        let over = m.ends.map { $0 + back - (room - 14) }.filter { $0 <= give }.max() ?? 0
+        // the lowest thing that can be made to fit; when not even the first can, as much of it as possible
+        let overs = m.ends.map { $0 + back - (room - 14) }
+        let over = overs.filter { $0 <= give }.max() ?? (overs.isEmpty ? 0 : give)
         if over > 0 {
             let share = over / give
             chart -= (usual.chart - least.chart) * share
