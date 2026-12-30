@@ -8,6 +8,8 @@ import Observation
 /// - an edit shows at once and is saved after a short pause, so rapid taps are one save;
 /// - each rhythm has one save on its way at a time, always with every edit so far;
 /// - an answer from the server never replaces a newer edit, and is only trusted when no save was on its way meanwhile;
+/// - nothing is saved on top of a copy that is being read again, or could not be: it waits for the answer, so it cannot
+///   undo what was changed elsewhere (the web app shows nothing until the answer is there, this one shows its copy);
 /// - an edit that could not be saved is kept and tried again; one the server refused is kept on screen to be put right.
 @MainActor @Observable
 public final class RhythmEdits {
@@ -71,6 +73,8 @@ public final class RhythmEdits {
     @ObservationIgnored private var sending: [Key: Sending] = [:]
     @ObservationIgnored private var pauses: [Key: @MainActor () -> Void] = [:]   // cancels the short pause after the last edit
     @ObservationIgnored private var turns: [String: Int] = [:]              // moves on with every save sent and every read taken
+    @ObservationIgnored private var reading: [String: Int] = [:]            // reads on their way
+    @ObservationIgnored private var stale: Set<String> = []                 // a read has begun and none has come back since
     @ObservationIgnored private var life = 0                                // moves on when everything is forgotten
     @ObservationIgnored private let link: Link
     @ObservationIgnored private let pause: TimeInterval
@@ -136,6 +140,10 @@ public final class RhythmEdits {
             return
         }
         entries[key] = e
+        if stale.contains(key.person) {                                     // `take` sends it when the answer is there
+            if reading[key.person, default: 0] == 0 { Task { [weak self] in try? await self?.load(key.person, keepRefused: true) } }
+            return
+        }
         turns[key.person, default: 0] += 1
         let rhythm = e.latest, edits = e.edits, life = self.life, save = link.save
         sending[key] = Sending(edits: edits, task: Task { [weak self] in
@@ -168,28 +176,57 @@ public final class RhythmEdits {
 
     // MARK: Reading
 
-    /// Resolves when no save for this person is on its way. Read a rhythm only after this, or the answer may be older
-    /// than an edit.
+    /// Resolves when no save for this person is on its way or waiting to be. Read a rhythm elsewhere only after this, or
+    /// the answer may be older than an edit.
     public func settled(_ person: String) async {
+        await savesEnded(person)
+        if stale.contains(person) && unsaved(person) {
+            try? await load(person, keepRefused: true)
+            await savesEnded(person)
+        }
+    }
+
+    private func savesEnded(_ person: String) async {
         while let task = sending.first(where: { $0.key.person == person })?.value.task { await task.value }
     }
 
     /// Fetch this person's rhythms. Edits that are not saved yet stay on top, and those that could not be saved are
     /// sent again. An edit the server refused is dropped, unless the person is looking at it (`keepRefused`).
     public func load(_ person: String, keepRefused: Bool = false) async throws {
-        let life = self.life
-        while true {
-            await settled(person)
-            let turn = turns[person, default: 0]
-            let list = try await link.read(person)
-            guard life == self.life else { return }
-            // otherwise something was saved meanwhile, and this may be from before it
-            if turn == turns[person, default: 0] { return take(person, list, keepRefused) }
+        let life = self.life, read = link.read
+        stale.insert(person)
+        reading[person, default: 0] += 1
+        do {
+            while true {
+                await savesEnded(person)
+                let turn = turns[person, default: 0]
+                // a task of its own: leaving the screen cancels whoever asked, not the read an edit may be waiting for
+                let list = try await Task { try await read(person) }.value
+                guard life == self.life else { return }
+                guard turn == turns[person, default: 0] else { continue }   // something was saved meanwhile: this may be from before it
+                reading[person, default: 1] -= 1
+                return take(person, list, keepRefused)
+            }
+        } catch {
+            guard life == self.life else { throw error }
+            reading[person, default: 1] -= 1
+            if reading[person] == 0 && stale.contains(person) { waitedInVain(person, error) }
+            throw error
+        }
+    }
+
+    /// The read has failed that some edits were waiting for: they could not be saved either.
+    private func waitedInVain(_ person: String, _ error: Error) {
+        let waiting = entries.filter { $0.key.person == person && $0.value.open && $0.value.why == nil && pauses[$0.key] == nil }
+        for key in waiting.keys {
+            entries[key]?.why = error.localizedDescription
+            link.failed(person, error.localizedDescription)
         }
     }
 
     private func take(_ person: String, _ list: [Rhythm], _ keepRefused: Bool) {
         turns[person, default: 0] += 1
+        stale.remove(person)
         let ids = Set(list.map(\.id))
         for key in Array(entries.keys) where key.person == person && !ids.contains(key.rhythm) {
             pauses.removeValue(forKey: key)?()                              // deleted: saving it would bring it back
@@ -222,6 +259,8 @@ public final class RhythmEdits {
         pauses = [:]
         sending = [:]
         turns = [:]
+        reading = [:]
+        stale = []
         entries = [:]
         order = [:]
     }

@@ -202,14 +202,17 @@ final class RhythmEditsTests: XCTestCase {
         let w = World(), slow = Gate()
         try await w.open()
         w.readGate = slow
-        let reading = Task { try await w.open() }
+        let old = Task { try await w.open() }
         await w.rest()
+        w.readGate = nil
+        try await w.open()                                                  // asked again (back in touch), and answered first
         w.change(warmer)
-        await w.pass(1)                                                     // saved, while that answer without it is still on its way
+        await w.pass(1)                                                     // saved, while the first answer without it is still on its way
+        XCTAssertEqual(w.stored()?.phases[0].tempC, 21)
         slow.open()
-        try await reading.value
+        try await old.value
         XCTAssertEqual(w.shows()?.phases[0].tempC, 21)
-        XCTAssertEqual(w.reads, 3)
+        XCTAssertEqual(w.reads, 4)
     }
 
     func testAnEditToARhythmThatWasDeletedMeanwhileDoesNotBringItBack() async throws {
@@ -268,6 +271,81 @@ final class RhythmEditsTests: XCTestCase {
         XCTAssertEqual(w.stored()?.schedule.wake, "07:00")
     }
 
+    func testNothingIsSavedOnTopOfACopyThatIsBeingReadAgain() async throws {
+        let w = World(), slow = Gate()
+        try await w.open()
+        w.db["p1"]?[0].schedule.wake = "07:00"                             // changed elsewhere since
+        w.readGate = slow
+        let back = Task { try await w.open() }
+        await w.rest()
+        w.change(warmer)
+        await w.pass(5)                                                     // a slow answer: the edit's pause is long over
+        XCTAssertEqual(w.puts.count, 0, "it would undo the 07:00")
+        XCTAssertEqual(w.shows()?.phases[0].tempC, 21)
+        slow.open()
+        try await back.value
+        await w.rest()
+        XCTAssertEqual(w.stored()?.phases[0].tempC, 21)
+        XCTAssertEqual(w.stored()?.schedule.wake, "07:00")
+        XCTAssertEqual(w.puts.count, 1)
+        XCTAssertEqual(w.said, ["Saved"])
+    }
+
+    func testAnEditOnACopyThatCouldNotBeReadAgainReadsItFirst() async throws {
+        let w = World()
+        try await w.open()
+        w.readFault = Fault("can't reach your server right now", refused: false)
+        do { try await w.open(); XCTFail("should have failed") } catch {}
+        XCTAssertEqual(w.said, [], "nothing was waiting for it")
+        w.db["p1"]?[0].schedule.wake = "07:00"
+        w.change(warmer)
+        await w.pass(1)                                                     // still no luck
+        XCTAssertEqual(w.puts.count, 0)
+        XCTAssertEqual(w.said, ["Couldn't save: can't reach your server right now"])
+        XCTAssertEqual(w.edits.problem("p1", "weeknights")?.refused, false)
+        w.readFault = nil
+        w.leave()                                                           // tried again
+        await w.rest()
+        XCTAssertEqual(w.stored()?.phases[0].tempC, 21)
+        XCTAssertEqual(w.stored()?.schedule.wake, "07:00")
+        XCTAssertEqual(w.said.last, "Saved")
+        XCTAssertNil(w.edits.problem("p1", "weeknights"))
+    }
+
+    func testLeavingTheTabDoesNotCutOffTheReadAnEditIsWaitingFor() async throws {
+        let w = World(), slow = Gate()
+        try await w.open()
+        w.readGate = slow
+        let back = Task { try await w.open() }
+        await w.rest()
+        w.change(warmer)
+        w.leave()
+        back.cancel()                                                       // what SwiftUI does to a view's task
+        slow.open()
+        await w.rest()
+        XCTAssertEqual(w.stored()?.phases[0].tempC, 21)
+        XCTAssertEqual(w.said, ["Saved"])
+        XCTAssertEqual(w.reads, 2)
+    }
+
+    func testAnotherEditorAlsoWaitsForAnEditThatWaitsForARead() async throws {
+        let w = World(), slow = Gate()
+        try await w.open()
+        w.readGate = slow
+        let back = Task { try await w.open() }
+        await w.rest()
+        w.change(warmer)
+        w.leave()
+        var ready = false
+        let other = Task { await w.edits.settled("p1"); ready = true }
+        await w.rest()
+        XCTAssertFalse(ready)
+        slow.open()
+        await other.value
+        XCTAssertEqual(w.stored()?.phases[0].tempC, 21)
+        try await back.value
+    }
+
     func testAReconnectLeavesARefusedEditOnTheScreen() async throws {
         let w = World()
         try await w.open()
@@ -311,11 +389,12 @@ final class RhythmEditsTests: XCTestCase {
         w.edits.forget()
         XCTAssertNil(w.edits.rhythms("p1"))
         XCTAssertFalse(w.edits.unsaved("p1"))
+        try await w.open()                                                  // someone else, before the old save has ended
         slow.open()
         await w.pass(5)
         XCTAssertEqual(w.puts.count, 1)
         XCTAssertEqual(w.said, [], "and no word about it")
-        try await w.open()
+        XCTAssertFalse(w.edits.unsaved("p1"))
         XCTAssertEqual(w.stored("weekends")?.schedule.wake, "06:00")
     }
 

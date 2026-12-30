@@ -85,7 +85,7 @@ struct RhythmPhasesCard: View {
                     }) {
                         Text(p.start.stepText(feels: feels)).font(.subheadline).monospacedDigit()
                             .multilineTextAlignment(.center)
-                            .frame(minWidth: startWidth)                  // the buttons stay put when the words change
+                            .frame(idealWidth: startWidth, maxWidth: startWidth)     // the buttons stay put when the words change
                             .accessibilityIdentifier("\(id(p))-start")
                     }
                 }

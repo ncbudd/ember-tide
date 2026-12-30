@@ -8,6 +8,8 @@ extension AppModel {
         let api = self.api
         return RhythmEdits(link: .init(
             read: { person in
+                let hold = BackgroundHold("read-rhythm")                  // an edit may be waiting for it
+                defer { hold.end() }
                 let answer = try await api.json("GET", "/api/people/\(person)/rhythms")
                 guard let list = answer.array else { throw APIError("the server's answer couldn't be read", write: false) }
                 return list.compactMap { Rhythm($0) }

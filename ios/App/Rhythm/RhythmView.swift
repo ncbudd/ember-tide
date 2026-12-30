@@ -44,16 +44,18 @@ struct RhythmView: View {
                 NotSavedBar(problem: problem) { await load(me.id) }
             }
         }
-        .refreshable { await Task { await load(me.id) }.value }          // its own task: a redraw must not cancel it
+        .refreshable { await load(me.id) }
         .sheet(item: $picking) { TimePickSheet(pick: $0, clock: Fmt.Clock(setting: me.settings.clock)) }
         .sensoryFeedback(.selection, trigger: taps)
         .task(id: me.id) { await load(me.id) }
         .onChange(of: model.connected) { _, now in
-            // back in touch: what could not be saved is sent again, and what changed elsewhere meanwhile is shown
+            // in touch again: what could not be saved is sent again, and what changed elsewhere meanwhile is shown
             if now { Task { await load(me.id, keepRefused: true) } }
         }
         .onChange(of: me.id) { before, _ in edits.flush(before) }
-        .onChange(of: scenePhase) { _, now in if now != .active { edits.flush(me.id) } }
+        .onChange(of: scenePhase) { _, now in
+            if now == .active { Task { await load(me.id, keepRefused: true) } } else { edits.flush(me.id) }
+        }
         .onDisappear { edits.flush(me.id) }
     }
 
@@ -199,7 +201,7 @@ private struct NotSavedBar: View {
         .background(palette.raise, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(palette.bad, lineWidth: 1))
         .frame(maxWidth: 560)
-        .padding(.horizontal, 12).padding(.bottom, 8)
+        .padding(.horizontal, 18).padding(.bottom, 8)
         .onChange(of: words, initial: true) { _, now in UIAccessibility.post(notification: .announcement, argument: now) }
     }
 }

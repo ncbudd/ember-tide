@@ -4,17 +4,29 @@ import EmberKit
 // The controls of the Rhythm tab: times that move by a quarter of an hour (or to any minute, on a wheel) and chips.
 
 /// A label with its control at the right, or under it (still at the right, by the thumb) when they do not fit beside
-/// each other.
+/// each other, and always with large text.
 struct BesideOrBelow<Name: View, Control: View>: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     @ViewBuilder var name: Name
     @ViewBuilder var control: Control
+
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { name; Spacer(minLength: 0); control }
-            VStack(alignment: .leading, spacing: 4) { name; control.frame(maxWidth: .infinity, alignment: .trailing) }
+        Group {
+            if textSize.isAccessibilitySize {
+                below
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { name; Spacer(minLength: 0); control.layoutPriority(1) }
+                    below
+                }
+            }
         }
         .padding(.vertical, 4)
         .frame(minHeight: 56)
+    }
+
+    private var below: some View {
+        VStack(alignment: .leading, spacing: 4) { name; control.frame(maxWidth: .infinity, alignment: .trailing) }
     }
 }
 
@@ -29,7 +41,33 @@ struct TipLabel: View {
         HStack(spacing: 0) {
             Text(text).font(.body).foregroundStyle(muted ? palette.mute : palette.text)
                 .fixedSize(horizontal: false, vertical: true)
-            Tip(text: tip, label: about)
+            RhythmTip(text: tip, label: about)
+        }
+    }
+}
+
+/// The shared `Tip`, in a popover as wide as the web app's: without a fixed width it is only as tall as one line, and
+/// longer texts are cut off.
+private struct RhythmTip: View {
+    @Environment(\.palette) private var palette
+    let text: String
+    let label: String
+    @State private var showing = false
+
+    var body: some View {
+        Button { showing = true } label: {
+            Image(systemName: "info.circle").font(.body).foregroundStyle(palette.mute)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityHint(text)
+        .popover(isPresented: $showing) {
+            Text(text).font(.subheadline).foregroundStyle(palette.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 260, alignment: .leading)
+                .padding(16)
+                .presentationCompactAdaptation(.popover)
         }
     }
 }
@@ -92,7 +130,7 @@ struct TimeStepRow: View {
                 Button { pick(TimePick(id: id, title: label, start: value) { hm in change { _ in hm } }) } label: {
                     Text(shown).font(.body).monospacedDigit().foregroundStyle(palette.text)
                         .lineLimit(1).minimumScaleFactor(0.6)
-                        .frame(minWidth: valueWidth, minHeight: 44)
+                        .frame(idealWidth: valueWidth, maxWidth: valueWidth, minHeight: 44)     // the buttons stay put
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

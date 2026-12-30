@@ -165,8 +165,11 @@ final class RhythmTests: XCTestCase {
         reads("phase-late", "Late night, at 3:00 AM, 65°", app)
         reads("phase-wake", "Warm wake, 30 min before wake, 74°", app)
         shot("r01-weeknights", app)
-        reveal(app.descendants(matching: .any)["rhythm-studio"].firstMatch, app)
-        XCTAssertTrue(app.descendants(matching: .any)["rhythm-studio"].firstMatch.label.hasPrefix("This is the same rhythm as in Studio: a change in one shows in the other."))
+        app.swipeUp(velocity: .fast)
+        let studio = app.descendants(matching: .any)["rhythm-studio"].firstMatch
+        waitFor(studio, "isHittable == true")
+        XCTAssertTrue(studio.label.hasPrefix("This is the same rhythm as in Studio: a change in one shows in the other."))
+        XCTAssertTrue(studio.frame.maxY <= app.tabBars.firstMatch.frame.minY, "all of it can be read above the tabs")
         shot("r02-weeknights-end", app)
 
         reveal(app.buttons["Weekends"], app)
@@ -266,8 +269,9 @@ final class RhythmTests: XCTestCase {
         let words = "Your side gets to its first temperature before bedtime, so the bed is ready when you get in. If your phone shows you're out, it waits."
         let tip = app.staticTexts.matching(NSPredicate(format: "label == %@", words)).firstMatch
         XCTAssertTrue(tip.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1)                                    // it grows out of the little i
         shot("r11-tip", app)
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.78)).tap()
         XCTAssertTrue(tip.waitForNonExistence(timeout: 10))
 
         flip("rhythm-wait-for-sleep", app)
@@ -517,7 +521,7 @@ final class RhythmTests: XCTestCase {
         XCTAssertTrue(app.buttons["Early shift"].waitForExistence(timeout: 15))
         app.buttons["Early shift"].tap()
         reads("rhythm-name", "Early shift", app)
-        reads("rhythm-nights", "Mon & Wed nights", app)
+        reads("rhythm-nights", "Mon, Wed nights", app)
         XCTAssertFalse(app.buttons["setting-link-workdays"].exists, "it does not follow work days")
         shot("r22-five-rhythms", app)
     }
@@ -554,11 +558,19 @@ final class RhythmTests: XCTestCase {
         reveal(app.buttons["rhythm-window-end"], app)
         shot("r30-large-timing-end", app)
         openTiming(app, false)
+        let row = app.buttons["phase-wake"].frame
         tap("phase-deep", app)
+        XCTAssertTrue(app.buttons["Warmer, Deep"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons["phase-wake"].frame.minX, row.minX, accuracy: 0.5, "nothing in it is wider than the screen")
+        XCTAssertEqual(app.buttons["phase-wake"].frame.width, row.width, accuracy: 0.5)
         reveal(app.buttons["Warmer, Deep"], app)
         shot("r31-large-phase", app)
         reveal(app.buttons["phase-deep-ramp-30"], app)
         shot("r32-large-phase-end", app)
+        tap("About changing over gradually", app)
+        Thread.sleep(forTimeInterval: 1)
+        shot("r33-large-tip", app)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
         for id in ["rhythm-wake", "rhythm-wake-later", "Warmer, Deep", "phase-deep-start-later", "phase-deep-ramp-30"] {
             let f = app.buttons[id].firstMatch.frame
             XCTAssertTrue(f.minX >= 0 && f.maxX <= app.frame.maxX, "\(id) is inside the screen")
