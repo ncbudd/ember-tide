@@ -10,6 +10,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "starts": "node scripts/starts.mjs",
+    "test": "node --experimental-strip-types --test \"tests/*.test.mjs\"",
     "preview": "vite preview"
   },
   "dependencies": {

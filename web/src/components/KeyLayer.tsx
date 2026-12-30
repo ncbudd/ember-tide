@@ -15,7 +15,8 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useApp } from "../ctx";
 import { stepC } from "../format";
-import { type ActionId, typingInto, useLauncherActions } from "../keyboard";
+import { typingInto, useLauncherActions } from "../keyboard";
+import { type ActionId, bedCommand } from "../bedCommand";
 import { handleBack } from "./back";
 import Sheet from "./Sheet";
 import { clampBed } from "../bedRange";
@@ -98,60 +99,13 @@ export default function KeyLayer({ compact, easy, setSimpleOn, welcome = false }
   const run = (a: ActionId, src: "keyboard" | "launcher" = "keyboard"): boolean => {
     const { me: p, snap: s } = state.current;
     if (!p || !s) return false;
-    const base = `/api/people/${p.id}`;
-    const n = p.night;
-    const flashOn = !!(n.flash && s.now < n.flash.end);
-    const step = stepC(p.settings.units);
-    const g = n.guest;
-    if (g) {
-      // a side lent to a guest: only its temperature and on/off; flashes, pause and the rest don't apply
-      const gset = (body: { on?: boolean; temp_c?: number }) => void act(`/api/guest/${p.zone}/set`, body);
-      switch (a) {
-        case "warmer": case "cooler":
-          gset({ temp_c: clampBed(g.temp_c + (a === "warmer" ? step : -step)), ...(g.on ? {} : { on: true }) });
-          say(a === "warmer" ? "Guest side a little warmer" : "Guest side a little cooler"); return true;
-        case "off": gset({ on: !g.on }); say(g.on ? "Guest side off" : "Guest side on"); return true;
-        case "on": if (!g.on) { gset({ on: true }); say("Guest side on"); return true; } return false;
-        case "simple": case "tonight": break;
-        default: say("This side is lent to a guest: just ↑ ↓ for temperature and O for on/off."); return true;
-      }
-    }
-    switch (a) {
-      case "hot": case "cold":
-        void act(`${base}/flash`, { kind: a, source: src }); say(a === "hot" ? "Hot flash" : "Cold flash"); return true;
-      case "extend":
-        if (!flashOn) return false;
-        void act(`${base}/flash/extend?source=${src}`); { const m = p.settings[n.flash!.kind === "hot" ? "hot_flash" : "cold_flash"].extend_min; say(m === 1 ? "1 more minute" : `${m} more minutes`); } return true;
-      case "stop":
-        if (!n.flash) return false;
-        void act(`${base}/flash/stop?source=${src}`); say("Flash stopped"); return true;
-      case "warmer": case "cooler": {
-        if (n.target_c == null) { say("Your side is off right now. N turns it on."); return true; }
-        const sign = a === "warmer" ? 1 : -1;
-        void act(`${base}/adjust`, { delta_c: sign * step, until: "next_phase", source: src });
-        say(a === "warmer" ? "A little warmer" : "A little cooler"); return true;
-      }
-      case "off":
-        if (n.override?.manual) { void act(`${base}/adjust/clear?source=${src}`); say("Turned off"); return true; }
-        if (n.state === "skipped") return run("on", src);
-        void act(`${base}/tonight`, { action: "skip", source: src }); say("Off for tonight"); return true;
-      case "on":
-        if (n.state === "skipped" || n.state === "paused") { void act(`${base}/tonight`, { action: "resume", source: src }); say("Back on"); return true; }
-        if (n.target_c == null) {
-          const t = p.phases[0]?.temp_c;
-          if (t == null) return false;
-          void act(`${base}/adjust`, { temp_c: t, minutes: 60, until: "next_phase", source: src }); say("On for an hour"); return true;
-        }
-        return false;
-      case "pause":
-        void act(`${base}/tonight`, { action: "pause", minutes: 60, source: src }); say("Paused for an hour"); return true;
-      case "simple":
-        if (!state.current.easy) { nav("/"); setSimpleOn(true); }
-        return true;
-      case "tonight":
-        setSimpleOn(false); nav("/"); return true;
-    }
-    return false;
+    if (a === "simple") { if (!state.current.easy) { nav("/"); setSimpleOn(true); } return true; }
+    if (a === "tonight") { setSimpleOn(false); nav("/"); return true; }
+    const c = bedCommand(a, p, s.now, src, stepC(p.settings.units), clampBed);
+    if (!c) return false;
+    if (c.path) void act(c.path, c.body);
+    say(c.say);
+    return true;
   };
 
   useLauncherActions(a => { run(a, "launcher"); });
@@ -206,7 +160,7 @@ export default function KeyLayer({ compact, easy, setSimpleOn, welcome = false }
       }
       const onTonight = simpleApp || path === "/";
       const map: Record<string, ActionId> = { h: "hot", c: "cold", x: "stop", e: "extend" };
-      if (onTonight) Object.assign(map, { arrowup: "warmer", "+": "warmer", "=": "warmer", arrowdown: "cooler", "-": "cooler", o: "off", n: "on", p: "pause" });
+      if (onTonight) Object.assign(map, { arrowup: "warmer", "+": "warmer", "=": "warmer", arrowdown: "cooler", "-": "cooler", o: "toggle", n: "on", p: "pause" });
       if (map[k]) { if (run(map[k])) e.preventDefault(); return; }
       if (onTonight && k === "f") {
         e.preventDefault();

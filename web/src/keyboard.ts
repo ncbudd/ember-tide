@@ -12,6 +12,7 @@
 import { useEffect, useState } from "react";
 import { isApp } from "./api";
 import { nativeKeyboard, nativeTakeAction } from "./native";
+import { type ActionId, parseCommand } from "./bedCommand";
 
 export type CompactPref = "auto" | "on" | "off";
 const PREF = "et-compact";
@@ -73,30 +74,6 @@ export function useHardwareKeyboard(): boolean {
   if (pref !== "auto") return pref === "on";
   if (native !== null && isApp()) return native || square;
   return typed || square;
-}
-
-/** Plain-language commands from a launcher or the share sheet → an action id. */
-export type ActionId = "hot" | "cold" | "extend" | "stop" | "warmer" | "cooler" | "off" | "on" | "pause" | "simple" | "tonight";
-
-function parseCommand(text: string): ActionId | null {
-  const t = text.toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9+\- ]/g, " ").replace(/\s+/g, " ").trim();
-  if (!t) return null;
-  // whole words/phrases only ("tonight" must not count as "on")
-  const words = ` ${t} `;
-  const has = (...w: string[]) => w.some(x => words.includes(` ${x} `));
-  if (has("stop flash", "stop", "thats enough", "enough")) return "stop";
-  if (has("5 more", "five more", "extend", "+5")) return "extend";
-  if (has("cold flash", "im cold", "i am cold", "warm me")) return "cold";
-  if (t === "hot" || t === "cold") return t as ActionId;
-  if (has("hot flash", "im hot", "i am hot", "cool me")) return "hot";
-  if (has("warmer", "warm up", "hotter", "+")) return "warmer";
-  if (has("cooler", "cool down", "colder", "-")) return "cooler";
-  if (has("off tonight", "turn off", "off")) return "off";
-  if (has("back on", "turn on", "resume", "on")) return "on";
-  if (has("pause")) return "pause";
-  if (has("simple", "night screen")) return "simple";
-  if (has("tonight", "open")) return "tonight";
-  return null;
 }
 
 /** Launcher shortcuts / commands handed over by the Android app, once each. */
