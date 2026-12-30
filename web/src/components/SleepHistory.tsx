@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import SleepStageBar, { STAGE_COLORS, STAGE_ORDER, stageLabel, stageTotal, type SleepStage, type StageTotals } from "./SleepStageBar";
 import { hoursMin } from "../hoursMin";
+import { inBedLine } from "./historyLine";
 import { refusal } from "../refused";
 
 interface HNight {
@@ -28,8 +29,7 @@ export default function SleepHistory({ pid, onOpen }: { pid: string; onOpen: (da
   if (refused) return <p className="mute">{refused}</p>;
   if (!nights) return <p className="mute">Loading…</p>;
   const done = nights.filter(n => !n.in_progress);
-  const week = done.slice(0, 7).filter(n => n.has_data && n.in_bed_min && !n.away && !n.slept_away);
-  const avg = week.length ? week.reduce((a, n) => a + (n.in_bed_min ?? 0), 0) / week.length : null;
+  const inBed = inBedLine(nights, hm);
   const stageNights = done.filter(n => !n.away).slice(0, 14).reverse();
   const maxStage = Math.max(1, ...stageNights.map(n => stageTotal(n.stage_totals)));
   const hasStageTotals = stageNights.some(n => stageTotal(n.stage_totals) > 0);
@@ -40,7 +40,7 @@ export default function SleepHistory({ pid, onOpen }: { pid: string; onOpen: (da
   const filters: [Filter, string][] = [["all", "All nights"], ["feel", "Checked in"], ["applied", "With changes"]];
   return (
     <div className="shist">
-      {avg != null && <p className="mute" style={{ margin: 0 }}>Last {week.length} nights: {hm(avg)} in bed on average.</p>}
+      {inBed && <p className="mute" style={{ margin: 0 }}>{inBed}</p>}
       {hasStageTotals && <div className="card stage-history-chart">
         <div className="row"><b>{chartTitle}</b><span className="mute">Last 14 nights</span></div>
         <div className="stage-history-bars" role="group" aria-label={`${chartTitle} by night`}>
