@@ -521,16 +521,16 @@ private final class HealthRelay: @unchecked Sendable {
     private func pipe(_ client: NWConnection, _ server: NWConnection, _ heard: @escaping (Data) -> Void) {
         func forward(_ from: NWConnection, _ to: NWConnection) {
             from.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, done, error in
-                if let data, !data.isEmpty {
-                    if from === client { heard(data) }
-                    to.send(content: data, completion: .contentProcessed { _ in })
-                }
-                if done || error != nil {
-                    from.cancel()
-                    to.cancel()
-                } else {
-                    forward(from, to)
-                }
+                if from === client, let data { heard(data) }
+                // one after the other, and closed only once the last of it is on its way: closing at once loses it
+                to.send(content: data, completion: .contentProcessed { _ in
+                    if done || error != nil {
+                        from.cancel()
+                        to.cancel()
+                    } else {
+                        forward(from, to)
+                    }
+                })
             }
         }
         forward(client, server)
