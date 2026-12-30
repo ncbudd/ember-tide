@@ -313,6 +313,10 @@ final class SleepTests: XCTestCase {
         reveal(app, "undo-\(manual)")
         XCTAssertTrue(app.staticTexts["Changes can be undone here for 7 days, or changed any time under Rhythm."].exists)
         shot("sleep-63-applied", app)
+        // the Rhythm tab shows the change
+        app.tabBars.buttons["Rhythm"].tap()
+        waitFor(el(app, "phase-late"), "label CONTAINS ', 70°'")
+        app.tabBars.buttons["Sleep"].tap()
         // coming back, it is not offered a second time (it would go another two degrees down)
         reveal(app, "Night")
         app.buttons["Night"].tap()
@@ -323,6 +327,9 @@ final class SleepTests: XCTestCase {
         app.buttons["undo-\(manual)"].tap()
         waitFor(el(app, "toast"), "label BEGINSWITH 'Undone: '")
         XCTAssertTrue(app.buttons["undo-\(manual)"].waitForNonExistence(timeout: 10))
+        app.tabBars.buttons["Rhythm"].tap()
+        waitFor(el(app, "phase-late"), "label CONTAINS ', 72°'")
+        app.tabBars.buttons["Sleep"].tap()
         // undone, it can be put away for good; the other one for now
         reveal(app, "never-\(manual)")
         app.buttons["never-\(manual)"].tap()

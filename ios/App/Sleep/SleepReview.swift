@@ -65,6 +65,7 @@ struct SleepReviewPart: View {
 
     private func load() async {
         let asked = date
+        await model.rhythmEdits.settled(person)                        // the suggestions are worked out from the rhythm
         do {
             let answer = try await model.api.json("GET", "\(path)/review" + (asked.map { "?date=\($0)" } ?? ""))
             guard asked == date, !Task.isCancelled else { return }
@@ -201,6 +202,7 @@ struct SleepReviewPart: View {
     }
 
     private func apply(_ s: ReviewSuggestion) async {
+        await model.rhythmEdits.settled(person)                        // or an edit on its way would write over the change
         do {
             _ = try await model.api.json("POST", "\(path)/insights/apply", body: ["proposal": s.proposal, "insight_id": .string(s.id), "source": .string(s.source)])
             kept[s.id] = s
@@ -247,6 +249,7 @@ struct SleepReviewPart: View {
     }
 
     private func undo(_ a: ReviewApplied) async {
+        await model.rhythmEdits.settled(person)
         do {
             let r = try await model.api.json("POST", "\(path)/insights/undo", body: ["insight_id": .string(a.id)])
             model.say("Undone: \(r["undone"].string ?? "")")
