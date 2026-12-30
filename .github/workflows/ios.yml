@@ -49,7 +49,7 @@ jobs:
           set -o pipefail
           swift test 2>&1 | tee "$RUNNER_TEMP/kit.log" | grep -vE "^\\[[0-9]+/[0-9]+\\]|Test Case .* (started|passed)" | tail -250
 
-      - name: Start two servers with a simulated bed
+      - name: Start three servers with a simulated bed
         run: |
           PY=$(command -v python3.13 || command -v python3.12 || command -v python3)
           "$PY" -m venv "$RUNNER_TEMP/venv"
@@ -64,6 +64,9 @@ jobs:
           }
           start 8790 off      # open: what most tests use
           start 8791 on       # asks for a sign-in
+          mkdir -p "$RUNNER_TEMP/data-8792"
+          "$RUNNER_TEMP/venv/bin/python" ../ios/scripts/seed-nights.py "$RUNNER_TEMP/data-8792"
+          start 8792 off      # open, with two weeks of nights behind it: the Sleep tests
           # an owner account for this run only, with a password made here and never printed
           PASS=$(openssl rand -hex 12)
           echo "::add-mask::$PASS"
@@ -88,6 +91,7 @@ jobs:
         env:
           TEST_RUNNER_ET_TEST_SERVER: 127.0.0.1:8790
           TEST_RUNNER_ET_TEST_AUTH_SERVER: 127.0.0.1:8791
+          TEST_RUNNER_ET_TEST_NIGHTS_SERVER: 127.0.0.1:8792
           TEST_RUNNER_ET_TEST_USER: tester
           HEAD_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
