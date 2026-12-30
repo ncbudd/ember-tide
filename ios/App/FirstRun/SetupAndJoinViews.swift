@@ -35,10 +35,6 @@ struct SetupNeededView: View {
             }
         }
         .onAppear { prefillFromPendingLink() }
-        .onOpenURL { url in
-            FirstRunPendingLink.shared.capture(from: url.absoluteString)
-            prefillFromPendingLink()
-        }
     }
 
     private func prefillFromPendingLink() {
@@ -189,7 +185,7 @@ struct SetupNeededView: View {
             do {
                 let r = try await model.api.post("/api/auth/setup", .object(body), as: TokenAnswer.self)
                 if let t = r.token, !t.isEmpty { model.session.token = t }
-                FirstRunPendingLink.shared.setupCode = nil
+                FirstRunPendingLink.shared.forget()
                 await model.probe()
             } catch {
                 self.error = error.localizedDescription

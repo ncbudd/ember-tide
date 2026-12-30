@@ -132,10 +132,6 @@ struct ServerPickView: View {
                 .disabled(busy || address.trimmingCharacters(in: .whitespaces).count < 4)
                 .accessibilityIdentifier("server-continue")
         }
-        .onOpenURL { url in
-            address = url.absoluteString
-            submit()
-        }
     }
 
     private func submit() {
@@ -144,14 +140,12 @@ struct ServerPickView: View {
         busy = true
         error = nil
         Task {
-            FirstRunPendingLink.shared.setupCode = nil
-            FirstRunPendingLink.shared.inviteCode = nil
-            FirstRunPendingLink.shared.capture(from: trimmed)
+            FirstRunPendingLink.shared.forget()
+            FirstRunPendingLink.shared.capture(from: trimmed)          // before: the next screen opens with it
             do {
                 try await model.chooseServer(trimmed)
             } catch {
-                FirstRunPendingLink.shared.setupCode = nil
-                FirstRunPendingLink.shared.inviteCode = nil
+                FirstRunPendingLink.shared.forget()
                 self.error = error.localizedDescription
             }
             busy = false
@@ -193,8 +187,7 @@ struct ChangeServerButton: View {
     @Environment(AppModel.self) private var model
     var body: some View {
         Button("Server: \(model.serverHost) · change") {
-            FirstRunPendingLink.shared.setupCode = nil
-            FirstRunPendingLink.shared.inviteCode = nil
+            FirstRunPendingLink.shared.forget()
             model.changeServer()
         }
         .buttonStyle(LinkButtonStyle())
@@ -223,31 +216,19 @@ struct SignInView: View {
             case .login:
                 loginForm
             case .forgot:
-                ForgotPasswordView(initialUsername: username, onBack: { mode = .login }) {
-                    mode = .login
-                    await model.probe()
-                }
+                ForgotPasswordView(initialUsername: username, onBack: { mode = .login }) { await model.probe() }
             case .join:
                 JoinView(initialCode: FirstRunPendingLink.shared.inviteCode ?? "", onBack: {
-                    FirstRunPendingLink.shared.inviteCode = nil
+                    FirstRunPendingLink.shared.forget()
                     mode = .login
                 }) {
-                    FirstRunPendingLink.shared.inviteCode = nil
-                    mode = .login
+                    FirstRunPendingLink.shared.forget()
                     await model.probe()
                 }
             }
         }
         .onAppear {
-            if let code = FirstRunPendingLink.shared.inviteCode, !code.isEmpty {
-                mode = .join
-            }
-        }
-        .onOpenURL { url in
-            FirstRunPendingLink.shared.capture(from: url.absoluteString)
-            if let code = FirstRunPendingLink.shared.inviteCode, !code.isEmpty {
-                mode = .join
-            }
+            if FirstRunPendingLink.shared.inviteCode?.isEmpty == false { mode = .join }
         }
     }
 
@@ -327,76 +308,52 @@ struct SecureOfferView: View {
     }
 }
 
-/// An account without a side, or an install without sign-in: whose phone is this?
-/// Uses `BedSidePickerView` so left/right labels and drawing order respect `GET /api/bed-orientation`.
-/// When the chosen person has not finished first-time setup yet (`needsWelcome`), opens `WelcomeView` before entering
-/// the tabs.
+/// An account without a side, or an install without sign-in: whose phone is this? Drawn the way this bed names its
+/// sides. Someone who has not been through the welcome gets it next (`WelcomeGate`).
 struct WhoAmIView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var palette
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var welcomingId: String?
 
     var body: some View {
-        if let wid = welcomingId, let person = model.snapshot?.person(wid) {
-            WelcomeView(me: person) {
-                welcomingId = nil
-                model.setMe(wid)
-            }
-        } else {
-            pickerBody
-                .task { await BedOrientationStore.shared.refresh(using: model.api) }
-                .onChange(of: scenePhase) { _, now in
-                    if now == .active { Task { await BedOrientationStore.shared.refresh(using: model.api) } }
-                }
-        }
-    }
-
-    private var pickerBody: some View {
         let people = model.snapshot?.people ?? []
-        let halves = BedSidePickerView.peopleHalves(people, palette: palette, includePersona: true)
-        let extras = people.filter { $0.zone != "left" && $0.zone != "right" }
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Who's using this phone?")
-                    .font(.largeTitle)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("who-title")
-                Text("Tap your side of the bed. You can change this later in Settings.")
-                    .foregroundStyle(palette.mute)
-
-                if !halves.isEmpty {
-                    BedSidePickerView(
-                        value: nil,
-                        halves: halves,
-                        caption: "As you lie in bed, which side is yours? Tap it.",
-                        groupLabel: "Whose phone is this"
-                    ) { zone in
-                        if let p = people.first(where: { $0.zone == zone.rawValue }) {
-                            pick(p)
+        GeometryReader { space in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Who's using this phone?")
+                        .font(.largeTitle)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("who-title")
+                    Text("Tap your side of the bed. You can change this later in Settings.")
+                        .foregroundStyle(palette.mute)
+                        .fixedSize(horizontal: false, vertical: true)
+                    let halves = sides(people)
+                    if !halves.isEmpty {
+                        BedSidePickerView(value: nil, halves: halves, label: "Whose phone is this") { side in
+                            if let p = people.first(where: { $0.zone == side.rawValue }) { model.setMe(p.id) }
                         }
                     }
-                }
-
-                ForEach(extras) { p in
-                    Button { pick(p) } label: {
-                        Text(p.name).font(.title3.weight(.semibold))
+                    ForEach(people.filter { BedSide(rawValue: $0.zone ?? "") == nil }) { p in
+                        Button(p.name) { model.setMe(p.id) }
+                            .buttonStyle(SoftButtonStyle(tint: palette.person(p)))
+                            .accessibilityIdentifier("who-\(p.id)")
                     }
-                    .buttonStyle(SoftButtonStyle(tint: palette.person(p)))
-                    .accessibilityIdentifier("who-\(p.id)")
                 }
+                .padding(22)
+                .frame(maxWidth: 560, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: space.size.height)
             }
-            .padding(22)
-            .frame(maxWidth: 560, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            .scrollBounceBehavior(.basedOnSize)
         }
     }
 
-    private func pick(_ person: PersonView) {
-        if FirstRunRules.needsWelcome(person, auth: model.auth) {
-            welcomingId = person.id
-        } else {
-            model.setMe(person.id)
+    private func sides(_ people: [PersonView]) -> [BedSide: BedSidePickerView.Half] {
+        var out: [BedSide: BedSidePickerView.Half] = [:]
+        for p in people {
+            guard let side = BedSide(rawValue: p.zone ?? "") else { continue }
+            let runs = p.persona == "tide" ? "Tide, runs hot" : p.persona == "ember" ? "Ember, runs cold" : nil
+            out[side] = BedSidePickerView.Half(name: p.name, color: palette.person(p), detail: runs, id: "who-\(p.id)")
         }
+        return out
     }
 }

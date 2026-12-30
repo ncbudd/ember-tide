@@ -2,8 +2,8 @@ import Foundation
 import Observation
 import EmberKit
 
-// Types for server answers that only FirstRun reads (not public, not in EmberKit), plus shared rules and the
-// bed orientation cache (GET /api/bed-orientation).
+// What only the first-run screens read from the server, the rules they share with the web app, and which way this bed
+// names its sides.
 
 // MARK: Server answer types
 
@@ -72,17 +72,6 @@ struct SourcesAnswer: Decodable, Sendable {
     let sources: [SourceSummary]?
 }
 
-struct MoveDoneInfo: Decodable, Hashable, Sendable {
-    let at: Double?
-    let nights: Int?
-}
-
-struct MoveState: Decodable, Hashable, Sendable {
-    let code: String?
-    let leftS: Int?
-    let done: MoveDoneInfo?
-}
-
 struct CloudAccountStatus: Decodable, Hashable, Sendable {
     let available: Bool?
     let connected: Bool?
@@ -115,26 +104,29 @@ final class BedOrientationStore {
     static let shared = BedOrientationStore()
     private static let key = "et.bedFromFoot"
 
-    private(set) var fromFoot: Bool
-    @ObservationIgnored private var loading = false
+    private(set) var fromFoot = false
+    /// The server has answered, or could not. Until then no side is drawn: a side must not change its place just as
+    /// somebody taps it.
+    private(set) var known = false
+    @ObservationIgnored private var server: String?
 
-    private init() {
-        fromFoot = UserDefaults.standard.bool(forKey: Self.key)
-    }
+    private init() {}
 
-    func refresh(using api: APIClient) async {
-        guard !loading else { return }
-        loading = true
-        defer { loading = false }
-        if let r = try? await api.get("/api/bed-orientation", as: OrientationAnswer.self),
-           let v = r.fromFoot {
-            set(v)
+    /// Ask this server. When it does not answer, what it said last time (remembered on this phone) counts.
+    func refresh(_ model: AppModel) async {
+        let asked = model.session.server
+        if asked != server {
+            server = asked
+            known = false
+            fromFoot = (UserDefaults.standard.dictionary(forKey: Self.key) as? [String: Bool])?[asked] ?? false
         }
-    }
-
-    func set(_ value: Bool) {
-        fromFoot = value
-        UserDefaults.standard.set(value, forKey: Self.key)
+        let answer = try? await model.api.get("/api/bed-orientation", as: OrientationAnswer.self)
+        guard asked == server, !Task.isCancelled else { return }
+        if let now = answer?.fromFoot {
+            fromFoot = now
+            UserDefaults.standard.set([asked: now], forKey: Self.key)
+        }
+        known = true
     }
 
     /// The side as you lie for one of the bed's zones.
@@ -167,13 +159,18 @@ final class BedOrientationStore {
 
 // MARK: Pending link (setup code or invite code pasted on ServerPick)
 
-/// Holds a `#setup=...` or `/join#...` code extracted when someone pastes a full invite or setup link on the first
-/// screen, so Setup or Join opens pre-filled once the server answers.
+/// The code out of an invite link (`…/join#code`) or a setup link (`…/#setup=code`) pasted on the first screen, so Join or
+/// Setup opens with it filled in once the server has answered.
 @MainActor @Observable
 final class FirstRunPendingLink {
     static let shared = FirstRunPendingLink()
     var setupCode: String?
     var inviteCode: String?
+
+    func forget() {
+        setupCode = nil
+        inviteCode = nil
+    }
 
     func capture(from raw: String) {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -253,6 +250,19 @@ enum FirstRunRules {
         return "24"
     }
 
+    /// Other times for a rhythm, keeping the window in which getting in bed starts the night around the new bedtime.
+    static func move(_ rhythm: inout Rhythm, bedtime: String, wake: String) {
+        let bed = eveningMinutes(bedtime)
+        rhythm.schedule.bedtime = bedtime
+        rhythm.schedule.wake = wake
+        if eveningMinutes(rhythm.schedule.windowStart) > bed - 60 {
+            rhythm.schedule.windowStart = fromEveningMinutes(bed - 75)
+        }
+        if eveningMinutes(rhythm.schedule.windowEnd) < bed + 120 {
+            rhythm.schedule.windowEnd = fromEveningMinutes(min(bed + 195, eveningMinutes(wake) - 60))
+        }
+    }
+
     /// Minutes since noon, so 01:00 sorts after 23:00 (mirrors `evening()` in `Welcome.tsx`).
     static func eveningMinutes(_ hm: String) -> Int {
         let parts = hm.split(separator: ":").compactMap { Int($0) }
@@ -264,51 +274,5 @@ enum FirstRunRules {
     static func fromEveningMinutes(_ minutes: Int) -> String {
         let t = ((minutes - 12 * 60) % 1440 + 1440) % 1440
         return String(format: "%02d:%02d", t / 60, t % 60)
-    }
-
-    /// Serializes a person's `AutopilotPolicy` preserving every existing field so a PATCH does not reset siblings.
-    static func autopilotJSON(_ existing: AutopilotPolicy?, mode: String? = nil, trustMore: String? = nil) -> JSONValue {
-        var obj: [String: JSONValue] = [:]
-        if let e = existing {
-            if let v = e.mode { obj["mode"] = .string(v) }
-            if let v = e.maxDeltaC { obj["max_delta_c"] = .number(v) }
-            if let v = e.floorC { obj["floor_c"] = .number(v) }
-            if let v = e.ceilingC { obj["ceiling_c"] = .number(v) }
-            if let v = e.sensitivity { obj["sensitivity"] = .string(v) }
-            if let v = e.suggestCadence { obj["suggest_cadence"] = .string(v) }
-            if let v = e.learnNights { obj["learn_nights"] = .number(Double(v)) }
-            if let v = e.learnSkip { obj["learn_skip"] = .bool(v) }
-            if let v = e.trustMore { obj["trust_more"] = .string(v) }
-            if let v = e.maxActions { obj["max_actions"] = .number(Double(v)) }
-            if let v = e.minGapMin { obj["min_gap_min"] = .number(v) }
-            if let v = e.phases { obj["phases"] = .array(v.map { .string($0) }) }
-            if let v = e.quietBeforeWakeMin { obj["quiet_before_wake_min"] = .number(v) }
-            if let v = e.signals { obj["signals"] = .array(v.map { .string($0) }) }
-            if let v = e.respectManualMin { obj["respect_manual_min"] = .number(v) }
-            if let v = e.aiReview { obj["ai_review"] = .bool(v) }
-            if let v = e.suggestManual { obj["suggest_manual"] = .bool(v) }
-            if let v = e.suggestWeekday { obj["suggest_weekday"] = .number(Double(v)) }
-            if let v = e.trust { obj["trust"] = .object(v.mapValues { .number($0) }) }
-        }
-        if let mode { obj["mode"] = .string(mode) }
-        if let trustMore { obj["trust_more"] = .string(trustMore) }
-        return .object(obj)
-    }
-
-    /// Serializes a person's `notify` switches preserving every existing key so a PATCH does not reset siblings.
-    static func notifyJSON(_ existing: Switches?, updates: [String: Bool]) -> JSONValue {
-        var merged = existing?.on ?? [:]
-        for (k, v) in updates { merged[k] = v }
-        return .object(merged.mapValues { .bool($0) })
-    }
-
-    /// Private IPv4 check used by MoveInSheet to decide whether to show the local server address.
-    static func isPrivateIPv4Host(_ host: String) -> Bool {
-        if host.hasPrefix("10.") || host.hasPrefix("192.168.") { return true }
-        if host.hasPrefix("172.") {
-            let parts = host.split(separator: ".")
-            if parts.count > 1, let second = Int(parts[1]), (16...31).contains(second) { return true }
-        }
-        return false
     }
 }

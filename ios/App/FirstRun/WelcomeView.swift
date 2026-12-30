@@ -1,691 +1,593 @@
 import SwiftUI
+import UIKit
 import EmberKit
 
-// First-time welcome: one friendly question per screen, a good answer already picked on each, every one changeable
-// later in Settings. Saves each step on Next; skips steps already in settings.setup_steps; reads and writes rhythms
-// strictly through `model.rhythmEdits` (after `settled(person)`).
-// Mirrors web/src/screens/Welcome.tsx.
+/// The welcome's screens, in order (`settings.setup_steps` keeps these names).
+enum WelcomeStep: String, Hashable {
+    case hi, persona, you, bedlayout, staysover, style, times, autopilot, notify, wearable, pets, done
 
-struct WelcomeView: View {
-    private enum StepKey: String, Hashable {
-        case hi, persona, you, bedlayout, staysover, style, times, autopilot, notify, wearable, pets, done
+    /// Extras after the core questions, which say so.
+    var optional: Bool { self == .wearable || self == .pets }
+    var core: Bool { !optional && self != .hi && self != .done }
 
-        var isCore: Bool {
-            switch self {
-            case .persona, .you, .bedlayout, .staysover, .style, .times, .autopilot, .notify: return true
-            default: return false
-            }
-        }
-
-        var isOptional: Bool {
-            self == .wearable || self == .pets
-        }
-
-        var title: String {
-            switch self {
-            case .hi: return "Welcome"
-            case .persona: return "Warm or cool"
-            case .you: return "About you"
-            case .bedlayout: return "The bed"
-            case .staysover: return "Someone staying over"
-            case .style: return "App style"
-            case .times: return "Bedtime"
-            case .autopilot: return "Autopilot"
-            case .notify: return "Notifications"
-            case .wearable: return "Watch or ring"
-            case .pets: return "Pets"
-            case .done: return "You're set"
-            }
+    var title: String {
+        switch self {
+        case .hi: return "Welcome"
+        case .persona: return "Warm or cool"
+        case .you: return "About you"
+        case .bedlayout: return "The bed"
+        case .staysover: return "Someone staying over"
+        case .style: return "App style"
+        case .times: return "Bedtime"
+        case .autopilot: return "Autopilot"
+        case .notify: return "Notifications"
+        case .wearable: return "Watch or ring"
+        case .pets: return "Pets"
+        case .done: return "You're set"
         }
     }
+}
 
+/// Everything chosen on the way. Each choice starts on what is already saved, so Next always works.
+struct WelcomeChoices {
+    struct Night: Equatable { var bedtime: String; var wake: String }
+
+    var persona: ScenePersona
+    var name: String
+    var side: BedSide
+    var units: String
+    var bedUse: String                          // "sides" | "whole"
+    var guestSide: String                       // "off" | "own_temp"
+    var backToWhole: Bool
+    var style: String                           // "full" | "simple"
+    var workDays: [Int]
+    var work: Night?                            // before a work day; nil until the rhythms are here
+    var off: Night?
+    var autopilot: String                       // "off" | "suggest" | "act"
+    var notify: [String: Bool]
+    var wearable: String
+    var trust: String
+
+    init(me: PersonView, layout: BedLayout?) {
+        let s = me.settings
+        persona = ScenePersona(rawValue: me.persona ?? "") ?? .neutral
+        name = FirstRunRules.isPlaceholderName(me.name) ? "" : me.name
+        side = BedSide(rawValue: me.zone ?? "") ?? .left
+        units = s.welcomed == true ? (s.units ?? "F") : FirstRunRules.localeUnits()      // a new person starts on their region's unit
+        bedUse = layout?.usual ?? "sides"
+        guestSide = layout?.other ?? "off"
+        backToWhole = layout?.backToWhole ?? true
+        style = s.appMode == "simple" ? "simple" : "full"
+        workDays = s.workDays ?? [0, 1, 2, 3, 4]
+        autopilot = s.autopilot?.mode ?? "suggest"
+        notify = s.notify?.on ?? [:]
+        wearable = s.wearable ?? ""
+        trust = s.autopilot?.trustMore ?? "wearable"
+    }
+
+    var typedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// What a tap has picked, for a light touch of the haptics.
+    var tapped: [String] { [persona.rawValue, side.rawValue, units, bedUse, guestSide, style, autopilot, wearable, trust] }
+}
+
+/// First-time setup (web/src/screens/Welcome.tsx): one friendly question per screen, a good answer already picked on
+/// each, every one changeable later in Settings. A few core questions ("Step 2 of 7"), then optional extras that say
+/// so. For the owner and for an invited person alike; things of the household (how the bed is used, pets) are only
+/// the owner's to change. Each step saves on Next, so leaving halfway keeps what was chosen, and steps already done
+/// (`settings.setup_steps`) are skipped next time.
+struct WelcomeView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.palette) private var basePalette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.palette) private var base
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.openURL) private var openURL
-
     let me: PersonView
-    let onDone: () -> Void
+    let layout: BedLayout?
+    /// Ends the welcome: the last settings to save, and the goodbye (nil: straight to the tabs).
+    let finish: @MainActor (JSONValue, Farewell?) async -> Void
 
-    @State private var stepIndex = 0
-    @State private var saving = false
-    @State private var error: String?
-    @State private var skippedAll = false
-    @State private var showMoveIn = false
-    @State private var finaleShowing = false
-    @State private var finaleCovering = false
-    @State private var initialized = false
-
-    // Choices (seeded once from `me` and `model.snapshot` on appear)
-    @State private var doneInitial: Set<String> = []
-    @State private var doneSteps: Set<String> = []
-    @State private var named = false
-    @State private var name = ""
-    @State private var units = "F"
-    @State private var side: BedSide = .left
-    @State private var mode = "full"
-    @State private var persona: ScenePersona = .neutral
-    @State private var workDays: [Int] = [0, 1, 2, 3, 4]
-    @State private var times: WelcomeTimes?
-    @State private var apMode = "suggest"
-    @State private var notify: [String: Bool] = [:]
-    @State private var wearable = ""
-    @State private var trust = "wearable"
+    @State private var step = WelcomeStep.hi
+    @State private var forward = true
+    @State private var pick: WelcomeChoices
     @State private var pets: [PetItem]?
     @State private var sources: [SourceSummary] = []
-    @State private var bedUse = "sides"
-    @State private var stayOther = "off"
-    @State private var stayBack = true
+    /// Steps done in an earlier run: skipped in this one.
+    @State private var started: Set<String>
+    /// ... and those with the ones done now, in order.
+    @State private var doneNow: [String]
+    @State private var skippedAll = false
+    @State private var saving = false
+    @State private var error: String?
+    @State private var movingIn = false
 
-    private var isOwner: Bool { model.auth?.enabled != true || model.isOwner }
+    init(me: PersonView, layout: BedLayout?, finish: @escaping @MainActor (JSONValue, Farewell?) async -> Void) {
+        self.me = me
+        self.layout = layout
+        self.finish = finish
+        let earlier = me.settings.setupSteps ?? []
+        _started = State(initialValue: Set(earlier))
+        _doneNow = State(initialValue: earlier)
+        _pick = State(initialValue: WelcomeChoices(me: me, layout: layout))
+    }
+
+    // MARK: Which steps there are
+
+    private var owner: Bool { model.auth?.enabled != true || model.isOwner }
     private var partner: PersonView? { model.snapshot?.people.first { $0.id != me.id } }
-    private var currentMe: PersonView { model.snapshot?.person(me.id) ?? me }
-    private var clockStyle: Fmt.Clock { Fmt.Clock(setting: currentMe.settings.clock) }
 
-    /// Accent follows the chosen persona (Tide cool / Ember warm) through the rest of setup.
-    private var palette: Palette {
-        var p = basePalette
-        if persona == .tide { p.acc = p.cool }
-        else if persona == .ember { p.acc = p.warm }
-        return p
-    }
-
-    private var shownName: String {
-        let t = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !t.isEmpty { return t }
-        return named ? me.name : ""
-    }
-
-    private var allStepKeys: [StepKey] {
-        var list: [StepKey] = [.hi, .persona, .you]
-        if isOwner && model.snapshot?.layout != nil {
+    private var all: [WelcomeStep] {
+        var list: [WelcomeStep] = [.hi, .persona, .you]          // the persona first: its colours carry through the rest
+        if owner && layout != nil {
             list.append(.bedlayout)
-            if bedUse == "whole" { list.append(.staysover) }
+            if pick.bedUse == "whole" { list.append(.staysover) }
         }
-        list.append(contentsOf: [.style, .times, .autopilot, .notify])
-        // TODO(push): PhoneSources / WebNotifications step skipped on native iOS for now
+        list += [.style, .times, .autopilot, .notify]
+        // TODO(health): "This phone": what the phone itself may tell the bed (PhoneSources), before the watch or ring
         list.append(.wearable)
-        if isOwner || (pets?.isEmpty == false) {
-            list.append(.pets)
-        }
+        if owner || pets?.isEmpty == false { list.append(.pets) }
         return list
     }
+    /// The steps of this run: the first and the last always, the others when they have not been done before.
+    private var flow: [WelcomeStep] { all.filter { $0 == .hi || !started.contains($0.rawValue) } + [.done] }
+    private var at: Int { flow.firstIndex(of: step) ?? flow.count - 1 }
 
-    /// Steps shown in this run (skipping those already in `doneInitial`; `hi` and `done` always show).
-    private var flow: [StepKey] {
-        let active = allStepKeys.filter { $0 == .hi || !doneInitial.contains($0.rawValue) }
-        return active + [.done]
+    private var whereText: String {
+        let core = flow.filter(\.core), extra = flow.filter(\.optional)
+        if let k = core.firstIndex(of: step) { return "Step \(k + 1) of \(core.count)" }
+        if let k = extra.firstIndex(of: step) { return "Optional · \(k + 1) of \(extra.count)" }
+        return step == .done ? "Done" : ""
     }
 
-    private var currentStep: StepKey {
-        let f = flow
-        return f[min(max(0, stepIndex), f.count - 1)]
+    private func go(_ to: WelcomeStep) {
+        forward = (flow.firstIndex(of: to) ?? 0) >= at
+        step = to
     }
 
-    private var coreSteps: [StepKey] { flow.filter(\.isCore) }
-    private var extraSteps: [StepKey] { flow.filter(\.isOptional) }
+    // MARK: What is on the screen
 
-    private var progressText: String {
-        let cur = currentStep
-        if let idx = coreSteps.firstIndex(of: cur) { return "Step \(idx + 1) of \(coreSteps.count)" }
-        if let idx = extraSteps.firstIndex(of: cur) { return "Optional · \(idx + 1) of \(extraSteps.count)" }
-        if cur == .done { return "Done" }
-        return ""
+    /// The app's accent becomes the chosen person's colour for the rest of setup.
+    private var palette: Palette {
+        var p = base
+        if pick.persona == .tide { p.acc = p.cool }
+        if pick.persona == .ember { p.acc = p.warm }
+        return p
     }
-
-    private var sceneMode: SceneMode {
-        switch currentStep {
+    private var scene: SceneMode {
+        switch step {
         case .hi: return .brand
         case .persona: return .hero
         case .done: return .done
         default: return .quiet
         }
     }
+    /// The name to call them by: what they typed, or the one they had. Never "Left" or "Right".
+    private var shownName: String {
+        if !pick.typedName.isEmpty { return pick.typedName }
+        return FirstRunRules.isPlaceholderName(me.name) ? "" : me.name
+    }
 
     var body: some View {
-        let cur = currentStep
-        let isLast = cur == .done
-
         ZStack {
             palette.bg.ignoresSafeArea()
-            PersonaSceneView(persona: cur == .hi ? .neutral : persona, mode: sceneMode)
-
+            PersonaSceneView(persona: step == .hi ? .neutral : pick.persona, mode: scene)
             VStack(spacing: 0) {
-                topBar(cur: cur, isLast: isLast)
-
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 14) {
-                            Color.clear.frame(height: 1).id("welcome-top")
-                            if cur.isOptional {
-                                Text("Optional · you can do this later")
-                                    .font(.footnote.weight(.medium))
-                                    .foregroundStyle(palette.mute)
-                                    .accessibilityIdentifier("welcome-optional-eyebrow")
-                            }
-                            stepBody(cur)
-                            if let error {
-                                Text(error)
-                                    .font(.subheadline)
-                                    .foregroundStyle(palette.warn)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .accessibilityIdentifier("welcome-error")
-                            }
-                        }
-                        .padding(.horizontal, 20)
-                        .padding(.top, 12)
-                        .padding(.bottom, 24)
-                        .frame(maxWidth: 560, alignment: .leading)
-                        .frame(maxWidth: .infinity)
-                    }
-                    .scrollDismissesKeyboard(.interactively)
-                    .onChange(of: stepIndex) { _, _ in
-                        proxy.scrollTo("welcome-top", anchor: .top)
-                    }
-                }
-
-                navBar(cur: cur, isLast: isLast)
+                topBar
+                page
+                navBar
             }
-
-            if finaleShowing {
-                FinaleOverlayView(persona: persona, name: shownName, covering: finaleCovering)
-            }
+            .frame(maxWidth: 560)
         }
         .environment(\.palette, palette)
         .foregroundStyle(palette.text)
         .tint(palette.acc)
-        .sheet(isPresented: $showMoveIn) {
-            MoveInSheetView().environment(\.palette, palette)
+        .sensoryFeedback(.selection, trigger: pick.tapped)
+        .sheet(isPresented: $movingIn) {
+            MoveInSheet().environment(model).environment(\.palette, palette)
+                .presentationDetents([.fraction(0.68), .large])
         }
-        .task(id: me.id) {
-            seedIfNeeded()
-            await loadInitialData()
+        .task { await load() }
+    }
+
+    private var topBar: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { progress(dots: true); Spacer(minLength: 8); skipAll }
+            HStack(spacing: 10) { progress(dots: false); Spacer(minLength: 8); skipAll }
+            VStack(alignment: .leading, spacing: 0) { progress(dots: false); skipAll }
+        }
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .padding(.horizontal, 20)
+        .padding(.top, 4)
+    }
+
+    @ViewBuilder private func progress(dots: Bool) -> some View {
+        if step != .hi {
+            HStack(spacing: 10) {
+                if dots { WelcomeDots(steps: flow, at: at) }
+                Text(whereText).font(.footnote).foregroundStyle(palette.mute).lineLimit(1).fixedSize()
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(whereText): \(step == .done && skippedAll ? "Ready to explore" : step.title)")
+            .accessibilityAddTraits(.isStaticText)
+            .accessibilityIdentifier("welcome-progress")
         }
     }
 
-    // MARK: Top & bottom chrome
+    @ViewBuilder private var skipAll: some View {
+        if step != .done {
+            Button("Skip setup") {
+                error = nil
+                skippedAll = true
+                go(.done)
+            }
+            .buttonStyle(LinkButtonStyle())
+            .fixedSize()
+            .disabled(saving)
+            .accessibilityIdentifier("welcome-skip-all")
+        }
+    }
 
-    private func topBar(cur: StepKey, isLast: Bool) -> some View {
-        HStack(spacing: 12) {
-            if cur != .hi {
-                HStack(spacing: 10) {
-                    HStack(spacing: 6) {
-                        ForEach(coreSteps, id: \.self) { st in
-                            let idx = flow.firstIndex(of: st) ?? 0
-                            Capsule()
-                                .fill(idx == stepIndex ? palette.acc : idx < stepIndex ? palette.acc.opacity(0.45) : palette.line2)
-                                .frame(width: idx == stepIndex ? 22 : 8, height: 8)
+    private var page: some View {
+        GeometryReader { space in
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if step.optional {
+                            Text("Optional · you can do this later").font(.footnote.weight(.medium)).foregroundStyle(palette.mute)
                         }
-                        if !extraSteps.isEmpty {
-                            Spacer().frame(width: 5)
-                            ForEach(extraSteps, id: \.self) { st in
-                                let idx = flow.firstIndex(of: st) ?? 0
-                                let on = idx == stepIndex
-                                let past = idx < stepIndex
-                                Capsule()
-                                    .fill(on ? palette.acc : past ? palette.acc.opacity(0.45) : .clear)
-                                    .overlay(Capsule().strokeBorder((on || past) ? .clear : palette.line2, lineWidth: 1.5))
-                                    .frame(width: on ? 18 : 7, height: 7)
-                            }
+                        question
+                        if let error {
+                            Text(error).font(.subheadline).foregroundStyle(palette.warn)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("welcome-error")
+                                .id("error")
                         }
                     }
-                    .accessibilityHidden(true)
-
-                    Text(progressText)
-                        .font(.footnote)
-                        .foregroundStyle(palette.mute)
-                        .lineLimit(1)
-                        .accessibilityIdentifier("welcome-progress")
+                    .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 24)
+                    .modifier(WelcomeEntrance(forward: forward))
+                    .frame(maxWidth: .infinity, minHeight: space.size.height)      // in the middle when it fits
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(progressText.isEmpty ? cur.title : "\(progressText): \(cur.title)")
-            }
-            Spacer(minLength: 8)
-            if !isLast {
-                Button("Skip setup") {
-                    error = nil
-                    skippedAll = true
-                    stepIndex = max(0, flow.count - 1)
-                }
-                .buttonStyle(LinkButtonStyle())
-                .disabled(saving || finaleShowing)
-                .accessibilityIdentifier("welcome-skip-all")
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 8)
-        .frame(maxWidth: 560)
-        .frame(maxWidth: .infinity)
-        .frame(minHeight: 44)
-    }
-
-    private func navBar(cur: StepKey, isLast: Bool) -> some View {
-        HStack(spacing: 10) {
-            if stepIndex > 0 {
-                Button {
-                    error = nil
-                    skippedAll = false
-                    stepIndex = max(0, stepIndex - 1)
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.left").font(.subheadline.weight(.semibold))
-                        Text("Back").font(.callout.weight(.medium))
+                .id(step)                                                          // each screen starts at its top
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollIndicatorsFlash(onAppear: true)                             // says when there is more below
+                .scrollDismissesKeyboard(.interactively)
+                .mask(alignment: .bottom) {
+                    VStack(spacing: 0) {
+                        Rectangle()
+                        LinearGradient(colors: [palette.text, palette.text.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 20)
                     }
-                    .foregroundStyle(palette.text)
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 52)
-                    .background(palette.raise, in: Capsule())
-                    .overlay(Capsule().strokeBorder(palette.line2, lineWidth: 1))
                 }
-                .buttonStyle(.plain)
-                .disabled(saving || finaleShowing)
-                .accessibilityIdentifier("welcome-back")
-            }
-
-            Spacer(minLength: 8)
-
-            if cur.isOptional {
-                Button("Skip") {
-                    error = nil
-                    stepIndex = min(flow.count - 1, stepIndex + 1)
+                .onChange(of: error) { _, now in
+                    guard let now else { return }
+                    withAnimation { scroll.scrollTo("error", anchor: .bottom) }
+                    UIAccessibility.post(notification: .announcement, argument: now)
                 }
-                .buttonStyle(LinkButtonStyle())
-                .disabled(saving || finaleShowing)
-                .accessibilityIdentifier("welcome-skip")
             }
-
-            let nextLabel: String = {
-                if isLast { return saving ? "Saving…" : "Start" }
-                if saving { return "Saving…" }
-                return cur == .hi ? "Let's start" : "Next"
-            }()
-
-            Button {
-                Task { await handleNext() }
-            } label: {
-                Text(nextLabel)
-                    .font(.headline)
-                    .foregroundStyle(palette.bg)
-                    .padding(.horizontal, 24)
-                    .frame(minWidth: 140, minHeight: 52)
-                    .background(palette.acc.opacity((saving || finaleShowing) ? 0.5 : 1), in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .disabled(saving || finaleShowing)
-            .accessibilityIdentifier("welcome-next")
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
-        .frame(maxWidth: 560)
-        .frame(maxWidth: .infinity)
     }
 
-    // MARK: Step body switch
+    private var navBar: some View {
+        let big = textSize.isAccessibilitySize
+        return VStack(spacing: 2) {
+            if big && step.optional { skip }
+            HStack(spacing: 10) {
+                if step != .hi {
+                    Button {
+                        error = nil
+                        skippedAll = false
+                        if at > 0 { go(flow[at - 1]) }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.left").font(.subheadline.weight(.semibold))
+                            Text("Back").lineLimit(1).minimumScaleFactor(0.7)
+                        }
+                    }
+                    .buttonStyle(WelcomeButtonStyle(filled: false))
+                    .accessibilityIdentifier("welcome-back")
+                }
+                Spacer(minLength: 0)
+                if !big && step.optional { skip }
+                Button { Task { await next() } } label: {
+                    Text(saving ? "Saving…" : step == .done ? "Start" : step == .hi ? "Let's start" : "Next")
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                }
+                .buttonStyle(WelcomeButtonStyle(filled: true))
+                .accessibilityIdentifier("welcome-next")
+            }
+        }
+        .disabled(saving)
+        .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 10)
+    }
 
-    @ViewBuilder
-    private func stepBody(_ key: StepKey) -> some View {
-        switch key {
+    private var skip: some View {
+        Button("Skip") {
+            error = nil
+            go(flow[min(at + 1, flow.count - 1)])
+        }
+        .buttonStyle(LinkButtonStyle())
+        .padding(.horizontal, 8)
+        .accessibilityIdentifier("welcome-skip")
+    }
+
+    @ViewBuilder private var question: some View {
+        switch step {
         case .hi:
-            WelcomeHiStep(
-                greeting: named ? "Hi \(me.name)" : "Hi there",
-                showMoveIn: model.auth?.demo != true,
-                onMoveIn: { showMoveIn = true }
-            )
+            WelcomeHi(name: FirstRunRules.isPlaceholderName(me.name) ? nil : me.name,
+                      moveIn: model.auth?.demo == true ? nil : { movingIn = true })
         case .persona:
-            WelcomePersonaStep(persona: $persona, units: units)
+            WelcomePersona(persona: $pick.persona, celsius: pick.units == "C")
         case .you:
-            WelcomeYouStep(
-                name: $name,
-                side: $side,
-                units: $units,
-                named: named,
-                currentZone: currentMe.zone,
-                meColor: palette.person(currentMe),
-                partner: partner
-            )
+            WelcomeYou(pick: $pick, me: me, partner: partner, shownName: shownName)
         case .bedlayout:
-            WelcomeBedLayoutStep(bedUse: $bedUse)
+            WelcomeBedLayout(use: $pick.bedUse)
         case .staysover:
-            WelcomeStaysOverStep(side: side, stayOther: $stayOther, stayBack: $stayBack)
+            WelcomeStaysOver(side: pick.side, guestSide: $pick.guestSide, backToWhole: $pick.backToWhole)
         case .style:
-            WelcomeStyleStep(mode: $mode)
+            WelcomeAppStyle(style: $pick.style)
         case .times:
-            WelcomeTimesStep(times: $times, workDays: $workDays, clock: clockStyle)
+            WelcomeTimes(pick: $pick, clock: clock)
         case .autopilot:
-            WelcomeAutopilotStep(mode: $apMode)
+            WelcomeAutopilot(mode: $pick.autopilot)
         case .notify:
-            WelcomeNotifyStep(notify: $notify)
+            WelcomeNotify(notify: $pick.notify)
         case .wearable:
-            wearableStep
+            WelcomeWearable(person: me.id, wearable: $pick.wearable, trust: $pick.trust)
         case .pets:
-            petsStep
+            WelcomePets(owner: owner, weightUnit: weightUnit, pets: $pets)
         case .done:
-            WelcomeDoneStep(
-                skippedAll: skippedAll,
-                shownName: shownName,
-                isOwner: isOwner,
-                items: summaryItems(),
-                alreadyInHome: alreadySetUpText(),
-                onChangeStep: { idx in
-                    error = nil
-                    skippedAll = false
-                    stepIndex = idx
-                },
-                onOpenStudioHelp: {
-                    Task {
-                        await finish(fade: false)
-                        if let url = URL(string: model.session.server + "/studio/help") {
-                            openURL(url)
-                        }
-                    }
-                }
-            )
+            WelcomeDone(skippedAll: skippedAll, name: shownName, owner: owner, rows: rows, already: already,
+                        change: { error = nil; skippedAll = false; go($0) }, help: { Task { await openHelp() } })
         }
     }
 
-    private var wearableStep: some View {
-        let hasWearable = !wearable.isEmpty && wearable != "none" && wearable != "other"
-        return VStack(alignment: .leading, spacing: 14) {
-            Text("Do you wear a watch or ring to bed?")
-                .font(.title.weight(.regular))
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("welcome-title")
-            Text("It's not needed: the bed can tell when you're asleep by itself. A watch or ring adds a little more.")
-                .font(.subheadline)
-                .foregroundStyle(palette.mute)
-                .fixedSize(horizontal: false, vertical: true)
-            WearablePickerView(person: me.id, value: $wearable, collapsible: true)
-            if hasWearable {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("If it and the bed disagree, trust").font(.subheadline.weight(.medium))
-                    TrustPickerView(value: $trust)
-                }
-            }
-        }
+    // MARK: What the last screen says
+
+    private var clock: Fmt.Clock { Fmt.Clock(setting: me.settings.clock) }
+    private var weightUnit: Fmt.WeightUnit {
+        var s = me.settings
+        s.units = pick.units
+        return Fmt.weightUnit(s)
     }
 
-    private var petsStep: some View {
-        var unitSettings = currentMe.settings
-        unitSettings.units = units
-        let wUnit = Fmt.weightUnit(unitSettings)
-        return VStack(alignment: .leading, spacing: 14) {
-            Text((pets?.isEmpty == false) ? "Pets on the bed" : "Any pets on the bed?")
-                .font(.title.weight(.regular))
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("welcome-title")
-            Text("A cat or dog on the bed can look like a person to the bed. Pets you add here are ignored.")
-                .font(.subheadline)
-                .foregroundStyle(palette.mute)
-                .fixedSize(horizontal: false, vertical: true)
-            if isOwner {
-                PetsEditorView(weightUnit: wUnit) { updated in pets = updated }
-            } else if let pets, !pets.isEmpty {
-                PetsReadOnlyView(pets: pets, weightUnit: wUnit)
-            }
-        }
+    private var rows: [WelcomeDone.Row] {
+        let here = Set(flow)
+        return all.filter { $0 != .hi }.map { WelcomeDone.Row(step: $0, text: summary($0), here: here.contains($0)) }
     }
 
-    // MARK: Summaries for the Done step
-
-    private func summaryText(for key: StepKey) -> String? {
-        let orient = BedOrientationStore.shared
-        switch key {
-        case .hi, .done:
-            return nil
-        case .persona:
-            return persona == .ember ? "Ember, runs cold" : persona == .tide ? "Tide, runs hot" : "In between"
-        case .you:
-            let who = shownName.isEmpty ? orient.sideTitle(side) : "\(shownName) · \(orient.sideLower(side))"
-            return "\(who) · °\(units)"
-        case .bedlayout:
-            return bedUse == "whole" ? "Just me, the whole bed" : "A side each"
-        case .staysover:
-            return stayOther == "off" ? "Their side off, still tracking" : "Their own temperature"
-        case .style:
-            return mode == "simple" ? "Simple app" : "Full app"
+    private func summary(_ step: WelcomeStep) -> String {
+        let bed = BedOrientationStore.shared
+        switch step {
+        case .hi, .done: return ""
+        case .persona: return pick.persona == .ember ? "Ember, runs cold" : pick.persona == .tide ? "Tide, runs hot" : "In between"
+        case .you: return (shownName.isEmpty ? bed.sideTitle(pick.side) : "\(shownName) · \(bed.sideLower(pick.side))") + " · °\(pick.units)"
+        case .bedlayout: return pick.bedUse == "whole" ? "Just me, the whole bed" : "A side each"
+        case .staysover: return pick.guestSide == "off" ? "Their side off, still tracking" : "Their own temperature"
+        case .style: return pick.style == "simple" ? "Simple app" : "Full app"
         case .times:
-            if let times {
-                return "\(WorkDays.text(workDays)): \(Fmt.hm12(times.work.bedtime, style: clockStyle))–\(Fmt.hm12(times.work.wake, style: clockStyle)) · days off \(Fmt.hm12(times.off.bedtime, style: clockStyle))–\(Fmt.hm12(times.off.wake, style: clockStyle))"
-            }
-            return WorkDays.text(workDays)
-        case .autopilot:
-            return apMode == "off" ? "Off" : apMode == "act" ? "Act" : "Suggest"
-        case .notify:
-            let count = WelcomeNotifyStep.items.filter { notify[$0.key] ?? true }.count
-            return "\(count) of \(WelcomeNotifyStep.items.count) on"
-        case .wearable:
-            return WearableBrand.find(wearable)?.name ?? "None"
+            guard let work = pick.work, let off = pick.off else { return WorkDays.text(pick.workDays) }
+            func span(_ n: WelcomeChoices.Night) -> String { "\(Fmt.hm12(n.bedtime, style: clock))–\(Fmt.hm12(n.wake, style: clock))" }
+            return "\(WorkDays.text(pick.workDays)): \(span(work)) · days off \(span(off))"
+        case .autopilot: return pick.autopilot == "off" ? "Off" : pick.autopilot == "act" ? "Act" : "Suggest"
+        case .notify: return "\(WelcomeNotify.items.filter { pick.notify[$0.key] ?? true }.count) of \(WelcomeNotify.items.count) on"
+        case .wearable: return WearableBrand.find(pick.wearable)?.name ?? "None"
         case .pets:
             let n = pets?.count ?? 0
-            return n > 0 ? "\(n) pet\(n > 1 ? "s" : "")" : "None"
+            return n == 0 ? "None" : "\(n) pet\(n > 1 ? "s" : "")"
         }
     }
 
-    private func summaryItems() -> [WelcomeSummaryItem] {
-        let currentFlow = flow
-        return allStepKeys.compactMap { key in
-            guard let summary = summaryText(for: key) else { return nil }
-            let idx = currentFlow.firstIndex(of: key)
-            return WelcomeSummaryItem(key: key.rawValue, title: key.title, summary: summary, stepIndex: idx)
-        }
-    }
-
-    private func alreadySetUpText() -> String? {
-        let myCalendars = sources.filter {
-            $0.role == "calendar" && $0.enabled == true
-                && ($0.person == me.id || ($0.person == nil && ($0.zone == nil || $0.zone == currentMe.zone)))
-        }
-        let household = sources.filter { $0.enabled == true && $0.driver != "sim" && $0.role != "calendar" }
+    /// "Already set up in this home": this person's calendars, and how many devices.
+    private var already: String? {
+        let on = sources.filter { $0.enabled == true }
+        let calendars = on.filter { $0.role == "calendar" && ($0.person == me.id || ($0.person == nil && ($0.zone == nil || $0.zone == me.zone))) }
+        let devices = on.filter { $0.role != "calendar" && $0.driver != "sim" }.count
         var parts: [String] = []
-        if !myCalendars.isEmpty {
-            parts.append("your calendar (\(myCalendars.map(\.name).joined(separator: ", ")))")
-        }
-        if !household.isEmpty {
-            parts.append("\(household.count) device\(household.count > 1 ? "s" : "")")
-        }
+        if !calendars.isEmpty { parts.append("your calendar (\(calendars.map(\.name).joined(separator: ", ")))") }
+        if devices > 0 { parts.append("\(devices) device\(devices > 1 ? "s" : "")") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    // MARK: Initial seeding & loading
+    // MARK: Reading
 
-    private func seedIfNeeded() {
-        guard !initialized else { return }
-        initialized = true
-        let s0 = me.settings
-        let initial = Set(s0.setupSteps ?? [])
-        doneInitial = initial
-        doneSteps = initial
-        named = !FirstRunRules.isPlaceholderName(me.name)
-        name = named ? me.name : ""
-        units = s0.welcomed == true ? (s0.units ?? "F") : FirstRunRules.localeUnits()
-        side = BedSide(rawValue: me.zone ?? "left") ?? .left
-        mode = s0.appMode == "simple" ? "simple" : "full"
-        persona = ScenePersona(rawValue: me.persona ?? "neutral") ?? .neutral
-        workDays = s0.workDays ?? [0, 1, 2, 3, 4]
-        apMode = s0.autopilot?.mode ?? "suggest"
-        notify = s0.notify?.on ?? [:]
-        wearable = s0.wearable ?? ""
-        trust = s0.autopilot?.trustMore ?? "wearable"
-        bedUse = model.snapshot?.layout?.usual ?? "sides"
-        stayOther = model.snapshot?.layout?.other ?? "off"
-        stayBack = model.snapshot?.layout?.backToWhole ?? true
+    private func load() async {
+        let api = model.api
+        async let petList = try? await api.get("/api/pets", as: PetsAnswer.self)
+        async let sourceList = try? await api.get("/api/sources", as: SourcesAnswer.self)
+        await loadTimes()
+        await BedOrientationStore.shared.refresh(model)
+        pets = (await petList)?.pets ?? pets ?? []
+        sources = (await sourceList)?.sources ?? []
     }
 
-    private func loadInitialData() async {
-        async let orientTask: Void = BedOrientationStore.shared.refresh(using: model.api)
-        async let petsTask = try? await model.api.get("/api/pets", as: PetsAnswer.self)
-        async let sourcesTask = try? await model.api.get("/api/sources", as: SourcesAnswer.self)
-
-        // Wait for any in-flight rhythm edits before reading rhythms, then load via model.rhythmEdits.
-        await model.rhythmEdits.settled(me.id)
-        try? await model.rhythmEdits.load(me.id)
-        let rs = model.rhythmEdits.rhythms(me.id) ?? []
-        let work = rs.first { $0.nights == "work" } ?? rs.first
-        let off = rs.first { $0.nights == "off" } ?? (rs.count > 1 ? rs[1] : rs.first)
-        if let work, let off {
-            times = WelcomeTimes(
-                work: WelcomeTimePair(bedtime: work.schedule.bedtime, wake: work.schedule.wake),
-                off: WelcomeTimePair(bedtime: off.schedule.bedtime, wake: off.schedule.wake)
-            )
-        }
-
-        _ = await orientTask
-        pets = (await petsTask)?.pets ?? []
-        sources = (await sourcesTask)?.sources ?? []
+    private func loadTimes() async {
+        let edits = model.rhythmEdits
+        await edits.settled(me.id)
+        try? await edits.load(me.id)
+        let list = edits.rhythms(me.id) ?? []
+        guard pick.work == nil, let work = rhythm("work", in: list) ?? list.first, let off = rhythm("off", in: list) ?? list.first else { return }
+        pick.work = WelcomeChoices.Night(bedtime: work.schedule.bedtime, wake: work.schedule.wake)
+        pick.off = WelcomeChoices.Night(bedtime: off.schedule.bedtime, wake: off.schedule.wake)
     }
 
-    // MARK: Saving each step
+    /// The rhythm for the nights before a work day ("work") or a day off ("off"); of older ones, the first and second.
+    private func rhythm(_ nights: String, in list: [Rhythm]) -> Rhythm? {
+        list.first { $0.nights == nights } ?? (nights == "work" ? list.first : list.dropFirst().first)
+    }
 
-    private func handleNext() async {
-        let cur = currentStep
-        if cur == .done {
-            await finish(fade: true)
-            return
-        }
+    // MARK: Saving
+
+    private func next() async {
+        guard !saving else { return }
+        if step == .done { return await end(Farewell(persona: pick.persona, name: shownName)) }
         error = nil
-        saving = true
-        do {
-            try await saveStep(cur)
-            if cur != .hi { doneSteps.insert(cur.rawValue) }
-            saving = false
-            stepIndex = min(flow.count - 1, stepIndex + 1)
-        } catch {
-            saving = false
-            self.error = "Couldn't save that: \(error.localizedDescription). You can skip it and change it later in Settings."
+        let from = step
+        if from != .hi {
+            saving = true
+            defer { saving = false }
+            do {
+                try await save(from)
+                note(from.rawValue)
+            } catch {
+                let why = error.localizedDescription
+                self.error = "Couldn't save that: \(why.hasSuffix(".") ? String(why.dropLast()) : why). You can skip it and change it later in Settings."
+                return
+            }
         }
+        go(flow[min(at + 1, flow.count - 1)])
     }
 
-    private func saveStep(_ key: StepKey) async throws {
-        switch key {
+    private func note(_ done: String) { if !doneNow.contains(done) { doneNow.append(done) } }
+
+    private func save(_ step: WelcomeStep) async throws {
+        let person = "/api/people/\(me.id)"
+        switch step {
         case .hi, .pets, .done:
-            return
+            return                                                       // pets are saved as they are added
         case .persona:
-            let changed = persona.rawValue != (currentMe.persona ?? "neutral")
-            _ = try await model.api.put(
-                "/api/people/\(me.id)/profile",
-                ["persona": .string(persona.rawValue), "persona_temps": .bool(changed)],
-                as: Snapshot.self
-            )
-            await model.refresh()
+            try await send("PUT", person + "/profile", ["persona": .string(pick.persona.rawValue), "persona_temps": .bool(pick.persona.rawValue != me.persona)])
         case .you:
-            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty && trimmed != currentMe.name {
-                _ = try await model.api.put("/api/people/\(me.id)/profile", ["name": .string(trimmed)], as: Snapshot.self)
+            if !pick.typedName.isEmpty && pick.typedName != me.name {
+                try await send("PUT", person + "/profile", ["name": .string(pick.typedName)])
             }
-            let clockAuto = currentMe.settings.clock == nil || currentMe.settings.clock == "auto"
-            if units != currentMe.settings.units || clockAuto {
-                var body: [String: JSONValue] = ["units": .string(units)]
-                if clockAuto { body["clock"] = .string(FirstRunRules.localeClock()) }
-                _ = try await model.api.patch("/api/people/\(me.id)/settings", .object(body), as: Snapshot.self)
+            let clockOpen = (me.settings.clock ?? "auto") == "auto"      // first time: pin this phone's own clock style
+            if pick.units != me.settings.units || clockOpen {
+                var changes: [String: JSONValue] = ["units": .string(pick.units)]
+                if clockOpen { changes["clock"] = .string(FirstRunRules.localeClock()) }
+                try await send("PATCH", person + "/settings", .object(changes))
             }
-            let nowZone = currentMe.zone ?? me.zone
-            if side.rawValue != nowZone {
-                if let p = partner, p.zone == side.rawValue {
-                    await model.act("/api/household/swap-sides")
+            // the other half: swap with the partner, or (alone) just move to that side
+            if pick.side.rawValue != me.zone {
+                if partner?.zone == pick.side.rawValue {
+                    try await send("POST", "/api/household/swap-sides", [:])
                 } else {
-                    _ = try await model.api.put("/api/people/\(me.id)/profile", ["zone": .string(side.rawValue)], as: Snapshot.self)
+                    try await send("PUT", person + "/profile", ["zone": .string(pick.side.rawValue)])
                 }
             }
-            await model.refresh()
         case .bedlayout:
-            let body: JSONValue = bedUse == "whole"
-                ? ["usual": .string("whole"), "sleeper": .string(me.id)]
-                : ["usual": .string("sides")]
-            _ = try await model.api.put("/api/layout", body, as: Snapshot.self)
-            await model.refresh()
+            try await send("PUT", "/api/layout", pick.bedUse == "whole" ? ["usual": "whole", "sleeper": .string(me.id)] : ["usual": "sides"])
         case .staysover:
-            let body: JSONValue = ["other": .string(stayOther), "back_to_whole": .bool(stayBack)]
-            _ = try await model.api.put("/api/layout", body, as: Snapshot.self)
-            await model.refresh()
+            try await send("PUT", "/api/layout", ["other": .string(pick.guestSide), "back_to_whole": .bool(pick.backToWhole)])
         case .style:
-            _ = try await model.api.patch("/api/people/\(me.id)/settings", ["app_mode": .string(mode)], as: Snapshot.self)
-            await model.refresh()
+            try await send("PATCH", person + "/settings", ["app_mode": .string(pick.style)])
         case .times:
-            _ = try await model.api.patch(
-                "/api/people/\(me.id)/settings",
-                ["work_days": .array(workDays.map { .number(Double($0)) })],
-                as: Snapshot.self
-            )
-            doneSteps.insert("workdays")
-            try await saveTimesThroughRhythmEdits()
-            await model.refresh()
+            await model.rhythmEdits.settled(me.id)                       // saving the work days moves the rhythms' days
+            try await send("PATCH", person + "/settings", ["work_days": .array(pick.workDays.map { .number(Double($0)) })])
+            note("workdays")
+            try await saveTimes()
         case .autopilot:
-            let ap = FirstRunRules.autopilotJSON(currentMe.settings.autopilot, mode: apMode)
-            _ = try await model.api.patch("/api/people/\(me.id)/settings", ["autopilot": ap], as: Snapshot.self)
-            await model.refresh()
+            try await send("PATCH", person + "/settings", ["autopilot": try await group("autopilot", ["mode": .string(pick.autopilot)])])
         case .notify:
-            let n = FirstRunRules.notifyJSON(currentMe.settings.notify, updates: notify)
-            _ = try await model.api.patch("/api/people/\(me.id)/settings", ["notify": n], as: Snapshot.self)
-            await model.refresh()
+            var on: [String: JSONValue] = [:]
+            for item in WelcomeNotify.items { on[item.key] = .bool(pick.notify[item.key] ?? true) }
+            try await send("PATCH", person + "/settings", ["notify": try await group("notify", on)])
         case .wearable:
-            let ap = FirstRunRules.autopilotJSON(currentMe.settings.autopilot, mode: apMode, trustMore: trust)
-            _ = try await model.api.patch(
-                "/api/people/\(me.id)/settings",
-                ["wearable": .string(wearable), "autopilot": ap],
-                as: Snapshot.self
-            )
-            await model.refresh()
+            let policy = try await group("autopilot", ["mode": .string(pick.autopilot), "trust_more": .string(pick.trust)])
+            try await send("PATCH", person + "/settings", ["wearable": .string(pick.wearable), "autopilot": policy])
         }
     }
 
-    /// Reads fresh rhythms after saving `work_days` and saves bedtime/wake strictly via `model.rhythmEdits`.
-    private func saveTimesThroughRhythmEdits() async throws {
-        guard let times else { return }
-        await model.rhythmEdits.settled(me.id)
-        try await model.rhythmEdits.load(me.id)
-        let fresh = model.rhythmEdits.rhythms(me.id) ?? []
-        let targets: [(kind: String, fallback: Int, pair: WelcomeTimePair)] = [
-            ("work", 0, times.work),
-            ("off", 1, times.off),
-        ]
-        var editedIds: [String] = []
-        for target in targets {
-            guard let r = fresh.first(where: { $0.nights == target.kind }) ?? (target.fallback < fresh.count ? fresh[target.fallback] : nil) else {
-                continue
-            }
-            if target.pair.bedtime == r.schedule.bedtime && target.pair.wake == r.schedule.wake { continue }
-            let bed = FirstRunRules.eveningMinutes(target.pair.bedtime)
-            let wakeEv = FirstRunRules.eveningMinutes(target.pair.wake)
-            model.rhythmEdits.edit(me.id, r.id) { rhythm in
-                rhythm.schedule.bedtime = target.pair.bedtime
-                rhythm.schedule.wake = target.pair.wake
-                if FirstRunRules.eveningMinutes(rhythm.schedule.windowStart) > bed - 60 {
-                    rhythm.schedule.windowStart = FirstRunRules.fromEveningMinutes(bed - 75)
-                }
-                if FirstRunRules.eveningMinutes(rhythm.schedule.windowEnd) < bed + 120 {
-                    rhythm.schedule.windowEnd = FirstRunRules.fromEveningMinutes(min(bed + 195, wakeEv - 60))
-                }
-            }
-            editedIds.append(r.id)
-        }
-        guard !editedIds.isEmpty else { return }
-        model.rhythmEdits.flush(me.id)
-        await model.rhythmEdits.settled(me.id)
-        for rid in editedIds {
-            if let problem = model.rhythmEdits.problem(me.id, rid) {
-                throw Say(problem.why)
-            }
-        }
+    private func send(_ method: String, _ path: String, _ body: JSONValue) async throws {
+        _ = try await model.api.json(method, path, body: body)
+        await model.refresh()
     }
 
-    private func finish(fade: Bool) async {
+    /// The server replaces a group of settings as a whole: the newest one, with only these fields changed.
+    private func group(_ key: String, _ changes: [String: JSONValue]) async throws -> JSONValue {
+        let snapshot = try await model.api.json("GET", "/api/snapshot")
+        let mine = snapshot["people"].array?.first { $0["id"].string == me.id }
+        guard let settings = mine?["settings"].object else { throw APIError("the server's answer couldn't be read", write: true) }
+        return .object((settings[key]?.object ?? [:]).merging(changes) { _, new in new })
+    }
+
+    private func saveTimes() async throws {
+        let edits = model.rhythmEdits
+        guard pick.work != nil || pick.off != nil else { return }
+        try await edits.load(me.id)                                      // with the days (and names) the server just gave them
+        let list = edits.rhythms(me.id) ?? []
+        var touched: [String] = []
+        for (nights, night) in [("work", pick.work), ("off", pick.off)] {
+            guard let night, let r = rhythm(nights, in: list) else { continue }
+            touched.append(r.id)
+            guard night.bedtime != r.schedule.bedtime || night.wake != r.schedule.wake else { continue }
+            edits.edit(me.id, r.id) { FirstRunRules.move(&$0, bedtime: night.bedtime, wake: night.wake) }
+        }
+        edits.flush(me.id)
+        await edits.settled(me.id)
+        guard let problem = touched.compactMap({ edits.problem(me.id, $0) }).first else { return }
+        if problem.refused { try? await edits.load(me.id) }              // drops it, so the Rhythm tab doesn't show it as theirs
+        throw Say(problem.why)
+    }
+
+    private func end(_ goodbye: Farewell?) async {
+        guard !saving else { return }
         saving = true
-        var body: [String: JSONValue] = [
-            "welcomed": .bool(true),
-            "setup_steps": .array(Array(doneSteps).sorted().prefix(30).map { .string($0) }),
-        ]
-        if !doneSteps.contains("you") && units != currentMe.settings.units {
-            body["units"] = .string(units)
+        defer { saving = false }
+        var last: [String: JSONValue] = ["welcomed": true, "setup_steps": .array(doneNow.prefix(30).map { .string($0) })]
+        // skipped past "About you": still keep the region's unit the last screen showed
+        if !doneNow.contains(WelcomeStep.you.rawValue) && pick.units != me.settings.units { last["units"] = .string(pick.units) }
+        await finish(.object(last), goodbye)
+    }
+
+    private func openHelp() async {
+        let page = URL(string: model.session.server + "/studio/help")
+        await end(nil)
+        if let page { openURL(page) }
+    }
+}
+
+/// How far along: a dot for each core question, then smaller ones for the optional ones.
+private struct WelcomeDots: View {
+    @Environment(\.palette) private var palette
+    let steps: [WelcomeStep]
+    let at: Int
+
+    var body: some View {
+        HStack(spacing: 5) {
+            ForEach(Array(steps.enumerated()), id: \.element) { k, step in
+                if step.core {
+                    Capsule().fill(k == at ? palette.acc : k < at ? palette.acc.opacity(0.45) : palette.line2)
+                        .frame(width: k == at ? 20 : 7, height: 7)
+                } else if step.optional {
+                    Capsule().fill(k == at ? palette.acc : k < at ? palette.acc.opacity(0.45) : .clear)
+                        .overlay(Capsule().strokeBorder(k <= at ? .clear : palette.line2, lineWidth: 1.5))
+                        .frame(width: k == at ? 16 : 7, height: 7)
+                        .padding(.leading, step == steps.first(where: \.optional) ? 5 : 0)
+                }
+            }
         }
-        await model.saveSettings(.object(body), for: me.id)
-        saving = false
-        if !fade || reduceMotion {
-            onDone()
-            return
-        }
-        finaleShowing = true
-        finaleCovering = true
-        try? await Task.sleep(nanoseconds: 950_000_000)
-        onDone()
+        .animation(.easeOut(duration: 0.45), value: at)
+    }
+}
+
+/// Each screen slides in a little from the side it comes from and fades in; with Reduce Motion it only fades.
+private struct WelcomeEntrance: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let forward: Bool
+    @State private var shown = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(x: shown || reduceMotion ? 0 : forward ? 32 : -32)
+            .onAppear {
+                withAnimation(reduceMotion ? .easeOut(duration: 0.35) : .timingCurve(0.2, 0.8, 0.2, 1, duration: 0.5)) { shown = true }
+                UIAccessibility.post(notification: .screenChanged, argument: nil)
+            }
+    }
+}
+
+private struct WelcomeButtonStyle: ButtonStyle {
+    @Environment(\.palette) private var palette
+    @Environment(\.isEnabled) private var enabled
+    let filled: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(filled ? .headline : .callout.weight(.medium))
+            .foregroundStyle(filled ? palette.bg : palette.text)
+            .padding(.leading, filled ? 24 : 14).padding(.trailing, filled ? 24 : 18)
+            .frame(minWidth: filled ? 140 : 0, minHeight: 52)
+            .background(filled ? palette.acc : palette.raise, in: Capsule())
+            .overlay(Capsule().strokeBorder(filled ? .clear : palette.line2, lineWidth: 1))
+            .contentShape(Capsule())
+            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
     }
 }

@@ -13,6 +13,10 @@ enum TestServer {
     static var signInAddress: String { env("ET_TEST_AUTH_SERVER") ?? "127.0.0.1:8791" }
     static var username: String { env("ET_TEST_USER") ?? "" }
     static var password: String { env("ET_TEST_PASSWORD") ?? "" }
+    /// A server nobody has set up yet, its one-time setup code, and the file it logs to.
+    static var newAddress: String { env("ET_TEST_SETUP_SERVER") ?? "127.0.0.1:8793" }
+    static var setupCode: String { env("ET_TEST_SETUP_CODE") ?? "" }
+    static var newLog: String { env("ET_TEST_SETUP_LOG") ?? "" }
 }
 
 extension XCTestCase {

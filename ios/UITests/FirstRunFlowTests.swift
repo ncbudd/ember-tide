@@ -1,325 +1,666 @@
 import XCTest
 
-/// First-run flows against the simulated bed: bed-orientation-aware WhoAmI, every step of Welcome (including MoveIn,
-/// BedSidePicker, Bed layout, Someone staying over, Work days & times, Autopilot, Notifications, Watch or ring, Pets,
-/// Summary/Change, Skip setup, and resuming partial setup_steps), plus Forgot password and Join on the sign-in server.
+/// Whose phone this is, the welcome with everything it asks and saves, and a server from its first setup through a
+/// forgotten password to an invited second person. The household is the one a new server starts with: "Left" (p1, this
+/// phone) and "Right" (p2). Everything is put back as it was before the first test here.
 final class FirstRunFlowTests: XCTestCase {
-    private static var originalRhythms: [[String: Any]] = []
-    private static var originalWelcomed = false
+    private typealias Object = [String: Any]
+    private static var before: Object?
 
     override func setUp() {
         super.setUp()
         continueAfterFailure = false
-        if Self.originalRhythms.isEmpty {
-            Self.originalRhythms = Bed.get("/api/people/p1/rhythms") as? [[String: Any]] ?? []
-            if let snap = Bed.get("/api/snapshot") as? [String: Any],
-               let people = snap["people"] as? [[String: Any]],
-               let p1 = people.first(where: { $0["id"] as? String == "p1" }),
-               let settings = p1["settings"] as? [String: Any],
-               let w = settings["welcomed"] as? Bool {
-                Self.originalWelcomed = w
-            }
-        }
-        resetServer(welcomed: false)
+        if Self.before == nil { Self.before = Bed.get("/api/household") as? Object }
+        Bed.put("/api/bed-orientation", ["from_foot": false])
+        welcomeAgain()
     }
 
     override func tearDown() {
-        resetServer(welcomed: Self.originalWelcomed)
+        XCUIApplication().terminate()
+        putBack()
         super.tearDown()
     }
 
-    private func resetServer(welcomed: Bool) {
-        Bed.sim(time: "22:20", left: true, right: true)
+    /// The person on this phone has not been through the welcome, or only through these steps of it.
+    private func welcomeAgain(_ done: [String] = [], more: Object = [:]) {
+        _ = Bed.patch("/api/people/p1/settings", ["welcomed": false, "setup_steps": done].merging(more) { _, new in new })
+    }
+
+    private func putBack() {
+        guard let before = Self.before, let people = before["people"] as? [Object] else { return XCTFail("nothing to put back") }
+        if person()["zone"] as? String != "left" { Bed.post("/api/household/swap-sides") }
+        for p in people {
+            guard let id = p["id"] as? String, var settings = p["settings"] as? Object else { continue }
+            settings["welcomed"] = true
+            Bed.put("/api/people/\(id)/profile", ["name": p["name"] ?? "", "persona": p["persona"] ?? "neutral"])
+            _ = Bed.patch("/api/people/\(id)/settings", settings)
+            for r in p["rhythms"] as? [Object] ?? [] { Bed.put("/api/people/\(id)/rhythms/\(r["id"] ?? "")", r) }
+        }
+        if let layout = before["layout"] as? Object { Bed.put("/api/layout", layout) }
+        Bed.put("/api/pets", ["ignore": before["pets_ignore"] ?? true, "pets": before["pets"] ?? []])
         Bed.put("/api/bed-orientation", ["from_foot": false])
-        Bed.put("/api/layout", ["usual": "sides"])
-        Bed.put("/api/pets", ["ignore": true, "pets": []])
-        // Ensure p1 is left and p2 is right before resetting profile names/personas.
-        if let snap = Bed.get("/api/snapshot") as? [String: Any],
-           let people = snap["people"] as? [[String: Any]],
-           let p1 = people.first(where: { $0["id"] as? String == "p1" }),
-           p1["zone"] as? String == "right" {
-            Bed.post("/api/household/swap-sides")
-        }
-        Bed.put("/api/people/p1/profile", ["name": "Left", "persona": "tide", "persona_temps": true])
-        Bed.put("/api/people/p2/profile", ["name": "Right", "persona": "ember", "persona_temps": true])
-        for r in Self.originalRhythms {
-            if let id = r["id"] as? String {
-                Bed.put("/api/people/p1/rhythms/\(id)", r)
-            }
-        }
-        _ = Bed.patch("/api/people/p1/settings", [
-            "units": "F",
-            "clock": "auto",
-            "app_mode": "full",
-            "work_days": [0, 1, 2, 3, 4],
-            "wearable": "",
-            "welcomed": welcomed,
-            "setup_steps": [],
-            "appearance": "system",
-            "autopilot": ["mode": "suggest", "trust_more": "wearable"],
-            "notify": ["left_on": true, "away_precool": true, "empty_side": true, "morning": true],
-        ])
     }
 
-    private func person(_ id: String = "p1") -> [String: Any] {
-        let people = (Bed.get("/api/snapshot") as? [String: Any])?["people"] as? [[String: Any]] ?? []
-        return people.first { $0["id"] as? String == id } ?? [:]
+    // MARK: What the server has
+
+    private func household() -> Object { Bed.get("/api/household") as? Object ?? [:] }
+    private func person(_ id: String = "p1") -> Object {
+        (household()["people"] as? [Object])?.first { $0["id"] as? String == id } ?? [:]
+    }
+    private func settings(_ id: String = "p1") -> Object { person(id)["settings"] as? Object ?? [:] }
+    private func rhythm(_ nights: String) -> Object {
+        (person()["rhythms"] as? [Object])?.first { $0["nights"] as? String == nights }?["schedule"] as? Object ?? [:]
     }
 
-    private func reveal(_ element: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(element.waitForExistence(timeout: 12), "\(element) exists", file: file, line: line)
-        let low = app.frame.maxY - 120
-        for _ in 0..<10 {
-            settle(element)
-            if element.frame.maxY > low {
-                app.swipeUp(velocity: .slow)
-            } else if element.frame.minY < 80 {
-                app.swipeDown(velocity: .slow)
-            } else {
-                return
-            }
+    // MARK: Getting around
+
+    private func el(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    private func reads(_ app: XCUIApplication, _ id: String, _ text: String, file: StaticString = #filePath, line: UInt = #line) {
+        let e = el(app, id)
+        XCTAssertTrue(e.waitForExistence(timeout: 20), "\(id) on the screen", file: file, line: line)
+        waitFor(e, "label == \"\(text)\"", file: file, line: line)
+    }
+
+    private func onStep(_ app: XCUIApplication, _ title: String, _ progress: String? = nil, file: StaticString = #filePath, line: UInt = #line) {
+        reads(app, "welcome-title", title, file: file, line: line)
+        if let progress { reads(app, "welcome-progress", progress, file: file, line: line) }
+    }
+
+    /// Scroll to something between the top line and the buttons, and tap it.
+    private func tap(_ app: XCUIApplication, _ id: String, file: StaticString = #filePath, line: UInt = #line) {
+        let e = reveal(app, id, file: file, line: line)
+        e.tap()
+    }
+
+    @discardableResult
+    private func reveal(_ app: XCUIApplication, _ id: String, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let e = el(app, id)
+        XCTAssertTrue(e.waitForExistence(timeout: 15), "\(id) on the screen", file: file, line: line)
+        let next = app.buttons["welcome-next"]
+        for _ in 0..<14 {
+            settle(e)
+            let low = next.exists ? next.frame.minY - 8 : app.frame.maxY - 20
+            if e.frame.maxY > low { drag(app, by: -0.22) } else if e.frame.minY < 100 { drag(app, by: 0.22) } else { return e }
         }
+        XCTFail("could not scroll to \(id)", file: file, line: line)
+        return e
     }
 
-    private func tapButton(_ id: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        let b = app.buttons[id].firstMatch
-        reveal(b, in: app, file: file, line: line)
-        settle(b)
+    private func drag(_ app: XCUIApplication, by part: CGFloat) {
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5))
+        from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5 + part)),
+                   withVelocity: .slow, thenHoldForDuration: 0.1)
+    }
+
+    private func flip(_ app: XCUIApplication, _ id: String) {
+        reveal(app, id).coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+    }
+
+    private func type(_ app: XCUIApplication, _ id: String, _ text: String, clear: Int = 0, file: StaticString = #filePath, line: UInt = #line) {
+        let field = reveal(app, id, file: file, line: line)
+        field.tap()
+        if clear > 0 { field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: clear)) }
+        field.typeText(text)
+    }
+
+    private func next(_ app: XCUIApplication) {
+        let b = app.buttons["welcome-next"]
+        waitFor(b, "isEnabled == true")
         b.tap()
     }
 
-    // MARK: Bed orientation on WhoAmI
+    /// From a new phone to the first screen of the welcome.
+    private func welcome(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        typeServer(app, TestServer.address, file: file, line: line)
+        let who = app.buttons["who-p1"]
+        XCTAssertTrue(who.waitForExistence(timeout: 25), "who is using this phone", file: file, line: line)
+        settle(who)
+        who.tap()
+        onStep(app, "Hi there", file: file, line: line)
+    }
 
-    func testWhoAmIRespectsBedOrientation() {
-        Bed.put("/api/bed-orientation", ["from_foot": false])
+    private func onTonight(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(app.staticTexts["tonight-state"].waitForExistence(timeout: 25), "Tonight", file: file, line: line)
+        XCTAssertTrue(el(app, "welcome-title").waitForNonExistence(timeout: 5), "the welcome is gone", file: file, line: line)
+    }
+
+    // MARK: Whose phone
+
+    func testWhosePhoneIsDrawnAsTheBedLies() {
         let app = freshApp()
         typeServer(app, TestServer.address)
-        let leftBtn = app.buttons["who-p1"]
-        let rightBtn = app.buttons["who-p2"]
-        XCTAssertTrue(leftBtn.waitForExistence(timeout: 25))
-        XCTAssertTrue(rightBtn.waitForExistence(timeout: 10))
-        // Seen from the foot of the bed with sides named as you lie: Right side (p2) sits on screen-left.
-        XCTAssertLessThan(rightBtn.frame.minX, leftBtn.frame.minX)
-        XCTAssertEqual(leftBtn.label, "Left side as you lie in bed, Left")
-        XCTAssertEqual(rightBtn.label, "Right side as you lie in bed, Right")
-        shot("f01-whoami-as-you-lie", app)
-        app.terminate()
+        reads(app, "who-title", "Who's using this phone?")
+        let p1 = app.buttons["who-p1"], p2 = app.buttons["who-p2"]
+        XCTAssertTrue(p1.waitForExistence(timeout: 20))
+        // seen from the foot of the bed, the left side as you lie is on the right
+        XCTAssertEqual(p1.label, "Left side as you lie in bed, Left")
+        XCTAssertEqual(p2.label, "Right side as you lie in bed, Right")
+        XCTAssertLessThan(p2.frame.minX, p1.frame.minX)
+        shot("101-whose-phone", app)
 
+        // this bed names its sides from the foot: its left is the right side as you lie
         Bed.put("/api/bed-orientation", ["from_foot": true])
-        let flipped = freshApp()
-        typeServer(flipped, TestServer.address)
-        let p1 = flipped.buttons["who-p1"]
-        let p2 = flipped.buttons["who-p2"]
-        XCTAssertTrue(p1.waitForExistence(timeout: 25))
-        XCTAssertTrue(p2.waitForExistence(timeout: 10))
-        // Wait for GET /api/bed-orientation to update the halves.
-        waitFor(p1, "label == 'Right side as you lie in bed, Left'")
-        XCTAssertLessThan(p1.frame.minX, p2.frame.minX)
-        XCTAssertEqual(p2.label, "Left side as you lie in bed, Right")
-        shot("f02-whoami-from-foot", flipped)
+        app.terminate()
+        let other = freshApp()
+        typeServer(other, TestServer.address)
+        let q1 = other.buttons["who-p1"], q2 = other.buttons["who-p2"]
+        XCTAssertTrue(q1.waitForExistence(timeout: 25))
+        XCTAssertEqual(q1.label, "Right side as you lie in bed, Left")
+        XCTAssertEqual(q2.label, "Left side as you lie in bed, Right")
+        XCTAssertLessThan(q1.frame.minX, q2.frame.minX)
+        shot("102-whose-phone-from-the-foot", other)
+
+        // and so does the question in the welcome
+        settle(q1)
+        q1.tap()
+        onStep(other, "Hi there")
+        next(other)
+        next(other)
+        onStep(other, "Your name and your side")
+        let mine = other.buttons["bed-side-left"]
+        XCTAssertTrue(mine.waitForExistence(timeout: 10))
+        XCTAssertEqual(mine.label, "Right side as you lie in bed, You")
+        XCTAssertTrue(mine.isSelected)
+        XCTAssertLessThan(mine.frame.minX, other.buttons["bed-side-right"].frame.minX)
     }
 
-    // MARK: Full Welcome flow + MoveIn + Pets + Summary
+    // MARK: The welcome
 
-    func testFullWelcomeFlowAndMoveIn() {
+    func testTheWholeWelcome() throws {
         let app = freshApp()
-        typeServer(app, TestServer.address)
-        let who = app.buttons["who-p1"]
-        XCTAssertTrue(who.waitForExistence(timeout: 25))
-        settle(who)
-        who.tap()
+        welcome(app)
+        shot("103-hi", app)
 
-        // Step 0: Hi
-        let title = app.staticTexts["welcome-title"]
-        XCTAssertTrue(title.waitForExistence(timeout: 15))
-        XCTAssertEqual(title.label, "Hi there")
-        shot("f03-welcome-hi", app)
-
-        // Move-in sheet
+        // moving in from the phone app: a code to type there
         app.buttons["welcome-move-in"].tap()
-        XCTAssertTrue(app.staticTexts["movein-code"].waitForExistence(timeout: 15))
-        shot("f04-welcome-move-in", app)
-        app.buttons["movein-close"].tap()
-        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertTrue(el(app, "move-in-code").waitForExistence(timeout: 20))
+        app.buttons["move-in-close"].tap()
+        XCTAssertTrue(el(app, "move-in-code").waitForNonExistence(timeout: 10))
+        next(app)
 
-        // Step 1: Persona
-        app.buttons["welcome-next"].tap()
-        waitFor(title, "label == 'How do you usually sleep?'")
-        tapButton("persona-ember", in: app)
-        shot("f05-welcome-persona-ember", app)
-        tapButton("persona-tide", in: app)
-        shot("f06-welcome-persona-tide", app)
-        tapButton("persona-neutral", in: app)
-        shot("f07-welcome-persona-neutral", app)
-        tapButton("persona-ember", in: app)
-        app.buttons["welcome-next"].tap()
+        onStep(app, "How do you usually sleep?", "Step 1 of 7: Warm or cool")
+        XCTAssertTrue(app.buttons["persona-tide"].isSelected)
+        XCTAssertEqual(app.buttons["persona-tide"].label, "Tide, I run hot. Starts cooler, around 63–68°F")
+        shot("104-persona-tide", app)
+        tap(app, "persona-neutral")
+        waitFor(app.buttons["persona-neutral"], "isSelected == true")
+        shot("105-persona-between", app)
+        tap(app, "persona-ember")
+        waitFor(app.buttons["persona-ember"], "isSelected == true")
+        XCTAssertFalse(app.buttons["persona-tide"].isSelected)
+        shot("106-persona-ember", app)
+        next(app)
 
-        // Step 2: About you
-        waitFor(title, "label == 'Your name and your side'")
+        onStep(app, "Your name and your side", "Step 2 of 7: About you")
         XCTAssertEqual(person()["persona"] as? String, "ember")
-        let nameField = app.textFields["welcome-name"]
-        nameField.tap()
-        nameField.typeText("Sam\n")
-        tapButton("bed-side-right", in: app)
-        XCTAssertTrue(app.staticTexts["welcome-swap-note"].waitForExistence(timeout: 5))
-        tapButton("welcome-units-C", in: app)
-        shot("f08-welcome-you", app)
-        tapButton("bed-side-left", in: app)
-        tapButton("welcome-units-F", in: app)
-        app.buttons["welcome-next"].tap()
+        type(app, "welcome-name", "Sam\n")
+        XCTAssertTrue(app.buttons["bed-side-left"].isSelected)
+        XCTAssertFalse(el(app, "welcome-swap-note").exists)
+        tap(app, "bed-side-right")
+        reads(app, "welcome-swap-note", "Right moves to the other side when you tap Next.")
+        tap(app, "bed-side-right")
+        XCTAssertEqual(app.buttons["bed-side-right"].label, "Right side as you lie in bed, Sam")
+        tap(app, "°C")
+        shot("107-about-you", app)
+        next(app)
 
-        // Step 3: Bed layout (owner)
-        waitFor(title, "label == 'How is this bed used?'")
-        XCTAssertEqual(person()["name"] as? String, "Sam")
-        tapButton("layout-whole", in: app)
-        shot("f09-welcome-bedlayout", app)
-        app.buttons["welcome-next"].tap()
+        onStep(app, "How is this bed used?", "Step 3 of 7: The bed")
+        let me = person()
+        XCTAssertEqual(me["name"] as? String, "Sam")
+        XCTAssertEqual(me["zone"] as? String, "right")
+        XCTAssertEqual(person("p2")["zone"] as? String, "left")
+        XCTAssertEqual(settings()["units"] as? String, "C")
+        XCTAssertEqual(settings()["clock"] as? String, "12")
+        XCTAssertTrue(app.buttons["layout-sides"].isSelected)
+        tap(app, "layout-whole")
+        reads(app, "welcome-progress", "Step 3 of 8: The bed")            // one more question now
+        shot("108-the-bed", app)
+        next(app)
 
-        // Step 4: Someone staying over (shown because layout == whole)
-        waitFor(title, "label == 'When someone stays over'")
-        tapButton("stays-own-temp", in: app)
-        shot("f10-welcome-staysover", app)
-        app.buttons["welcome-next"].tap()
+        onStep(app, "When someone stays over", "Step 4 of 8: Someone staying over")
+        XCTAssertEqual((household()["layout"] as? Object)?["usual"] as? String, "whole")
+        XCTAssertEqual((household()["layout"] as? Object)?["sleeper"] as? String, "p1")
+        tap(app, "stays-own-temp")
+        flip(app, "stays-back")
+        waitFor(app.switches["stays-back"].firstMatch, "value == '0'")
+        shot("109-staying-over", app)
+        next(app)
 
-        // Step 5: App style
-        waitFor(title, "label == 'How much do you want to see?'")
-        tapButton("style-full", in: app)
-        shot("f11-welcome-style", app)
-        app.buttons["welcome-next"].tap()
+        onStep(app, "How much do you want to see?", "Step 5 of 8: App style")
+        XCTAssertEqual((household()["layout"] as? Object)?["other"] as? String, "own_temp")
+        XCTAssertEqual((household()["layout"] as? Object)?["back_to_whole"] as? Bool, false)
+        tap(app, "style-simple")
+        shot("110-app-style", app)
+        next(app)
 
-        // Step 6: Bedtime and work days
-        waitFor(title, "label == 'When do you usually sleep?'")
-        tapButton("workday-5", in: app)
-        shot("f12-welcome-times", app)
-        app.buttons["welcome-next"].tap()
+        // back, and the other one after all
+        onStep(app, "When do you usually sleep?", "Step 6 of 8: Bedtime")
+        XCTAssertEqual(settings()["app_mode"] as? String, "simple")
+        app.buttons["welcome-back"].tap()
+        onStep(app, "How much do you want to see?")
+        XCTAssertTrue(app.buttons["style-simple"].isSelected)
+        tap(app, "style-full")
+        next(app)
 
-        // Step 7: Autopilot
-        waitFor(title, "label == 'Should it fine\u{2011}tune your nights?'")
-        tapButton("ap-act", in: app)
-        shot("f13-welcome-autopilot", app)
-        app.buttons["welcome-next"].tap()
+        onStep(app, "When do you usually sleep?")
+        XCTAssertEqual(settings()["app_mode"] as? String, "full")
+        reads(app, "times-work-bedtime", "Bedtime, 10:15 PM")
+        tap(app, "times-work-bedtime-earlier")
+        reads(app, "times-work-bedtime", "Bedtime, 10:00 PM")
+        tap(app, "times-off-wake-later")
+        reads(app, "times-off-wake", "Wake up, 8:15 AM")
+        tap(app, "times-off-bedtime")                                     // any time, on a wheel
+        XCTAssertTrue(app.pickerWheels.firstMatch.waitForExistence(timeout: 10))
+        app.pickerWheels.element(boundBy: 1).adjust(toPickerWheelValue: "20")
+        app.buttons["sheet-done"].tap()
+        reads(app, "times-off-bedtime", "Bedtime, 11:20 PM")
+        shot("111-bedtime", app)
+        tap(app, "workday-4")
+        XCTAssertFalse(app.buttons["workday-4"].isSelected)
+        shot("112-work-days", app)
+        next(app)
 
-        // Step 8: Notifications
-        waitFor(title, "label == 'What should it tell you?'")
-        shot("f14-welcome-notify", app)
-        app.buttons["welcome-next"].tap()
+        onStep(app, "Should it fine\u{2011}tune your nights?", "Step 7 of 8: Autopilot")
+        XCTAssertEqual(settings()["work_days"] as? [Int], [0, 1, 2, 3])
+        XCTAssertEqual(rhythm("work")["bedtime"] as? String, "22:00")
+        XCTAssertEqual(rhythm("work")["wake"] as? String, "06:30")
+        XCTAssertEqual(rhythm("off")["bedtime"] as? String, "23:20")
+        XCTAssertEqual(rhythm("off")["wake"] as? String, "08:15")
+        XCTAssertTrue(app.buttons["autopilot-suggest"].isSelected)
+        tap(app, "autopilot-act")
+        shot("113-autopilot", app)
+        next(app)
 
-        // Optional 1: Watch or ring
-        waitFor(title, "label == 'Do you wear a watch or ring to bed?'")
-        shot("f15-welcome-wearable-grid", app)
-        tapButton("wearable-oura", in: app)
-        XCTAssertTrue(app.buttons["wearable-change"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["trust-why"].waitForExistence(timeout: 10))
-        shot("f16-welcome-wearable-oura", app)
-        app.buttons["welcome-next"].tap()
+        onStep(app, "What should it tell you?", "Step 8 of 8: Notifications")
+        XCTAssertEqual((settings()["autopilot"] as? Object)?["mode"] as? String, "act")
+        flip(app, "notify-morning")
+        waitFor(app.switches["notify-morning"].firstMatch, "value == '0'")
+        shot("114-notifications", app)
+        next(app)
 
-        // Optional 2: Pets
-        waitFor(title, "label == 'Any pets on the bed?'")
-        tapButton("pet-add", in: app)
-        let petName = app.textFields["pet-name"]
-        XCTAssertTrue(petName.waitForExistence(timeout: 10))
-        petName.tap()
-        petName.typeText("Milo")
-        let petWeight = app.textFields["pet-weight"]
-        petWeight.tap()
-        petWeight.typeText("14")
-        app.staticTexts["pet-form-title"].tap()
-        tapButton("pet-save", in: app)
-        XCTAssertTrue(app.otherElements["pet-card-0"].waitForExistence(timeout: 10) || app.buttons["pet-edit-0"].waitForExistence(timeout: 10))
-        shot("f17-welcome-pets", app)
-        app.buttons["welcome-next"].tap()
+        onStep(app, "Do you wear a watch or ring to bed?", "Optional · 1 of 2: Watch or ring")
+        let notify = settings()["notify"] as? Object
+        XCTAssertEqual(notify?["morning"] as? Bool, false)
+        XCTAssertEqual(notify?["left_on"] as? Bool, true)
+        shot("115-watch-or-ring", app)
+        tap(app, "wearable-samsung")
+        reads(app, "wearable-how", "Galaxy Watch doesn't share with iPhone. The bed's own sensors still work well.")
+        tap(app, "wearable-change")
+        tap(app, "wearable-garmin")
+        reads(app, "wearable-how", "In Garmin Connect: More → Settings → Connected Apps → Apple Health → turn it on.")
+        reads(app, "wearable-gives", "Usually gives heart rate. Sometimes sleep stages and breathing rate, depending on the model.")
+        tap(app, "The bed")
+        reads(app, "trust-why", "If your watch is often loose or off at night.")
+        shot("116-garmin", app)
+        tap(app, "wearable-direct")
+        XCTAssertTrue(app.secureTextFields["cloud-key"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["cloud-connect"].isEnabled)
+        reveal(app, "cloud-key")
+        shot("117-garmin-directly", app)
+        next(app)
 
-        // Done / Summary
-        let doneTitle = app.staticTexts["welcome-done-title"]
-        XCTAssertTrue(doneTitle.waitForExistence(timeout: 15))
-        XCTAssertEqual(doneTitle.label, "You're all set, Sam")
-        shot("f18-welcome-done", app)
+        onStep(app, "Any pets on the bed?", "Optional · 2 of 2: Pets")
+        XCTAssertEqual(settings()["wearable"] as? String, "garmin")
+        XCTAssertEqual((settings()["autopilot"] as? Object)?["trust_more"] as? String, "bed")
+        XCTAssertEqual((settings()["autopilot"] as? Object)?["mode"] as? String, "act")
+        try pets(app)
+        next(app)
 
-        // Tap Change on App style, then Skip back to Done and Start
-        tapButton("summary-change-style", in: app)
-        waitFor(title, "label == 'How much do you want to see?'")
-        app.buttons["welcome-skip-all"].tap()
-        XCTAssertTrue(doneTitle.waitForExistence(timeout: 10))
-        app.buttons["welcome-next"].tap()
+        onStep(app, "You're all set, Sam", "Done: You're set")
+        shot("121-ready", app)
+        reads(app, "summary-persona", "Ember, runs cold")
+        reads(app, "summary-you", "Sam · right side · °C")
+        reads(app, "summary-bedlayout", "Just me, the whole bed")
+        reads(app, "summary-staysover", "Their own temperature")
+        reads(app, "summary-style", "Full app")
+        reads(app, "summary-times", "Mon, Tue, Wed, Thu: 10:00 PM–6:30 AM · days off 11:20 PM–8:15 AM")
+        reads(app, "summary-autopilot", "Act")
+        reads(app, "summary-notify", "3 of 4 on")
+        reads(app, "summary-wearable", "Garmin")
+        reads(app, "summary-pets", "1 pet")
+        reveal(app, "welcome-help")
+        shot("122-ready-below", app)
 
-        // Lands on Tonight, with welcomed == true saved on the server
-        XCTAssertTrue(app.staticTexts["tonight-state"].waitForExistence(timeout: 25))
-        shot("f19-after-welcome-tonight", app)
-        let settings = person()["settings"] as? [String: Any]
-        XCTAssertEqual(settings?["welcomed"] as? Bool, true)
-        XCTAssertEqual(settings?["wearable"] as? String, "oura")
+        // change one of them, and through the rest again
+        tap(app, "change-notify")
+        onStep(app, "What should it tell you?")
+        flip(app, "notify-morning")
+        waitFor(app.switches["notify-morning"].firstMatch, "value == '1'")
+        next(app)
+        onStep(app, "Do you wear a watch or ring to bed?")
+        app.buttons["welcome-skip"].tap()
+        onStep(app, "Pets on the bed")
+        app.buttons["welcome-skip"].tap()
+        onStep(app, "You're all set, Sam")
+        reads(app, "summary-notify", "4 of 4 on")
+        XCTAssertNotEqual(settings()["welcomed"] as? Bool, true)
+
+        next(app)
+        Thread.sleep(forTimeInterval: 0.9)
+        shot("123-sleep-well", app)
+        onTonight(app)
+        shot("124-tonight", app)
+        XCTAssertEqual(settings()["welcomed"] as? Bool, true)
+        XCTAssertEqual(settings()["setup_steps"] as? [String], ["persona", "you", "bedlayout", "staysover", "style", "workdays", "times",
+                                                                "autopilot", "notify", "wearable", "pets"])
     }
 
-    // MARK: Skip setup & partial resume
+    /// Adding, changing and removing on the pets screen; one stays.
+    private func pets(_ app: XCUIApplication) throws {
+        func saved() -> [Object] { household()["pets"] as? [Object] ?? [] }
+        shot("118-pets", app)
+        tap(app, "pet-add")
+        tap(app, "pet-save")
+        reads(app, "pet-error", "Give them a name")
+        type(app, "pet-name", "Biscuit\n")
+        reads(app, "pet-error", "Add their weight (a guess is fine)")
+        type(app, "pet-weight", "4.5")
+        XCTAssertTrue(app.buttons["Small"].isSelected)
+        app.buttons["Cat"].tap()
+        reveal(app, "pet-save")
+        shot("119-a-pet", app)
+        tap(app, "pet-save")
+        reads(app, "pet-about-0", "Cat · 4.5 kg · Either side · Sometimes")
+        onStep(app, "Pets on the bed")
+        XCTAssertEqual(saved().first?["name"] as? String, "Biscuit")
+        XCTAssertEqual(saved().first?["weight_kg"] as? Double, 4.5)
 
-    func testPartialSetupResumeAndSkipSetup() {
-        _ = Bed.patch("/api/people/p1/settings", [
-            "welcomed": false,
-            "setup_steps": ["persona", "you", "bedlayout", "style"],
-        ])
+        tap(app, "pet-edit-0")
+        reads(app, "pet-form-title", "Edit Biscuit")
+        tap(app, "Most nights")
+        tap(app, "pet-save")
+        reads(app, "pet-about-0", "Cat · 4.5 kg · Either side · Most nights")
+        XCTAssertEqual(saved().count, 1)
+        XCTAssertEqual(saved().first?["sleeps_on_bed"] as? String, "yes")
+
+        tap(app, "pet-add")
+        type(app, "pet-name", "Rex\n")
+        type(app, "pet-weight", "30")
+        tap(app, "pet-save")
+        reads(app, "pet-about-1", "Dog · 30 kg · Either side · Sometimes")
+        tap(app, "pet-remove-1")
+        shot("120-remove-a-pet", app)
+        tap(app, "pet-remove-yes-1")
+        XCTAssertTrue(el(app, "pet-about-1").waitForNonExistence(timeout: 15))
+        XCTAssertEqual(saved().compactMap { $0["name"] as? String }, ["Biscuit"])
+    }
+
+    /// Steps done before are not asked again; "Skip setup" ends it with everything as it was.
+    func testStepsDoneBeforeAndSkipping() {
+        welcomeAgain(["persona", "you", "bedlayout", "staysover", "style"])
         let app = freshApp()
+        welcome(app)
+        next(app)
+        onStep(app, "When do you usually sleep?", "Step 1 of 3: Bedtime")
+        app.buttons["welcome-skip-all"].tap()
+        onStep(app, "Ready to explore", "Done: Ready to explore")
+        reads(app, "welcome-lead", "Using the usual settings for now. Set your side and bedtime any time in Settings.")
+        XCTAssertTrue(el(app, "summary-style").exists)
+        XCTAssertFalse(app.buttons["change-style"].exists)                 // done before: in Settings
+        XCTAssertTrue(app.buttons["change-times"].exists)
+        shot("125-skipped", app)
+        app.buttons["welcome-back"].tap()
+        onStep(app, "Any pets on the bed?")
+        app.buttons["welcome-skip-all"].tap()
+        onStep(app, "Ready to explore")
+        next(app)
+        onTonight(app)
+        XCTAssertEqual(settings()["welcomed"] as? Bool, true)
+        XCTAssertEqual(settings()["setup_steps"] as? [String], ["persona", "you", "bedlayout", "staysover", "style"])
+        XCTAssertEqual(person()["persona"] as? String, "tide")
+
+        // "Run first-time setup again" in Settings, or on another phone: it is there at once
+        welcomeAgain()
+        onStep(app, "Hi there")
+        app.buttons["welcome-skip-all"].tap()
+        next(app)
+        onTonight(app)
+        // and once done, not when the app opens again
+        app.terminate()
+        let again = XCUIApplication()
+        again.launch()
+        onTonight(again)
+    }
+
+    /// The server says no: in words, on the same screen, and nothing is kept as if it had been saved.
+    func testATimeTheServerRefuses() {
+        guard var weeknights = (person()["rhythms"] as? [Object])?.first(where: { $0["id"] as? String == "weeknights" }),
+              var times = weeknights["schedule"] as? Object else { return XCTFail("no rhythm") }
+        times["wake"] = "04:00"
+        weeknights["schedule"] = times
+        Bed.put("/api/people/p1/rhythms/weeknights", weeknights)
+        welcomeAgain(["persona", "you", "bedlayout", "style"])
+        let app = freshApp()
+        welcome(app)
+        next(app)
+        reads(app, "times-work-wake", "Wake up, 4:00 AM")
+        for time in ["3:45", "3:30", "3:15"] {                             // Late night starts at 3:00, the warm wake 30 min before
+            tap(app, "times-work-wake-earlier")
+            reads(app, "times-work-wake", "Wake up, \(time) AM")
+        }
+        next(app)
+        let error = el(app, "welcome-error")
+        XCTAssertTrue(error.waitForExistence(timeout: 20))
+        XCTAssertTrue(error.label.hasPrefix("Couldn't save that: "), error.label)
+        XCTAssertTrue(error.label.hasSuffix(". You can skip it and change it later in Settings."), error.label)
+        onStep(app, "When do you usually sleep?")
+        shot("126-refused", app)
+        XCTAssertEqual(rhythm("work")["wake"] as? String, "04:00")
+
+        // a time it takes
+        tap(app, "times-work-wake-later")
+        tap(app, "times-work-wake-later")
+        reads(app, "times-work-wake", "Wake up, 3:45 AM")
+        next(app)
+        onStep(app, "Should it fine\u{2011}tune your nights?")
+        XCTAssertEqual(rhythm("work")["wake"] as? String, "03:45")
+    }
+
+    private static let steps: [(name: String, title: String)] = [
+        ("persona", "How do you usually sleep?"), ("you", "Your name and your side"), ("bed", "How is this bed used?"),
+        ("staying-over", "When someone stays over"), ("style", "How much do you want to see?"), ("bedtime", "When do you usually sleep?"),
+        ("autopilot", "Should it fine\u{2011}tune your nights?"), ("notifications", "What should it tell you?"),
+        ("wearable", "Do you wear a watch or ring to bed?"), ("pets", "Any pets on the bed?"),
+    ]
+
+    /// Every screen once, with what is already picked; the one person of a whole bed, so that all of them are there.
+    private func lookAtAll(_ app: XCUIApplication, _ number: Int, lower: Bool = false) {
+        Bed.put("/api/layout", ["usual": "whole", "sleeper": "p1"])
         typeServer(app, TestServer.address)
-        let who = app.buttons["who-p1"]
-        XCTAssertTrue(who.waitForExistence(timeout: 25))
-        settle(who)
-        who.tap()
-
-        let title = app.staticTexts["welcome-title"]
-        XCTAssertTrue(title.waitForExistence(timeout: 15))
-        app.buttons["welcome-next"].tap()
-        // Already-done steps are skipped, landing straight on Bedtime.
-        waitFor(title, "label == 'When do you usually sleep?'")
-        app.buttons["welcome-skip-all"].tap()
-
-        let doneTitle = app.staticTexts["welcome-done-title"]
-        XCTAssertTrue(doneTitle.waitForExistence(timeout: 10))
-        XCTAssertEqual(doneTitle.label, "Ready to explore")
-        shot("f20-welcome-skipped", app)
-
-        app.buttons["welcome-next"].tap()
-        XCTAssertTrue(app.staticTexts["tonight-state"].waitForExistence(timeout: 25))
+        XCTAssertTrue(app.buttons["who-p1"].waitForExistence(timeout: 25))
+        shot("\(number)-a-whose-phone", app)
+        tap(app, "who-p1")
+        onStep(app, "Hi there")
+        shot("\(number)-b-hi", app)
+        next(app)
+        for (k, step) in Self.steps.enumerated() {
+            onStep(app, step.title)
+            if step.name == "pets" { XCTAssertTrue(el(app, "pet-add").waitForExistence(timeout: 15)) }
+            Thread.sleep(forTimeInterval: 0.7)                             // it slides in
+            let letter = Character(UnicodeScalar(UInt8(99 + k)))
+            shot("\(number)-\(letter)-\(step.name)", app)
+            if lower {
+                drag(app, by: -0.45)
+                shot("\(number)-\(letter)-\(step.name)-lower", app)
+            }
+            next(app)
+        }
+        onStep(app, "You're all set")
+        Thread.sleep(forTimeInterval: 1)
+        shot("\(number)-m-ready", app)
+        if lower { drag(app, by: -0.45); shot("\(number)-m-ready-lower", app) }
+        next(app)
+        onTonight(app)
     }
 
-    // MARK: Forgot password & Join on sign-in server
+    func testInTheDark() {
+        welcomeAgain(more: ["appearance": "dark"])
+        lookAtAll(freshApp(), 130)
+    }
 
-    func testForgotPasswordAndJoinFlows() throws {
-        try XCTSkipIf(TestServer.password.isEmpty, "no sign-in server in this run")
-        let app = freshApp()
-        typeServer(app, TestServer.signInAddress)
+    func testVeryLargeText() {
+        let app = XCUIApplication()
+        app.launchArguments += ["--et-reset", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        app.launch()
+        lookAtAll(app, 140, lower: true)
+    }
+
+    // MARK: A new server
+
+    /// Ask the new server something the app has no screen for (making an invite is Studio's), as its owner.
+    private func ask(_ path: String, _ body: Object? = nil, token: String = "") throws -> Any? {
+        var r = URLRequest(url: try XCTUnwrap(URL(string: "http://\(TestServer.newAddress)\(path)")))
+        r.timeoutInterval = 60
+        r.setValue("1", forHTTPHeaderField: "X-Embertide")
+        r.setValue("app", forHTTPHeaderField: "X-Embertide-Client")
+        if !token.isEmpty { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        if let body {
+            r.httpMethod = "POST"
+            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            r.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let done = expectation(description: path)
+        var answer: Any?
+        var status = 0
+        let session = URLSession(configuration: .ephemeral)
+        session.dataTask(with: r) { data, response, _ in
+            status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            answer = data.flatMap { try? JSONSerialization.jsonObject(with: $0) }
+            done.fulfill()
+        }.resume()
+        wait(for: [done], timeout: 70)
+        XCTAssertEqual(status, 200, path)
+        return answer
+    }
+
+    private func signOut(_ app: XCUIApplication) {
+        app.tabBars.buttons["Settings"].tap()
+        let out = app.buttons["sign-out"]
+        XCTAssertTrue(out.waitForExistence(timeout: 15))
+        for _ in 0..<12 where !out.isHittable { app.swipeUp() }
+        out.tap()
         XCTAssertTrue(app.textFields["username"].waitForExistence(timeout: 20))
+    }
 
-        // Forgot password step 1 -> step 2 -> resend -> back
-        app.buttons["forgot-password"].tap()
-        XCTAssertTrue(app.staticTexts["forgot-title"].waitForExistence(timeout: 10))
-        shot("f21-forgot-step1", app)
-        let userField = app.textFields["forgot-username"]
-        userField.tap()
-        userField.typeText(TestServer.username)
-        app.buttons["forgot-request"].tap()
-        XCTAssertTrue(app.textFields["forgot-code"].waitForExistence(timeout: 15))
-        shot("f22-forgot-step2", app)
+    /// The error, once it reads like this.
+    private func refuses(_ app: XCUIApplication, _ start: String, file: StaticString = #filePath, line: UInt = #line) {
+        let error = el(app, "form-error")
+        XCTAssertTrue(error.waitForExistence(timeout: 20), "an error", file: file, line: line)
+        waitFor(error, "label BEGINSWITH \"\(start)\"", file: file, line: line)
+    }
 
-        tapButton("forgot-resend", in: app)
-        XCTAssertTrue(app.staticTexts["forgot-resent"].waitForExistence(timeout: 15))
+    /// One after the other, since a server can be set up only once.
+    func testANewServerAForgottenPasswordAndAnInvite() throws {
+        try XCTSkipIf(TestServer.setupCode.isEmpty, "no new server in this run")
+        let first = "first-\(UUID().uuidString.prefix(8))", second = "second-\(UUID().uuidString.prefix(8))"
 
-        app.buttons["auth-back"].tap()
-        XCTAssertTrue(app.buttons["forgot-request"].waitForExistence(timeout: 10))
-        app.buttons["auth-back"].tap()
-        XCTAssertTrue(app.textFields["username"].waitForExistence(timeout: 10))
+        // setting it up
+        let app = XCUIApplication()
+        app.launchArguments += ["--et-reset"]
+        app.launchEnvironment["TZ"] = "America/New_York"                    // the server has none and takes the phone's
+        app.launch()
+        typeServer(app, TestServer.newAddress)
+        XCTAssertTrue(app.buttons["setup-start"].waitForExistence(timeout: 25))
+        shot("150-new-server", app)
+        app.buttons["setup-start"].tap()
+        reads(app, "setup-title", "Make your account")
+        XCTAssertFalse(app.buttons["setup-submit"].isEnabled)
+        shot("151-owner-account", app)
+        type(app, "setup-code", "ABCD-EFGH-JKLM")
+        type(app, "setup-username", "owner")
+        type(app, "setup-password", first)
+        type(app, "setup-password-again", second + "\n")
+        refuses(app, "The two passwords don't match.")
+        type(app, "setup-password-again", first + "\n", clear: 24)
+        refuses(app, "That setup code isn't right. It is in the server log.")
+        reads(app, "setup-tz-note", "Times will use America/New York, this device's time zone.")
+        reveal(app, "setup-submit")
+        shot("152-wrong-setup-code", app)
+        type(app, "setup-code", TestServer.setupCode, clear: 20)
+        tap(app, "setup-submit")
+        onStep(app, "Hi there")
+        app.buttons["welcome-skip-all"].tap()
+        onStep(app, "Ready to explore")
+        next(app)
+        onTonight(app)
+        signOut(app)
 
-        // Join with an invite code -> invalid code error -> back to sign in
-        app.buttons["open-join"].tap()
-        XCTAssertTrue(app.staticTexts["join-title"].waitForExistence(timeout: 10))
-        shot("f23-join-code-entry", app)
-        let codeField = app.textFields["join-code"]
-        codeField.tap()
-        codeField.typeText("invalid-invite-code-for-test")
-        app.buttons["join-check"].tap()
-        let err = app.staticTexts["form-error"]
-        XCTAssertTrue(err.waitForExistence(timeout: 15))
-        XCTAssertEqual(err.label, "This invite link has expired or was already used. Ask for a new one.")
-        shot("f24-join-expired-error", app)
-        app.buttons["join-back-signin"].tap()
-        XCTAssertTrue(app.textFields["username"].waitForExistence(timeout: 10))
+        // the password is forgotten
+        type(app, "username", "owner")
+        tap(app, "forgot-password")
+        reads(app, "forgot-title", "Reset your password")
+        XCTAssertEqual(app.textFields["forgot-username"].value as? String, "owner")      // what was typed is carried over
+        shot("153-forgot", app)
+        tap(app, "forgot-request")
+        XCTAssertTrue(app.textFields["forgot-code"].waitForExistence(timeout: 20))
+        XCTAssertTrue(el(app, "forgot-log-hint").label.contains("docker compose logs embertide"))
+        shot("154-reset-code", app)
+        type(app, "forgot-code", "ABCD-EFGH-JKLM")
+        type(app, "forgot-password", second)
+        type(app, "forgot-password-again", second + "\n")
+        XCTAssertTrue(el(app, "form-error").waitForExistence(timeout: 20))
+        tap(app, "forgot-resend")
+        reads(app, "forgot-resent", "A new code is in the server log now.")
+        let log = try String(contentsOfFile: TestServer.newLog, encoding: .utf8)
+        let code = try XCTUnwrap(log.components(separatedBy: "Password reset code for owner: ").dropFirst().last?.prefix { !$0.isWhitespace })
+        type(app, "forgot-code", String(code), clear: 20)
+        tap(app, "forgot-confirm")
+        onTonight(app)
+        signOut(app)
+
+        // the other sleeper joins from the link the owner sent
+        let login = try ask("/api/auth/login", ["username": "owner", "password": second]) as? Object
+        let token = try XCTUnwrap(login?["token"] as? String)
+        let made = try ask("/api/auth/invites", ["person": "p2", "role": "sleeper"], token: token) as? Object
+        let invite = try XCTUnwrap(made?["path"] as? String)
+        tap(app, "open-join")
+        reads(app, "join-title", "Join with an invite")
+        type(app, "join-code", "not-a-real-invite\n")
+        refuses(app, "This invite link has expired or was already used. Ask for a new one.")
+        shot("155-used-invite", app)
+        app.terminate()
+        let phone = freshApp()
+        typeServer(phone, "http://\(TestServer.newAddress)\(invite)")
+        reads(phone, "join-invite-copy", "You're invited as Right. Your side, your rhythm, your settings.")
+        shot("156-invited", phone)
+        type(phone, "join-username", "owner")
+        type(phone, "join-password", first)
+        type(phone, "join-password-again", first + "\n")
+        refuses(phone, "That username is taken.")
+        type(phone, "join-username", "guest", clear: 8)
+        tap(phone, "join-submit")
+
+        // their own welcome: nothing about the household, which is the owner's
+        onStep(phone, "Hi there")
+        next(phone)
+        onStep(phone, "How do you usually sleep?", "Step 1 of 6: Warm or cool")
+        XCTAssertTrue(phone.buttons["persona-ember"].isSelected)
+        next(phone)
+        onStep(phone, "Your name and your side")
+        XCTAssertTrue(phone.buttons["bed-side-right"].isSelected)
+        next(phone)
+        onStep(phone, "How much do you want to see?", "Step 3 of 6: App style")
+        phone.buttons["welcome-skip-all"].tap()
+        onStep(phone, "Ready to explore")
+        XCTAssertFalse(el(phone, "summary-pets").exists)
+        next(phone)
+        onTonight(phone)
+        signOut(phone)
+
+        // a link from the owner for a new password
+        let users = try ask("/api/auth/users", token: token) as? [Object]
+        let guest = try XCTUnwrap(users?.first { $0["username"] as? String == "guest" }?["id"] as? String)
+        let link = try ask("/api/auth/users/\(guest)/reset", [:], token: token) as? Object
+        let reset = try XCTUnwrap(link?["path"] as? String)
+        tap(phone, "open-join")
+        type(phone, "join-code", "http://\(TestServer.newAddress)\(reset)\n")
+        reads(phone, "join-reset-copy", "Set a new password for guest. Every device signed in with the old one gets signed out.")
+        shot("157-reset-link", phone)
+        type(phone, "join-password", second)
+        type(phone, "join-password-again", second + "\n")
+        onTonight(phone)
     }
 }

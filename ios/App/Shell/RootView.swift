@@ -19,7 +19,7 @@ struct RootView: View {
                 case .setup: SetupNeededView()
                 case .signIn: SignInView()
                 case .whoAmI: WhoAmIView()
-                case .main: MainTabs()
+                case .main: WelcomeGate { MainTabs() }
                 }
             }
             if let toast = model.toast { ToastView(text: toast) }

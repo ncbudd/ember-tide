@@ -159,7 +159,6 @@ public struct AutopilotPolicy: Sparable, Hashable, Sendable {
     public var suggestManual: Bool?
     public var suggestWeekday: Int?
     public var learnSince: Double?
-    public var trust: [String: Double]?
 }
 
 public struct PersonSettings: Sparable, Hashable, Sendable {
