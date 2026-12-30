@@ -23,7 +23,8 @@ struct SimpleMeView: View {
                 .card(palette)
 
                 // TODO(push): PhoneNotifications (notifications on this phone)
-                // TODO(health): PhoneSources, compact (what this phone reads from Apple Health)
+                // TODO(health): PhoneSources, compact ("From this phone": what the phone itself tells the bed; the full
+                // app's page for it is not built yet either, see SettingsWatch). The web has no Health Connect entry here.
 
                 more(me)
             }
