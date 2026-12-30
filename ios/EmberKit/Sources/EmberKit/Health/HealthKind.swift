@@ -1,96 +1,73 @@
 import Foundation
 
-/// Whether a kind of health data is used overnight by Autopilot or during the day by the tuning guide.
-public enum HealthGroup: String, Codable, Hashable, Sendable {
-    case night
-    case day
-}
-
-/// The unit a `HealthSample.value` is carried in before conversion for the server.
-public enum HealthUnit: String, Codable, Hashable, Sendable {
-    case countPerMinute = "count/min"
-    case milliseconds = "ms"
-    /// Blood oxygen as HealthKit stores it: 0.0...1.0 (multiplied by 100 for the server's 50...100 range).
-    case percentFraction = "percent_fraction"
-    case degreesCelsius = "degC"
-    case minutes = "min"
-    case count = "count"
-    case kilocalories = "kcal"
-    case milligrams = "mg"
-    case kilograms = "kg"
-    case sleepCategory = "sleep_category"
-}
-
-/// Every kind of Apple Health data Ember & Tide can read. Keys match Android's `HealthSync.kt` and `HealthConnect.tsx`.
-public enum HealthKind: String, CaseIterable, Codable, Hashable, Sendable {
+/// Every kind of Apple Health data the app knows. The names are the ones the Android app uses for Health Connect.
+public enum HealthKind: String, CaseIterable, Codable, CodingKeyRepresentable, Hashable, Sendable {
     case skinTemp = "skin_temp"
-    case hr = "hr"
-    case sleep = "sleep"
-    case hrv = "hrv"
+    case hr
+    case sleep
+    case hrv
     case respRate = "resp_rate"
-    case spo2 = "spo2"
+    case spo2
     case restingHr = "resting_hr"
     case bodyTemp = "body_temp"
-    case exercise = "exercise"
-    case caffeine = "caffeine"
-    case steps = "steps"
+    case exercise
+    case caffeine
+    case steps
     case activeKcal = "active_kcal"
-    case weight = "weight"
+    case weight
 
-    public var group: HealthGroup {
+    /// What a kind is for: the night, or the day before it (only the tuning guide looks at that).
+    public enum Group: Sendable { case night, day }
+
+    /// How a kind is read and sent.
+    public enum Way: Sendable {
+        /// Reading by reading, each one once.
+        case readings
+        /// One total for every whole hour.
+        case hours
+        /// Sleep stages, a night at a time.
+        case nights
+        /// One number a night, against the person's own earlier nights.
+        case nightly
+        /// Never asked for, read or sent.
+        case never
+    }
+
+    public var group: Group {
         switch self {
-        case .skinTemp, .hr, .sleep, .hrv, .respRate, .spo2, .restingHr, .bodyTemp:
-            return .night
-        case .exercise, .caffeine, .steps, .activeKcal, .weight:
-            return .day
+        case .exercise, .caffeine, .steps, .activeKcal, .weight: return .day
+        default: return .night
         }
     }
 
-    /// The metric name sent to `POST /api/people/{pid}/wearable`, or `nil` for sleep stages (`POST .../stages`).
-    public var serverMetric: String? {
+    public var way: Way {
         switch self {
-        case .skinTemp: return "skin_temp"
-        case .hr: return "hr"
-        case .sleep: return nil
-        case .hrv: return "hrv"
-        case .respRate: return "resp_rate"
-        case .spo2: return "spo2"
-        case .restingHr: return "resting_hr"
-        case .bodyTemp: return "body_temp"
+        case .steps, .activeKcal: return .hours
+        case .sleep: return .nights
+        case .skinTemp: return .nightly
+        // Apple gives SDNN, every other watch and ring the server hears from gives RMSSD. The server keeps them all
+        // under one name and compares each night with one usual range, so the two would be mixed up.
+        case .hrv: return .never
+        default: return .readings
+        }
+    }
+
+    public var canShare: Bool { way != .never }
+
+    /// The server's name for it in `POST /api/people/{id}/wearable` (sleep stages have a route of their own).
+    public var metric: String? {
+        switch self {
+        // One number for a whole night, not a reading at a moment: the server's `skin_temp` is a series that is
+        // compared minute by minute, its `temp_dev` is exactly this ("skin temperature against your normal").
+        case .skinTemp: return "temp_dev"
         case .exercise: return "exercise_min"
         case .caffeine: return "caffeine_mg"
-        case .steps: return "steps"
-        case .activeKcal: return "active_kcal"
         case .weight: return "weight_kg"
-        }
-    }
-
-    /// The key used in the sync report's `read` and `detail` tallies, matching `HealthSync.kt`.
-    public var readKey: String {
-        switch self {
-        case .hr: return "heart_rate"
-        case .respRate: return "breathing"
+        case .sleep, .hrv: return nil
         default: return rawValue
         }
     }
 
-    /// The unit expected on `HealthSample.value` for this kind.
-    public var unit: HealthUnit {
-        switch self {
-        case .hr, .respRate, .restingHr: return .countPerMinute
-        case .hrv: return .milliseconds
-        case .spo2: return .percentFraction
-        case .skinTemp, .bodyTemp: return .degreesCelsius
-        case .exercise: return .minutes
-        case .steps: return .count
-        case .activeKcal: return .kilocalories
-        case .caffeine: return .milligrams
-        case .weight: return .kilograms
-        case .sleep: return .sleepCategory
-        }
-    }
-
-    /// Plain label shown in Settings (identical to `HealthConnect.tsx`).
     public var label: String {
         switch self {
         case .skinTemp: return "Skin temperature"
@@ -109,13 +86,13 @@ public enum HealthKind: String, CaseIterable, Codable, Hashable, Sendable {
         }
     }
 
-    /// One-line explanation shown under the switch (identical to `HealthConnect.tsx`).
+    /// One line on what it is good for.
     public var why: String {
         switch self {
-        case .skinTemp: return "The clearest sign you're running warm or cold."
+        case .skinTemp: return "Apple Watch gives one number a night. It's sent as warmer or cooler than your own last nights, once there are \(HealthTemps.needed) of them."
         case .hr: return "Tells restless-and-warm apart from just restless."
         case .sleep: return "Lines up deep and REM sleep with your temperature plan."
-        case .hrv: return "How settled your body is through the night."
+        case .hrv: return "Not shared: Apple measures it in another way (SDNN) than other watches and rings (RMSSD), and the two can't be compared."
         case .respRate: return "Another sign of how deeply you're sleeping."
         case .spo2: return "Shown alongside your nights."
         case .restingHr: return "Your normal, so a raised night stands out."
@@ -128,195 +105,92 @@ public enum HealthKind: String, CaseIterable, Codable, Hashable, Sendable {
         }
     }
 
-    /// Whether samples for this kind are summed into complete hourly totals before sending.
-    public var isHourlyCumulative: Bool {
-        self == .steps || self == .activeKcal
-    }
-
-    /// Kinds that read complete windows rather than pure incremental deltas: hourly totals need every sample in an hour,
-    /// and sleep stage merging needs every stage sample from all sources for a night.
-    public var requiresWindowRead: Bool {
-        isHourlyCumulative || self == .sleep
-    }
-
-    /// Kinds shown under "For the night" (in display order from `HealthConnect.tsx`).
-    public static let nightKinds: [HealthKind] = allCases.filter { $0.group == .night }
-
-    /// Kinds shown under "Your day, for the tuning guide" (in display order from `HealthConnect.tsx`).
-    public static let dayKinds: [HealthKind] = allCases.filter { $0.group == .day }
-
-    /// Enabled by default before the person customizes their switches: all night kinds.
-    public static let defaultOn: Set<HealthKind> = Set(nightKinds)
+    public static let night = allCases.filter { $0.group == .night }
+    public static let day = allCases.filter { $0.group == .day }
+    /// Shared until the person says otherwise: everything for the night.
+    public static let usual = Set(night.filter(\.canShare))
 }
 
-/// Platform-independent mirror of `HKCategoryValueSleepAnalysis` raw values (iOS 16+).
-public enum HealthSleepValue: Int, Codable, Hashable, Sendable, CaseIterable {
-    case inBed = 0
-    case asleepUnspecified = 1
-    case awake = 2
-    case asleepCore = 3
-    case asleepDeep = 4
-    case asleepREM = 5
+/// Who wrote a sample into Apple Health.
+public struct HealthSource: Hashable, Sendable {
+    /// The app's bundle id. Apple's own devices each have one that starts with `com.apple.health`.
+    public let id: String
+    public let name: String
+    /// The hardware it ran on ("Watch7,5", "iPhone16,2").
+    public let product: String?
 
-    /// Maps to the server's stage name (`awake`, `light`, `deep`, `rem`), or `nil` for `inBed` (not a sleep stage).
-    public var serverStage: HealthSleepStage? {
-        switch self {
-        case .inBed: return nil
-        case .asleepUnspecified: return .light
-        case .awake: return .awake
-        case .asleepCore: return .light
-        case .asleepDeep: return .deep
-        case .asleepREM: return .rem
+    public init(id: String, name: String = "", product: String? = nil) {
+        self.id = id
+        self.name = name
+        self.product = product
+    }
+
+    private var isApple: Bool { id.lowercased().hasPrefix("com.apple.") }
+
+    /// Makers of watches and rings: a part of the bundle id, and the name the server already knows them by from their
+    /// own cloud, so that a reading arriving both ways is recognised as the same one.
+    private static let makers: [(parts: Set<String>, name: String)] = [
+        (["ouraring", "oura"], "Oura"), (["garmin"], "Garmin"), (["withings"], "Withings"), (["whoop"], "WHOOP"),
+        (["polar"], "Polar"), (["fitbit"], "Fitbit"), (["ultrahuman"], "Ultrahuman"), (["ringconn"], "RingConn"),
+        (["huami", "zepp"], "Zepp"), (["coros"], "COROS"),
+    ]
+    private var maker: String? {
+        let parts = Set(id.lowercased().split(separator: ".").map(String.init))
+        return Self.makers.first { !$0.parts.isDisjoint(with: parts) }?.name
+    }
+
+    /// The name the server gets. Never the name a person gave their own watch or phone, which often holds theirs.
+    public var device: String {
+        if isApple {
+            let product = product ?? ""
+            if product.hasPrefix("Watch") || (product.isEmpty && name.lowercased().contains("watch")) { return "Apple Watch" }
+            if product.hasPrefix("iPhone") { return "iPhone" }
+            if product.hasPrefix("iPad") { return "iPad" }
+            return "Apple Health"                     // typed in by hand, for one
+        }
+        if let maker { return maker }
+        let words = name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return words.isEmpty ? "Another app" : String(words.prefix(60))
+    }
+
+    /// Whose sleep stages to believe when several cover the same night, lowest first: a watch or ring, then other
+    /// apps, then what the phone itself made of it.
+    public var rank: Int {
+        switch device {
+        case "Apple Watch": return 0
+        case "iPhone", "iPad", "Apple Health": return 2
+        default: return maker == nil ? 1 : 0
         }
     }
-
-    /// True for Watch/ring detailed sleep stages (`asleepCore`, `asleepDeep`, `asleepREM`).
-    public var isDetailedStage: Bool {
-        switch self {
-        case .asleepCore, .asleepDeep, .asleepREM: return true
-        case .inBed, .asleepUnspecified, .awake: return false
-        }
-    }
 }
 
-/// The four sleep stage strings accepted by `POST /api/people/{pid}/stages` (`core/embertide/engine/stages.py`).
-public enum HealthSleepStage: String, Codable, Hashable, Sendable, CaseIterable {
-    case awake
-    case light
-    case deep
-    case rem
-}
+/// One sample out of Apple Health, free of HealthKit's own types. Times are seconds since 1970, so nothing here
+/// depends on a time zone.
+public struct HealthSample: Hashable, Sendable {
+    public let id: String
+    public let start: Double
+    public let end: Double
+    /// In HealthKit's unit for the kind: beats or breaths a minute, 0...1 for blood oxygen, °C, minutes, mg, kg, and
+    /// the raw value of a sleep sample (`HealthSleep.Value`).
+    public let value: Double
+    public let source: HealthSource
 
-/// A single plain health sample read from Apple Health (or a test fixture), free of HealthKit types.
-public struct HealthSample: Codable, Hashable, Sendable {
-    public var kind: HealthKind
-    public var start: Date
-    public var end: Date
-    public var value: Double
-    public var sourceId: String
-    public var uuid: String
-    /// Friendly device/source label (e.g. "Apple Watch", "Oura", "iPhone"). Derived from `sourceId` when `nil`.
-    public var deviceName: String?
-    /// Hardware product type from `HKSourceRevision.productType` (e.g. "Watch7,5", "iPhone16,2").
-    public var productType: String?
-    /// For `.skinTemp`: `true` if `value` is a deviation from baseline (°C), `false` if absolute °C, `nil` to infer.
-    public var isRelative: Bool?
-    /// For `.sleep`: HealthKit sleep analysis category value (when `nil`, derived from `Int(value)`).
-    public var sleepStage: HealthSleepValue?
-    /// Optional IANA time zone identifier from sample metadata (`HKMetadataKeyTimeZone`).
-    public var timeZoneId: String?
-
-    public init(
-        kind: HealthKind,
-        start: Date,
-        end: Date? = nil,
-        value: Double,
-        sourceId: String,
-        uuid: String,
-        deviceName: String? = nil,
-        productType: String? = nil,
-        isRelative: Bool? = nil,
-        sleepStage: HealthSleepValue? = nil,
-        timeZoneId: String? = nil
-    ) {
-        self.kind = kind
+    public init(id: String, start: Double, end: Double? = nil, value: Double, source: HealthSource) {
+        self.id = id
         self.start = start
-        self.end = end ?? start
+        self.end = max(start, end ?? start)
         self.value = value
-        self.sourceId = sourceId
-        self.uuid = uuid
-        self.deviceName = deviceName
-        self.productType = productType
-        self.isRelative = isRelative
-        self.sleepStage = sleepStage
-        self.timeZoneId = timeZoneId
-    }
-
-    /// Resolved sleep analysis value for `.sleep` samples.
-    public var resolvedSleepValue: HealthSleepValue? {
-        if let sleepStage { return sleepStage }
-        guard kind == .sleep, value.isFinite else { return nil }
-        return HealthSleepValue(rawValue: Int(value.rounded()))
+        self.source = source
     }
 }
 
-/// How sources are named and ranked so watch/ring originals beat iPhone estimates and third-party sync copiers.
-public enum HealthSourceClassifier {
-    /// Apps that copy data from another wearable app into the health store (same set as Android `HealthSync.kt`).
-    public static let copyApps: Set<String> = [
-        "nl.appyhapps.healthsync",
-        "com.urbandroid.sleep",
-        "com.healthsync",
-    ]
-
-    /// Bundle ID prefixes / exact matches for known dedicated watch or ring companion apps.
-    private static let wearableApps: [(match: String, name: String)] = [
-        ("com.ouraring.oura", "Oura"),
-        ("com.garmin.connect", "Garmin"),
-        ("com.withings.", "Withings"),
-        ("com.whoop.", "WHOOP"),
-        ("fi.polar.", "Polar"),
-        ("com.fitbit.", "Fitbit"),
-        ("com.samsung.", "Samsung Health"),
-        ("com.sec.android.app.shealth", "Samsung Health"),
-        ("com.tantsissa.autosleep", "AutoSleep"),
-    ]
-
-    public static func isCopyApp(_ sourceId: String) -> Bool {
-        let lower = sourceId.lowercased()
-        return copyApps.contains(lower) || lower.contains("healthsync")
-    }
-
-    public static func isAppleWatch(sourceId: String, productType: String?, deviceName: String?) -> Bool {
-        if let pt = productType, pt.hasPrefix("Watch") { return true }
-        if let name = deviceName?.lowercased(), name.contains("watch") { return true }
-        return sourceId.lowercased().contains("watch")
-    }
-
-    public static func isPhoneSource(sourceId: String, productType: String?, deviceName: String?) -> Bool {
-        if isAppleWatch(sourceId: sourceId, productType: productType, deviceName: deviceName) { return false }
-        if let pt = productType, pt.hasPrefix("iPhone") || pt.hasPrefix("iPad") { return true }
-        let lower = sourceId.lowercased()
-        if lower == "com.apple.mobiletimer" || lower == "com.apple.clock" { return true }
-        if lower.hasPrefix("com.apple.health") { return true }
-        if let name = deviceName?.lowercased(), name == "iphone" || name == "ipad" { return true }
-        return false
-    }
-
-    public static func isWearableSource(sourceId: String, productType: String?, deviceName: String?) -> Bool {
-        if isAppleWatch(sourceId: sourceId, productType: productType, deviceName: deviceName) { return true }
-        let lower = sourceId.lowercased()
-        return wearableApps.contains { lower.hasPrefix($0.match) || lower.contains($0.match) }
-    }
-
-    /// Priority tier for choosing a sleep-stage source when multiple sources cover the same night (lower wins):
-    /// 0 = watch/ring wearable, 1 = other non-copy sleep app, 2 = iPhone/Clock, 3 = copy/sync app.
-    public static func sleepPriority(sourceId: String, productType: String?, deviceName: String?) -> Int {
-        if isCopyApp(sourceId) { return 3 }
-        if isWearableSource(sourceId: sourceId, productType: productType, deviceName: deviceName) { return 0 }
-        if isPhoneSource(sourceId: sourceId, productType: productType, deviceName: deviceName) { return 2 }
-        return 1
-    }
-
-    /// A friendly, stable device label (max 60 chars, never blank) for the server's `device` field.
-    /// Avoids leaking personal device names such as "Alex's Apple Watch".
-    public static func deviceLabel(sourceId: String, productType: String?, deviceName: String?) -> String {
-        if isAppleWatch(sourceId: sourceId, productType: productType, deviceName: deviceName) {
-            return "Apple Watch"
-        }
-        let lower = sourceId.lowercased()
-        for entry in wearableApps where lower.hasPrefix(entry.match) || lower.contains(entry.match) {
-            return entry.name
-        }
-        if isCopyApp(sourceId) { return "Health Sync" }
-        if isPhoneSource(sourceId: sourceId, productType: productType, deviceName: deviceName) {
-            return "iPhone"
-        }
-        if let raw = deviceName?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
-            return String(raw.prefix(60))
-        }
-        let tail = sourceId.split(separator: ".").last.map(String.init)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if !tail.isEmpty { return String(tail.prefix(60)) }
-        return "Apple Health"
+/// The total of one hour, over every device, as Apple Health itself counts it (steps taken with a phone and a watch
+/// on are counted once).
+public struct HealthHour: Hashable, Sendable {
+    public let start: Double
+    public let total: Double
+    public init(start: Double, total: Double) {
+        self.start = start
+        self.total = total
     }
 }

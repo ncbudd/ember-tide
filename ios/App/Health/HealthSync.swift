@@ -1,532 +1,298 @@
 import BackgroundTasks
 import Foundation
 import Observation
+import SwiftUI
+import UIKit
 import EmberKit
 
-/// Coordinates Apple Health reading and uploading to `/api/people/{pid}/wearable` and `/api/people/{pid}/stages`.
-/// Serializes overlapping triggers, persists cursors only after server acceptance, and backs off on errors.
-actor HealthSync {
-    static let stateStorageKey = "health.state"
-    static let backgroundTaskIdentifier = "app.embertide.health-sync"
+/// Shares this phone's health data with the person's side of the bed: what they chose, what has been sent, and when to
+/// look for more. It looks when the app comes to the front, when Apple Health has news (also in the background), a few
+/// times a day when iOS allows it, and when somebody taps "Sync now".
+@MainActor @Observable
+final class HealthSync {
+    /// Something the person asked for that is still going on.
+    enum Doing: Equatable { case connecting, syncing, importing, changing(HealthKind), stopping }
 
-    private let store: any HealthStore
-    private let api: APIClient
-    private let storage: KeyValueStore
-    private let personIdProvider: @Sendable () async -> String?
-    private var state: HealthSyncState
-    private var syncing = false
+    private(set) var choices = HealthChoices()
+    private(set) var progress = HealthProgress()
+    private(set) var doing: Doing?
+    /// What came of the last thing the person did, when the page doesn't show it by itself.
+    private(set) var message: String?
+    /// iOS wakes the app when there is something new.
+    private(set) var background = false
+    /// What the server has for the last nights.
+    private(set) var nights: [WearableNight] = []
+    let available: Bool
 
-    init(
-        store: any HealthStore,
-        api: APIClient,
-        storage: KeyValueStore = DefaultsStore(),
-        reset: Bool = false,
-        personIdProvider: @escaping @Sendable () async -> String?
-    ) {
-        self.store = store
-        self.api = api
-        self.storage = storage
-        self.personIdProvider = personIdProvider
-        if reset {
-            storage.set(nil, for: Self.stateStorageKey)
-            self.state = HealthSyncState()
-        } else if let raw = storage.string(Self.stateStorageKey),
-                  let data = raw.data(using: .utf8),
-                  let decoded = try? JSONDecoder().decode(HealthSyncState.self, from: data) {
-            self.state = decoded
+    @ObservationIgnored private let phone: any HealthPhone
+    @ObservationIgnored private let model: AppModel
+    @ObservationIgnored private var opened = false                               // what was kept has been read
+    @ObservationIgnored private var running: Task<Void, Never>?
+    @ObservationIgnored private var next: Task<Void, Never>?
+    @ObservationIgnored private var tried = 0.0
+    @ObservationIgnored private var spare = UIBackgroundTaskIdentifier.invalid
+
+    nonisolated static let refresh = "app.embertide.health-sync"
+    /// Coming back to the app looks for more when the last time is this long ago, as the Android app does.
+    private static let stale: Double = 2 * 3600
+
+    init(model: AppModel) {
+        self.model = model
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--et-reset") { HealthFile.erase() }
+        if let made = FakeHealth.asked() { phone = made } else { phone = AppleHealth() }
+        #else
+        phone = AppleHealth()
+        #endif
+        available = phone.available
+        // now and not later: when Apple Health wakes the app in the background, this is all of it that runs
+        open()
+    }
+
+    // MARK: What the page and the Settings tab show
+
+    var row: String { HealthWords.row(available: available, connected: choices.connected, synced: progress.synced, now: HealthClock.now) }
+    var needsALook: Bool {
+        choices.connected && (!choices.notAsked.isEmpty || progress.trouble != nil || progress.report?.warnings.isEmpty == false)
+    }
+
+    // MARK: Whose data it is
+
+    /// The person this phone belongs to now, on the server it is connected to now.
+    private var here: HealthOwner? {
+        guard !model.session.server.isEmpty, let person = model.meId else { return nil }
+        return HealthOwner(address: model.session.server, server: model.session.serverId, person: person)
+    }
+
+    /// Whom to send for. In the background nobody may have asked the server yet who is signed in, so the person who
+    /// connected Apple Health stands, unless this phone is known to be someone else's by now.
+    private var owner: HealthOwner? {
+        guard choices.connected, let owner = choices.owner, !model.session.server.isEmpty else { return nil }
+        if model.auth?.enabled == true && model.auth?.me == nil { return nil }                                       // signed out
+        if let person = model.meId, person != owner.person { return nil }
+        let now = HealthOwner(address: model.session.server, server: model.session.serverId, person: owner.person)
+        return owner.isSame(as: now) ? owner : nil
+    }
+
+    // MARK: Coming and going
+
+    /// The app is in front, and knows whose phone this is.
+    func settled() async {
+        open()
+        guard choices.connected, let here else { return }
+        if let owner = choices.owner, owner.isSame(as: here) {
+            if owner != here {                                                    // the same server at a new address
+                choices.owner = here
+                keep()
+            }
+            if HealthClock.now - (progress.synced ?? 0) > Self.stale { await quietly() }
         } else {
-            self.state = HealthSyncState()
+            await leave()
+            message = "Apple Health was shared for someone else, or with another server. Connect it again to share it here."
         }
     }
 
-    // MARK: - State inspection & configuration
-
-    var isAvailable: Bool { store.isAvailable }
-    var availableKinds: Set<HealthKind> { store.availableKinds }
-
-    func currentState() -> HealthSyncState { state }
-
-    /// Clears persisted Health sync state (used on `--et-reset` or when switching servers).
-    func reset() async {
-        store.stopObserving()
-        await store.disableBackgroundDelivery()
-        state = HealthSyncState()
-        storage.set(nil, for: Self.stateStorageKey)
+    /// The app goes to the background: ask iOS for a moment later on, in case Apple Health's own wake-ups fail.
+    func plan() {
+        guard choices.connected else { return }
+        let request = BGAppRefreshTaskRequest(identifier: Self.refresh)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 6 * 3600)
+        try? BGTaskScheduler.shared.submit(request)
     }
 
-    func setEnabledKinds(_ kinds: Set<HealthKind>) -> HealthSyncState {
-        state.enabledKinds = kinds.intersection(store.availableKinds)
-        persist()
-        return state
+    /// That moment.
+    func refreshed() async {
+        open()
+        plan()
+        await quietly()
     }
 
-    /// Requests read access for all currently enabled kinds, marks connected, and starts background observers.
-    func connect() async throws -> HealthSyncState {
-        guard store.isAvailable else { throw HealthStoreError.unavailable }
-        let wanted = state.enabledKinds.intersection(store.availableKinds)
-        if !wanted.isEmpty {
-            try await store.requestReadAccess(for: wanted)
-            state.requestedKinds.formUnion(wanted)
-        }
-        state.connected = true
-        state.backgroundEnabled = true
-        state.lastError = nil
-        state.consecutiveFailures = 0
-        state.nextRetryAt = nil
-        persist()
-        await startBackgroundWork()
-        return state
+    /// Apple Health has something new. A night's sleep is worth a look at once; heart rate comes all day long.
+    private func news(_ kind: HealthKind) async {
+        open()
+        guard kind == .sleep || kind == .skinTemp || HealthClock.now - tried > 15 * 60 else { return }
+        await quietly()
     }
 
-    /// Requests read access for any enabled kinds not yet requested (e.g. a newly toggled day switch).
-    func requestMissingPermissions() async throws -> HealthSyncState {
-        let missing = Set(state.needsPermission)
-        guard !missing.isEmpty else { return state }
-        try await store.requestReadAccess(for: missing)
-        state.requestedKinds.formUnion(missing)
-        persist()
-        return state
-    }
-
-    /// Stops syncing, stops observers, disables background delivery, and marks disconnected.
-    /// Note: iOS HealthKit does not allow apps to programmatically revoke read permissions; the person can also
-    /// turn access off in the Apple Health app.
-    func disconnect() async -> HealthSyncState {
-        store.stopObserving()
-        await store.disableBackgroundDelivery()
-        cancelBackgroundRefresh()
-        state.connected = false
-        state.backgroundEnabled = false
-        state.lastError = nil
-        state.consecutiveFailures = 0
-        state.nextRetryAt = nil
-        persist()
-        return state
-    }
-
-    /// Ensures observers and background delivery are running when connected.
-    func startBackgroundWork() async {
-        guard state.connected, store.isAvailable else { return }
-        let activeKinds = state.enabledKinds.intersection(store.availableKinds)
-        await store.enableBackgroundDelivery(for: activeKinds)
-        store.startObserving(kinds: activeKinds) { [weak self] kind, done in
-            Task {
-                _ = try? await self?.sync(trigger: .observer(kind))
-                done()
+    /// Hear about new samples while the app runs, and be woken for them when it doesn't.
+    private func listen() {
+        let on = choices.connected ? choices.shared.filter(choices.asked.contains) : []
+        // these come with a night or a workout; the others arrive along with them
+        let first = on.filter { [.sleep, .skinTemp, .hr, .restingHr, .exercise].contains($0) }
+        let kinds = first.isEmpty ? on : first
+        guard available else { return }
+        phone.watch(kinds) { [weak self] kind, done in
+            Task { @MainActor in
+                await self?.news(kind)
+                done.call()
             }
         }
-        scheduleBackgroundRefresh()
+        guard choices.connected || background else { return }
+        Task { background = await phone.wake(for: kinds) }
     }
 
-    // MARK: - Sync execution
+    // MARK: Syncing
 
-    /// Runs a sync according to `HealthSyncPlan`. Returns the new report if a sync ran, or the previous report if skipped.
-    @discardableResult
-    func sync(
-        trigger: HealthSyncTrigger,
-        now: Date = Date(),
-        timeZone: TimeZone = .current
-    ) async throws -> HealthSyncReport? {
-        guard !syncing else { return state.lastReport }
-        guard store.isAvailable else {
-            if trigger.isManual { throw HealthStoreError.unavailable }
-            return state.lastReport
+    /// Without the person waiting for it. Several at once are one.
+    private func quietly() async {
+        if let next { return await next.value }
+        let task = Task {
+            if let running { await running.value }
+            next = nil
+            await sync(asked: false)
         }
+        next = task
+        await task.value
+    }
 
-        let plan = HealthSyncPlan.make(state: state, now: now, trigger: trigger, timeZone: timeZone)
-        guard plan.shouldRun else { return state.lastReport }
-
-        guard let pid = await personIdProvider(), !pid.isEmpty else {
-            if trigger.isManual { throw Say("Sign in first") }
-            return state.lastReport
+    /// One at a time.
+    private func sync(again: Bool = false, asked: Bool) async {
+        while let running { await running.value }
+        let kinds = choices.shared.filter(choices.asked.contains)
+        guard let owner, !kinds.isEmpty else { return }
+        let engine = HealthEngine(reader: phone, send: HealthEngine.sender(model.api))
+        let start = progress, now = HealthClock.now
+        tried = now
+        let task = Task {
+            _ = await engine.sync(kinds, for: owner.person, from: start, now: now, again: again, asked: asked) { [weak self] sofar in
+                await self?.keep(sofar)
+            }
+            running = nil
         }
-
-        syncing = true
-        defer { syncing = false }
-
-        var readCounts: [String: Int] = [:]
-        var details: [HealthTallyDetail] = []
-        var stored: [String: Int] = [:]
-        var already: [String: Int] = [:]
-        var warnings: [String] = []
-        var warningSet = Set<String>()
-        var notes: [String] = []
-        var noteSet = Set<String>()
-        var totalCopiesSkipped = 0
-        var copyApps = Set<String>()
-        var nightsRechecked = 0
-        var nextSentSessions = state.sentSessions
-        var firstError: Error?
-
-        func addWarning(_ text: String) {
-            if warningSet.insert(text).inserted { warnings.append(text) }
-        }
-        func addNote(_ text: String) {
-            if noteSet.insert(text).inserted { notes.append(text) }
-        }
-
-        for readPlan in plan.reads {
-            if Task.isCancelled { break }
-            do {
-                let result = try await store.readSamples(
-                    kind: readPlan.kind,
-                    from: readPlan.queryFrom,
-                    to: readPlan.to,
-                    anchorData: readPlan.useAnchor ? readPlan.anchorData : nil
-                )
-                let existingUUIDs = state.cursors[readPlan.kind]?.sentUUIDs ?? [:]
-                let prepared = HealthPayloadBuilder.prepare(
-                    kind: readPlan.kind,
-                    samples: result.samples,
-                    now: readPlan.to,
-                    queryFrom: readPlan.queryFrom,
-                    sentUUIDs: existingUUIDs,
-                    sentSessions: nextSentSessions,
-                    full: readPlan.full
-                )
-
-                readCounts[readPlan.kind.readKey, default: 0] += prepared.readCount
-                details.append(contentsOf: prepared.detail)
-                totalCopiesSkipped += prepared.copiesSkipped
-                copyApps.formUnion(prepared.copyAppNames)
-
-                var acceptedUUIDs: [String: Double] = [:]
-                var kindFailed = false
-
-                // 1. Send metric batches to POST /api/people/{pid}/wearable
-                for batch in prepared.wearableBatches {
-                    do {
-                        let rep = try await api.post(
-                            batch.path(for: pid),
-                            batch.jsonBody,
-                            as: WearableImportResponse.self,
-                            limit: 30
-                        )
-                        stored[batch.metric, default: 0] += rep.stored ?? 0
-                        if let dup = rep.rejected?["duplicate"], dup > 0 {
-                            already[batch.metric, default: 0] += dup
-                        }
-                        for w in rep.warnings ?? [] { addWarning("\(batch.device): \(w)") }
-                        for n in rep.notes ?? [] { addNote("\(batch.device): \(n)") }
-                        nightsRechecked += rep.rechecked?.count ?? 0
-                        for (uuid, ts) in batch.sampleUUIDs {
-                            acceptedUUIDs[uuid] = ts
-                        }
-                    } catch {
-                        kindFailed = true
-                        if firstError == nil { firstError = error }
-                        break
-                    }
-                }
-
-                // 2. Send sleep stage sessions to POST /api/people/{pid}/stages
-                if !kindFailed && readPlan.kind == .sleep {
-                    var sentCount = 0
-                    let unchangedCount = prepared.unchangedSessions.count
-                    for (k, v) in prepared.unchangedSessions {
-                        nextSentSessions[k] = v
-                    }
-                    for batch in prepared.stageBatches {
-                        do {
-                            let rep = try await api.post(
-                                batch.path(for: pid),
-                                batch.jsonBody,
-                                as: StagesImportResponse.self,
-                                limit: 30
-                            )
-                            sentCount += 1
-                            nextSentSessions[batch.sessionKey] = batch.fingerprint
-                            for (uuid, ts) in batch.sampleUUIDs {
-                                acceptedUUIDs[uuid] = ts
-                            }
-                            for w in rep.warnings ?? [] { addWarning("Sleep \(batch.device): \(w)") }
-                        } catch let apiErr as APIError where (400...499).contains(apiErr.status ?? 0) {
-                            // Server couldn't use this session (e.g. no usable stages): record note and don't resend forever.
-                            let day = Self.localDayString(batch.start, timeZone: timeZone)
-                            addNote("A sleep session from \(batch.device) on \(day) couldn't be used, so the bed's estimate is shown for that night.")
-                            nextSentSessions[batch.sessionKey] = batch.fingerprint
-                        } catch {
-                            kindFailed = true
-                            if firstError == nil { firstError = error }
-                            break
-                        }
-                    }
-                    if sentCount > 0 { stored["sleep_sessions", default: 0] += sentCount }
-                    if unchangedCount > 0 { already["sleep_sessions", default: 0] += unchangedCount }
-                    if prepared.sessionsWithoutStages > 0 {
-                        let n = prepared.sessionsWithoutStages
-                        addNote("\(n) sleep session\(n > 1 ? "s" : "") came without sleep stages, so the bed's estimate is used for \(n > 1 ? "those nights" : "that night").")
-                    }
-                }
-
-                if kindFailed {
-                    // Do NOT advance anchor or sentUUIDs for the failed kind; persist backoff so retry happens later.
-                    HealthSyncPlan.recordKindFailure(state: &state, kind: readPlan.kind, now: now)
-                    persist()
-                } else {
-                    // Persist cursor ONLY after the server accepted every batch for this kind.
-                    HealthSyncPlan.recordKindSuccess(
-                        state: &state,
-                        kind: readPlan.kind,
-                        newAnchorData: result.newAnchorData,
-                        acceptedUUIDs: acceptedUUIDs,
-                        now: now
-                    )
-                    persist()
-                }
-            } catch {
-                HealthSyncPlan.recordKindFailure(state: &state, kind: readPlan.kind, now: now)
-                persist()
-                if firstError == nil { firstError = error }
+        running = task
+        // iOS lets a sync that has begun go on for a moment after the app is left
+        if spare == .invalid {
+            spare = UIApplication.shared.beginBackgroundTask(withName: "Apple Health") { [weak self] in
+                self?.running?.cancel()
+                self?.giveBack()
             }
         }
-
-        if totalCopiesSkipped > 0 {
-            let apps = copyApps.sorted().joined(separator: " and ")
-            addNote("\(totalCopiesSkipped) readings were copies that \(apps.isEmpty ? "another app" : apps) made of your watch's own, so only the originals were sent.")
-        }
-
-        if let firstError {
-            HealthSyncPlan.recordSyncFailure(state: &state, message: firstError.localizedDescription, now: now)
-            persist()
-            throw firstError
-        }
-
-        let totalRead = readCounts.values.reduce(0, +)
-        if totalRead == 0 && !plan.reads.isEmpty && (state.lastSyncAt == nil || plan.full) {
-            // HealthKit never tells an app whether READ permission was refused; explain calmly when nothing arrives.
-            addNote("Apple Health didn't return any readings. Apple Health doesn't tell apps whether access was allowed — if you left switches off, turn them on in the Apple Health app.")
-        }
-
-        let report = HealthSyncReport(
-            ts: now.timeIntervalSince1970,
-            from: plan.windowFrom.timeIntervalSince1970,
-            queryFrom: plan.queryFrom.timeIntervalSince1970,
-            read: readCounts,
-            detail: details,
-            stored: stored,
-            already: already,
-            copiesSkipped: totalCopiesSkipped,
-            warnings: warnings,
-            notes: notes,
-            nightsRechecked: nightsRechecked
-        )
-        HealthSyncPlan.recordSyncSuccess(
-            state: &state,
-            report: report,
-            sentSessions: nextSentSessions,
-            now: now,
-            timeZone: timeZone
-        )
-        persist()
-        return report
+        await task.value
+        if running == nil { giveBack() }
     }
 
-    // MARK: - Persistence & background refresh
+    private func giveBack() {
+        guard spare != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(spare)
+        spare = .invalid
+    }
 
-    private func persist() {
-        if let data = try? JSONEncoder().encode(state), let str = String(data: data, encoding: .utf8) {
-            storage.set(str, for: Self.stateStorageKey)
+    // MARK: What the person does
+
+    private func perform(_ what: Doing, _ work: () async throws -> Void) async {
+        guard doing == nil else { return }
+        doing = what
+        message = nil
+        do { try await work() } catch HealthReadProblem.failed(let why) { message = why } catch { message = error.localizedDescription }
+        await look()
+        doing = nil
+    }
+
+    /// Connect, and also "Allow" for kinds that were switched on since.
+    func connect() async {
+        await perform(.connecting) {
+            guard let here else { throw Say("Say first whose phone this is.") }
+            let kinds = choices.shared
+            try await phone.ask(for: kinds)
+            choices.asked.formUnion(kinds)
+            choices.owner = here
+            choices.connected = true
+            keep()
+            listen()
+            await sync(asked: true)
         }
     }
 
-    nonisolated func scheduleBackgroundRefresh() {
-        let req = BGAppRefreshTaskRequest(identifier: Self.backgroundTaskIdentifier)
-        req.earliestBeginDate = Date(timeIntervalSinceNow: 6 * 3600)
-        try? BGTaskScheduler.shared.submit(req)
+    func syncNow() async { await perform(.syncing) { await sync(asked: true) } }
+    func importAgain() async { await perform(.importing) { await sync(again: true, asked: true) } }
+
+    /// Switching a kind on asks for it, if that never happened, and reads it straight away.
+    func share(_ kind: HealthKind, _ on: Bool) async {
+        await perform(.changing(kind)) {
+            if on { choices.on.insert(kind) } else { choices.on.remove(kind) }
+            keep()
+            guard choices.connected else { return }
+            if on {
+                if !choices.asked.contains(kind) {
+                    try await phone.ask(for: [kind])
+                    choices.asked.insert(kind)
+                    keep()
+                }
+                listen()
+                await sync(asked: true)
+            } else {
+                listen()
+                message = "Ember & Tide has stopped reading it. To take the permission back as well, open the Health app, tap your picture, then Apps."
+            }
+        }
     }
 
-    nonisolated func cancelBackgroundRefresh() {
-        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.backgroundTaskIdentifier)
+    func disconnect() async {
+        await perform(.stopping) {
+            await leave()
+            message = "Ember & Tide has stopped reading Apple Health. To take the permission back as well, open the Health app, tap your picture, then Apps."
+        }
     }
 
-    private static func localDayString(_ date: Date, timeZone: TimeZone) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = timeZone
-        f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: date)
+    private func leave() async {
+        choices.connected = false
+        choices.owner = nil
+        choices.asked = []
+        while let running {
+            running.cancel()
+            await running.value
+        }
+        progress = HealthProgress()
+        nights = []
+        keep()
+        listen()
+        background = false
+    }
+
+    /// Ask the server what it has for the last nights.
+    func look() async {
+        guard choices.connected, let here else { nights = []; return }
+        if let found = try? await model.api.get("/api/people/\(here.person)/wearable/nights?days=7", as: [WearableNight].self) { nights = found }
+    }
+
+    // MARK: Remembering
+
+    /// Read what was kept, and start listening: when the app starts, or later when the phone had not been unlocked yet
+    /// since it was switched on.
+    private func open() {
+        guard !opened, let kept = try? HealthFile.read() else { return }
+        opened = true
+        choices = kept.choices
+        progress = kept.progress
+        listen()
+    }
+
+    private func keep(_ now: HealthProgress) {
+        guard choices.connected else { return }                                   // it was disconnected meanwhile
+        progress = now
+        keep()
+    }
+
+    private func keep() {
+        guard opened else { return }
+        HealthFile.write(HealthFile.Contents(choices: choices, progress: progress))
     }
 }
 
-// MARK: - SwiftUI / App lifecycle bridge
+/// Around the whole app: tells the Health part when the app is in front and whose phone it is, and when it is left.
+struct HealthFollows: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Environment(HealthSync.self) private var health
+    @Environment(\.scenePhase) private var phase
 
-/// Main-actor observable bridge around `HealthSync` for `HealthSettingsView` and app lifecycle hooks.
-@MainActor @Observable
-final class HealthController {
-    static let shared = HealthController()
-
-    private(set) var available = true
-    private(set) var availableKinds: Set<HealthKind> = Set(HealthKind.allCases)
-    private(set) var state = HealthSyncState()
-    private(set) var busy: String?
-    private(set) var message: String?
-    private(set) var nights: [WearableNight] = []
-
-    @ObservationIgnored private var syncActor: HealthSync?
-    @ObservationIgnored private weak var boundModel: AppModel?
-    @ObservationIgnored private var registeredBackgroundTask = false
-    @ObservationIgnored private var resetApplied = false
-
-    private init() {}
-
-    /// Binds to the app's `AppModel` (idempotent; safe to call from both `EmberTideApp` and `HealthSettingsView`).
-    func bind(to model: AppModel) {
-        if boundModel === model, syncActor != nil { return }
-        boundModel = model
-        let store = HealthStoreFactory.make()
-        var shouldReset = false
-        #if DEBUG
-        if !resetApplied && ProcessInfo.processInfo.arguments.contains("--et-reset") {
-            resetApplied = true
-            shouldReset = true
-        }
-        #endif
-        let actor = HealthSync(store: store, api: model.api, reset: shouldReset) { [weak model] in
-            await MainActor.run { model?.me?.id ?? model?.meId }
-        }
-        syncActor = actor
-        available = store.isAvailable
-        availableKinds = store.availableKinds
-
-        Task {
-            state = await actor.currentState()
-            if state.connected {
-                await actor.startBackgroundWork()
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: model.stage == .main ? model.meId : nil, initial: true) { _, me in
+                if me != nil { Task { await health.settled() } }
             }
-        }
-    }
-
-    /// Registers the `BGAppRefreshTask` handler once at launch (see `SETUP.md`).
-    func registerBackgroundTask() {
-        guard !registeredBackgroundTask else { return }
-        registeredBackgroundTask = true
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: HealthSync.backgroundTaskIdentifier, using: nil) { task in
-            guard let refreshTask = task as? BGAppRefreshTask else {
-                task.setTaskCompleted(success: false)
-                return
+            .onChange(of: phase) { _, now in
+                if now == .active, model.stage == .main { Task { await health.settled() } }
+                if now == .background { health.plan() }
             }
-            Task { @MainActor in
-                await self.handleBackgroundRefresh(refreshTask)
-            }
-        }
-    }
-
-    /// Called when the app returns to the foreground (runs a quiet sync if > 2 hours since last sync).
-    func becameActive() {
-        guard let actor = syncActor else { return }
-        Task {
-            state = await actor.currentState()
-            guard state.connected else { return }
-            await actor.startBackgroundWork()
-            _ = try? await actor.sync(trigger: .foreground)
-            state = await actor.currentState()
-        }
-    }
-
-    /// Handles a `BGAppRefreshTask` wake-up from iOS.
-    func handleBackgroundRefresh(_ task: BGAppRefreshTask) async {
-        guard let actor = syncActor else {
-            task.setTaskCompleted(success: false)
-            return
-        }
-        actor.scheduleBackgroundRefresh()
-        let work = Task { () -> Bool in
-            do {
-                _ = try await actor.sync(trigger: .backgroundRefresh)
-                return true
-            } catch {
-                return false
-            }
-        }
-        task.expirationHandler = { work.cancel() }
-        let ok = await work.value
-        state = await actor.currentState()
-        task.setTaskCompleted(success: ok)
-    }
-
-    /// Reloads local state and the server's 7-day wearable night coverage (`GET /api/people/{pid}/wearable/nights?days=7`).
-    func reload(model: AppModel) async {
-        bind(to: model)
-        if let actor = syncActor {
-            state = await actor.currentState()
-        }
-        guard let pid = model.me?.id else {
-            nights = []
-            return
-        }
-        if let list = try? await model.api.get("/api/people/\(pid)/wearable/nights?days=7", as: [WearableNight].self) {
-            nights = list
-        } else {
-            nights = []
-        }
-    }
-
-    func connect(model: AppModel) async {
-        await run("connect", model: model) { actor in
-            let next = try await actor.connect()
-            self.state = next
-            if next.connected {
-                _ = try await actor.sync(trigger: .manual(full: false))
-            }
-        }
-    }
-
-    func allowMissing(model: AppModel) async {
-        await run("connect", model: model) { actor in
-            let next = try await actor.requestMissingPermissions()
-            self.state = next
-            if next.connected {
-                _ = try await actor.sync(trigger: .manual(full: true))
-            }
-        }
-    }
-
-    func syncNow(model: AppModel, full: Bool = false) async {
-        await run("sync", model: model) { actor in
-            _ = try await actor.sync(trigger: .manual(full: full))
-        }
-    }
-
-    func toggle(_ kind: HealthKind, on: Bool, model: AppModel) async {
-        await run("t:\(kind.rawValue)", model: model) { actor in
-            var nextKinds = self.state.enabledKinds
-            if on { nextKinds.insert(kind) } else { nextKinds.remove(kind) }
-            var s = await actor.setEnabledKinds(nextKinds)
-            self.state = s
-            if on && s.connected && s.needsPermission.contains(kind) {
-                s = try await actor.requestMissingPermissions()
-                self.state = s
-            }
-            if on && s.connected {
-                _ = try await actor.sync(trigger: .manual(full: true))
-            }
-            if !on && s.connected && s.requestedKinds.contains(kind) {
-                self.message = "Ember & Tide has stopped reading it. To take the permission back as well, open Apple Health."
-            }
-        }
-    }
-
-    func disconnect(model: AppModel) async {
-        await run("off", model: model) { actor in
-            self.state = await actor.disconnect()
-        }
-    }
-
-    private func run(_ label: String, model: AppModel, work: (HealthSync) async throws -> Void) async {
-        bind(to: model)
-        guard let actor = syncActor else { return }
-        busy = label
-        message = nil
-        do {
-            try await work(actor)
-        } catch {
-            message = error.localizedDescription
-        }
-        state = await actor.currentState()
-        if let pid = model.me?.id {
-            nights = (try? await model.api.get("/api/people/\(pid)/wearable/nights?days=7", as: [WearableNight].self)) ?? []
-        }
-        busy = nil
     }
 }

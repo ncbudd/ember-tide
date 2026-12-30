@@ -54,6 +54,20 @@ targets:
           NSAllowsArbitraryLoads: true
           NSAllowsLocalNetworking: true
         NSLocalNetworkUsageDescription: Ember & Tide connects to your own server on your home network.
+        # Apple Health is only read (no NSHealthUpdateUsageDescription: the app never writes to it). iOS wakes the app
+        # when there is something new; the refresh is there for when it doesn't.
+        NSHealthShareUsageDescription: Ember & Tide sends what you choose here (such as sleep stages and heart rate) to your own server at home, to show it next to your nights and to tune your bed's temperature. It goes nowhere else.
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - app.embertide.health-sync
+    # Written to this path by XcodeGen, like the Info.plist. In the simulator these need no developer account; on a
+    # phone the app id must have HealthKit with Background Delivery switched on.
+    entitlements:
+      path: App/EmberTide.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.background-delivery: true
   EmberTideUITests:
     type: bundle.ui-testing
     platform: iOS

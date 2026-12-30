@@ -2,292 +2,148 @@ import Foundation
 import HealthKit
 import EmberKit
 
-/// Real Apple Health (`HealthKit`) implementation of `HealthStore`.
-/// Read-only: never requests write permission and never writes to HealthKit.
-final class AppleHealth: HealthStore, @unchecked Sendable {
+/// Apple Health itself. Only ever read: the app asks for no permission to write.
+final class AppleHealth: HealthPhone, @unchecked Sendable {
     private let store = HKHealthStore()
     private let lock = NSLock()
-    private var observerQueries: [HKObserverQuery] = []
+    private var watching: [HKObserverQuery] = []
 
-    /// Per-sample-type serialized `HKQueryAnchor` map (handles multi-type kinds such as `bodyTemp`).
-    private struct AnchorBundle: Codable {
-        var byType: [String: Data]
-    }
+    var available: Bool { HKHealthStore.isHealthDataAvailable() }
 
-    var isAvailable: Bool {
-        HKHealthStore.isHealthDataAvailable()
-    }
-
-    var availableKinds: Set<HealthKind> {
-        isAvailable ? Set(HealthKind.allCases) : []
-    }
-
-    func requestReadAccess(for kinds: Set<HealthKind>) async throws {
-        guard isAvailable else { throw HealthStoreError.unavailable }
-        let readTypes = Set<HKObjectType>(kinds.flatMap { sampleTypes(for: $0) })
-        guard !readTypes.isEmpty else { return }
-
-        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-            store.requestAuthorization(toShare: Set<HKSampleType>(), read: readTypes) { success, error in
-                if let error {
-                    cont.resume(throwing: HealthStoreError.authorizationFailed(error.localizedDescription))
-                } else if !success {
-                    cont.resume(throwing: HealthStoreError.authorizationFailed("Apple Health didn't finish setting up."))
-                } else {
-                    cont.resume(returning: ())
-                }
-            }
-        }
-    }
-
-    func readSamples(kind: HealthKind, from: Date, to: Date, anchorData: Data?) async throws -> HealthReadResult {
-        guard isAvailable else { throw HealthStoreError.unavailable }
-        let types = sampleTypes(for: kind)
-        let savedBundle = decodeAnchorBundle(anchorData)
-        var nextBundle = savedBundle ?? AnchorBundle(byType: [:])
-        var allSamples: [HealthSample] = []
-
-        for sampleType in types {
-            let savedAnchor = savedBundle?.byType[sampleType.identifier].flatMap { unarchiveAnchor($0) }
-            let (hkSamples, newAnchor) = try await anchoredQuery(
-                sampleType: sampleType,
-                from: from,
-                to: to,
-                anchor: savedAnchor
-            )
-            if let newAnchor, let archived = archiveAnchor(newAnchor) {
-                nextBundle.byType[sampleType.identifier] = archived
-            }
-            for sample in hkSamples {
-                if let plain = convert(sample, kind: kind) {
-                    allSamples.append(plain)
-                }
-            }
-        }
-
-        let nextAnchorData = try? JSONEncoder().encode(nextBundle)
-        return HealthReadResult(samples: allSamples, newAnchorData: nextAnchorData)
-    }
-
-    func startObserving(
-        kinds: Set<HealthKind>,
-        onChange: @escaping @Sendable (HealthKind, @escaping @Sendable () -> Void) -> Void
-    ) {
-        stopObserving()
-        guard isAvailable else { return }
-
-        // Observe key overnight kinds so HealthKit wakes the app as new watch/ring data arrives.
-        let observedKinds = kinds.filter { $0 == .hr || $0 == .sleep || $0 == .skinTemp }
-        var queries: [HKObserverQuery] = []
-        for kind in observedKinds {
-            for sampleType in sampleTypes(for: kind) {
-                let query = HKObserverQuery(sampleType: sampleType, predicate: nil) { _, completionHandler, error in
-                    if error != nil {
-                        completionHandler()
-                        return
-                    }
-                    onChange(kind) {
-                        completionHandler()
-                    }
-                }
-                store.execute(query)
-                queries.append(query)
-            }
-        }
-        lock.withLock { observerQueries = queries }
-    }
-
-    func stopObserving() {
-        let active: [HKObserverQuery] = lock.withLock {
-            let current = observerQueries
-            observerQueries = []
-            return current
-        }
-        for q in active {
-            store.stop(q)
-        }
-    }
-
-    func enableBackgroundDelivery(for kinds: Set<HealthKind>) async {
-        guard isAvailable else { return }
-        let deliveryKinds = kinds.filter { $0 == .hr || $0 == .sleep || $0 == .skinTemp }
-        for kind in deliveryKinds {
-            for sampleType in sampleTypes(for: kind) {
-                await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-                    store.enableBackgroundDelivery(for: sampleType, frequency: .hourly) { _, _ in
-                        cont.resume()
-                    }
-                }
-            }
-        }
-    }
-
-    func disableBackgroundDelivery() async {
-        guard isAvailable else { return }
-        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-            store.disableAllBackgroundDelivery { _, _ in
-                cont.resume()
-            }
-        }
-    }
-
-    // MARK: - HealthKit type mapping
-
-    func sampleTypes(for kind: HealthKind) -> [HKSampleType] {
+    private func sampleType(_ kind: HealthKind) -> HKSampleType? {
         switch kind {
-        case .hr:
-            return [HKQuantityType(.heartRate)]
-        case .hrv:
-            return [HKQuantityType(.heartRateVariabilitySDNN)]
-        case .respRate:
-            return [HKQuantityType(.respiratoryRate)]
-        case .spo2:
-            return [HKQuantityType(.oxygenSaturation)]
-        case .skinTemp:
-            return [HKQuantityType(.appleSleepingWristTemperature)]
-        case .restingHr:
-            return [HKQuantityType(.restingHeartRate)]
-        case .bodyTemp:
-            return [HKQuantityType(.bodyTemperature), HKQuantityType(.basalBodyTemperature)]
-        case .exercise:
-            return [HKObjectType.workoutType()]
-        case .steps:
-            return [HKQuantityType(.stepCount)]
-        case .activeKcal:
-            return [HKQuantityType(.activeEnergyBurned)]
-        case .caffeine:
-            return [HKQuantityType(.dietaryCaffeine)]
-        case .weight:
-            return [HKQuantityType(.bodyMass)]
-        case .sleep:
-            return [HKCategoryType(.sleepAnalysis)]
+        case .skinTemp: return HKQuantityType(.appleSleepingWristTemperature)
+        case .hr: return HKQuantityType(.heartRate)
+        case .sleep: return HKCategoryType(.sleepAnalysis)
+        case .hrv: return nil
+        case .respRate: return HKQuantityType(.respiratoryRate)
+        case .spo2: return HKQuantityType(.oxygenSaturation)
+        case .restingHr: return HKQuantityType(.restingHeartRate)
+        case .bodyTemp: return HKQuantityType(.bodyTemperature)
+        case .exercise: return HKObjectType.workoutType()
+        case .caffeine: return HKQuantityType(.dietaryCaffeine)
+        case .steps: return HKQuantityType(.stepCount)
+        case .activeKcal: return HKQuantityType(.activeEnergyBurned)
+        case .weight: return HKQuantityType(.bodyMass)
         }
     }
 
-    // MARK: - Queries & sample conversion
+    private func sentIn(_ kind: HealthKind) -> HKUnit? {
+        switch kind {
+        case .skinTemp, .bodyTemp: return .degreeCelsius()
+        case .hr, .respRate, .restingHr: return HKUnit.count().unitDivided(by: .minute())
+        case .spo2: return .percent()                                            // 0...1
+        case .caffeine: return .gramUnit(with: .milli)
+        case .steps: return .count()
+        case .activeKcal: return .kilocalorie()
+        case .weight: return .gramUnit(with: .kilo)
+        case .sleep, .exercise, .hrv: return nil
+        }
+    }
 
-    private func anchoredQuery(
-        sampleType: HKSampleType,
-        from: Date,
-        to: Date,
-        anchor: HKQueryAnchor?
-    ) async throws -> ([HKSample], HKQueryAnchor?) {
-        // When starting from nil anchor (first sync, full re-import, or window read), bound the sample window.
-        // When resuming from a stored anchor, omit the date predicate so late-written watch samples are caught.
-        let predicate: NSPredicate? = anchor == nil
-            ? HKQuery.predicateForSamples(withStart: from, end: to, options: [])
-            : nil
+    func ask(for kinds: [HealthKind]) async throws {
+        try await store.requestAuthorization(toShare: [], read: Set(kinds.compactMap { sampleType($0) as HKObjectType? }))
+    }
 
-        return try await withCheckedThrowingContinuation { cont in
-            let query = HKAnchoredObjectQuery(
-                type: sampleType,
-                predicate: predicate,
-                anchor: anchor,
-                limit: HKObjectQueryNoLimit
-            ) { _, added, _, newAnchor, error in
-                if let error {
-                    cont.resume(throwing: HealthStoreError.queryFailed(error.localizedDescription))
-                } else {
-                    cont.resume(returning: (added ?? [], newAnchor))
+    // MARK: Reading
+
+    func page(_ kind: HealthKind, since mark: Data?, from: Double, limit: Int) async throws -> HealthPage {
+        guard let type = sampleType(kind) else { return HealthPage([], next: nil) }
+        return try await reading {
+            var anchor = mark.flatMap { try? NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: $0) }
+            let recent = HKQuery.predicateForSamples(withStart: Date(timeIntervalSince1970: from), end: nil)
+            while true {
+                let query = HKAnchoredObjectQueryDescriptor(predicates: [.sample(type: type, predicate: recent)], anchor: anchor, limit: limit)
+                let found = try await query.result(for: self.store)
+                anchor = found.newAnchor
+                // samples taken out again are no news for the server, but there may be new ones behind them
+                if found.addedSamples.isEmpty && !found.deletedObjects.isEmpty { continue }
+                let next = try NSKeyedArchiver.archivedData(withRootObject: found.newAnchor, requiringSecureCoding: true)
+                return HealthPage(found.addedSamples.map { self.plain($0, kind) }, next: next)
+            }
+        }
+    }
+
+    func all(_ kind: HealthKind, from: Double, to: Double) async throws -> [HealthSample] {
+        guard let type = sampleType(kind) else { return [] }
+        return try await reading {
+            let query = HKSampleQueryDescriptor(predicates: [.sample(type: type, predicate: Self.span(from, to))], sortDescriptors: [])
+            return try await query.result(for: self.store).map { self.plain($0, kind) }
+        }
+    }
+
+    func hours(_ kind: HealthKind, from: Double, to: Double) async throws -> [HealthHour] {
+        guard let type = sampleType(kind) as? HKQuantityType, let unit = sentIn(kind) else { return [] }
+        return try await reading {
+            let query = HKStatisticsCollectionQueryDescriptor(predicate: .quantitySample(type: type, predicate: Self.span(from, to)), options: .cumulativeSum,
+                                                              anchorDate: Date(timeIntervalSince1970: from), intervalComponents: DateComponents(hour: 1))
+            let found: HKStatisticsCollection
+            do { found = try await query.result(for: self.store) } catch let e as HKError where e.code == .errorNoData { return [] }
+            var out: [HealthHour] = []
+            found.enumerateStatistics(from: Date(timeIntervalSince1970: from), to: Date(timeIntervalSince1970: to)) { hour, _ in
+                out.append(HealthHour(start: hour.startDate.timeIntervalSince1970, total: hour.sumQuantity()?.doubleValue(for: unit) ?? 0))
+            }
+            return out
+        }
+    }
+
+    private static func span(_ from: Double, _ to: Double) -> NSPredicate {
+        HKQuery.predicateForSamples(withStart: Date(timeIntervalSince1970: from), end: Date(timeIntervalSince1970: to))
+    }
+
+    private func reading<T>(_ work: () async throws -> T) async throws -> T {
+        do { return try await work() } catch let e as HKError {
+            switch e.code {
+            case .errorDatabaseInaccessible: throw HealthReadProblem.locked
+            case .errorUserCanceled: throw CancellationError()
+            default: throw HealthReadProblem.failed(e.localizedDescription)
+            }
+        } catch let e as CancellationError { throw e } catch { throw HealthReadProblem.failed(error.localizedDescription) }
+    }
+
+    private func plain(_ s: HKSample, _ kind: HealthKind) -> HealthSample {
+        let from = s.sourceRevision
+        var value = 0.0
+        if let q = s as? HKQuantitySample, let unit = sentIn(kind) { value = q.quantity.doubleValue(for: unit) }
+        else if let c = s as? HKCategorySample { value = Double(c.value) }
+        return HealthSample(id: s.uuid.uuidString, start: s.startDate.timeIntervalSince1970, end: s.endDate.timeIntervalSince1970, value: value,
+                            source: HealthSource(id: from.source.bundleIdentifier, name: from.source.name, product: from.productType))
+    }
+
+    // MARK: Hearing about new samples
+
+    func watch(_ kinds: [HealthKind], _ changed: @escaping @Sendable (HealthKind, HealthDone) -> Void) {
+        let queries = kinds.compactMap { kind in
+            sampleType(kind).map { type in
+                HKObserverQuery(sampleType: type, predicate: nil) { _, done, error in
+                    if error == nil { changed(kind, HealthDone(call: done)) } else { done() }
                 }
             }
-            store.execute(query)
         }
-    }
-
-    private func convert(_ sample: HKSample, kind: HealthKind) -> HealthSample? {
-        let sourceId = sample.sourceRevision.source.bundleIdentifier
-        let sourceName = sample.sourceRevision.source.name
-        let productType = sample.sourceRevision.productType
-        let tzId = sample.metadata?[HKMetadataKeyTimeZone] as? String
-        let uuid = sample.uuid.uuidString
-
-        switch kind {
-        case .sleep:
-            guard let cat = sample as? HKCategorySample else { return nil }
-            let sleepVal = HealthSleepValue(rawValue: cat.value)
-            return HealthSample(
-                kind: .sleep,
-                start: cat.startDate,
-                end: cat.endDate,
-                value: Double(cat.value),
-                sourceId: sourceId,
-                uuid: uuid,
-                deviceName: sourceName,
-                productType: productType,
-                sleepStage: sleepVal,
-                timeZoneId: tzId
-            )
-
-        case .exercise:
-            guard let workout = sample as? HKWorkout else { return nil }
-            return HealthSample(
-                kind: .exercise,
-                start: workout.startDate,
-                end: workout.endDate,
-                value: workout.duration / 60.0,
-                sourceId: sourceId,
-                uuid: uuid,
-                deviceName: sourceName,
-                productType: productType,
-                timeZoneId: tzId
-            )
-
-        default:
-            guard let q = sample as? HKQuantitySample else { return nil }
-            guard let unit = hkUnit(for: kind) else { return nil }
-            let raw = q.quantity.doubleValue(for: unit)
-            let isRelative: Bool? = (kind == .skinTemp) ? (abs(raw) <= 5.0) : nil
-            return HealthSample(
-                kind: kind,
-                start: q.startDate,
-                end: q.endDate,
-                value: raw,
-                sourceId: sourceId,
-                uuid: uuid,
-                deviceName: sourceName,
-                productType: productType,
-                isRelative: isRelative,
-                timeZoneId: tzId
-            )
+        let before = lock.withLock { () -> [HKObserverQuery] in
+            defer { watching = queries }
+            return watching
         }
+        for query in before { store.stop(query) }
+        for query in queries { store.execute(query) }
     }
 
-    private func hkUnit(for kind: HealthKind) -> HKUnit? {
-        switch kind {
-        case .hr, .restingHr, .respRate:
-            return HKUnit.count().unitDivided(by: HKUnit.minute())
-        case .hrv:
-            return HKUnit.secondUnit(with: .milli)
-        case .spo2:
-            return HKUnit.percent()
-        case .skinTemp, .bodyTemp:
-            return HKUnit.degreeCelsius()
-        case .steps:
-            return HKUnit.count()
-        case .activeKcal:
-            return HKUnit.kilocalorie()
-        case .caffeine:
-            return HKUnit.gramUnit(with: .milli)
-        case .weight:
-            return HKUnit.gramUnit(with: .kilo)
-        case .exercise, .sleep:
-            return nil
+    func wake(for kinds: [HealthKind]) async -> Bool {
+        guard available else { return false }
+        var works = false
+        for kind in HealthKind.allCases {
+            guard let type = sampleType(kind) else { continue }
+            if kinds.contains(kind) {
+                do {
+                    try await store.enableBackgroundDelivery(for: type, frequency: .hourly)
+                    works = true
+                } catch {
+                    // the app is not allowed to (its entitlement is missing), or this kind doesn't do it
+                }
+            } else {
+                try? await store.disableBackgroundDelivery(for: type)
+            }
         }
-    }
-
-    // MARK: - Anchor archiving
-
-    private func decodeAnchorBundle(_ data: Data?) -> AnchorBundle? {
-        guard let data else { return nil }
-        return try? JSONDecoder().decode(AnchorBundle.self, from: data)
-    }
-
-    private func archiveAnchor(_ anchor: HKQueryAnchor) -> Data? {
-        try? NSKeyedArchiver.archivedData(withRootObject: anchor, requiringSecureCoding: true)
-    }
-
-    private func unarchiveAnchor(_ data: Data) -> HKQueryAnchor? {
-        try? NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: data)
+        return works
     }
 }

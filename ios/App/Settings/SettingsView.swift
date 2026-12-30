@@ -177,16 +177,18 @@ private struct SettingsHome: View {
 private struct SettingsSectionRow: View {
     @Environment(AppModel.self) private var model
     @Environment(SettingsDesk.self) private var desk
+    @Environment(HealthSync.self) private var health
     @Environment(\.palette) private var palette
     let section: SettingsCatalog.Section
     let me: PersonView
 
     var body: some View {
-        let look = SettingsSummary.needsALook(section.id, model: model, desk: desk)
+        let watch = section.id == "watch"
+        let look = watch ? health.needsALook : SettingsSummary.needsALook(section.id, model: model, desk: desk)
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(section.title).font(.body).foregroundStyle(palette.text)
-                if let text = SettingsSummary.text(section.id, me, model: model, desk: desk) {
+                if let text = watch ? health.row : SettingsSummary.text(section.id, me, model: model, desk: desk) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         if section.id == "you" {
                             Circle().fill(palette.person(me)).frame(width: 8, height: 8).accessibilityHidden(true)
