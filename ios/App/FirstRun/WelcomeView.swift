@@ -53,7 +53,7 @@ struct WelcomeChoices {
         persona = ScenePersona(rawValue: me.persona ?? "") ?? .neutral
         name = FirstRunRules.isPlaceholderName(me.name) ? "" : me.name
         side = BedSide(rawValue: me.zone ?? "") ?? .left
-        units = s.welcomed == true ? (s.units ?? "F") : FirstRunRules.localeUnits()      // a new person starts on their region's unit
+        units = SetupAgain.startUnits(welcomed: s.welcomed, units: s.units, steps: s.setupSteps, region: FirstRunRules.localeUnits())   // a new person starts on their region's unit
         bedUse = layout?.usual ?? "sides"
         guestSide = layout?.other ?? "off"
         backToWhole = layout?.backToWhole ?? true
@@ -103,7 +103,7 @@ struct WelcomeView: View {
         self.me = me
         self.layout = layout
         self.finish = finish
-        let earlier = me.settings.setupSteps ?? []
+        let earlier = SetupAgain.stepsDone(me.settings.setupSteps)
         _started = State(initialValue: Set(earlier))
         _doneNow = State(initialValue: earlier)
         _pick = State(initialValue: WelcomeChoices(me: me, layout: layout))

@@ -717,7 +717,7 @@ final class SettingsTests: XCTestCase {
         // the welcome, at once and with every question, starting on the answers so far
         tap("setup-again", app)
         reads("welcome-title", "Hi there", app)
-        until("not welcomed yet") { self.setting("welcomed") as? Bool == false && (self.setting("setup_steps") as? [String]) == [] }
+        until("not welcomed yet") { self.setting("welcomed") as? Bool == false && (self.setting("setup_steps") as? [String]) == ["again"] }
         XCTAssertFalse(app.tabBars.firstMatch.exists, "in front of the tabs")
         app.buttons["welcome-next"].tap()
         reads("welcome-title", "How do you usually sleep?", app)
