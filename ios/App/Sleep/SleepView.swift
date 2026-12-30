@@ -93,7 +93,9 @@ private struct SleepHome: View {
                 SleepWeekStrip(nights: Array(list.prefix(7).reversed()), open: book.open.night, date: book.date) { book.pick($0, driver: driver) }
             }
             if book.open.night == nil, !book.open.failed || book.nights == nil {
-                if book.failed && book.nights == nil {
+                if book.failed && book.nights == nil, let why = book.refused {
+                    Note(why).accessibilityIdentifier("sleep-refused")
+                } else if book.failed && book.nights == nil {
                     SleepRetry("Couldn't load your nights right now.") { await book.refresh(driver: driver) }
                 } else if book.nights?.isEmpty == true {
                     Note("No nights recorded yet.")
