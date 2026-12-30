@@ -423,7 +423,11 @@ final class RhythmTests: XCTestCase {
         reads("rhythm-not-saved", why, app)
         app.tabBars.buttons["Sleep"].tap()
         rhythmTab(app)
-        reads("rhythm-wake", "Wake, 11:30 AM", app)
+        // what the server has: 11:30, or 11:45 when a slow runner left more than the pause between the two taps, so
+        // that the first of them was saved by itself before the second was refused
+        let kept = schedule("wake") as? String
+        XCTAssertTrue(kept == "11:30" || kept == "11:45", "the refused time is not on the server: \(kept ?? "nothing")")
+        reads("rhythm-wake", kept == "11:45" ? "Wake, 11:45 AM" : "Wake, 11:30 AM", app)
         XCTAssertFalse(app.staticTexts["rhythm-not-saved"].exists)
     }
 
