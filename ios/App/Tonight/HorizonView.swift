@@ -354,12 +354,14 @@ struct HorizonView: View {
                     // there at the end the plan does not run through
                     let flash = person.night.flash?.start.map(xOf), dot = xOf(min(max(now, domain.x0), domain.x1))
                     let taken = [flash, dot].contains { x in x.map { $0 >= ix - 2 && $0 < ix + 44 } ?? false }
-                    let left = taken && ix > 40
+                    let words = ctx.resolve(Text("in bed").font(.caption2).foregroundStyle(color))
+                    let wide = words.measure(in: CGSize(width: W, height: H)).width
+                    let left = (taken || ix + 3 + wide > W) && ix - 3 >= wide
                     let before = interp(person.curve ?? [], at: inBed - 600).map(yOf) ?? H
                     let low = left && before < pads.t + 26
                     ctx.draw(
-                        Text("in bed").font(.caption2).foregroundStyle(color),
-                        at: CGPoint(x: left ? ix - 11 : ix + 3,             // clear of the dot
+                        words,
+                        at: CGPoint(x: left ? max(wide, ix - 11) : ix + 3,  // clear of the dot, and whole
                                     y: low ? H - pads.b - 2 : pads.t),
                         anchor: left ? (low ? .bottomTrailing : .topTrailing) : .topLeading
                     )
