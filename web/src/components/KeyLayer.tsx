@@ -16,7 +16,7 @@ import { api } from "../api";
 import { useApp } from "../ctx";
 import { stepC } from "../format";
 import { typingInto, useLauncherActions } from "../keyboard";
-import { type ActionId, bedCommand } from "../bedCommand";
+import { type ActionId, bedCommand, saidAfter } from "../bedCommand";
 import { handleBack } from "./back";
 import Sheet from "./Sheet";
 import { clampBed } from "../bedRange";
@@ -103,8 +103,9 @@ export default function KeyLayer({ compact, easy, setSimpleOn, welcome = false }
     if (a === "tonight") { setSimpleOn(false); nav("/"); return true; }
     const c = bedCommand(a, p, s.now, src, stepC(p.settings.units), clampBed);
     if (!c) return false;
-    if (c.path) void act(c.path, c.body);
-    say(c.say);
+    if (!c.path) { say(c.say); return true; }
+    // said once it has happened, and in words that fit what the side is doing then; a failure says so itself
+    void act(c.path, c.body).then(now => { if (now) say(saidAfter(c, now.people.find(x => x.id === p.id))); });
     return true;
   };
 
