@@ -37,6 +37,10 @@ targets:
         PRODUCT_NAME: EmberTide
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
+      configs:
+        Debug:
+          # only the tests write into (the simulator's) Apple Health: App/Health/WrittenHealth.swift
+          "INFOPLIST_KEY_NSHealthUpdateUsageDescription[sdk=iphonesimulator*]": Made-up data for a test in the simulator.
     info:
       path: App/Info.plist
       properties:
@@ -65,6 +69,15 @@ targets:
         INAlternativeAppNames:
           - INAlternativeAppName: Ember and Tide
         ETSharedKeychainGroup: $(AppIdentifierPrefix)app.embertide.shared
+        # Apple Health is only read (no NSHealthUpdateUsageDescription in the app: it never writes to it). iOS wakes the app
+        # when there is something new; the refresh is there for when it doesn't.
+        NSHealthShareUsageDescription: Ember & Tide sends what you choose here (such as sleep stages and heart rate) to your own server, to show it next to your nights and to tune your bed's temperature. The app sends it nowhere else.
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - app.embertide.health-sync
+    # Written to this path by XcodeGen, like the Info.plist. In the simulator these need no developer account; on a
+    # phone the app id must have HealthKit with Background Delivery switched on.
     entitlements:
       path: App/EmberTide.entitlements
       properties:
@@ -72,6 +85,8 @@ targets:
         keychain-access-groups:
           - $(AppIdentifierPrefix)app.embertide
           - $(AppIdentifierPrefix)app.embertide.shared
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.background-delivery: true
   # Home Screen and Lock Screen widgets, Control Center buttons and the Lock Screen card while a flash runs
   EmberTideWidgets:
     type: app-extension
