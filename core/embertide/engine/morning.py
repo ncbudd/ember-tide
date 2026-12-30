@@ -147,24 +147,46 @@ def current_value(p, prop: dict):
     return None
 
 
-def basis(s: dict, fb: dict) -> list[str]:
-    """What a night's review is based on, in plain words, from what was actually recorded that night."""
-    out = ["The bed: when you were on your side and its temperature, through the night"]
+def _and(words: list[str]) -> str:
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+
+
+def basis(s: dict, fb: dict, worn: list[str] | None = None) -> list[str]:
+    """What a night's review is based on, in plain words, from what was actually recorded that night. `worn`: what a
+    watch or ring recorded that night (worn_that_night). The bed measures heart rate and breathing itself, so those
+    are the bed's unless the night was slept away from it."""
+    out = []
+    if not s.get("slept_away"):
+        out.append("The bed: when you were on your side and its temperature, through the night")
+        felt = [w for k, w in (("hr_avg", "heart rate"), ("br_avg", "breathing")) if s.get(k)]
+        if felt:
+            out.append("The bed's sensors: " + _and(felt))
     n = s.get("adjustments") or 0
     if n:
         out.append(f"Your own changes: {n} on the dial or in the app")
     fl = (s.get("hot_flashes") or 0) + (s.get("cold_flashes") or 0)
     if fl:
         out.append(f"{fl} hot or cold flash{'es' if fl != 1 else ''}")
-    worn = []
-    if s.get("hr_avg"):
-        worn.append("heart rate")
-    if s.get("stages") or s.get("settled_min"):
-        worn.append("sleep stages")
     if worn:
-        out.append("Your watch or ring: " + " and ".join(worn))
+        out.append("Your watch or ring: " + _and(worn))
     if fb.get("temp"):
         out.append(f"Your check-in: {FEEL_WORDS.get(fb['temp'], fb['temp'])}")
+    return out
+
+
+def worn_that_night(c, p, night) -> list[str]:
+    """What this person's watch or ring recorded on one night, of the things a review reads."""
+    from .summary import night_window
+    win = night_window(p, night, c.clock.tz, c.clock.now_ts())
+    if not win:
+        return []
+    out = []
+    if c.autopilot.wear_hr(p, *win, level=False):
+        out.append("heart rate")
+    if c.autopilot.wear_info(p, "skin_temp", *win, level=False)[0]:
+        out.append("skin temperature")
+    if c.store.get_stages(p.id, *win):
+        out.append("sleep stages")
     return out
 
 
@@ -187,6 +209,6 @@ def review_page(c, p, night, now: float) -> dict:
             "review": rv if rv and rv.get("answer") else None,
             "reviewing": bool(not rv and started and now - float(started) < REVIEW_WAIT_S),
             "review_on": bool(p.settings.autopilot.ai_review),
-            "basis": basis(s, fb) if s.get("has_data") else [],
+            "basis": basis(s, fb, worn_that_night(c, p, night)) if s.get("has_data") else [],
             "suggestions": waiting_suggestions(c, p, now) if last else [],
             "applied": sorted(applied, key=lambda x: -(x["ts"] or 0))}
