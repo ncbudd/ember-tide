@@ -270,7 +270,7 @@ struct PillButtonStyle: ButtonStyle {
             .font(.subheadline.weight(.medium))
             .foregroundStyle(filled ? palette.bg : palette.text)
             .multilineTextAlignment(.center)
-            .padding(.horizontal, 15)
+            .padding(.horizontal, 15).padding(.vertical, 8)         // room around two lines in very large text
             .frame(minHeight: 44)
             .background(filled ? palette.acc.opacity(configuration.isPressed ? 0.8 : 1)
                         : configuration.isPressed ? palette.edge : palette.raise.opacity(0.6), in: Capsule())
