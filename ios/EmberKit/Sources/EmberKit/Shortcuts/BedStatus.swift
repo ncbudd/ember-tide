@@ -1,539 +1,317 @@
 import Foundation
 
-/// What a widget, Siri, Control Center, or Live Activity says about one side of the bed right now.
-///
-/// Built from a `Snapshot` using the same wording rules as `Fmt` and the Tonight screen (`TonightState`), so
-/// the phone app, widgets, Live Activities, and Siri never disagree on temperatures, units, or state lines.
+/// One side of the bed as a widget, the Lock Screen, a Control Center button or Siri says it. The words are the
+/// Tonight screen's (`TonightState` in the app says the same of the same snapshot), the short ones the Android
+/// widget's; temperatures and times follow the units and clock of whoever is looking.
 public struct BedStatus: Codable, Hashable, Sendable {
-    /// A hot or cold flash currently running (not yet easing back).
-    public struct FlashSummary: Codable, Hashable, Sendable {
-        public let kind: String               // "hot" | "cold"
-        public let startTs: Double
-        public let endTs: Double
-        public let easeEndTs: Double?
-        public let targetC: Double?
-        public let extendMin: Double?
-        public let remainingSeconds: Double
-        public let thenText: String
+    /// A hot or cold flash that is running (not the easing back after it).
+    public struct Flash: Codable, Hashable, Sendable {
+        public var hot: Bool
+        /// When it ends, on the server's clock.
+        public var end: Double
+        /// Seconds left when the server answered: what a countdown on this phone starts from.
+        public var left: Double
+        /// "+5 min" from the person's own flash settings; "More time" when the server does not say how long.
+        public var more: String
+        /// "Then back to Fall asleep"
+        public var then: String
 
-        public var isHot: Bool { kind == "hot" }
-        public var title: String { isHot ? "Hot flash" : "Cold flash" }
-        public var shortPrefix: String { isHot ? "Hot" : "Cold" }
-        public var symbolName: String { isHot ? "snowflake" : "sun.max" }
-
-        public var minutesLeft: Int {
-            max(1, Int(ceil(max(0, remainingSeconds) / 60)))
+        public init(hot: Bool, end: Double, left: Double, more: String, then: String) {
+            self.hot = hot
+            self.end = end
+            self.left = left
+            self.more = more
+            self.then = then
         }
 
-        public var countdownText: String {
-            Fmt.mmss(max(0, remainingSeconds))
-        }
-
-        /// `"+5 min"` (from the person's own flash setting), or `"More time"` when not set.
-        public var extendLabel: String {
-            guard let m = extendMin, m > 0 else { return "More time" }
-            let num = m == m.rounded() ? Fmt.fixed(m, 0) : Fmt.fixed(m, 1)
-            return "+\(num) min"
-        }
-
-        /// Anchors the flash window to the device's wall clock using the server's remaining duration, so a
-        /// simulator clock or drifting server clock still counts down the real time left.
-        public func wallInterval(relativeTo wallNow: Date = Date()) -> ClosedRange<Date> {
-            let total = max(1, endTs - startTs)
-            let left = max(0, remainingSeconds)
-            let end = wallNow.addingTimeInterval(left)
-            let start = min(wallNow, end.addingTimeInterval(-total))
-            return start...end
-        }
+        public var title: String { hot ? "Hot flash" : "Cold flash" }
+        public var symbol: String { hot ? "snowflake" : "sun.max" }
     }
 
-    public let personId: String
-    public let name: String
-    public let zone: String?
-    public let colorKey: String
-    public let fahrenheit: Bool
-    public let clockStyleRaw: String
+    public var personId: String
+    public var name: String
+    public var zone: String?
+    /// The colour the person picked for themselves; empty when they have not.
+    public var color: String
+    /// "68°", or "–" for a side that is off.
+    public var temp: String
+    public var on: Bool
+    /// "Fall asleep · cooling"
+    public var state: String
+    /// One or two words for the smallest places: "Cooling", "Off", "Paused", "Hot flash".
+    public var short: String
+    /// "Next: Deep at 11:09 PM · 63°"; empty when there is nothing to add.
+    public var next: String
+    public var flash: Flash?
+    /// What the power button does to this side as it is now: "off_now", "off" or "on" (`BedAction`), never a toggle.
+    /// nil when there is nothing for it to do.
+    public var power: String?
+    /// "Turn off", "Off tonight", "Back on", "Turn on for an hour"
+    public var powerTitle: String?
+    /// Warmer and Cooler change something: the side is on.
+    public var canNudge: Bool
+    /// Nothing can be pressed from outside the app: lent to a guest, off for a leak, or split off.
+    public var lookOnly: Bool
+    public var leak: Bool
+    /// The bed itself is not answering the server.
+    public var bedSilent: Bool
+    /// Kept from an earlier answer because the server could not be reached just now.
+    public var stale: Bool
+    /// Seconds until this side changes by itself (a flash ends, the next phase, pre-conditioning, a pause runs out).
+    public var changesIn: Double?
 
-    public let isOn: Bool
-    public let tempC: Double?
-    /// `"68°"` when on, `"Off"` when off.
-    public let tempText: String
-    /// `"68°"` when on, `"–"` when off (for compact widgets).
-    public let compactTempText: String
-    public let measuredC: Double?
-    public let measuredText: String?
+    public var powerAction: BedAction? { power.flatMap(BedAction.init(rawValue:)) }
 
-    /// The main state line, matching Tonight's hero (`heroMain`).
-    public let stateText: String
-    /// A tight 1–2 word summary for small/lock-screen widgets (`"Hot · 12m"`, `"Cooling"`, `"Off"`, …).
-    public let shortStateText: String
-    /// What happens next, matching Tonight's `heroNext`.
-    public let nextText: String?
+    /// `viewer` is whose phone this is: their units and clock are used, also for the other person's side.
+    public init(snapshot snap: Snapshot, person p: PersonView, viewer: PersonView? = nil, locale: Locale = .current) {
+        let n = p.night
+        let mine = viewer == nil || viewer?.id == p.id
+        let fahrenheit = (viewer ?? p).settings.fahrenheit
+        let style = Fmt.Clock(setting: (viewer ?? p).settings.clock)
+        func clock(_ ts: Double?) -> String { Fmt.clock(ts, tz: snap.tz, style: style, locale: locale) }
+        func temp(_ c: Double?) -> String { Fmt.temp(c, fahrenheit: fahrenheit) }
 
-    public let nextAtTs: Double?
-    public let precoolAtTs: Double?
-    public let flash: FlashSummary?
-    public let isEasingAfterFlash: Bool
-    public let isGuest: Bool
-    public let isSideOff: Bool
-    public let isNightRunning: Bool
-    public let isManualOn: Bool
-    public let isPaused: Bool
-    public let isSkipped: Bool
-    public let inBed: Bool
-    public let phaseName: String?
-    public let bedOnline: Bool
-    public let leakHold: Bool
-    public let leakSensor: String?
-    public let snapshotNow: Double
-    public let stale: Bool
+        let hold = snap.leakHold
+        let shown = hold == nil ? Fmt.shownC(p) : nil
+        let special = n.guest != nil || n.state == "split_off" || hold != nil
+        var running: FlashState?
+        if !special, let fl = n.flash, let end = fl.end, snap.now < end { running = fl }
+        let byHand = n.override?.manual == true && n.targetC != nil
 
-    public var clockStyle: Fmt.Clock { Fmt.Clock(setting: clockStyleRaw) }
-    public var hasActiveFlash: Bool { flash != nil }
-
-    /// Build a `BedStatus` for `person` from `snapshot`.
-    ///
-    /// Pass `fahrenheit` to override the unit (e.g. showing a partner's side in the viewer's preferred units);
-    /// leaving it `nil` uses `person.settings.fahrenheit`.
-    public init(
-        snapshot: Snapshot,
-        person: PersonView,
-        isOther: Bool = false,
-        fahrenheit: Bool? = nil,
-        clockStyle: Fmt.Clock? = nil,
-        locale: Locale = .current,
-        stale: Bool = false
-    ) {
-        let useF = fahrenheit ?? person.settings.fahrenheit
-        let style = clockStyle ?? Fmt.Clock(setting: person.settings.clock)
-        let n = person.night
-        let now = snapshot.now
-
-        func clock(_ ts: Double?) -> String {
-            Fmt.clock(ts, tz: snapshot.tz, style: style, locale: locale)
-        }
-        func temp(_ c: Double?) -> String {
-            Fmt.temp(c, fahrenheit: useF)
+        var verb = "", doing = "On"
+        if let tc = n.targetC, let m = p.bed?.measuredC {
+            if tc < m - 0.4 { verb = " · cooling"; doing = "Cooling" }
+            else if tc > m + 0.4 { verb = " · warming"; doing = "Warming" }
+            else { doing = "Holding" }
         }
 
-        self.personId = person.id
-        self.name = person.name
-        self.zone = person.zone
-        self.colorKey = Fmt.colorKey(person)
-        self.fahrenheit = useF
-        self.clockStyleRaw = style.rawValue
-        self.snapshotNow = now
-        self.stale = stale
-        self.bedOnline = snapshot.system?.online ?? true
-        self.leakHold = snapshot.leakHold != nil
-        self.leakSensor = snapshot.leakHold?.sensor
-        self.isGuest = n.guest != nil
-        self.isSideOff = n.state == "split_off"
-        self.isNightRunning = n.running == true && n.skip != true
-        let isManualOn = n.override?.manual == true && n.targetC != nil
-        self.isManualOn = isManualOn
-        self.isPaused = n.state == "paused"
-        self.isSkipped = n.state == "skipped" || n.skip == true
-        self.inBed = person.presence?.present == true
-        self.phaseName = n.phaseName
-        self.measuredC = person.bed?.measuredC
-        self.measuredText = person.bed?.measuredC.map { temp($0) }
-        self.nextAtTs = person.next?.at
-        self.precoolAtTs = person.schedule?.precool
+        personId = p.id
+        name = p.name
+        zone = p.zone
+        color = p.settings.color ?? ""
+        on = shown != nil
+        self.temp = shown == nil ? "–" : temp(shown)
+        leak = hold != nil
+        bedSilent = snap.system?.online == false
+        stale = false
+        lookOnly = special
+        canNudge = !special && n.targetC != nil
 
-        // Active flash (not yet easing back)
-        let activeFlash: FlashState?
-        if let fl = n.flash, let end = fl.end, now < end {
-            activeFlash = fl
+        // the flash, with what comes after it
+        var card: Flash?
+        if let fl = running, let end = fl.end {
+            let hot = fl.kind != "cold"
+            let minutes = (hot ? p.settings.hotFlash : p.settings.coldFlash)?.extendMin
+            var more = "More time"
+            if let m = minutes, m > 0 { more = "+\(m == m.rounded() ? Fmt.fixed(m, 0) : Fmt.fixed(m, 1)) min" }
+            let then: String
+            if n.state == "rhythm", let phase = n.phaseName, !phase.isEmpty { then = "Then back to \(phase)" }
+            else if let back = n.baseC ?? n.override?.tempC { then = "Then back to \(temp(back))" }
+            else { then = "Then off" }
+            card = Flash(hot: hot, end: end, left: max(0, end - snap.now), more: more, then: then)
+        }
+        flash = card
+
+        // the line that says what the side is doing
+        let st = n.state ?? ""
+        if hold != nil {
+            state = "Possible leak: both sides turned off"
+            short = "Leak"
+        } else if n.guest != nil {
+            state = Fmt.stateText["guest"] ?? "Lent to a guest"
+            short = "Guest"
+        } else if let card {
+            state = card.title
+            short = card.title
         } else {
-            activeFlash = nil
-        }
-        let isEasingAfterFlash = activeFlash == nil && n.flash != nil
-        self.isEasingAfterFlash = isEasingAfterFlash
-
-        // Shown temperature
-        let effectiveTempC: Double?
-        if let guest = n.guest {
-            effectiveTempC = guest.on == true ? (guest.tempC ?? n.targetC) : nil
-        } else if snapshot.leakHold != nil || n.state == "split_off" {
-            effectiveTempC = nil
-        } else {
-            effectiveTempC = Fmt.shownC(person)
-        }
-        self.tempC = effectiveTempC
-        self.isOn = effectiveTempC != nil
-        self.tempText = effectiveTempC != nil ? temp(effectiveTempC) : "Off"
-        self.compactTempText = effectiveTempC != nil ? temp(effectiveTempC) : "–"
-
-        // Cooling / warming verb matching TonightSupport.swift
-        let verb: String
-        let shortVerb: String
-        if let tc = n.targetC, let m = person.bed?.measuredC {
-            if tc < m - 0.4 {
-                verb = " · cooling"
-                shortVerb = "Cooling"
-            } else if tc > m + 0.4 {
-                verb = " · warming"
-                shortVerb = "Warming"
+            if byHand {
+                state = n.override?.back == true ? "Back in bed\(verb)" : "On by hand\(verb)"
+            } else if let phase = n.phaseName, !phase.isEmpty, st == "rhythm" {
+                state = "\(phase)\(verb)"
+            } else if st == "waiting", p.presence?.startsInS != nil {
+                state = "Settling in"
+            } else if st == "paused", let until = n.pauseUntil {
+                state = "Paused until \(clock(until))"
+            } else if st == "away", n.away != nil {
+                state = mine ? "You're away" : "\(p.name) is away"
             } else {
-                verb = ""
-                shortVerb = "Holding"
+                state = Fmt.stateText[st] ?? (st.isEmpty ? "Off" : st)
             }
-        } else {
-            verb = ""
-            shortVerb = effectiveTempC != nil ? "On" : "Off"
+            short = shown != nil ? doing : (st == "paused" ? "Paused" : "Off")
         }
 
-        // Flash summary
-        let flashSummary: FlashSummary?
-        if let fl = activeFlash, let end = fl.end {
-            let kind = fl.kind == "cold" ? "cold" : "hot"
-            let extendMin = (kind == "hot" ? person.settings.hotFlash : person.settings.coldFlash)?.extendMin
-            let thenText: String
-            if n.state == "rhythm", let phase = n.phaseName, !phase.isEmpty {
-                thenText = "Then back to \(phase)"
-            } else if let backC = n.baseC ?? n.override?.tempC {
-                thenText = "Then back to \(temp(backC))"
-            } else {
-                thenText = "Then off"
-            }
-            flashSummary = FlashSummary(
-                kind: kind,
-                startTs: fl.start ?? now,
-                endTs: end,
-                easeEndTs: fl.easeEnd,
-                targetC: fl.targetC ?? n.targetC,
-                extendMin: extendMin,
-                remainingSeconds: max(0, end - now),
-                thenText: thenText
-            )
-        } else {
-            flashSummary = nil
-        }
-        self.flash = flashSummary
-
-        // Main state line (`heroMain`) + compact label (`shortStateText`)
-        if snapshot.leakHold != nil {
-            self.stateText = "Possible leak: both sides turned off"
-            self.shortStateText = "Leak alert"
+        // the line under it
+        let skipOver = n.skip == true && st == "done"
+        if let hold {
+            let sensor = hold.sensor ?? ""
+            next = sensor.isEmpty ? "Check for water, then clear it in the app" : "\(sensor) reported water at \(clock(hold.since))"
         } else if let guest = n.guest {
-            self.stateText = Fmt.stateText["guest"] ?? "Lent to a guest"
-            self.shortStateText = guest.on == true ? "Guest" : "Off"
-        } else if n.state == "split_off" {
-            self.stateText = Fmt.stateText["split_off"] ?? "Off for tonight"
-            self.shortStateText = "Off"
-        } else if let fl = flashSummary {
-            self.stateText = "\(fl.title) · \(fl.minutesLeft) min"
-            self.shortStateText = "\(fl.shortPrefix) · \(fl.minutesLeft)m"
-        } else if isManualOn {
-            self.stateText = n.override?.back == true ? "Back in bed\(verb)" : "On by hand\(verb)"
-            self.shortStateText = shortVerb
-        } else if let phase = n.phaseName, !phase.isEmpty, n.state == "rhythm" {
-            self.stateText = "\(phase)\(verb)"
-            self.shortStateText = shortVerb
-        } else if n.state == "waiting", person.presence?.startsInS != nil {
-            self.stateText = "Settling in"
-            self.shortStateText = "Settling"
-        } else if n.state == "paused", let until = n.pauseUntil {
-            self.stateText = "Paused until \(clock(until))"
-            self.shortStateText = "Paused"
-        } else if n.state == "away", n.away != nil {
-            self.stateText = isOther ? "\(person.name) is away" : "You're away"
-            self.shortStateText = "Away"
-        } else {
-            let st = n.state ?? ""
-            self.stateText = Fmt.stateText[st] ?? (st.isEmpty ? "Off" : st)
-            if effectiveTempC != nil {
-                self.shortStateText = shortVerb
-            } else if st == "paused" {
-                self.shortStateText = "Paused"
-            } else if st == "away" {
-                self.shortStateText = "Away"
-            } else {
-                self.shortStateText = "Off"
-            }
-        }
-
-        // Next line (`heroNext`)
-        let skipOver = n.skip == true && n.state == "done"
-        let offNext = n.skipNext == true && n.away == nil
-
-        if snapshot.leakHold != nil {
-            self.nextText = "Check for water, then clear it in the app"
-        } else if let guest = n.guest {
-            if guest.on == true {
-                if let ends = guest.ends, ends > now {
-                    self.nextText = "Until \(clock(ends))"
-                } else {
-                    self.nextText = "Guest side on"
-                }
-            } else {
-                self.nextText = "Guest side off"
-            }
-        } else if n.state == "split_off" {
-            self.nextText = nil
-        } else if let fl = flashSummary {
-            self.nextText = fl.thenText
-        } else if isEasingAfterFlash {
-            self.nextText = "Easing back after the flash"
-        } else if isManualOn {
-            if let endTs = n.override?.endTs {
-                self.nextText = "Until \(clock(endTs)), then off"
-            } else {
-                self.nextText = "Until your night starts"
-            }
+            next = guest.on == true ? "" : "Guest side off"
+        } else if st == "split_off" {
+            next = ""
+        } else if let card {
+            next = card.then
+        } else if n.flash != nil {
+            next = "Easing back after the flash"
+        } else if byHand {
+            next = n.override?.endTs.map { "Until \(clock($0)), then off" } ?? "Until your night starts"
         } else if let ov = n.override, ov.manual != true, let dc = ov.deltaC, n.targetC != nil {
-            let span = ov.until == "night" ? "rest of the night" : "until the next phase"
-            self.nextText = "\(Fmt.delta(dc, fahrenheit: useF)) from your rhythm · \(span)"
-        } else if let ph = person.phases?.first(where: { $0.id == n.phaseId }),
-                  let phTemp = ph.tempC,
-                  let tc = n.targetC,
-                  abs(phTemp - tc) > 0.25 {
-            self.nextText = "Easing to \(temp(phTemp))"
-        } else if n.state == "paused" {
-            self.nextText = "Then back to your rhythm"
-        } else if n.state == "not_set_up" {
-            self.nextText = "It stays as it is until someone sets it up or uses it"
-        } else if offNext {
-            self.nextText = isOther ? "Their side stays off tonight" : "Your side stays off tonight"
+            next = "\(Fmt.delta(dc, fahrenheit: fahrenheit)) from your rhythm · \(ov.until == "night" ? "rest of the night" : "until the next phase")"
+        } else if let phase = p.phases?.first(where: { $0.id == n.phaseId }), let planned = phase.tempC, let tc = n.targetC,
+                  abs(planned - tc) > 0.25 {
+            next = "Easing to \(temp(planned))"
+        } else if st == "paused" {
+            next = "Then back to your rhythm"
+        } else if st == "not_set_up" {
+            next = "It stays as it is until someone sets it up or uses it"
+        } else if n.skipNext == true && n.away == nil {
+            next = mine ? "Your side stays off tonight" : "Their side stays off tonight"
         } else if (n.skip == true && !skipOver) || n.away != nil {
-            self.nextText = isOther ? "Their side stays off" : "Your side stays off"
-        } else if n.state == "day", let sched = person.schedule, let precool = sched.precool, now < precool {
-            self.nextText = "Starts pre-conditioning at \(clock(precool)) · bedtime \(clock(sched.bedtime))"
-        } else if person.next?.whenSettled == true && n.state == "rhythm" {
-            self.nextText = isOther
-                ? "In bed · waiting until \(person.name) settles to sleep"
-                : "In bed · waiting until you settle to sleep"
-        } else if let next = person.next, let at = next.at, at > now {
-            if let tc = next.tempC {
-                self.nextText = "Next: \(next.name ?? "") at \(clock(at)) · \(temp(tc))"
-            } else {
-                self.nextText = "Turns off at \(clock(at))"
-            }
+            next = mine ? "Your side stays off" : "Their side stays off"
+        } else if st == "day", let sched = p.schedule, let precool = sched.precool, snap.now < precool {
+            next = "Starts pre-conditioning at \(clock(precool)) · bedtime \(clock(sched.bedtime))"
+        } else if p.next?.whenSettled == true && st == "rhythm" {
+            next = mine ? "In bed · waiting until you settle to sleep" : "In bed · waiting until \(p.name) settles to sleep"
+        } else if let coming = p.next, let at = coming.at, at > snap.now {
+            next = coming.tempC.map { "Next: \(coming.name ?? "") at \(clock(at)) · \(temp($0))" } ?? "Turns off at \(clock(at))"
         } else {
-            self.nextText = nil
+            next = ""
         }
+
+        // the power button: what it does is decided here, from what the side is doing, and sent as exactly that
+        if special || card != nil {
+            power = nil
+            powerTitle = nil
+        } else if byHand {
+            power = BedAction.offNow.rawValue
+            powerTitle = "Turn off"
+        } else if st == "skipped" || st == "paused" {
+            power = BedAction.on.rawValue
+            powerTitle = "Back on"
+        } else if n.targetC != nil {
+            power = BedAction.off.rawValue
+            powerTitle = "Off tonight"
+        } else if p.phases?.first?.tempC != nil {
+            power = BedAction.on.rawValue
+            powerTitle = "Turn on for an hour"
+        } else {
+            power = nil
+            powerTitle = nil
+        }
+
+        var waits: [Double] = []
+        if let card { waits.append(card.left + 5) }
+        for ts in [p.next?.at, n.pauseUntil, n.override?.endTs, shown == nil ? p.schedule?.precool : nil] {
+            if let ts, ts > snap.now { waits.append(ts - snap.now + 10) }
+        }
+        changesIn = waits.min()
     }
 
-    /// Returns a copy marked stale (used when a widget keeps the last good reading through a brief blip).
-    public func markedStale() -> BedStatus {
-        let updatedState = stateText.hasSuffix(" · not updated") ? stateText : "\(stateText) · not updated"
-        return BedStatus(
-            personId: personId,
-            name: name,
-            zone: zone,
-            colorKey: colorKey,
-            fahrenheit: fahrenheit,
-            clockStyleRaw: clockStyleRaw,
-            isOn: isOn,
-            tempC: tempC,
-            tempText: tempText,
-            compactTempText: compactTempText,
-            measuredC: measuredC,
-            measuredText: measuredText,
-            stateText: updatedState,
-            shortStateText: shortStateText,
-            nextText: nextText,
-            nextAtTs: nextAtTs,
-            precoolAtTs: precoolAtTs,
-            flash: flash,
-            isEasingAfterFlash: isEasingAfterFlash,
-            isGuest: isGuest,
-            isSideOff: isSideOff,
-            isNightRunning: isNightRunning,
-            isManualOn: isManualOn,
-            isPaused: isPaused,
-            isSkipped: isSkipped,
-            inBed: inBed,
-            phaseName: phaseName,
-            bedOnline: bedOnline,
-            leakHold: leakHold,
-            leakSensor: leakSensor,
-            snapshotNow: snapshotNow,
-            stale: true
-        )
+    /// The same reading, marked as not fresh: the server could not be reached just now.
+    public func notUpdated() -> BedStatus {
+        var copy = self
+        copy.stale = true
+        if !copy.state.hasSuffix(" · not updated") { copy.state += " · not updated" }
+        return copy
     }
 
-    private init(
-        personId: String,
-        name: String,
-        zone: String?,
-        colorKey: String,
-        fahrenheit: Bool,
-        clockStyleRaw: String,
-        isOn: Bool,
-        tempC: Double?,
-        tempText: String,
-        compactTempText: String,
-        measuredC: Double?,
-        measuredText: String?,
-        stateText: String,
-        shortStateText: String,
-        nextText: String?,
-        nextAtTs: Double?,
-        precoolAtTs: Double?,
-        flash: FlashSummary?,
-        isEasingAfterFlash: Bool,
-        isGuest: Bool,
-        isSideOff: Bool,
-        isNightRunning: Bool,
-        isManualOn: Bool,
-        isPaused: Bool,
-        isSkipped: Bool,
-        inBed: Bool,
-        phaseName: String?,
-        bedOnline: Bool,
-        leakHold: Bool,
-        leakSensor: String?,
-        snapshotNow: Double,
-        stale: Bool
-    ) {
-        self.personId = personId
-        self.name = name
-        self.zone = zone
-        self.colorKey = colorKey
-        self.fahrenheit = fahrenheit
-        self.clockStyleRaw = clockStyleRaw
-        self.isOn = isOn
-        self.tempC = tempC
-        self.tempText = tempText
-        self.compactTempText = compactTempText
-        self.measuredC = measuredC
-        self.measuredText = measuredText
-        self.stateText = stateText
-        self.shortStateText = shortStateText
-        self.nextText = nextText
-        self.nextAtTs = nextAtTs
-        self.precoolAtTs = precoolAtTs
-        self.flash = flash
-        self.isEasingAfterFlash = isEasingAfterFlash
-        self.isGuest = isGuest
-        self.isSideOff = isSideOff
-        self.isNightRunning = isNightRunning
-        self.isManualOn = isManualOn
-        self.isPaused = isPaused
-        self.isSkipped = isSkipped
-        self.inBed = inBed
-        self.phaseName = phaseName
-        self.bedOnline = bedOnline
-        self.leakHold = leakHold
-        self.leakSensor = leakSensor
-        self.snapshotNow = snapshotNow
-        self.stale = stale
+    /// What is on show, without what changes every second: when this differs, a widget is worth drawing again.
+    public var face: String {
+        [personId, name, color, temp, state, short, next, flash.map { "\($0.title) \(Int($0.end)) \($0.more)" } ?? "",
+         power ?? "", canNudge ? "nudge" : "", stale ? "stale" : ""].joined(separator: "|")
     }
 
-    // MARK: Spoken summary for Siri ("How is my bed?")
-
-    /// A natural spoken sentence describing this side right now, in the person's own temperature units.
-    public func spokenSummary(asOwnSide: Bool = true) -> String {
-        if leakHold {
-            if let sensor = leakSensor, !sensor.isEmpty {
-                return "Possible leak: both sides are off because \(sensor) reported water. Check for water, then clear it in the app."
-            }
-            return "Possible leak: both sides are off. Check for water, then clear it in the app."
-        }
-
-        let subject = asOwnSide ? "Your side" : "\(name)'s side"
-        let offlinePrefix = bedOnline ? "" : "The bed isn't answering right now. "
-
-        if let fl = flash {
-            let sidePhrase = asOwnSide ? "your side" : "\(name)'s side"
-            let left = Fmt.mins(fl.remainingSeconds)
-            return "\(offlinePrefix)\(fl.title) on \(sidePhrase), \(left) left, set to \(tempText). \(fl.thenText)."
-        }
-
-        if isGuest {
-            if isOn {
-                return "\(offlinePrefix)\(subject) is lent to a guest, set to \(tempText)."
-            }
-            return "\(offlinePrefix)\(subject) is lent to a guest and is off."
-        }
-
-        if isSideOff {
-            return "\(offlinePrefix)\(subject) is off for tonight."
-        }
-
-        let spokenState = stateText.replacingOccurrences(of: " · ", with: ", ")
+    /// One or two spoken sentences for "How is my bed?": the same words as on the screen, with the dots read as commas.
+    public func spoken(mine: Bool = true) -> String {
+        func plain(_ text: String) -> String { text.replacingOccurrences(of: " · ", with: ", ") }
         var parts: [String] = []
-        if isOn {
-            var main = "\(subject) is \(spokenState), set to \(tempText)"
-            if let measuredText {
-                main += ", bed at \(measuredText)"
-            }
-            parts.append(main + ".")
-        } else {
-            parts.append("\(subject) is \(spokenState).")
+        if bedSilent { parts.append("The bed isn't answering right now") }
+        if leak {
+            parts.append(state)
+            parts.append(plain(next))
+            if !next.hasPrefix("Check") { parts.append("Check for water, then clear it in the app") }
+            return parts.map { $0 + "." }.joined(separator: " ")
         }
-
-        if let nextText, !nextText.isEmpty {
-            let cleanNext = nextText.replacingOccurrences(of: " · ", with: ", ")
-            parts.append(cleanNext.hasSuffix(".") ? cleanNext : cleanNext + ".")
-        }
-
-        return offlinePrefix + parts.joined(separator: " ")
+        var main = "\(mine ? "Your side" : "\(name)'s side"): \(plain(state))"
+        if let running = flash { main += ", \(Fmt.mins(running.left)) left" }
+        if on { main += ", \(temp)" }
+        parts.append(main)
+        if !next.isEmpty { parts.append(plain(next)) }
+        return parts.map { $0 + "." }.joined(separator: " ")
     }
 
-    // MARK: Widget refresh scheduling
+    /// A stand-in for the widget gallery and for a locked phone: no name, no temperature and no time of anybody's.
+    public static let placeholder: BedStatus = {
+        var s = BedStatus()
+        s.name = "Your side"
+        s.temp = "68°"
+        s.on = true
+        s.state = "Following the rhythm"
+        s.short = "Holding"
+        s.canNudge = true
+        s.power = BedAction.off.rawValue
+        s.powerTitle = "Off tonight"
+        return s
+    }()
 
-    /// When WidgetKit should next refresh this status:
-    /// - During a flash: 5 s after the flash ends, or in 5 min, whichever comes sooner (at least 30 s).
-    /// - While on / running: 10 min, or shortly after the next scheduled phase change if sooner.
-    /// - While off / daytime: 30 min, or shortly after pre-conditioning starts if sooner.
-    public func nextRefreshDate(from now: Date = Date()) -> Date {
-        let minWait: TimeInterval = 30
-        if let fl = flash {
-            let wait = max(minWait, min(fl.remainingSeconds + 5, 5 * 60))
-            return now.addingTimeInterval(wait)
-        }
-        let defaultWait: TimeInterval = isOn ? 10 * 60 : 30 * 60
-        var wait = defaultWait
-        if let nextAtTs {
-            let untilNext = nextAtTs - snapshotNow + 10
-            if untilNext > 60 && untilNext < wait { wait = untilNext }
-        }
-        if !isOn, let precoolAtTs {
-            let untilPrecool = precoolAtTs - snapshotNow + 10
-            if untilPrecool > 60 && untilPrecool < wait { wait = untilPrecool }
-        }
-        return now.addingTimeInterval(max(minWait, wait))
+    /// A person as far as the app's palette needs one, to colour this side (`Palette.person`).
+    public var swatch: PersonView {
+        var settings = PersonSettings()
+        settings.color = color
+        return PersonView(id: personId, name: name, zone: zone, settings: settings, night: NightView())
     }
 
-    // MARK: Privacy-safe placeholder
+    private init() {
+        personId = ""
+        name = ""
+        zone = "left"
+        color = ""
+        temp = "–"
+        on = false
+        state = ""
+        short = ""
+        next = ""
+        flash = nil
+        power = nil
+        powerTitle = nil
+        canNudge = false
+        lookOnly = false
+        leak = false
+        bedSilent = false
+        stale = false
+        changesIn = nil
+    }
+}
 
-    /// Generic placeholder with no real person name, temperature, or schedule — safe for the lock screen and
-    /// the widget gallery.
-    public static let placeholder = BedStatus(
-        personId: "placeholder",
-        name: "Ember & Tide",
-        zone: "left",
-        colorKey: "teal",
-        fahrenheit: true,
-        clockStyleRaw: "auto",
-        isOn: true,
-        tempC: 20.0,
-        tempText: "68°",
-        compactTempText: "68°",
-        measuredC: 20.0,
-        measuredText: "68°",
-        stateText: "Following the rhythm",
-        shortStateText: "Holding",
-        nextText: "Next: Deep · 63°",
-        nextAtTs: nil,
-        precoolAtTs: nil,
-        flash: nil,
-        isEasingAfterFlash: false,
-        isGuest: false,
-        isSideOff: false,
-        isNightRunning: true,
-        isManualOn: false,
-        isPaused: false,
-        isSkipped: false,
-        inBed: false,
-        phaseName: "Fall asleep",
-        bedOnline: true,
-        leakHold: false,
-        leakSensor: nil,
-        snapshotNow: 0,
-        stale: false
-    )
+public extension BedAction {
+    /// The action's name on a button and in Shortcuts: the Tonight screen's own words.
+    var title: String {
+        switch self {
+        case .hot: return "Hot flash"
+        case .cold: return "Cold flash"
+        case .extend: return "More time"
+        case .stop: return "Stop the flash"
+        case .warmer: return "Warmer"
+        case .cooler: return "Cooler"
+        case .off: return "Off tonight"
+        case .offNow: return "Turn off"
+        case .on: return "Turn on"
+        case .pause: return "Pause for an hour"
+        }
+    }
+
+    /// Its symbol (SF Symbols): the Tonight screen's where it has one.
+    var symbol: String {
+        switch self {
+        case .hot: return "snowflake"
+        case .cold: return "sun.max"
+        case .extend: return "plus"
+        case .stop: return "stop.fill"
+        case .warmer: return "plus"
+        case .cooler: return "minus"
+        case .off: return "moon.zzz"
+        case .offNow, .on: return "power"
+        case .pause: return "pause"
+        }
+    }
 }

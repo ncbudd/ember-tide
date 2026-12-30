@@ -298,7 +298,7 @@ final class SettingsTests: XCTestCase {
         shot("set-01-top", app)
         let expected = ["you", "side", "week", "units", "flash", "autopilot", "sleepdata", "rhythm", "notify-device", "notify", "notify-where",
                         "phone", "watch", "sensors", "sharing", "pets", "layout", "guest", "hub", "care", "people", "connections",
-                        "appearance", "tonight", "account", "updates", "setup"]
+                        "appearance", "tonight", "account", "updates", "setup", "shortcuts"]
         XCTAssertTrue(app.buttons["settings-care"].waitForExistence(timeout: 10))
         let ids = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'settings-'")).allElementsBoundByIndex.map(\.identifier)
         XCTAssertEqual(ids, expected.map { "settings-\($0)" })
