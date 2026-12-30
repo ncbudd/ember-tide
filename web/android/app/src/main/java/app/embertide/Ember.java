@@ -48,12 +48,18 @@ public final class Ember {
     }
 
     /** After sign-in (and on every app start). A different server, account or side drops the old device keys: they're
-     *  made again for the new one on first use (and the watch's by EmberWear.sync). */
+     *  made again for the new one on first use (and the watch's by EmberWear.sync). A different server or person also
+     *  ends writing into Health Connect (HealthWriter): the choices and its list belong to one person on one server. */
     static synchronized void configure(Context c, String server, String token, String person) {
         SharedPreferences p = prefs(c);
         boolean same = server.equals(server(c)) && token.equals(token(c)) && person.equals(person(c));
         SharedPreferences.Editor e = p.edit().putString("server", server).putString("token", token).putString("person", person);
         if (!same) e.remove("device_token").remove("device_token_id").remove("watch_token").remove("watch_token_id");
+        // Another person or another server: what was chosen to write into Health Connect, and the list of what was
+        // written, were the last person's. Nothing is written for the new one until they choose it themselves.
+        if (!server.equals(server(c)) || !person.equals(person(c))) {
+            e.remove("hc_write").remove("hc_written").remove("hc_write_report").remove("hc_write_full");
+        }
         e.apply();
     }
 

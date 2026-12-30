@@ -39,8 +39,9 @@ import kotlinx.coroutines.sync.withLock
 
 /**
  * Reads what the phone's Health Connect has (watch or ring at night, plus optional day context) and hands it to the
- * server's import, which lines it up with the bed and drops duplicates. Only reads; never writes, and never reads
- * back a record this app wrote into Health Connect itself (HealthMerge.ownRecord). The person picks
+ * server's import, which lines it up with the bed and drops duplicates. This file only reads (writing nights into
+ * Health Connect is HealthWriter's, and off unless the person turns it on), and it never reads back a record this
+ * app wrote there itself (HealthMerge.ownRecord). The person picks
  * which kinds of data to share (Settings → Watch or ring); only those are asked for and read. First sync covers the
  * last 7 days; every later one re-reads at least the last 48 hours, because watch apps write a night's data into
  * Health Connect hours late (HealthMerge explains the window). The server drops what it already has.
@@ -118,6 +119,13 @@ object HealthSync {
 
     /** A kind counts as allowed when at least one of its permissions is granted (body temperature has two). */
     private fun allowed(kind: String, have: Set<String>) = BY_KEY[kind]?.perms?.any { it in have } == true
+
+    /** Is any kind allowed to be read at all? (The 6-hour job also runs for someone who only writes.) */
+    suspend fun connected(c: Context): Boolean {
+        if (sdk(c) != "available") return false
+        val have = client(c).permissionController.getGrantedPermissions()
+        return KINDS.any { allowed(it.key, have) }
+    }
 
     suspend fun status(c: Context): JSONObject {
         val o = JSONObject().put("sdk", sdk(c))
@@ -460,7 +468,8 @@ object HealthSync {
         } catch (e: org.json.JSONException) { emptyMap() }
     }
 
-    /** Background sync every 6 hours on any network (needs the background-read permission to see new data). */
+    /** Background sync every 6 hours on any network (needs the background-read permission to see new data), followed
+     *  by HealthWriter's run. Scheduled while Health Connect is connected for reading or something is chosen to write. */
     fun schedule(c: Context) {
         val req = PeriodicWorkRequestBuilder<Worker>(6, TimeUnit.HOURS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
@@ -471,18 +480,30 @@ object HealthSync {
     fun unschedule(c: Context) = WorkManager.getInstance(c).cancelUniqueWork("hc-sync")
 
     class Worker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
-        override suspend fun doWork(): Result = try {
-            sync(applicationContext)
-            Result.success()
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: SecurityException) {
-            Result.success()                       // no background permission: the app syncs when it's opened instead
-        } catch (e: Exception) {
-            if (Ember.ready(applicationContext)) {
-                android.util.Log.w("EmberTide", "health sync failed: ${e.message}")
-                Result.retry()
-            } else Result.success()                // signed out: nothing to retry
+        override suspend fun doWork(): Result {
+            val c = applicationContext
+            var again = false
+            try {
+                if (connected(c)) sync(c)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: SecurityException) {
+                // no background permission: the app syncs when it's opened instead
+            } catch (e: Exception) {
+                if (Ember.ready(c)) {                  // signed out: nothing to retry
+                    android.util.Log.w("EmberTide", "health sync failed: ${e.message}")
+                    again = true
+                }
+            }
+            // then the nights the person asked to have written into Health Connect (nothing unless they turned it on)
+            try {
+                HealthWriter.run(c)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("EmberTide", "health write failed: ${e.message}")
+            }
+            return if (again) Result.retry() else Result.success()
         }
     }
 }

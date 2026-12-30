@@ -17,7 +17,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-/** Health Connect from the web UI: status, connect (permission sheet), sync now, open Health Connect. */
+/** Health Connect from the web UI: status, connect (permission sheet), sync now, open Health Connect, and writing nights into it. */
 @CapacitorPlugin(name = "EmberHealth")
 class EmberHealthPlugin : Plugin() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -86,7 +86,80 @@ class EmberHealthPlugin : Plugin() {
     fun sync(call: PluginCall) {
         val full = call.getBoolean("full", false) == true
         scope.launch {
-            try { reply(call, HealthSync.sync(context, full)) } catch (e: Exception) { call.reject(e.message ?: "sync failed") }
+            try {
+                val report = HealthSync.sync(context, full)
+                reply(call, report)
+            } catch (e: Exception) { call.reject(e.message ?: "sync failed") }
+            // after reading: write the nights the person asked to have in Health Connect (its own report says how it went)
+            try { HealthWriter.run(context) } catch (e: Exception) { android.util.Log.w("EmberHealth", "write after sync failed: $e") }
+        }
+    }
+
+    /**
+     * Writing nights into Health Connect: {sdk, choices: {kind: source}, allowed: [kinds], needs_permission: [kinds],
+     * written: {kind: {nights, newest, source}}, report?: {ts, nights: {kind: n}, removed, failed, gone, error?}}.
+     */
+    @PluginMethod
+    fun writeStatus(call: PluginCall) {
+        scope.launch {
+            try {
+                // the 6-hour job is cancelled on sign-out; signed in again with something to write, bring it back
+                if (HealthWriter.choices(context).isNotEmpty() && Ember.ready(context)) HealthSync.schedule(context)
+                reply(call, HealthWriter.status(context))
+            } catch (e: Exception) { call.reject(e.message ?: "status failed") }
+        }
+    }
+
+    /**
+     * What to write and from which source: {choices: {sleep: "orion", hr: "bed"}}; a kind left out is off. Asks
+     * Health Connect for the write permission of a chosen kind that has none yet (and for nothing else).
+     */
+    @PluginMethod
+    fun setWrites(call: PluginCall) {
+        val o = call.getObject("choices")
+        if (o == null) { call.reject("choices missing"); return }
+        val choices = LinkedHashMap<String, String>()
+        for (k in o.keys()) o.optString(k).takeIf { it.isNotEmpty() }?.let { choices[k] = it }
+        HealthWriter.setChoices(context, choices)
+        scope.launch {
+            try {
+                val need = HealthWriter.missing(context)
+                if (need.isEmpty()) { writesSet(call); return@launch }
+                val intent = PermissionController.createRequestPermissionResultContract().createIntent(context, need)
+                startActivityForResult(call, intent, "writesAllowed")
+            } catch (e: Exception) { call.reject(e.message ?: "could not save") }
+        }
+    }
+
+    @ActivityCallback
+    private fun writesAllowed(call: PluginCall, result: ActivityResult) {
+        scope.launch { writesSet(call) }
+    }
+
+    private suspend fun writesSet(call: PluginCall) {
+        try {
+            if (HealthWriter.choices(context).isNotEmpty() && Ember.ready(context)) HealthSync.schedule(context)
+            reply(call, HealthWriter.status(context))
+        } catch (e: Exception) { call.reject(e.message ?: "status failed") }
+    }
+
+    /** Write now ({full: true} = "Write again": the last 30 nights, whatever was written before). Answers with the status. */
+    @PluginMethod
+    fun writeNow(call: PluginCall) {
+        val full = call.getBoolean("full", false) == true
+        scope.launch {
+            try {
+                HealthWriter.run(context, full)
+                reply(call, HealthWriter.status(context))
+            } catch (e: Exception) { call.reject(e.message ?: "write failed") }
+        }
+    }
+
+    /** Turn writing off and delete everything this app wrote into Health Connect. Answers with the status + not_removed. */
+    @PluginMethod
+    fun removeWritten(call: PluginCall) {
+        scope.launch {
+            try { reply(call, HealthWriter.removeAll(context)) } catch (e: Exception) { call.reject(e.message ?: "remove failed") }
         }
     }
 
@@ -102,6 +175,7 @@ class EmberHealthPlugin : Plugin() {
         scope.launch {
             try {
                 HealthSync.client(context).permissionController.revokeAllPermissions()
+                HealthWriter.setChoices(context, emptyMap())       // writing is off too (what was written stays in Health Connect)
                 HealthSync.unschedule(context)
                 reply(call, HealthSync.status(context))
             } catch (e: Exception) { call.reject(e.message ?: "disconnect failed") }
