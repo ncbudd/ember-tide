@@ -23,7 +23,10 @@ final class FirstRunFlowTests: XCTestCase {
 
     /// The person on this phone has not been through the welcome, or only through these steps of it.
     private func welcomeAgain(_ done: [String] = [], more: Object = [:]) {
-        _ = Bed.patch("/api/people/p1/settings", ["welcomed": false, "setup_steps": done].merging(more) { _, new in new })
+        var changes = more
+        changes["welcomed"] = false
+        changes["setup_steps"] = done
+        _ = Bed.patch("/api/people/p1/settings", changes)
     }
 
     private func putBack() {
