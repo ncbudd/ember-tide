@@ -104,7 +104,8 @@ def test_basis_names_only_what_was_recorded():
     assert mo.basis({"has_data": True}, {}) == ["The bed: when you were on your side and its temperature, through the night"]
     b = mo.basis({"adjustments": 2, "hot_flashes": 1, "hr_avg": 55, "settled_min": 300}, {"temp": "cold"})
     assert "Your own changes: 2 on the dial or in the app" in b and "1 hot or cold flash" in b
-    assert "Your watch or ring: heart rate and sleep stages" in b and "Your check-in: too cold" in b
+    assert "The bed's sensors: heart rate" in b and "Your check-in: too cold" in b
+    assert not [x for x in b if "watch" in x]                 # the bed's own heart rate is not a watch's (test_review_basis.py)
 
 
 def test_an_applied_change_belongs_to_the_night_that_had_just_ended(tmp_path):
