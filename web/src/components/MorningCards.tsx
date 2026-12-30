@@ -6,6 +6,7 @@ import { hm12, temp } from "../format";
 import { morningAway, suggKey } from "./morningAway";
 import { useSwipeAway } from "./useSwipeAway";
 import { hoursMin } from "../hoursMin";
+import { noteFeel } from "../noteFeel";
 
 interface Proposal { rhythm_id: string; phase_id?: string; field?: string; schedule?: string; from?: number | string; to: number | string }
 interface Sugg { id: string; source: "suggestion" | "guide"; kind?: string; title: string; detail: string; proposal: Proposal | null }
@@ -121,12 +122,11 @@ function MCard({ card, onAway, children }: { card: Card; onAway: () => void; chi
   );
 }
 
-function NightBody({ c, name, late, person, night, onFeel, onDone }: { c: Card; name: string; late: boolean; person: string; night: string; onFeel: (f: string) => void; onDone: () => void }) {
+function NightBody({ c, name, late, person, night, onFeel, onDone }: { c: Card; name: string; late: boolean; person: string; night: string; onFeel: (f: string | null) => void; onDone: () => void }) {
   const { say } = useApp();
   const feel = async (f: string) => {
-    onFeel(f);
-    try { await api.post(`/api/people/${person}/feedback`, { date: night, temp: f }); }
-    catch { say("Couldn't save that"); return; }       // the card stays so it can be tried again
+    // (not saved: the card stays, asking again, so it can be tried again)
+    if (!await noteFeel(f, c.feel, onFeel, () => api.post(`/api/people/${person}/feedback`, { date: night, temp: f }))) { say("Couldn't save that"); return; }
     setTimeout(onDone, 1500);                          // a moment to read the thanks, then the card goes away (Sleep, Review keeps it)
   };
   return <>

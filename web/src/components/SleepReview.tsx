@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, useVisibleInterval } from "../api";
 import { hm12, temp } from "../format";
 import { useSolo } from "../solo";
+import { noteFeel } from "../noteFeel";
 
 interface Proposal { rhythm_id: string; phase_id?: string; field?: string; schedule?: string; from?: number | string; to: number | string }
 interface Sugg { id: string; source: "suggestion" | "guide"; kind?: string; title: string; detail: string; proposal: Proposal | null }
@@ -51,8 +52,9 @@ export default function SleepReview({ pid, date, label, older, newer, onDate, un
     </div>
   ) : <p className="mute">Loading…</p>;
   const feel = async (f: string) => {
-    setPage({ ...page, feel: f });
-    try { await api.post(`/api/people/${pid}/feedback`, { date: page.date, temp: f }); } catch { say("Couldn't save that"); }
+    const saved = await noteFeel(f, page.feel, v => setPage(p => (p && p.date === page.date ? { ...p, feel: v } : p)),
+                                 () => api.post(`/api/people/${pid}/feedback`, { date: page.date, temp: f }));
+    if (!saved) say("Couldn't save that");
   };
   const apply = async (s: Sugg) => {
     try { await api.post(`/api/people/${pid}/insights/apply`, { proposal: s.proposal, insight_id: s.id, source: s.source }); setDone(d => ({ ...d, [s.id]: "Applied for tonight" })); void load(); }
