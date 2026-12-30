@@ -114,10 +114,16 @@ async def test_the_list_and_the_night_give_the_same_revs(tmp_path):
         for e in one[k].values():
             assert e["rev"] == HX.rev_of(e)
     assert all(x["over"] and x["revs"] == {} for x in many["nights"][1:])    # nights with nothing: no revs
-    assert many["kinds"]["sleep"] == [{"id": "orion", "label": "Orion's sleep stages"},
-                                      {"id": "estimate", "label": "Ember & Tide's estimate from your bed's sensors"},
-                                      {"id": "bed", "label": "Your bed: when you slept, without stages"}]
-    assert many["kinds"]["hr"] == many["kinds"]["resp_rate"] == [{"id": "bed", "label": "Your bed's sensors (simulated)"}]
+    assert many["kinds"]["sleep"] == [
+        {"id": "orion", "label": "Orion's sleep stages", "name": "Orion"},
+        {"id": "estimate", "label": "Ember & Tide's estimate from your bed's sensors", "name": "Ember & Tide"},
+        {"id": "bed", "label": "Your bed: when you slept, without stages", "name": "Simulated bed"}]
+    assert many["kinds"]["hr"] == many["kinds"]["resp_rate"] == [
+        {"id": "bed", "label": "Your bed's sensors (simulated)", "name": "Simulated bed"}]
+    # the short name the phone puts on the health store's "device" line: on every entry, and never part of the rev
+    assert {src: e["name"] for src, e in one["sleep"].items()} == {"orion": "Orion", "estimate": "Ember & Tide", "bed": "Simulated bed"}
+    assert one["hr"]["bed"]["name"] == one["resp_rate"]["bed"]["name"] == "Simulated bed"
+    assert HX.rev_of({**one["sleep"]["orion"], "name": "Another"}) == one["sleep"]["orion"]["rev"]
 
 
 async def test_a_rev_stays_the_same_across_a_restart_and_changes_when_the_staging_is_read_again(tmp_path):
@@ -155,15 +161,71 @@ async def test_a_few_minutes_of_staging_are_not_the_night_yet(tmp_path):
     assert "orion" not in listing(n)["nights"][0]["revs"]["sleep"]
 
 
+# The ids the phones really post their health-store nights under: the Android app (HealthSync.kt), the native iPhone
+# app, and the older iPhone app, which adds the last 30 characters of the watch's or the app's HealthKit bundle id.
+HEALTH_STORE_IDS = ("health-connect", "apple-health",
+                    "healthkit-" + "com.apple.health.A1B2C3D4-E5F6-7890-ABCD-EF1234567890"[-30:], "healthkit-com.ouraring.oura")
+# A watch's night that differs from the bed's on every one of the four times, by less than the three hours within which
+# "Which to trust more" lets a watch's time stand for the bed's.
+WATCH = [{"start": ts("2026-11-05T22:50"), "end": ts("2026-11-05T23:35"), "stage": "awake"},
+         {"start": ts("2026-11-05T23:35"), "end": ts("2026-11-06T02:10"), "stage": "light"},
+         {"start": ts("2026-11-06T02:10"), "end": ts("2026-11-06T03:05"), "stage": "deep"},
+         {"start": ts("2026-11-06T03:05"), "end": ts("2026-11-06T06:05"), "stage": "rem"},
+         {"start": ts("2026-11-06T06:05"), "end": ts("2026-11-06T06:20"), "stage": "awake"}]
+
+
+def test_every_health_store_id_is_known_as_one():
+    assert all(HX.from_a_health_store(x) for x in HEALTH_STORE_IDS)
+    assert not any(HX.from_a_health_store(x) for x in ("orion", "oura", "estimate", "bed", "healthkit", "my-healthkit-script"))
+
+
 async def test_what_came_from_a_phones_health_store_is_never_offered_back(tmp_path):
     n = await morning(tmp_path)
-    for src, label in (("health-connect", "Watch · Health Connect"), ("apple-health", "Watch · Apple Health"), ("oura", "Oura · cloud")):
+    for src in HEALTH_STORE_IDS:
+        n.store.put_stages("p1", src, "Watch · a phone's health store", ORION, ORION[0]["start"], ORION[-1]["end"])
+    for src, label in (("oura", "Oura · cloud"),):
         n.store.put_stages("p1", src, label, ORION, ORION[0]["start"], ORION[-1]["end"])
     got, many = night(n), listing(n)
     assert set(got["sleep"]) == {"oura", "estimate", "bed"}
     assert got["sleep"]["oura"]["label"] == "Oura's sleep stages"
     assert [x["id"] for x in many["kinds"]["sleep"]] == ["oura", "estimate", "bed"]
     assert set(many["nights"][0]["revs"]["sleep"]) == {"oura", "estimate", "bed"}
+
+
+@pytest.mark.parametrize("trust", ["wearable", "balanced", "bed"])
+@pytest.mark.parametrize("src", HEALTH_STORE_IDS)
+async def test_the_beds_own_night_never_takes_a_watchs_times(tmp_path, trust, src):
+    """"Your bed" is the bed's own measurements and the person's corrections, whatever "Which to trust more" says: with
+    a watch's night from a phone's health store beside it, nothing that is written moves by a second. (Sleep itself
+    does lean on the watch then; that is what would otherwise go back into the health store it came from.)"""
+    from embertide.engine import compare
+    n = await morning(tmp_path)
+    n.p1.settings.autopilot.trust_more = trust
+    before = night(n)
+    bed = S.summarize(n.store, n.p1, D, n.c.clock.tz, n.clock.now_ts())
+    n.store.put_stages("p1", src, "Pixel Watch · a phone's health store", WATCH, WATCH[0]["start"], WATCH[-1]["end"])
+    shown = compare.shown_night(n.store, n.p1, D, n.c.clock.tz, n.clock.now_ts())
+    if trust == "wearable":                                                 # the Sleep tab did move to the watch's times
+        assert shown["fell_asleep_est"] == round(WATCH[1]["start"]) != round(bed["fell_asleep_est"])
+        assert shown["woke_at"] == round(WATCH[3]["end"])
+    after = night(n)
+    assert after == before
+    got = after["sleep"]["bed"]
+    assert (got["start"], got["end"]) == (round(bed["fell_asleep_est"]), round(bed["out_at"]))
+    assert got["in_bed"] == {"start": round(bed["in_bed_at"]), "end": round(bed["out_at"])}
+    assert all(e["in_bed"] == got["in_bed"] for e in after["sleep"].values())
+    assert listing(n)["nights"][0]["revs"] == {k: {s_: e["rev"] for s_, e in before[k].items()} for k in HX.KINDS}
+
+
+async def test_the_beds_own_night_follows_a_correction_but_not_a_watch(tmp_path):
+    n = await morning(tmp_path)
+    n.store.put_stages("p1", "health-connect", "Pixel Watch · Health Connect", WATCH, WATCH[0]["start"], WATCH[-1]["end"])
+    asleep, up = round(ts("2026-11-05T22:45")), round(ts("2026-11-06T06:40"))
+    n.store.put("night_fix:p1:2026-11-05", {"asleep_at": asleep, "out_at": up, "ups_wrong": [], "ups_added": [], "stretches": []})
+    bed = S.summarize(n.store, n.p1, D, n.c.clock.tz, n.clock.now_ts(), raw=True)
+    got = night(n)["sleep"]["bed"]
+    assert (got["start"], got["end"]) == (asleep, up)
+    assert got["in_bed"] == {"start": round(bed["in_bed_at"]), "end": up}      # got in: the bed's own; got up: theirs
 
 
 async def test_the_estimate_is_only_there_while_its_switch_is_on(tmp_path):
@@ -183,8 +245,11 @@ async def test_a_bed_without_heart_rate_offers_no_heart_rate_or_breathing(tmp_pa
     assert [x["id"] for x in many["kinds"]["sleep"]] == ["bed"]             # no estimate either: it is made from the heart rate
     assert got["hr"] == {} and got["resp_rate"] == {} and set(got["sleep"]) == {"bed"}
     named = HX.Bed(hr=True, br=True, maker_stages=True, maker="Orion")
-    assert HX.sources(n.store, n.p1, named, n.clock.now_ts())["hr"] == [{"id": "bed", "label": "Your Orion bed's sensors"}]
-    assert HX.sources(n.store, n.p1, named, n.clock.now_ts())["sleep"][0] == {"id": "orion", "label": "Orion's sleep stages"}   # before its first night
+    assert HX.sources(n.store, n.p1, named, n.clock.now_ts())["hr"] == [
+        {"id": "bed", "label": "Your Orion bed's sensors", "name": "Orion bed"}]
+    assert HX.sources(n.store, n.p1, named, n.clock.now_ts())["sleep"][0] == {
+        "id": "orion", "label": "Orion's sleep stages", "name": "Orion"}        # before its first night
+    assert HX.bed_name(HX.Bed()) == "Bed"
 
 
 async def test_a_correction_changes_the_times_the_readings_and_the_rev(tmp_path):

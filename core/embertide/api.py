@@ -655,14 +655,20 @@ def build_router(app_state) -> APIRouter:
     @r.get("/people/{pid}/health-export")
     async def health_export(pid: str, days: int = 7):
         """What could be written: the sources this person can choose per kind of data, and the last nights with a short
-        fingerprint wherever a source has data. Only reads what is stored here; never asks the bed maker's cloud."""
+        fingerprint wherever a source has data. Only reads what is stored here; never asks the bed maker's cloud.
+        Each source has an `id`, a `label` (a sentence for the page) and a short `name` (for the health store's
+        "device" line). What a phone read out of its health store is never among them."""
         from .engine import health_export as HX
         c = ctl()
         return HX.listing(c.store, find(pid), c.clock.tz, c.clock.now_ts(), days, HX.bed_of(c.driver))
 
     @r.get("/people/{pid}/health-export/night")
     async def health_export_night(pid: str, date: str | None = None):
-        """One finished night's data per kind and source, with the same fingerprints as the list."""
+        """One finished night's data per kind and source, with the same fingerprints as the list. Times are whole
+        seconds since 1970 (UTC). `tz` (the home's time zone name) leads: work out each record's offset from it, at
+        that record's own time. `utc_offset_s` is that zone's offset at the middle of the night's span, for a phone
+        that does not know the zone. Each entry has a `label` (a sentence) and a short `name`; neither is part of
+        its `rev`."""
         from .autopilot_api import _day
         from .engine import health_export as HX
         from .engine.rhythm import night_date

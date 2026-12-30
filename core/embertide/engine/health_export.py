@@ -8,14 +8,25 @@ already has. The phone decides what to write from two answers:
   fingerprint ("rev") per kind and source that has data for it. Cheap enough to ask every few hours.
 - `night()`: the data of one finished night, with the same revs.
 
+Every time is a whole second since 1970 (UTC). `tz` is the home's time zone name and leads: a phone that knows the
+zone works out each record's offset from it, at that record's own time. `utc_offset_s` is that zone's offset at the
+middle of the night's span, for a phone that does not know the zone; on a night the clocks change it is the offset of
+the larger part of the night.
+
 Kinds and sources:
 - `sleep`: one sleep per night. From any stage source that has a timeline (the bed maker's own staging, a ring's or
   watch's cloud account, sensors and scripts that post stages), or from the bed's own estimate, or `bed`: when they
-  slept as the Sleep tab shows it, without stages. Never from `health-connect` or `apple-health`: those came out of a
-  phone's health store, and what was read from there is not written back into one.
+  slept by the bed's own measurements, without stages.
 - `hr` and `resp_rate`: the bed's own readings (`bed`) while the person was in bed, one value a minute.
 
-A rev is the first 12 hex characters of the sha256 of that entry's canonical JSON (without `rev` and `label`). Every
+What a phone read out of its health store is never written back into one (from_a_health_store): such a source is not
+offered, has no entry, and lends none of its times to anything here. "Which to trust more" lets the Sleep tab take a
+watch's times for a night; the `bed` source and every entry's `in_bed` do not follow it. They are the bed's own
+measurements with the person's own corrections ("Fix this night") laid over them, and nothing else.
+
+Each source has a `label` (a sentence for the page) and a `name` (a few words, for the health store's "device" line).
+
+A rev is the first 12 hex characters of the sha256 of that entry's canonical JSON (without `rev`, `label` and `name`). Every
 number in an entry is a whole second, a whole beat or a breathing rate with one decimal, so the same data always gives
 the same rev, and any change to the data gives another.
 
@@ -38,7 +49,10 @@ from . import petq
 from .stages import STAGES
 
 KINDS = ("sleep", "hr", "resp_rate")
-FROM_A_HEALTH_STORE = ("health-connect", "apple-health")   # read from a phone's health store: never written back to one
+# Stage sources a phone read out of its health store: never written back into one. `health-connect`: the Android app
+# (HealthSync.kt). `apple-health`: the native iPhone app. `healthkit-<end of the HealthKit bundle id>`: the older iPhone app.
+FROM_A_HEALTH_STORE = ("health-connect", "apple-health")
+FROM_A_HEALTH_STORE_PREFIXES = ("healthkit-",)
 MAKER = "orion"                       # the stage source id of the bed maker's own staging (bed_sleep.py)
 BED = "bed"
 ESTIMATE = "estimate"
@@ -70,6 +84,10 @@ def bed_of(driver) -> Bed:
                maker="Orion" if profile == "orion" else None, simulated=getattr(driver, "id", "") == "sim")
 
 
+def from_a_health_store(src: str) -> bool:
+    return src in FROM_A_HEALTH_STORE or src.startswith(FROM_A_HEALTH_STORE_PREFIXES)
+
+
 # ---------- names people read ----------
 def _name(label: str | None, src: str) -> str:
     """"Oura · cloud" → "Oura": the first part of a stage source's label, as the Sleep tab shows it."""
@@ -87,7 +105,13 @@ def bed_label(kind: str, bed: Bed) -> str:
     return name + (" (simulated)" if bed.simulated else "")
 
 
+def bed_name(bed: Bed) -> str:
+    """The bed in a few words, for the health store's "device" line."""
+    return "Simulated bed" if bed.simulated else f"{bed.maker} bed" if bed.maker else "Bed"
+
+
 ESTIMATE_LABEL = "Ember & Tide's estimate from your bed's sensors"
+ESTIMATE_NAME = "Ember & Tide"
 
 
 def sources(store: Store, person: Person, bed: Bed, now: float) -> dict[str, list[dict]]:
@@ -97,25 +121,26 @@ def sources(store: Store, person: Person, bed: Bed, now: float) -> dict[str, lis
         from ..bed_sleep import LABEL
         stage[MAKER] = LABEL
     for src, label in store.stage_sources(person.id, now - SOURCES_BACK_S).items():
-        if src not in FROM_A_HEALTH_STORE and src != ESTIMATE and src != BED:
+        if not from_a_health_store(src) and src != ESTIMATE and src != BED:
             stage.setdefault(src, label)
-    sleep = [{"id": src, "label": stage_label(src, label)} for src, label in stage.items()]
+    sleep = [{"id": src, "label": stage_label(src, label), "name": _name(label, src)} for src, label in stage.items()]
     if getattr(person.settings, "bed_stage_estimate", True) and bed.hr:
-        sleep.append({"id": ESTIMATE, "label": ESTIMATE_LABEL})
-    sleep.append({"id": BED, "label": bed_label("sleep", bed)})
+        sleep.append({"id": ESTIMATE, "label": ESTIMATE_LABEL, "name": ESTIMATE_NAME})
+    name = bed_name(bed)
+    sleep.append({"id": BED, "label": bed_label("sleep", bed), "name": name})
     return {"sleep": sleep,
-            "hr": [{"id": BED, "label": bed_label("hr", bed)}] if bed.hr else [],
-            "resp_rate": [{"id": BED, "label": bed_label("resp_rate", bed)}] if bed.br else []}
+            "hr": [{"id": BED, "label": bed_label("hr", bed), "name": name}] if bed.hr else [],
+            "resp_rate": [{"id": BED, "label": bed_label("resp_rate", bed), "name": name}] if bed.br else []}
 
 
 # ---------- revs ----------
 def rev_of(entry: dict) -> str:
-    body = {k: v for k, v in entry.items() if k not in ("rev", "label")}
+    body = {k: v for k, v in entry.items() if k not in ("rev", "label", "name")}
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()).hexdigest()[:12]
 
 
-def _entry(label: str, body: dict) -> dict:
-    return {"label": label, "rev": rev_of(body), **body}
+def _entry(label: str, name: str, body: dict) -> dict:
+    return {"label": label, "name": name, "rev": rev_of(body), **body}
 
 
 # ---------- one night ----------
@@ -235,18 +260,22 @@ def _night(store: Store, person: Person, d: date, tz: ZoneInfo, now: float, bed:
         return out
     if hide_away_night(store, person.id, s, now, tz) is not s:
         return out                                 # away for most of it: whatever lay there was not this person
-    shown, ctx, found = compare.lean_parts(store, person, {"date": d.isoformat(), **s}, tz, now)
+    # `s` is the bed's own night with the person's corrections laid over it (summarize). lean_parts() is asked for what
+    # it reads on the way (the night's rows, the correction, every stage source); the night it returns leans on a watch
+    # when "Which to trust more" says so, and none of its times is used here: a watch's times, which may have come out
+    # of the phone's health store, never go back into one as the bed's.
+    _, ctx, found = compare.lean_parts(store, person, {"date": d.isoformat(), **s}, tz, now)
     if ctx is None:                                # no bed data that night: a ring's cloud account may still have it
         win = night_window(person, d, tz, now)
         found = collect(store, person, *win) if win else []
-    away_from_bed = bool(shown.get("slept_away"))
-    in_bed = None if away_from_bed else _clip(shown.get("in_bed_at"), shown.get("out_at"), lo, hi)
+    away_from_bed = bool(s.get("slept_away"))      # the bed saw nobody: that night's times are a watch's, none are the bed's
+    in_bed = None if away_from_bed else _clip(s.get("in_bed_at"), s.get("out_at"), lo, hi)
     in_bed_json = {"start": in_bed[0], "end": in_bed[1]} if in_bed else None
 
     estimate_on = getattr(person.settings, "bed_stage_estimate", True)
     for x in found:
         src = x["id"]
-        if x["kind"] == "summary" or src in FROM_A_HEALTH_STORE or src == BED or (src == ESTIMATE and x["kind"] != "estimate"):
+        if x["kind"] == "summary" or from_a_health_store(src) or src == BED or (src == ESTIMATE and x["kind"] != "estimate"):
             continue
         if x["kind"] == "estimate" and not (estimate_on and bed.hr):
             continue
@@ -255,18 +284,21 @@ def _night(store: Store, person: Person, d: date, tz: ZoneInfo, now: float, bed:
         segs = clean_segments(x["segments"], lo, hi)
         if not any(g["stage"] != "awake" for g in segs):
             continue
-        label = ESTIMATE_LABEL if x["kind"] == "estimate" else stage_label(src, x.get("label"))
-        out["sleep"][src] = _entry(label, {"start": segs[0]["start"], "end": segs[-1]["end"], "in_bed": in_bed_json,
-                                            "segments": segs})
+        est = x["kind"] == "estimate"
+        out["sleep"][src] = _entry(ESTIMATE_LABEL if est else stage_label(src, x.get("label")),
+                                   ESTIMATE_NAME if est else _name(x.get("label"), src),
+                                   {"start": segs[0]["start"], "end": segs[-1]["end"], "in_bed": in_bed_json, "segments": segs})
 
-    if ctx is not None and not away_from_bed and not shown.get("idle") and in_bed:
-        asleep = shown.get("fell_asleep_est") if shown.get("fell_asleep_est") is not None else shown.get("in_bed_at")
-        woke = shown.get("woke_at") if shown.get("woke_at") is not None else shown.get("out_at")
-        slept = _clip(asleep, woke, lo, hi)
+    if ctx is not None and not away_from_bed and not s.get("idle") and in_bed:
+        # fell asleep: their correction, else the bed's own estimate, else when they got in. Woke: their correction
+        # (the bed has no "woke" of its own), else when they got up.
+        asleep = s.get("fell_asleep_est") if s.get("fell_asleep_est") is not None else s.get("in_bed_at")
+        woke = s.get("woke_at") if s.get("woke_at") is not None else s.get("out_at")
+        slept = _clip(asleep, woke, in_bed[0], in_bed[1])
         if slept and slept[1] - slept[0] >= MIN_BED_SLEEP_S:
-            out["sleep"][BED] = _entry(bed_label("sleep", bed), {"start": slept[0], "end": slept[1], "in_bed": in_bed_json,
-                                                                 "segments": []})
-        # the bed's readings: only while the bed itself had them in bed, and inside the in-bed time Sleep shows
+            out["sleep"][BED] = _entry(bed_label("sleep", bed), bed_name(bed),
+                                       {"start": slept[0], "end": slept[1], "in_bed": in_bed_json, "segments": []})
+        # the bed's readings: only while the bed itself had them in bed, and inside the in-bed time they corrected it to
         raw = ctx["bed"]
         seen = _clip(raw.get("in_bed_at"), raw.get("out_at"), in_bed[0], in_bed[1]) if not raw.get("slept_away") else None
         pets = [(float(x["start"]), float(x["end"])) for x in ((ctx.get("fix") or {}).get("stretches") or [])
@@ -275,7 +307,7 @@ def _night(store: Store, person: Person, d: date, tz: ZoneInfo, now: float, bed:
             for kind, on, key, limits, digits in (("hr", bed.hr, "hr", HR_LIMITS, 0), ("resp_rate", bed.br, "br", BR_LIMITS, 1)):
                 pts = minute_means(ctx["rows"], key, seen[0], seen[1], limits, pets, digits) if on else []
                 if pts:
-                    out[kind][BED] = _entry(bed_label(kind, bed), {"unit": UNITS[kind], "points": pts})
+                    out[kind][BED] = _entry(bed_label(kind, bed), bed_name(bed), {"unit": UNITS[kind], "points": pts})
     return out
 
 
