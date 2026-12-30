@@ -103,7 +103,8 @@ enum Bed {
     private static func send(_ method: String, _ path: String, _ body: [String: Any]?, file: StaticString, line: UInt) -> Any? {
         var r = URLRequest(url: URL(string: "http://\(TestServer.address)\(path)")!)
         r.httpMethod = method
-        r.timeoutInterval = 15
+        // moving the simulated bed's clock can take a while on a busy runner (it plays the hours in between)
+        r.timeoutInterval = path == "/api/sim" ? 90 : 15
         r.setValue("1", forHTTPHeaderField: "X-Embertide")
         if let body {
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
