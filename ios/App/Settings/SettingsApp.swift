@@ -6,12 +6,19 @@ enum SettingsLook {
     static let all: [(value: String, label: String)] = [("system", "Automatic"), ("dark", "Dark"), ("light", "Light"), ("schedule", "By time")]
 }
 
+/// The time a turning wheel stands at. Not observed on purpose: a page that is drawn again while the wheel turns hands
+/// the wheel an older time, and the one it comes to rest at is then lost.
+private final class WheelTime {
+    var hm: String?
+}
+
 struct SettingsAppearance: View {
     @Environment(SettingsDesk.self) private var desk
     @Environment(\.palette) private var palette
     let me: PersonView
     @State private var picking: TimePick?
-    @State private var picked: (id: String, hm: String)?         // on the wheel, saved when it closes
+    @State private var opened = ""                               // which of the two times that is
+    @State private var wheel = WheelTime()                       // saved when the wheel closes
 
     var body: some View {
         let s = me.settings
@@ -45,8 +52,9 @@ struct SettingsAppearance: View {
     private func time(_ id: String, _ title: String, _ hm: String) -> some View {
         let shown = Fmt.hm12(hm, style: Fmt.Clock(setting: me.settings.clock))
         return Button {
-            picked = nil
-            picking = TimePick(id: id, title: title, start: hm) { picked = (id, $0) }
+            wheel.hm = nil
+            opened = id
+            picking = TimePick(id: id, title: title, start: hm) { [wheel] in wheel.hm = $0 }
         } label: {
             OpenRow(title: title, value: shown).padding(.vertical, 2)
         }
@@ -56,9 +64,10 @@ struct SettingsAppearance: View {
     }
 
     private func savePicked() {
-        guard let picked else { return }
-        self.picked = nil
-        desk.change { if picked.id == "light-from" { $0.lightFrom = picked.hm } else { $0.darkFrom = picked.hm } }
+        guard let hm = wheel.hm else { return }
+        wheel.hm = nil
+        let light = opened == "light-from"
+        desk.change { if light { $0.lightFrom = hm } else { $0.darkFrom = hm } }
     }
 }
 

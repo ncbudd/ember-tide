@@ -125,12 +125,16 @@ final class SettingsTests: XCTestCase {
         return (app, relay)
     }
 
+    private var screenHeight: CGFloat?          // asked once: every question to the app takes its time
+    private var typed = false                   // there may be a keyboard over the page
+
     /// Bring something on the screen, clear of the tabs that float over its lower edge.
     private func reveal(_ e: XCUIElement, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(e.waitForExistence(timeout: 10), "\(e) exists", file: file, line: line)
-        let screen = app.frame.height
+        let screen = screenHeight ?? app.frame.height
+        screenHeight = screen
         let tabs = app.tabBars.firstMatch.exists ? app.tabBars.firstMatch.frame.minY : screen
-        let keys = app.keyboards.firstMatch.exists ? app.keyboards.firstMatch.frame.minY - 60 : screen      // with its bar of suggestions
+        let keys = typed && app.keyboards.firstMatch.exists ? app.keyboards.firstMatch.frame.minY - 60 : screen      // with its bar of suggestions
         let low = min(tabs - 70, keys)          // and of a message above the tabs
         let high: CGFloat = 110
         var last: CGRect?
@@ -244,6 +248,7 @@ final class SettingsTests: XCTestCase {
         let field = app.textFields["settings-search"]
         reveal(field, app, file: file, line: line)
         if app.buttons["settings-search-clear"].exists { app.buttons["settings-search-clear"].tap() } else { field.tap() }
+        typed = true
         field.typeText(words)
     }
     /// Nothing sticks out past the sides of the screen.
@@ -315,6 +320,7 @@ final class SettingsTests: XCTestCase {
         shot("set-10-you", app)
         let name = app.textFields["set-name"]
         name.tap()
+        typed = true
         name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + "Robin\n")
         until("the name on the server") { self.person()["name"] as? String == "Robin" }
         toast("Saved", app)
@@ -613,15 +619,20 @@ final class SettingsTests: XCTestCase {
         until("light") { self.setting("appearance") as? String == "light" }
         tap("theme-schedule", app)
         reads("set-light-from", "Light from, 7:00 AM", app)
-        tap("set-light-from", app)
-        let wheels = app.pickerWheels
-        XCTAssertTrue(wheels.firstMatch.waitForExistence(timeout: 10))
-        turn(wheels.element(boundBy: 0), to: "6")
-        turn(wheels.element(boundBy: 1), to: "30")
-        app.buttons["sheet-done"].tap()
-        reads("set-light-from", "Light from, 6:30 AM", app)
-        until("the time") { self.setting("light_from") as? String == "06:30" }
-        XCTAssertEqual(setting("dark_from") as? String, "20:00")
+        // several times over: what the wheel shows when it stands still is what must be saved
+        for (id, title, half, hour, minute) in [("light", "Light from", "AM", 6, 30), ("dark", "Dark from", "PM", 9, 45),
+                                                ("light", "Light from", "AM", 5, 10), ("dark", "Dark from", "PM", 10, 25)] {
+            tap("set-\(id)-from", app)
+            let wheels = app.pickerWheels
+            XCTAssertTrue(wheels.firstMatch.waitForExistence(timeout: 10))
+            turn(wheels.element(boundBy: 0), to: "\(hour)")
+            turn(wheels.element(boundBy: 1), to: "\(minute)")
+            app.buttons["sheet-done"].tap()
+            reads("set-\(id)-from", "\(title), \(hour):\(minute) \(half)", app)
+            let saved = String(format: "%02d:%02d", half == "PM" ? hour + 12 : hour, minute)
+            until("the time") { self.setting("\(id)_from") as? String == saved }
+        }
+        XCTAssertEqual(setting("light_from") as? String, "05:10", "the other time stays")
         shot("set-43-schedule", app)
         back(app)
         row("appearance", says: "By time", app)
@@ -828,6 +839,7 @@ final class SettingsTests: XCTestCase {
         let key = app.secureTextFields["key-field"]
         reveal(key, app)
         key.tap()
+        typed = true
         key.typeText("not-a-real-key\n")
         pick("key-life", "90 days", app)
         shot("set-61-key", app)
@@ -878,6 +890,7 @@ final class SettingsTests: XCTestCase {
         let field = app.secureTextFields[id]
         reveal(field, app)
         field.tap()
+        typed = true
         field.typeText(text)
     }
 
