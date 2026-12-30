@@ -30,7 +30,8 @@ struct TonightView: View {
         if let me = model.me, let snap = model.snapshot {
             let state = derive(me, snap)
             // TODO(tonight-cards): Simple (the night screen, instead of everything here while it is on)
-            Group { if UserDefaults.standard.bool(forKey: "et-diag") { TapDiag() } else { screen(state) } }
+            // TODO(tonight-cards): the keys of a hardware keyboard
+            screen(state)
                 .background(palette.bg)
                 .sheet(isPresented: $menu) {
                     TonightSheet(state: state, askingEnd: $askingEnd) { endNight(state) }
@@ -144,7 +145,7 @@ struct TonightView: View {
             }
             HorizonView(people: state.mode == .both ? state.snap.people : [state.target], now: state.snap.now,
                         tz: state.snap.tz, fahrenheit: state.fahrenheit, clockStyle: state.clockStyle,
-                        gradient: state.mode != .both, height: sizes.chart)
+                        gradient: state.mode != .both, height: sizes.chart, showsKey: sizes.key)
             // TODO(tonight-cards): SoloNote (top), MorningCards (on "Me")
             if !bannerShows(state.snap) {
                 TonightNotes(state: state, phones: phones) { await loadPhones(state.me.id) }

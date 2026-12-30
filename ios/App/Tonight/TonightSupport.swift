@@ -236,7 +236,6 @@ struct TonightState {
 struct FlowRow: Layout {
     var spacing: CGFloat = 10
     var lineSpacing: CGFloat = 6
-    var centered = false
 
     private struct Line { var items: [(index: Int, size: CGSize)] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
 
@@ -262,13 +261,13 @@ struct FlowRow: Layout {
         let all = lines(subviews, width: proposal.width ?? .infinity)
         let height = all.map(\.height).reduce(0, +) + CGFloat(max(0, all.count - 1)) * lineSpacing
         let widest = all.map(\.width).max() ?? 0
-        return CGSize(width: centered ? (proposal.width ?? widest) : widest, height: height)
+        return CGSize(width: widest, height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var y = bounds.minY
         for line in lines(subviews, width: bounds.width) {
-            var x = bounds.minX + (centered ? max(0, (bounds.width - line.width) / 2) : 0)
+            var x = bounds.minX
             for item in line.items {
                 subviews[item.index].place(at: CGPoint(x: x, y: y + line.height / 2), anchor: .leading,
                                            proposal: ProposedViewSize(item.size))

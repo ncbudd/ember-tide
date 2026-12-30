@@ -13,13 +13,15 @@ struct HorizonView: View {
     let clockStyle: Fmt.Clock
     /// Colour the line by temperature instead of in the person's colour (only for one person).
     var gradient = true
-    var height: CGFloat = 140
+    var height: CGFloat = 130
+    var showsKey = true
 
     @State private var scrub: Scrub?
     @State private var hide: Task<Void, Never>?
 
     private struct Scrub { let t: Double; let x: CGFloat }
-    private let pads: (l: CGFloat, r: CGFloat, t: CGFloat, b: CGFloat) = (6, 6, 16, 20)
+    /// Around the curve; the room on top is for "in bed", which a very low chart does not have.
+    private var pads: (l: CGFloat, r: CGFloat, t: CGFloat, b: CGFloat) { (6, 6, height < 80 ? 8 : 16, 20) }
 
     var body: some View {
         let active = people.filter { ($0.curve?.count ?? 0) > 1 && $0.schedule != nil }
@@ -27,15 +29,16 @@ struct HorizonView: View {
             Text("No rhythm tonight")
                 .font(.footnote).foregroundStyle(palette.mute)
                 .frame(maxWidth: .infinity, minHeight: height)
+                .measured { .init(chart: $0.height, key: showsKey) }
                 .accessibilityIdentifier("horizon-empty")
         } else {
-            VStack(spacing: 6) {
+            VStack(spacing: 0) {
                 GeometryReader { geo in
                     chart(active, domain: domain(of: active), width: max(1, geo.size.width))
                 }
                 .frame(height: height)
-                .measured { .init(chart: $0.height) }
-                key(active.count == 1 ? palette.person(active[0]) : palette.acc)
+                .measured { .init(chart: $0.height, key: showsKey) }
+                if showsKey { key(active.count == 1 ? palette.person(active[0]) : palette.acc).frame(height: Self.keyHeight, alignment: .bottom) }
             }
             // the axis has fixed room; the list below says the same in full-size text
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
@@ -453,7 +456,7 @@ struct HorizonView: View {
     }
 
     private func key(_ tint: Color) -> some View {
-        FlowRow(spacing: 14, lineSpacing: 4, centered: true) {
+        HStack(spacing: 14) {
             entry("plan") { Capsule().fill(tint).frame(width: 14, height: 2.5) }
             entry("still to come") {
                 HStack(spacing: 2.5) { ForEach(0..<3, id: \.self) { _ in Capsule().fill(tint).frame(width: 3, height: 2) } }
@@ -461,8 +464,11 @@ struct HorizonView: View {
             entry("bed") { Rectangle().fill(palette.mute).frame(width: 14, height: 1) }
             entry("now") { Circle().fill(palette.text).frame(width: 7, height: 7) }
         }
+        .lineLimit(1).minimumScaleFactor(0.7)
+        .frame(maxWidth: .infinity)
         .accessibilityHidden(true)
     }
+    static let keyHeight: CGFloat = 24
 
     private func entry<Mark: View>(_ name: String, @ViewBuilder mark: () -> Mark) -> some View {
         HStack(spacing: 5) {

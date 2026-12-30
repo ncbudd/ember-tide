@@ -105,18 +105,10 @@ struct TonightDock: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 10) {
-                VStack(spacing: 10) {
-                    flash("Hot flash", "Cool down fast", "snowflake", palette.cool, kind: "hot")
-                    flash("Cold flash", "Warm up fast", "sun.max", palette.warm, kind: "cold")
-                }
-                VStack(spacing: 10) {
-                    step("plus", "Warmer", 1, stopped: state.bedRange.atMax(shownC))
-                    step("minus", "Cooler", -1, stopped: state.bedRange.atMin(shownC))
-                }
-                .frame(width: min(stepWidth, 132))
-            }
-            .fixedSize(horizontal: false, vertical: true)
+            row(flash("Hot flash", "Cool down fast", "snowflake", palette.cool, kind: "hot"),
+                step("plus", "Warmer", 1, stopped: state.bedRange.atMax(shownC)))
+            row(flash("Cold flash", "Warm up fast", "sun.max", palette.warm, kind: "cold"),
+                step("minus", "Cooler", -1, stopped: state.bedRange.atMin(shownC)))
 
             if state.others {
                 quiet(state.canAdjust ? "These change \(state.target.name)'s side"
@@ -161,6 +153,15 @@ struct TonightDock: View {
                 .accessibilityIdentifier("tonight-menu")
             }
         }
+    }
+
+    /// A flash and the step next to it, as tall as the taller one.
+    private func row(_ flash: some View, _ step: some View) -> some View {
+        HStack(spacing: 10) {
+            flash
+            step.frame(width: min(stepWidth, 132))
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func quiet(_ text: String) -> some View {

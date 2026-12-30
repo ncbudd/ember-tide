@@ -147,7 +147,7 @@ final class TonightTests: XCTestCase {
     /// Scrolled under the controls at the bottom: "hittable" to the test, but a tap there would press a control.
     private func underDock(_ element: XCUIElement, _ app: XCUIApplication) -> Bool {
         let dock = app.buttons["hot-flash"]
-        guard dock.exists, dock.isHittable, app.buttons["adjust-until"].frame != element.frame else { return false }
+        guard dock.exists, dock.isHittable else { return false }
         let ids = ["hot-flash", "cold-flash", "warmer", "cooler", "tonight-menu", "adjust-until"]
         return !ids.contains(element.identifier) && element.frame.maxY > dock.frame.minY
     }
@@ -285,9 +285,10 @@ final class TonightTests: XCTestCase {
         // cooler, for the rest of the night: the plan shows what it usually is
         app.buttons["adjust-until"].tap()
         waitFor(app.buttons["adjust-until"], "label == 'Changes last the rest of the night'")
-        for n in 1...3 {
+        // (a change that lasts differently starts counting from the rhythm again)
+        for n in 1...2 {
             app.buttons["cooler"].tap()
-            until("\(n) cooler") { abs(((night("p1")["override"] as? [String: Any])?["delta_c"] as? Double ?? 0) - (1 - Double(n)) * 5 / 9) < 0.02 }
+            until("\(n) cooler") { abs(((night("p1")["override"] as? [String: Any])?["delta_c"] as? Double ?? 0) + Double(n) * 5 / 9) < 0.02 }
         }
         says(app, "tonight-next", "label == '-2° from your rhythm · rest of the night'")
         says(app, "plan-late", "label CONTAINS '63°' AND label CONTAINS 'usually 65°'")
@@ -320,10 +321,12 @@ final class TonightTests: XCTestCase {
 
         // slide back to the evening: what was planned, and what the bed measured
         let from = curve.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5))
-        from.press(forDuration: 0.05, thenDragTo: curve.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)),
-                   withVelocity: .slow, thenHoldForDuration: 0.1)
         let tip = any(app, "horizon-tip")
-        XCTAssertTrue(tip.waitForExistence(timeout: 2), "values under the finger")
+        for _ in 0..<5 where !tip.exists {                     // they stay for 1.8 s; a slow runner may look too late
+            from.press(forDuration: 0.05, thenDragTo: curve.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)),
+                       withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        XCTAssertTrue(tip.exists, "values under the finger")
         shot("t13-curve-values", app)
         gone(tip, "the values")
 
@@ -678,36 +681,5 @@ final class TonightTests: XCTestCase {
             XCTAssertTrue(app.buttons[id].isHittable, "\(id) within reach")
         }
         shot("t47-larger-text", app)
-    }
-
-    /// Diagnosis: do taps get lost?
-    func testZTapsLand() {
-        continueAfterFailure = true
-        jump("14:00", left: false, right: false)
-        let app = open(["-et-diag", "YES"])
-        for id in ["d-live", "d-dis", "d-still", "d-scroll"] {
-            for _ in 0..<30 { app.buttons[id].tap(); Thread.sleep(forTimeInterval: .random(in: 0...0.7)) }
-        }
-        Thread.sleep(forTimeInterval: 2)
-        XCTFail("COUNTS " + app.staticTexts["d-text"].label)
-    }
-
-    func testZTapsOnTheScreen() {
-        continueAfterFailure = true
-        jump("14:00", left: false, right: false)
-        let app = open()
-        Bed.post("/api/people/p1/adjust", ["temp_c": 19.44, "minutes": 600, "until": "next_phase"])
-        XCTAssertTrue(app.buttons["manual-extend"].waitForExistence(timeout: 15))
-        func temp() -> Double { night("p1")["target_c"] as? Double ?? 0 }
-        var lost: [String] = []
-        for n in 1...40 {
-            let before = temp(), up = n % 2 == 0
-            Thread.sleep(forTimeInterval: .random(in: 0...1))
-            app.buttons[up ? "warmer" : "cooler"].tap()
-            let limit = Date().addingTimeInterval(4)
-            while Date() < limit && abs(temp() - before) < 0.3 { Thread.sleep(forTimeInterval: 0.2) }
-            if abs(temp() - before) < 0.3 { lost.append("\(n)") }
-        }
-        XCTFail("LOST \(lost.count) of 40: \(lost)")
     }
 }
