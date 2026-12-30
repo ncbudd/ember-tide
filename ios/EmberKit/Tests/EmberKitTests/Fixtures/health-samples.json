@@ -1,0 +1,186 @@
+{
+  "samples": [
+    {
+      "kind": "hr",
+      "start": 1766977200,
+      "end": 1766977200,
+      "value": 58.0,
+      "sourceId": "com.apple.health.WATCH1",
+      "uuid": "hr-watch-1",
+      "deviceName": "Alex's Apple Watch",
+      "productType": "Watch7,5"
+    },
+    {
+      "kind": "hr",
+      "start": 1766977210,
+      "end": 1766977210,
+      "value": 58.0,
+      "sourceId": "nl.appyhapps.healthsync",
+      "uuid": "hr-copy-1",
+      "deviceName": "Health Sync"
+    },
+    {
+      "kind": "hr",
+      "start": 1766980800,
+      "end": 1766980800,
+      "value": 54.0,
+      "sourceId": "com.apple.health.WATCH1",
+      "uuid": "hr-watch-2",
+      "deviceName": "Alex's Apple Watch",
+      "productType": "Watch7,5"
+    },
+    {
+      "kind": "skin_temp",
+      "start": 1766973600,
+      "end": 1767002400,
+      "value": 36.15,
+      "sourceId": "com.apple.health.WATCH1",
+      "uuid": "skin-watch-1",
+      "deviceName": "Alex's Apple Watch",
+      "productType": "Watch7,5",
+      "isRelative": false
+    },
+    {
+      "kind": "hrv",
+      "start": 1766984400,
+      "end": 1766984400,
+      "value": 48.2,
+      "sourceId": "com.apple.health.WATCH1",
+      "uuid": "hrv-watch-1",
+      "productType": "Watch7,5"
+    },
+    {
+      "kind": "resp_rate",
+      "start": 1766984400,
+      "end": 1766984400,
+      "value": 13.5,
+      "sourceId": "com.apple.health.WATCH1",
+      "uuid": "resp-watch-1",
+      "productType": "Watch7,5"
+    },
+    {
+      "kind": "spo2",
+      "start": 1766984400,
+      "end": 1766984400,
+      "value": 0.98,
+      "sourceId": "com.apple.health.WATCH1",
+      "uuid": "spo2-watch-1",
+      "productType": "Watch7,5"
+    },
+    {
+      "kind": "resting_hr",
+      "start": 1767002400,
+      "end": 1767002400,
+      "value": 52.0,
+      "sourceId": "com.apple.health.WATCH1",
+      "uuid": "rhr-watch-1",
+      "productType": "Watch7,5"
+    },
+    {
+      "kind": "body_temp",
+      "start": 1767003000,
+      "end": 1767003000,
+      "value": 36.7,
+      "sourceId": "com.withings.wiScaleNG",
+      "uuid": "bt-withings-1",
+      "deviceName": "Withings Thermo"
+    },
+    {
+      "kind": "exercise",
+      "start": 1766952000,
+      "end": 1766954700,
+      "value": 45.0,
+      "sourceId": "com.apple.health.WATCH1",
+      "uuid": "ex-watch-1",
+      "productType": "Watch7,5"
+    },
+    {
+      "kind": "caffeine",
+      "start": 1766941200,
+      "end": 1766941200,
+      "value": 120.0,
+      "sourceId": "com.apple.Health",
+      "uuid": "caf-1",
+      "deviceName": "iPhone",
+      "productType": "iPhone16,2"
+    },
+    {
+      "kind": "weight",
+      "start": 1767003600,
+      "end": 1767003600,
+      "value": 74.66,
+      "sourceId": "com.withings.wiScaleNG",
+      "uuid": "wt-1"
+    },
+    {
+      "kind": "sleep",
+      "start": 1766973600,
+      "end": 1767002400,
+      "value": 0,
+      "sourceId": "com.apple.health.PHONE1",
+      "uuid": "slp-phone-inbed",
+      "productType": "iPhone16,2",
+      "sleepStage": 0
+    },
+    {
+      "kind": "sleep",
+      "start": 1766973600,
+      "end": 1767002400,
+      "value": 1,
+      "sourceId": "com.apple.health.PHONE1",
+      "uuid": "slp-phone-unspec",
+      "productType": "iPhone16,2",
+      "sleepStage": 1
+    },
+    {
+      "kind": "sleep",
+      "start": 1766973600,
+      "end": 1766977200,
+      "value": 3,
+      "sourceId": "com.apple.health.WATCH1",
+      "uuid": "slp-watch-1",
+      "productType": "Watch7,5",
+      "sleepStage": 3
+    },
+    {
+      "kind": "sleep",
+      "start": 1766977200,
+      "end": 1766984400,
+      "value": 4,
+      "sourceId": "com.apple.health.WATCH1",
+      "uuid": "slp-watch-2",
+      "productType": "Watch7,5",
+      "sleepStage": 4
+    },
+    {
+      "kind": "sleep",
+      "start": 1766984400,
+      "end": 1766991600,
+      "value": 5,
+      "sourceId": "com.apple.health.WATCH1",
+      "uuid": "slp-watch-3",
+      "productType": "Watch7,5",
+      "sleepStage": 5
+    },
+    {
+      "kind": "sleep",
+      "start": 1766991600,
+      "end": 1766992500,
+      "value": 2,
+      "sourceId": "com.apple.health.WATCH1",
+      "uuid": "slp-watch-4",
+      "productType": "Watch7,5",
+      "sleepStage": 2
+    },
+    {
+      "kind": "sleep",
+      "start": 1766992500,
+      "end": 1767002400,
+      "value": 3,
+      "sourceId": "com.apple.health.WATCH1",
+      "uuid": "slp-watch-5",
+      "productType": "Watch7,5",
+      "sleepStage": 3
+    }
+  ]
+}
