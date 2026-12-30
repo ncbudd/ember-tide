@@ -9,6 +9,7 @@ import PetQuestion from "../components/PetQuestion";
 import SleepHistory from "../components/SleepHistory";
 import SleepStageBar, { STAGE_COLORS as STAGE_COLOR, STAGE_ORDER, STAGE_TEXT_COLORS, stageLabel, stageTotal, type StageTotals } from "../components/SleepStageBar";
 import SleepReview from "../components/SleepReview";
+import { reviewNight } from "../components/reviewNight";
 import Tip from "../components/Tip";
 import { useApp } from "../ctx";
 import { clock, cToF, deltaText, sourceText, tempNum, h12 } from "../format";
@@ -273,12 +274,9 @@ export default function SleepScreen() {
           <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{l}</button>)}
       </div>
       {tab === "review" && (() => {
-        const list = (nights ?? []).filter(x => !x.in_progress);
-        const d = list.some(x => x.date === date) ? date : list[0]?.date ?? null;
-        const idx = list.findIndex(x => x.date === d);
-        const label = list[idx]?.label ?? (d ? new Date(d + "T12:00:00").toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }) : "Last night");
-        return <SleepReview pid={me.id} date={d} label={label} units={u} say={say} onDate={setDate}
-          older={idx >= 0 && idx < list.length - 1 ? list[idx + 1].date : null} newer={idx > 0 ? list[idx - 1].date : null} />;
+        const { date: d, older, newer } = reviewNight(nights ?? [], date);
+        const label = (nights ?? []).find(x => x.date === d)?.label ?? (d ? new Date(d + "T12:00:00").toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }) : "Last night");
+        return <SleepReview pid={me.id} date={d} label={label} units={u} say={say} onDate={setDate} older={older} newer={newer} />;
       })()}
       {tab === "history" && <><h1 className="only-read">Sleep history</h1><SleepHistory pid={me.id} onOpen={d => { setDate(d); setTab("review"); }} /></>}
       {tab === "night" && <>

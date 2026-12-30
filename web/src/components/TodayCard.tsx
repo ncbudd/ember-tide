@@ -5,6 +5,7 @@ import { api } from "../api";
 import { clock, contextText } from "../format";
 import type { PersonView, Snapshot, Suggestions } from "../types";
 import { useSolo } from "../solo";
+import { hoursMin } from "../hoursMin";
 
 /** A short "Today" note for the empty middle of Tonight in the daytime: how last night went, one autopilot suggestion or
  *  observation if there is one, Autopilot's learning progress, and when tonight starts. Hides when there's nothing
@@ -13,7 +14,7 @@ import { useSolo } from "../solo";
 interface NightLite { date: string; has_data: boolean; in_progress: boolean; slept_away?: boolean; in_bed_min?: number; time_to_settle_min?: number | null; feedback: { temp?: string } | null }
 
 function dur(min: number): string {
-  const h = Math.floor(min / 60), m = Math.round(min % 60);
+  const [h, m] = hoursMin(min);
   return h ? (m ? `${h} h ${m} min` : `${h} h`) : `${m} min`;
 }
 

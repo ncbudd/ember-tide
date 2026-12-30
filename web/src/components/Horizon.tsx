@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useSolo } from "../solo";
 import type { PersonView } from "../types";
+import { horizonTicks } from "./horizonTicks";
 import { clock, cToF, fToC, personaColor, h12 } from "../format";
 
 interface Props {
@@ -77,10 +78,6 @@ export default function Horizon({ people, now, tz, units, height = 150, gradient
   const hours: number[] = [];
   const start = new Date(x0 * 1000); start.setMinutes(0, 0, 0);
   for (let t = start.getTime() / 1000 + 3600; t < x1; t += 3600) hours.push(t);
-  const ticks = hours.filter((_, i) => i % 2 === 0);
-  // Keep the time axis reaching tonight's wake (even when an even hour count drops the final hour or wake has :30).
-  if (!ticks.length || maxWake - ticks[ticks.length - 1] >= 45 * 60) ticks.push(maxWake);
-  else if (Math.abs(maxWake - ticks[ticks.length - 1]) >= 60) ticks[ticks.length - 1] = maxWake;
   const fmtH = (t: number) => {
     const d = new Date(t * 1000);
     const base: Intl.DateTimeFormatOptions = { ...h12(), hour: "numeric", timeZone: tz };
@@ -89,6 +86,8 @@ export default function Horizon({ people, now, tz, units, height = 150, gradient
   };
   const single = withCurve.length === 1;
   const fs = realSize ? 10 : Math.round(9 * Math.max(1, W / 480));
+  // the time axis always reaches tonight's wake; an hour mark its label would touch is left out
+  const ticks = horizonTicks(hours, maxWake, X, fs * 4.8);
   const deg = (c: number, d = 0) => `${(units === "F" ? cToF(c) : c).toFixed(d)}°`;
 
   const toT = (clientX: number) => {
