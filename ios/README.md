@@ -12,6 +12,9 @@ server as the web and Android apps. Studio stays a web page.
 | `App/Core/` | `AppModel` (what every screen shares, which tab is up, `openSetting`), `Theme` (colours, button styles), `Kit` and `KitMore` (rows, switches, steppers, sheets, `Fold` sections, `Tip`, the work-days picker, `SettingLink`). |
 | `App/Shell/` | Which screen is up, the tabs, the banners. |
 | `App/<Area>/` | One folder per area: `FirstRun`, `Tonight`, `Rhythm`, `Sleep`, `Settings`, `Simple`, `Health`. |
+| `App/Shortcuts/` | Siri and Shortcuts (`SiriIntents.swift`: the intents and the phrases Siri knows), the page in Settings, what keeps the widgets and the Lock Screen card in step with the app (`OutsideDesk.swift`), and a test bench and widget gallery that exist only in debug builds started with `--et-outside`. |
+| `Intents/` | What the app and its widget extension both compile: the button intents of the widgets, Control Center and the Lock Screen card, and where the widgets' key is kept. `SETUP.md` lists what is left for the owner of the Apple developer account. |
+| `Widgets/` | The widget extension (`EmberTideWidgets`): Home Screen and Lock Screen widgets, Control Center buttons (iOS 18), the Lock Screen card while a flash runs. `Widgets/Views/` is also compiled into the app, for the gallery. The logic of all of it is in `EmberKit/Sources/EmberKit/Shortcuts/`. |
 | `UITests/` | Tests that drive the app in the simulator against a real server with the simulated bed, and keep screenshots. |
 
 ## Building and testing

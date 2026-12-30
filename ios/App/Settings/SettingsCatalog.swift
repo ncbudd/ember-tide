@@ -87,6 +87,8 @@ enum SettingsCatalog {
         Section(id: "account", group: "app", title: "Account"),
         Section(id: "updates", group: "app", title: "App version"),
         Section(id: "setup", group: "app", title: "First-time setup"),
+        Section(id: "shortcuts", group: "app", title: "Siri & Shortcuts", keywords: "siri shortcut widget widgets lock screen control center voice",
+                intro: "Reach your side of the bed without opening the app."),
     ]
 
     static let settings: [Setting] = [you, nights, notify, devices, home, people, app].flatMap { $0 }

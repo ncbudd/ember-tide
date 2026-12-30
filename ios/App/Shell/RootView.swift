@@ -26,6 +26,7 @@ struct RootView: View {
             }
             if let toast = model.toast { ToastView(text: toast) }
         }
+        .followsOutside()                       // widgets, Control Center, the Lock Screen card (App/Shortcuts)
         .environment(\.palette, palette)
         .foregroundStyle(palette.text)
         .tint(palette.acc)
