@@ -18,6 +18,9 @@ Evidence, most reliable first (all conservative: when in doubt it's a person):
   heart rate or breathing far outside the sleeper's own range for most of 10 minutes is "probably <pet>".
 - A learned pet signature (engine/petq.py, from "Yes" answers): readings clearly closer to the pet's signature than
   to the person's range, for most of 10 minutes.
+- Their phone (engine/phone_context.py), only before their night runs or while its start is minutes old: not by the bed and
+  not on a charger, when heart rate can't tell the pet from them (a large dog may sleep exactly like its owner). Before
+  the usual bedtime that is enough to hold a start and ask; after it, only together with counted steps.
 - The sleeper is away (engine/away.py, not a guest's side): the strip occupied for 3 minutes is the pet ("you're away,
   so this is probably Biscuit"), unless a radar on that side sees someone for most of the stretch (it may be a person:
   left for the morning away check) or their own watch says it's them.
@@ -39,7 +42,7 @@ RANGE_COVER_S = 480     # readings must cover at least this much of it
 RANGE_SHARE = 0.8       # and this share of them must look like the pet
 AWAY_CONFIRM_S = 180    # the sleeper away: lying there this long (the usual 3-minute "in bed" confirm) is the pet
 CONFIRMED_EMPTY_S = 120  # "it's the dog" (live question answer) lasts until the side has been empty this long
-PHONE_HOLD_S = 300      # the phone saying "not by the bed" must hold this long (before bedtime only)
+PHONE_HOLD_S = 300      # the phone saying "not by the bed" must hold this long
 
 
 class PetGuard:
@@ -49,15 +52,18 @@ class PetGuard:
     def assess(self, zone: str, now: float, household, side, weights: list[float], radar: list[float],
                person_kg: list[float], watch: str | None = None, rng: dict | None = None, sigs: dict | None = None,
                empty_side: bool = False, away: bool = False, phone: str | None = None, pre_start: bool = False,
-               early: bool = False, crosstalk: str | None = None, phone_down: bool = False) -> dict | None:
+               early: bool = False, crosstalk: str | None = None, phone_down: bool = False, walking: bool = False,
+               fresh_start: bool = False) -> dict | None:
         """side = the strip's SideState; weights = fresh kg readings from this side's scales; radar = votes (0/1)
         from presence devices on this side; person_kg = known body weights. None when pets don't apply.
         watch = the sleeper's watch verdict ("me", "not_me" once held long enough, or None); rng = the sleeper's
         learned range {hr: [lo, hi], br: [lo, hi]}; sigs = learned pet signatures {pet id: petq.sig_view};
         empty_side = this occupancy began on an otherwise empty side (not the sleeper back from a short trip);
         away = the side's sleeper is marked away (engine/away.py) and the side isn't lent to a guest;
-        phone = their phone's "in" / "out" / None (phone_context.bedside_state); pre_start = their night isn't running;
-        early = and it's before their usual bedtime (phone evidence alone only counts then);
+        phone = their phone's "in" / "out" / None (phone_context.bedside_state), "silent" when it stopped reporting;
+        pre_start = their night isn't running; early = it's before their usual bedtime (phone evidence alone only counts then);
+        walking = their phone counted steps since this stretch began and they still look up (phone_context.walking_since);
+        fresh_start = their night runs, but it started minutes ago on nothing but this stretch (controller._fresh_start);
         crosstalk = on an away side with someone on the other side: how the pad follows theirs ("tracks" / "apart" /
         "unknown", presence.py). Not "apart" means it may be their heartbeat bleeding across, not a pet.
         phone_down = before the night: their phone lies by this side's dial for the night and their watch is still
@@ -132,6 +138,7 @@ class PetGuard:
             st["empty_since"] = st.get("empty_since") or now
             if now - st["empty_since"] >= CONFIRMED_EMPTY_S:
                 st.pop("confirmed", None)
+                st["phone_since"], st["phone_held"] = None, False       # the phone's word was about whoever lay here
         if not occupied or out["scale_person"]:
             st["away_radar"] = [0, 0]
             return out
@@ -160,9 +167,9 @@ class PetGuard:
                     out.update(candidate=True, pet=pet.name if pet else None, why="checking whether it's a person or a pet")
                 return out
         if phone_down:
-            st["phone_since"], st["range_on"] = None, False
+            st["phone_since"], st["phone_held"], st["range_on"] = None, False, False
             watch = None if watch == "not_me" else watch      # the phone by the bed outranks the watch's "not me"
-        idr = None if phone_down else self._identity(st, now, pets, side, watch, phone, pre_start, early, rng, sigs)
+        idr = None if phone_down else self._identity(st, now, pets, side, watch, phone, pre_start, early, rng, sigs, walking, fresh_start)
         if idr:
             out.update(idr)
             return out
@@ -195,29 +202,50 @@ class PetGuard:
         return out
 
 
-    def _identity(self, st, now, pets, side, watch, phone, pre_start, early, rng, sigs) -> dict | None:
+    def _identity(self, st, now, pets, side, watch, phone, pre_start, early, rng, sigs, walking=False,
+                  fresh_start=False) -> dict | None:
         """Outside a running night: the sleeper's own watch and phone say whether it's them (a radar sees the dog as
-        "someone", so it can't veto this). Watch "not me" alone is enough; the phone ("not by the bed") only before the
-        usual bedtime, with the readings like the pet's signature or no learned range yet, for PHONE_HOLD_S."""
-        if not pre_start or getattr(side, "echo", False) or watch == "me":
-            st["phone_since"] = None
+        "someone", so it can't veto this). Watch "not me" alone is enough. The phone ("not by the bed") counts when the
+        readings could be the pet's (_phone_counts), for PHONE_HOLD_S, and only before the usual bedtime: after it a phone
+        in the kitchen must not leave its owner in a cold bed. With steps counted since the stretch began it counts at
+        any hour, for as long as they look up. A start that is minutes old is judged by the phone the same way (the
+        controller takes it back)."""
+        if not (pre_start or fresh_start) or getattr(side, "echo", False) or watch == "me":
+            st["phone_since"], st["phone_held"] = None, False
             return None
         pet = self._which(pets, side.hr, side.br, sigs)
         label = pet.name if pet else "a pet"
-        if watch == "not_me":
+        if watch == "not_me" and pre_start:
             why = (f"your watch and phone say you're not in bed, so this is probably {label}" if phone == "out"
                    else f"your watch doesn't match the bed: probably {label}")
             return {"suspected": True, "pet": pet.name if pet else None, "evidence": "watch", "why": why}
-        from .petq import closer_to_pet
-        fits = rng is None or bool(sigs and closer_to_pet(side.hr, side.br, rng, sigs))
-        if phone == "out" and early and fits:
+        # a phone that stops reporting (Android holds its check-in back for up to an hour) doesn't make the dog its owner:
+        # what it already established for this stretch stands until bedtime, or until it says something else
+        # (2026-12-29: check-ins at 20:58, 21:26 and 22:15 with the dog there the whole time)
+        said_out = phone == "out" or (phone == "silent" and early and st.get("phone_held"))
+        if said_out and (early or walking) and ((pre_start and early and rng is None) or self._phone_counts(st, pets, rng, sigs)):
             st["phone_since"] = st.get("phone_since") or now
-            if now - st["phone_since"] >= PHONE_HOLD_S:
+            if st.get("phone_held") or now - st["phone_since"] >= PHONE_HOLD_S or (walking and pre_start):
+                st["phone_held"] = True
                 return {"suspected": True, "pet": pet.name if pet else None, "evidence": "phone",
                         "why": f"your phone says you're not in bed, so this is probably {label}"}
+            if not pre_start:
+                return None                      # the night just started: it runs on until the phone has said so long enough
             return {"candidate": True, "pet": pet.name if pet else None, "why": "checking whether it's a person or a pet"}
-        st["phone_since"] = None
+        st["phone_since"], st["phone_held"] = None, False
         return None
+
+    def _phone_counts(self, st, pets, rng, sigs) -> bool:
+        """Whether the readings leave room for the pet, so the phone may decide: they are closer to the pet, or heart rate
+        can't tell the two apart. Judged on the middle of the last 10 minutes (one odd reading says nothing, nor does the
+        first minute after the strip lost the pet for a moment). Readings that are clearly the person's and not the pet's
+        leave the phone out of it."""
+        from .petq import cannot_tell, closer_to_pet
+        h = st["hist"]
+        if st.get("phone_held") and len(h) < 6:
+            return True
+        hr, br = _middle(h, 1), _middle(h, 2)
+        return bool(sigs and closer_to_pet(hr, br, rng, sigs)) or cannot_tell(pets, hr, br, rng, sigs)
 
     def _which(self, pets, hr, br, sigs):
         """The pet it most likely is: the one whose learned signature fits; else the only pet; else the only
@@ -273,6 +301,11 @@ class PetGuard:
         if recent_pet:
             return {"candidate": True, "why": "checking whether it's a person or a pet"}
         return None
+
+
+def _middle(hist, i: int):
+    xs = sorted(r[i] for r in hist if r[i] is not None)
+    return xs[len(xs) // 2] if xs else None
 
 
 def _closest(pets, kg: float):

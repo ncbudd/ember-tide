@@ -1,8 +1,7 @@
 import { rhythmNights } from "../components/WorkDays";
 import SettingLink from "../settings/SettingLink";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api } from "../api";
 import Fold from "../components/Fold";
 import Tip from "../components/Tip";
 import { useApp } from "../ctx";
@@ -40,7 +39,7 @@ function TimeStep({ label, value, onChange, tip }: { label: string; value: strin
 }
 
 export default function RhythmScreen() {
-  const { me, snap, say } = useApp();
+  const { me, snap, say, rhythmEdits } = useApp();
   const phoneOnly = useSolo(), solo = !!phoneOnly;
   const feels = phoneOnly?.s.bed.feels_you !== false;           // a bed that can't notice someone starts at bedtime or on the charger (Settings, Your bed)
   const [rhythms, setRhythms] = useState<Rhythm[] | null>(null);
@@ -48,16 +47,23 @@ export default function RhythmScreen() {
   const [reload, setReload] = useState(0);
   const [sel, setSel] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const timers = useRef<Record<string, number>>({});      // one per rhythm: editing another one mustn't drop this one's save
   useEffect(() => {
     if (!me) return;
+    const pid = me.id;
     let live = true;
     setRhythms(null);
     setLoadErr(false);
-    api.get<Rhythm[]>(`/api/people/${me.id}/rhythms`)
-      .then(r => { if (!live) return; setRhythms(r); setSel(s => (s && r.some(x => x.id === s) ? s : me.schedule?.rhythm_id ?? r[0]?.id ?? null)); })
-      .catch(() => { if (live) setLoadErr(true); });
-    return () => { live = false; };
+    const load = () => rhythmEdits.load(pid)
+      .then(r => { if (!live) return; setRhythms(r); setLoadErr(false); setSel(s => (s && r.some(x => x.id === s) ? s : me.schedule?.rhythm_id ?? r[0]?.id ?? null)); });
+    load().catch(() => { if (live) setLoadErr(true); });
+    // an edit still in its pause is saved at once when you leave the tab or put the app away, and one that couldn't be
+    // saved is tried again when you come back
+    const seen = () => {
+      if (document.visibilityState === "hidden") rhythmEdits.flush(pid);
+      else if (rhythmEdits.unsaved(pid)) load().catch(e => { if (live) say(`Couldn't save: ${e.message}`); });
+    };
+    document.addEventListener("visibilitychange", seen);
+    return () => { live = false; document.removeEventListener("visibilitychange", seen); rhythmEdits.flush(pid); };
   }, [me?.id, reload]);
   if (!me || !snap) return null;
   if (loadErr) return (
@@ -86,10 +92,7 @@ export default function RhythmScreen() {
   // edits apply locally at once and save after a short pause, so rapid taps don't spam the server
   const save = (next: Rhythm) => {
     setRhythms(rs => rs!.map(x => (x.id === next.id ? next : x)));
-    clearTimeout(timers.current[next.id]);
-    timers.current[next.id] = window.setTimeout(() => {
-      api.put(`/api/people/${me.id}/rhythms/${next.id}`, next).then(() => say("Saved")).catch(e => say(`Couldn't save: ${e.message}`));
-    }, 700);
+    rhythmEdits.edit(me.id, next);
   };
   const setPhase = (i: number, patch: Partial<Phase>) => { const n = structuredClone(r); n.phases[i] = { ...n.phases[i], ...patch }; save(n); };
   const setSched = (patch: Partial<Schedule>) => save({ ...r, schedule: { ...r.schedule, ...patch } });
