@@ -699,7 +699,8 @@ final class TonightCardsTests: XCTestCase {
         // quick taps add up
         for _ in 1...3 { app.buttons["guest-cooler"].tap() }
         says(app, "guest-temp", "label == '68°'")
-        until("68° on the server", within: 10) { abs((guest("right")?["temp_c"] as? Double ?? 0) - 20) < 0.1 }
+        // 70° and one step up, then three down, in the bed's own degrees
+        until("68° on the server", within: 10) { abs((guest("right")?["temp_c"] as? Double ?? 0) - (21 - 2 * 5.0 / 9)) < 0.05 }
         app.buttons["guest-power"].tap()
         says(app, "guest-temp", "label == 'Off'")
         says(app, "guest-line", "label == 'Was 68° · turn it on any time'")
