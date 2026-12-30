@@ -4,6 +4,16 @@ import EmberKit
 // First-time server setup (SetupNeededView), Forgot password (both steps), and Join with an invite link or code.
 // Mirrors Setup, Forgot, and Join in web/src/auth.tsx.
 
+private extension View {
+    /// A field for a new password: iOS can suggest a strong one. Not in the UI tests, where its cover swallows what is typed.
+    func newPassword() -> some View {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--et-reset") { return textContentType(.oneTimeCode) }
+        #endif
+        return textContentType(.newPassword)
+    }
+}
+
 // MARK: Setup (first-time setup of a new server)
 
 /// Two short screens: hello, then the owner account (setup code, username, password, time zone).
@@ -127,7 +137,7 @@ struct SetupNeededView: View {
                 secure: true,
                 id: "setup-password"
             )
-            .textContentType(.newPassword)
+            .newPassword()
             .focused($focus, equals: .password)
             .submitLabel(.next)
             .onSubmit { focus = .passwordAgain }
@@ -138,7 +148,7 @@ struct SetupNeededView: View {
                 secure: true,
                 id: "setup-password-again"
             )
-            .textContentType(.newPassword)
+            .newPassword()
             .focused($focus, equals: .passwordAgain)
             .submitLabel(.go)
             .onSubmit { submit() }
@@ -307,13 +317,13 @@ struct ForgotPasswordView: View {
                 .onSubmit { focus = .password }
 
             LabeledField(label: "New password", text: $password, hint: "At least 8 characters.", secure: true, id: "forgot-password")
-                .textContentType(.newPassword)
+                .newPassword()
                 .focused($focus, equals: .password)
                 .submitLabel(.next)
                 .onSubmit { focus = .passwordAgain }
 
             LabeledField(label: "New password again", text: $passwordAgain, secure: true, id: "forgot-password-again")
-                .textContentType(.newPassword)
+                .newPassword()
                 .focused($focus, equals: .passwordAgain)
                 .submitLabel(.go)
                 .onSubmit { confirmReset() }
@@ -505,13 +515,13 @@ struct JoinView: View {
                 .accessibilityIdentifier("join-reset-copy")
 
             LabeledField(label: "New password", text: $password, hint: "At least 8 characters.", secure: true, id: "join-password")
-                .textContentType(.newPassword)
+                .newPassword()
                 .focused($focus, equals: .password)
                 .submitLabel(.next)
                 .onSubmit { focus = .passwordAgain }
 
             LabeledField(label: "New password again", text: $passwordAgain, secure: true, id: "join-password-again")
-                .textContentType(.newPassword)
+                .newPassword()
                 .focused($focus, equals: .passwordAgain)
                 .submitLabel(.go)
                 .onSubmit { acceptInvite(isReset: true) }
@@ -541,13 +551,13 @@ struct JoinView: View {
                 .onSubmit { focus = .password }
 
             LabeledField(label: "Password", text: $password, hint: "At least 8 characters.", secure: true, id: "join-password")
-                .textContentType(.newPassword)
+                .newPassword()
                 .focused($focus, equals: .password)
                 .submitLabel(.next)
                 .onSubmit { focus = .passwordAgain }
 
             LabeledField(label: "Password again", text: $passwordAgain, secure: true, id: "join-password-again")
-                .textContentType(.newPassword)
+                .newPassword()
                 .focused($focus, equals: .passwordAgain)
                 .submitLabel(.go)
                 .onSubmit { acceptInvite(isReset: false) }

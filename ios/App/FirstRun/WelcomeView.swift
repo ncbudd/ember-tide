@@ -238,6 +238,7 @@ struct WelcomeView: View {
                             Text(error).font(.subheadline).foregroundStyle(palette.warn)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .accessibilityIdentifier("welcome-error")
+                                .padding(.bottom, 20)                          // scrolled to clear of the fade
                                 .id("error")
                         }
                     }
