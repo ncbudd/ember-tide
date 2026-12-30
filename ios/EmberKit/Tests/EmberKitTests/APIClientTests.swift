@@ -203,4 +203,25 @@ final class APIClientTests: XCTestCase {
         session.forgetServer()
         XCTAssertEqual(session.token, "")
     }
+
+    func testARequestLostInAClosedConnectionIsSentAgainAndNothingElseIs() {
+        let lost = URLError(.networkConnectionLost)
+        // the case: a connection the server had closed while it was quiet, and not a byte came back
+        XCTAssertTrue(URLSessionTransport.neverArrived(lost, reusedConnection: true, anyAnswer: false))
+        // a new connection, or any part of an answer: the request may have reached the server, so not again
+        XCTAssertFalse(URLSessionTransport.neverArrived(lost, reusedConnection: false, anyAnswer: false))
+        XCTAssertFalse(URLSessionTransport.neverArrived(lost, reusedConnection: true, anyAnswer: true))
+        // other failures are told to the person as they are
+        for code in [URLError.Code.timedOut, .notConnectedToInternet, .cannotConnectToHost, .cancelled, .badServerResponse] {
+            XCTAssertFalse(URLSessionTransport.neverArrived(URLError(code), reusedConnection: true, anyAnswer: false), "\(code.rawValue)")
+        }
+        XCTAssertFalse(URLSessionTransport.neverArrived(APIError("no", write: true), reusedConnection: true, anyAnswer: false))
+        XCTAssertFalse(URLSessionTransport.neverArrived(TimedOut(), reusedConnection: true, anyAnswer: false))
+    }
+
+    func testAnAttemptStartsWithNothingSeen() {
+        let seen = Attempt().seen
+        XCTAssertFalse(seen.reused)
+        XCTAssertFalse(seen.answered)
+    }
 }

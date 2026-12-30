@@ -103,8 +103,7 @@ enum Bed {
     private static func send(_ method: String, _ path: String, _ body: [String: Any]?, file: StaticString, line: UInt) -> Any? {
         var r = URLRequest(url: URL(string: "http://\(TestServer.address)\(path)")!)
         r.httpMethod = method
-        // moving the simulated bed's clock can take a while on a busy runner (it plays the hours in between)
-        r.timeoutInterval = path == "/api/sim" ? 90 : 15
+        r.timeoutInterval = 60                 // a busy runner can stall for many seconds while the simulator starts
         r.setValue("1", forHTTPHeaderField: "X-Embertide")
         if let body {
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -113,7 +112,11 @@ enum Bed {
         let done = DispatchSemaphore(value: 0)
         var answer: Any?
         var problem: String?
-        URLSession.shared.dataTask(with: r) { data, response, error in
+        // a connection of its own for every request: the server closes one that has been quiet for 5 seconds, and
+        // a request sent into it at that moment is lost ("The network connection was lost")
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.finishTasksAndInvalidate() }
+        session.dataTask(with: r) { data, response, error in
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if let error { problem = error.localizedDescription }
             else if !(200..<300).contains(status) { problem = "\(status) \(String(data: data ?? Data(), encoding: .utf8) ?? "")" }
