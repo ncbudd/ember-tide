@@ -194,7 +194,35 @@ struct OutsideBench: View {
             Bit("key-other", "Key: other side") { await Self.keyReach(app, settings: false) },
             Bit("key-settings", "Key: settings") { await Self.keyReach(app, settings: true) },
             Bit("card", "Lock Screen card") { await FlashActivityDesk.shared.summary() },
+            Bit("built", "What was built") { Self.built() },
         ]
+    }
+
+    /// What the build put into the app: the widget extension, and what Apple's App Intents processor wrote down for
+    /// Siri and Shortcuts (it only does so for intents and phrases it accepts).
+    private static func built() -> String {
+        var parts: [String] = []
+        let plugIns = (try? FileManager.default.contentsOfDirectory(at: Bundle.main.builtInPlugInsURL ?? URL(fileURLWithPath: "/nowhere"),
+                                                                     includingPropertiesForKeys: nil)) ?? []
+        if let widgets = plugIns.first(where: { $0.lastPathComponent == "EmberTideWidgets.appex" }), let bundle = Bundle(url: widgets) {
+            let point = (bundle.infoDictionary?["NSExtension"] as? [String: Any])?["NSExtensionPointIdentifier"] as? String ?? "no extension point"
+            let group = bundle.infoDictionary?["ETSharedKeychainGroup"] as? String
+            parts.append("extension \(bundle.bundleIdentifier ?? "?") for \(point), \(group == Outside.group ? "same" : "another") keychain group, \(metadata(in: bundle))")
+        } else {
+            parts.append("no widget extension")
+        }
+        parts.append("app \(metadata(in: .main))")
+        return parts.joined(separator: " · ")
+    }
+
+    /// "14 actions, 10 shortcuts, 27 phrases" from the App Intents metadata in a bundle.
+    private static func metadata(in bundle: Bundle) -> String {
+        guard let file = bundle.url(forResource: "extract", withExtension: "actionsdata", subdirectory: "Metadata.appintents"),
+              let data = try? Data(contentsOf: file), let all = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return "no intents metadata" }
+        let actions = (all["actions"] as? [String: Any])?.count ?? -1
+        let shortcuts = all["autoShortcuts"] as? [[String: Any]] ?? []
+        let phrases = shortcuts.reduce(0) { $0 + (($1["phraseTemplates"] as? [Any])?.count ?? 0) }
+        return "\(actions) actions, \(shortcuts.count) shortcuts, \(phrases) phrases"
     }
 
     /// Writes one item and reads it back, in the group shared with the widget extension and in the app's own, and

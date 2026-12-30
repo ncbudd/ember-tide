@@ -398,6 +398,11 @@ final class ShortcutsTests: XCTestCase {
         XCTAssertTrue(keychain[1].hasPrefix("own: works, kept in "), keychain[1])
         XCTAssertNotEqual(keychain[0].components(separatedBy: "kept in ").last, keychain[1].components(separatedBy: "kept in ").last,
                           "the shared item and the app's own are kept apart")
+        // the build: the widget extension is inside the app, and Apple's processor accepted the intents and phrases
+        let built = press("built", app)
+        XCTAssertTrue(built.hasPrefix("extension app.embertide.widgets for com.apple.widgetkit-extension, same keychain group, "), built)
+        XCTAssertFalse(built.contains("no intents metadata"), built)
+        XCTAssertTrue(built.contains(" · app "), built)
         let reads = press("widget", app)
         XCTAssertTrue(reads.hasPrefix("\(called("p1")) | "), reads)
         XCTAssertTrue(reads.contains(" | \(phase)"), reads)
