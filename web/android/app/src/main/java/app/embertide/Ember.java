@@ -32,7 +32,8 @@ public final class Ember {
     /** An HTTP error with its status code. */
     static final class HttpError extends Exception {
         final int code;
-        HttpError(int code, String body) { super("HTTP " + code + " " + body); this.code = code; }
+        final String body;
+        HttpError(int code, String body) { super("HTTP " + code + " " + body); this.code = code; this.body = body == null ? "" : body; }
     }
 
     static SharedPreferences prefs(Context c) {
@@ -42,18 +43,36 @@ public final class Ember {
     static String server(Context c) { return prefs(c).getString("server", ""); }
     static String token(Context c) { return prefs(c).getString("token", ""); }
     static String person(Context c) { return prefs(c).getString("person", ""); }
+    /** The server's own id (the `id` in its /healthz answer), as the web app handed it over; "" while it isn't known. */
+    static String serverId(Context c) { return prefs(c).getString("server_id", ""); }
 
     static boolean ready(Context c) {
         return !server(c).isEmpty() && !token(c).isEmpty() && !person(c).isEmpty();
     }
 
     /** After sign-in (and on every app start). A different server, account or side drops the old device keys: they're
-     *  made again for the new one on first use (and the watch's by EmberWear.sync). */
-    static synchronized void configure(Context c, String server, String token, String person) {
+     *  made again for the new one on first use (and the watch's by EmberWear.sync). A different server or person also
+     *  ends writing into Health Connect (HealthWriter): the choices and its list belong to one person on one server.
+     *  The server is known by its own id (`serverId`, "" when the web app could not learn it), so the same server at
+     *  another address (its https address instead of the home one) keeps them: HealthWrite.handover decides. */
+    static synchronized void configure(Context c, String server, String token, String person, String serverId) {
         SharedPreferences p = prefs(c);
         boolean same = server.equals(server(c)) && token.equals(token(c)) && person.equals(person(c));
-        SharedPreferences.Editor e = p.edit().putString("server", server).putString("token", token).putString("person", person);
+        HealthWrite.Handover h = HealthWrite.INSTANCE.handover(server(c), serverId(c), person(c), server, serverId == null ? "" : serverId, person);
+        SharedPreferences.Editor e = p.edit().putString("server", server).putString("token", token).putString("person", person)
+                .putString("server_id", h.getServerId());
         if (!same) e.remove("device_token").remove("device_token_id").remove("watch_token").remove("watch_token_id");
+        if (!h.getKeep()) {
+            // Another person or another server: what was chosen to write into Health Connect, and the list of what was
+            // written, were the last person's. Nothing is written for the new one until they choose it themselves.
+            e.remove("hc_write").remove("hc_written").remove("hc_write_report").remove("hc_write_full");
+        } else if (!h.getFrom().equals(h.getTo())) {
+            // the same person on the same server, now known by its id: their choices and list go along
+            for (String k : new String[]{"hc_write", "hc_written", "hc_write_report"}) {
+                String v = p.getString(k, null);
+                if (v != null) e.putString(k, HealthWrite.INSTANCE.restamp(v, h.getFrom(), h.getTo()));
+            }
+        }
         e.apply();
     }
 
