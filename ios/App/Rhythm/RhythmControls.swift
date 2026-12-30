@@ -127,47 +127,12 @@ struct TimePick: Identifiable {
 struct TimePickSheet: View {
     let pick: TimePick
     let clock: Fmt.Clock
-    @State private var date: Date
-
-    /// Its own calendar, with a day that has all 24 hours wherever the phone is.
-    private static let calendar: Calendar = {
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
-        return c
-    }()
-
-    init(pick: TimePick, clock: Fmt.Clock) {
-        self.pick = pick
-        self.clock = clock
-        let parts = pick.start.split(separator: ":").compactMap { Int($0) }
-        let minutes = parts.count >= 2 ? parts[0] * 60 + parts[1] : 0
-        _date = State(initialValue: Date(timeIntervalSinceReferenceDate: Double(minutes) * 60))
-    }
-
-    /// The phone's language, with the person's choice of 12 or 24 hours.
-    private var locale: Locale {
-        guard clock != .auto else { return .current }
-        var parts = Locale.Components(locale: .current)
-        parts.hourCycle = clock == .twelve ? .oneToTwelve : .zeroToTwentyThree
-        return Locale(components: parts)
-    }
+    /// The time is read from the wheel itself when the sheet closes (see `WheelTime` for why).
+    @State private var wheel = WheelTime()
 
     var body: some View {
-        SheetFrame(title: pick.title) {
-            DatePicker(pick.title, selection: $date, displayedComponents: .hourAndMinute)
-                .datePickerStyle(.wheel)
-                .labelsHidden()
-                .environment(\.calendar, Self.calendar)
-                .environment(\.timeZone, Self.calendar.timeZone)
-                .environment(\.locale, locale)
-                .frame(maxWidth: .infinity)
-                .accessibilityIdentifier("time-wheel")
-        }
-        .presentationDetents([.medium])
-        .onChange(of: date) { _, now in
-            let t = Self.calendar.dateComponents([.hour, .minute], from: now)
-            pick.set(String(format: "%02d:%02d", t.hour ?? 0, t.minute ?? 0))
-        }
+        SettingsTimeSheet(pick: SettingsTimePick(id: pick.id, title: pick.title, start: pick.start), clock: clock, wheel: wheel)
+            .onDisappear { if let hm = wheel.take() { pick.set(hm) } }
     }
 }
 
