@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { hoursMin } from "../hoursMin";
 
 /** Naps from the person's watch or ring (engine/sleeps.py): on the day before this night, where they happened, and
  *  the day's whole sleep. Sleep screen and Studio's night view. `Sleep14` is a two-week bar of night + naps. */
@@ -9,7 +10,7 @@ export interface Nap {
   asleep_min: number | null; where: "bed" | "away" | "unknown" | null; where_why?: string | null; hr_avg?: number | null; device?: string;
 }
 
-const fmt = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} h ${Math.round(m % 60)} min` : `${Math.round(m)} min`);
+const fmt = (min: number) => { const [h, m] = hoursMin(min); return h ? `${h} h ${m} min` : `${m} min`; };
 
 export default function NapsCard({ naps, nightMin }: { naps: Nap[]; nightMin?: number | null }) {
   if (!naps.length) return null;

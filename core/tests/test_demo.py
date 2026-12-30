@@ -16,11 +16,11 @@ from embertide.demo import DEMO_MUTATE_LIMIT, reset_demo_state
 H = {"X-EmberTide": "1"}
 
 
-def _night_tz() -> str:
+def _night_tz(hour: int = 23) -> str:
     """A fixed-offset zone where it is about 11 p.m. right now: inside every day's bedtime window, so a night is always
     running or getting ready. (2 a.m. failed on weeknights: past that rhythm's window, the night shows as missed.)"""
     import time as _t
-    off = (23 - _t.gmtime().tm_hour) % 24
+    off = (hour - _t.gmtime().tm_hour) % 24
     if off > 14:
         off -= 24
     return "Etc/GMT" + ("+" if off <= 0 else "-") + str(abs(off))
@@ -376,3 +376,45 @@ def test_a_reset_forgets_a_night_the_running_demo_saves_meanwhile(tmp_path, monk
         monkeypatch.setattr(Controller, "tick", busy)
         c.portal.call(reset_demo_state, c.app.state.et_state)
         assert not live.engines["p1"].s.ended
+
+
+def _night_card(c, pid: str) -> str:
+    """The id of this person's "Last night" card, which the seeded demo shows."""
+    return next(x["id"] for x in c.get(f"/api/people/{pid}/morning", headers=H).json()["cards"] if x["kind"] == "night")
+
+
+def test_a_visitor_cannot_put_a_morning_card_away_for_everyone(tmp_path: Path):
+    """The demo is one server many people look at: the dismissal that counts for every device stays refused there and
+    writes nothing (the app keeps it on the visitor's own device). The check-in is allowed and leaves the card."""
+    with TestClient(_demo_app(tmp_path, tz=_night_tz(15))) as c:
+        store = c.app.state.et_state.controller.store
+        card = _night_card(c, "p1")
+        r = c.post("/api/people/p1/morning/dismiss", json={"id": card}, headers=H)
+        assert r.status_code == 403 and r.json() == {"detail": "Not available in the demo."}
+        assert c.post("/api/people/p1/feedback", json={"date": card[len("night-"):], "temp": "right"}, headers=H).status_code == 200
+        assert store.get("morning_dismissed:p1") is None
+        assert _night_card(c, "p1") == card and _night_card(c, "p2") == card
+
+
+def test_morning_cards_say_which_run_of_the_demo_they_are_from(tmp_path: Path, monkeypatch):
+    """What a visitor put away is kept on their device until the demo starts over: the cards carry an id that stays the
+    same whatever visitors do, and is a new one from the moment a reset empties the demo."""
+    from embertide.engine.controller import Controller
+    with TestClient(_demo_app(tmp_path, tz=_night_tz(15))) as c:
+        def run(pid="p1"):
+            return c.get(f"/api/people/{pid}/morning", headers=H).json()["demo_run"]
+        first, card = run(), _night_card(c, "p1")
+        assert isinstance(first, str) and first
+        c.post("/api/people/p1/feedback", json={"temp": "warm"}, headers=H)
+        assert run() == run("p2") == first
+
+        live, meanwhile, tick = c.app.state.et_state.controller, set(), Controller.tick
+
+        async def watched(self, *a, **kw):
+            meanwhile.add(live.store.get("demo_run"))
+            return await tick(self, *a, **kw)
+        monkeypatch.setattr(Controller, "tick", watched)
+        c.portal.call(reset_demo_state, c.app.state.et_state)
+        assert run() == run("p2") != first
+        assert meanwhile == {run()}
+        assert _night_card(c, "p1") == card                     # the same night's card, back after the reset
