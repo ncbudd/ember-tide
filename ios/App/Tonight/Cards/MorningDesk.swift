@@ -37,11 +37,14 @@ struct MorningCard: Hashable, Identifiable {
 
 struct MorningFeed: Hashable {
     let night: String
+    /// The public demo's only: which run of it these cards are from.
+    let demoRun: String?
     var cards: [MorningCard]
 
     init?(_ json: JSONValue) {
         guard let night = json["night"].string else { return nil }
         self.night = night
+        demoRun = json["demo_run"].string
         cards = (json["cards"].array ?? []).compactMap { MorningCard($0) }
     }
 }
@@ -51,12 +54,12 @@ struct MorningFeed: Hashable {
 @MainActor @Observable
 final class MorningDesk {
     private var feeds: [String: MorningFeed] = [:]
-    /// Cards and suggestions put away here.
-    private var gone: Set<String> = []
+    /// Cards and suggestions put away.
+    private var away = MorningAway()
     /// How the night felt, as tapped here.
     private var felt: [String: String] = [:]
-    /// Suggestions applied here, as they were then: the server goes on offering some of them, another step further, and
-    /// a second tap would change the bed twice.
+    /// Suggestions applied here, as they were then: a server before 0.1.56 goes on offering some of them, another step
+    /// further, and a second tap would change the bed twice. A newer one no longer sends them.
     private var applied: [String: ReviewSuggestion] = [:]
     @ObservationIgnored private var leaving: [String: Task<Void, Never>] = [:]
 
@@ -65,16 +68,16 @@ final class MorningDesk {
     private(set) var applies = 0
 
     private func key(_ person: String, _ id: String) -> String { "\(person) \(id)" }
-    private func key(_ person: String, _ s: ReviewSuggestion) -> String { "\(person) \(s.id) \(SleepWords.signature(s.proposal))" }
 
     func feed(_ person: String) -> MorningFeed? {
         guard var feed = feeds[person] else { return nil }
+        let run = feed.demoRun
         feed.cards = feed.cards.compactMap { (card) -> MorningCard? in
-            guard !gone.contains(key(person, card.id)) else { return nil }
+            guard !away.isAway(card.id, person, run: run) else { return nil }
             var card = card
             card.feel = felt[key(person, card.id)] ?? card.feel
             card.items = card.items.compactMap { (s) -> ReviewSuggestion? in
-                if gone.contains(key(person, s)) { return nil }
+                if away.isAway(MorningAway.suggestion(s, on: card.id), person, run: run) { return nil }
                 return applied[key(person, s.id)] ?? s
             }
             return card.kind == .sugg && card.items.isEmpty ? nil : card
@@ -95,9 +98,23 @@ final class MorningDesk {
     }
 
     /// Gone on every device: the server keeps it.
-    func putAway(_ card: MorningCard, _ person: String, _ model: AppModel) {
-        withAnimation(.easeOut(duration: 0.2)) { _ = gone.insert(key(person, card.id)) }
-        Task { _ = try? await model.api.json("POST", "/api/people/\(person)/morning/dismiss", body: ["id": .string(card.id)]) }
+    func putAway(_ card: MorningCard, _ person: String, _ model: AppModel) async {
+        await hide([card.id], person, model) { try await Self.dismiss(card, person, model) }
+    }
+
+    /// Off the screen at once, and back with the reason if the server did not take it. The demo is not told (MorningAway).
+    private func hide(_ what: [String], _ person: String, _ model: AppModel, tell: @MainActor () async throws -> Void) async {
+        let run = feeds[person]?.demoRun
+        withAnimation(.easeOut(duration: 0.2)) { away.putAway(what, person, run: run) }
+        guard run == nil else { return }
+        do { try await tell() } catch {
+            withAnimation(.easeOut(duration: 0.2)) { away.bringBack(what, person) }
+            model.say("Couldn't put that away: \(error.localizedDescription)")
+        }
+    }
+
+    private static func dismiss(_ card: MorningCard, _ person: String, _ model: AppModel) async throws {
+        _ = try await model.api.json("POST", "/api/people/\(person)/morning/dismiss", body: ["id": .string(card.id)])
     }
 
     /// True when it was saved.
@@ -117,7 +134,9 @@ final class MorningDesk {
         leaving[k]?.cancel()
         leaving[k] = Task {
             try? await Task.sleep(nanoseconds: 1_500_000_000)
-            if !Task.isCancelled { putAway(card, person, model) }
+            guard !Task.isCancelled else { return }
+            leaving[k] = nil                                           // from here on nothing calls it off
+            await putAway(card, person, model)
         }
         return true
     }
@@ -142,17 +161,18 @@ final class MorningDesk {
         } catch { model.say("Couldn't do that: \(error.localizedDescription)") }
     }
 
-    /// "Not now" on one suggestion.
-    func later(_ s: ReviewSuggestion, _ person: String, _ model: AppModel) {
-        withAnimation(.easeOut(duration: 0.2)) { _ = gone.insert(key(person, s)) }
-        Task {
+    /// "Not now" on one suggestion. The card goes with its last one, on every device.
+    func later(_ s: ReviewSuggestion, on card: MorningCard, _ person: String, _ model: AppModel) async {
+        let last = card.items.count == 1
+        await hide([MorningAway.suggestion(s, on: card.id)] + (last ? [card.id] : []), person, model) {
             if s.source == "guide" {
-                _ = try? await model.api.json("POST", "/api/people/\(person)/insights/dismiss",
-                                              body: ["id": .string(s.id), "sig": .string(SleepWords.signature(s.proposal))])
+                _ = try await model.api.json("POST", "/api/people/\(person)/insights/dismiss",
+                                             body: ["id": .string(s.id), "sig": .string(SleepWords.signature(s.proposal))])
             } else {
-                _ = try? await model.api.json("POST", "/api/people/\(person)/autopilot/suggestions/\(s.id)/dismiss",
-                                              body: ["forever": false])
+                _ = try await model.api.json("POST", "/api/people/\(person)/autopilot/suggestions/\(s.id)/dismiss",
+                                             body: ["forever": false])
             }
+            if last { try await Self.dismiss(card, person, model) }
         }
     }
 }

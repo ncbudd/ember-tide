@@ -59,7 +59,8 @@ def _backdate_since(controller, pid: str, now: float) -> float:
     eng = (getattr(controller, "engines", None) or {}).get(pid)
     if eng is not None and eng.s.started:
         return now
-    evs = controller.store.events_between(span_start, now, person=pid)
+    from .summary import without_taken_back
+    evs = without_taken_back(controller.store.events_between(span_start, now, person=pid))    # a pet's start isn't theirs
     if any(e.get("person") == pid and e.get("kind") == "rhythm_started" for e in evs):
         return now
     since = span_start

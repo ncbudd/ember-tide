@@ -212,6 +212,12 @@ final class WordingTests: XCTestCase {
         XCTAssertEqual(Fmt.nightsText([2]), "Wed nights")
     }
 
+    func testAStartTakenBackNamesThePet() {
+        XCTAssertEqual(Fmt.eventText(["kind": "start_taken_back", "pet": "Rufus"]), "Night start taken back: it was probably Rufus")
+        XCTAssertEqual(Fmt.eventText(["kind": "start_taken_back", "pet": ""]), "Night start taken back: it was probably a pet")
+        XCTAssertEqual(Fmt.eventText(["kind": "start_taken_back"]), "Night start taken back: it was probably a pet")
+    }
+
     func testEventText() {
         XCTAssertEqual(Fmt.eventText(["kind": "hot_flash", "minutes": 14.5]), "Hot flash · 15 min")
         XCTAssertEqual(Fmt.eventText(["kind": "cold_flash"]), "Cold flash")

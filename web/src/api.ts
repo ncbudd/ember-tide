@@ -114,12 +114,12 @@ function lanIsOurs(lan: string): Promise<boolean> {
 
 /** A request that didn't work. `write` = it was meant to change something, so the person must hear about it. */
 export class ApiError extends Error {
-  constructor(message: string, readonly write: boolean) { super(message); }
+  constructor(message: string, readonly write: boolean, readonly status = 0) { super(message); }     // 0: no answer at all
 }
 /** For answers that take a while (an AI model, working through a whole night again): longer than the usual limit. */
 export const SLOW_MS = 270_000;
 
-async function req<T>(method: string, path: string, body?: unknown, text = false, limitMs = 12_000): Promise<T> {
+async function req<T>(method: string, path: string, body?: unknown, text = false, limitMs = 12_000, keepalive = false): Promise<T> {
   const headers: Record<string, string> = { "X-Embertide": "1" };     // proves the request came from this app, not another site
   if (body) headers["content-type"] = "application/json";
   if (isApp()) {
@@ -131,7 +131,7 @@ async function req<T>(method: string, path: string, body?: unknown, text = false
   const timer = window.setTimeout(() => ctl.abort(), limitMs);
   let r: Response;
   try {
-    const init: RequestInit = { method, headers, body: body ? JSON.stringify(body) : undefined, credentials: isApp() ? "omit" : "same-origin", signal: ctl.signal };
+    const init: RequestInit = { method, headers, body: body ? JSON.stringify(body) : undefined, credentials: isApp() ? "omit" : "same-origin", signal: ctl.signal, keepalive };
     try {
       const primary = appServer();
       r = await fetch(primary + path, init);
@@ -160,7 +160,7 @@ async function req<T>(method: string, path: string, body?: unknown, text = false
         msg = `${field ? String(field).replace(/_/g, " ") + ": " : ""}${first.msg ?? "not allowed"}`;
       }
     } catch { /* not json */ }
-    throw new ApiError(msg, method !== "GET");
+    throw new ApiError(msg, method !== "GET", r.status);
   }
   return (text ? r.text() : r.json()) as Promise<T>;
 }
@@ -169,7 +169,8 @@ export const api = {
   text: (p: string) => req<string>("GET", p, undefined, true),
   get: <T,>(p: string, limitMs?: number) => req<T>("GET", p, undefined, false, limitMs),
   post: <T,>(p: string, b?: unknown, limitMs?: number) => req<T>("POST", p, b ?? {}, false, limitMs),
-  put: <T,>(p: string, b: unknown, limitMs?: number) => req<T>("PUT", p, b, false, limitMs),
+  /** `keepalive`: the request finishes even when the page is closed meanwhile. */
+  put: <T,>(p: string, b: unknown, limitMs?: number, keepalive?: boolean) => req<T>("PUT", p, b, false, limitMs, keepalive),
   patch: <T,>(p: string, b: unknown) => req<T>("PATCH", p, b),
   del: <T,>(p: string) => req<T>("DELETE", p),
 };

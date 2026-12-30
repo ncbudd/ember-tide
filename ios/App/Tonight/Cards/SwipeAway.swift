@@ -33,11 +33,22 @@ struct SwipeAway: ViewModifier {
     }
 
     private func away(_ side: CGFloat) {
-        guard !still else { onAway(); return }
+        guard !still else { gone(); return }
         withAnimation(.easeOut(duration: 0.2)) {
             leaving = true
             x = side * 600
-        } completion: { onAway() }
+        } completion: { gone() }
+    }
+
+    /// A card that could not be put away is shown again, and then in its place: refused at once, it comes back as the
+    /// same view, still out at the side.
+    private func gone() {
+        onAway()
+        Task {
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            leaving = false
+            x = 0
+        }
     }
 }
 

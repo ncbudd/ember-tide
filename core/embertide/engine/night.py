@@ -212,8 +212,14 @@ class NightEngine:
             self.s.override = replace(o, phase_id=self.s.phase_id, manual=self.s.base_c is None and o.temp_c is not None)
 
     def clear_override(self, now: float, source: str = "app") -> None:
+        o = self.s.override
         self.s.override = None
         self.s.up_since, self.s.back_on = None, None      # turned off by hand: being in bed doesn't turn it on again
+        if o and o.manual:
+            # A side that was on by hand is being turned off (the watch, the widget, a notification button, the
+            # keyboard all say "Turn off" for this): off means off, even mid-flash. Undoing a change during the night
+            # is not this: the rhythm carries on there, and so does a flash.
+            self._end_flash(now, source)
         self._ev(now, "adjust_cleared", source=source)
 
     def running(self) -> bool:
@@ -902,6 +908,21 @@ class NightEngine:
             s.override = None
             self._ev(now, "adjust_ended", reason="night started again")
         s.started, s.in_bed, s.started_by = False, None, None
+        s.absent_since = s.out_since = s.presence_since = None
+        s.sleep_at = s.sleep_why = s.late_wait = None
+
+    def take_back(self, now: float, **why) -> None:
+        """The start was a pet's, not theirs (controller): as if nobody had got in. The side goes back to where the evening
+        has it (getting ready, or off before that), and getting in starts the night as always. What they set for the
+        whole night stays; a change made for a phase of the false start ends with it."""
+        s = self.s
+        self._end_flash(now, "pet")
+        o = s.override
+        if o and o.until == "next_phase" and not o.manual and o.phase_id is not None:
+            s.override = None
+            self._ev(now, "adjust_ended", reason="start taken back")
+        self._ev(now, "start_taken_back", in_bed=s.in_bed, **why)       # (summary.py leaves that start out)
+        s.started, s.in_bed, s.started_by, s.reanchor = False, None, None, None
         s.absent_since = s.out_since = s.presence_since = None
         s.sleep_at = s.sleep_why = s.late_wait = None
 

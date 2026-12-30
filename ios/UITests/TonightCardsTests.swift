@@ -379,14 +379,114 @@ final class TonightCardsTests: XCTestCase {
         XCTAssertFalse(app.buttons["sugg-apply-\(id)"].exists, "not a second time")
         XCTAssertEqual(deep(), 15.54, accuracy: 0.1)
         shot("c05-applied", app)
-        // coming back reads it again; the server offers the same one, another step further
+        // done, so the server no longer offers it: coming back reads that
+        XCTAssertEqual(morning().count, 0)
         app.tabBars.buttons["Rhythm"].tap()
         app.tabBars.buttons["Tonight"].tap()
-        Thread.sleep(forTimeInterval: 3)
-        says(app, "sugg-applied-\(id)", "label BEGINSWITH 'Added to your rhythm.'")
-        says(app, "sugg-change-\(id)", "label == '63° → 60°'")
-        tap(app.buttons["morning-away-sugg"], in: app)
         gone(any(app, "morning-cards"), "the last morning card, and the heading with it")
+    }
+
+    /// Last night, its review and one suggestion, with `more` beside the cards.
+    private func threeCards(_ more: String = "") -> String {
+        """
+        {"night":"2026-11-05"\(more),"cards":[
+         {"id":"night-2026-11-05","kind":"night","in_bed_min":486,"settle_min":10,"times_up":1,"feel":null},
+         {"id":"review-2026-11-05","kind":"review","state":"ready","answer":"Your side followed the plan closely.","model":null,"proposal":null},
+         {"id":"sugg-2026-11-05","kind":"sugg","items":[{"id":"manual-1","source":"suggestion","kind":"manual",
+          "title":"You made Late night 2°F cooler last night","detail":"Add it to your rhythm?",
+          "proposal":{"rhythm_id":"weeknights","phase_id":"late","field":"temp_c","from":22.22,"to":21.1}}]}]}
+        """
+    }
+
+    /// The server keeps what was put away. A card it did not take is not gone, so it comes back, in its place.
+    func testACardThatCouldNotBePutAway() throws {
+        afternoon()
+        let feed = threeCards()
+        let app = try openThrough { what in
+            what.hasSuffix("/p1/morning") ? (200, feed) : what.hasSuffix("/dismiss") ? (409, #"{"detail":"The bed said no"}"#) : nil
+        }
+        let dismiss = "POST /api/people/p1/morning/dismiss", notNow = "POST /api/people/p1/autopilot/suggestions/manual-1/dismiss"
+        let night = any(app, "morning-night")
+        XCTAssertTrue(night.waitForExistence(timeout: 20))
+        settle(night)
+        let place = night.frame.minX
+
+        tap(app.buttons["morning-away-night"], in: app)
+        toast(app, "label == \"Couldn't put that away: The bed said no\"")
+        XCTAssertTrue(night.waitForExistence(timeout: 5), "back after its ×")
+        XCTAssertEqual(relay?.bodies(dismiss).last?["id"] as? String, "night-2026-11-05")
+
+        reveal(app.buttons["morning-feel-right"], in: app)
+        slide(app.buttons["morning-feel-right"], by: -0.6, over: night, .default)
+        until("the server asked again", within: 10) { relay?.bodies(dismiss).count == 2 }
+        XCTAssertTrue(night.waitForExistence(timeout: 5), "back after a swipe")
+        Thread.sleep(forTimeInterval: 1)
+        settle(night)
+        XCTAssertEqual(night.frame.minX, place, accuracy: 1, "not still out at the side")
+        XCTAssertTrue(app.buttons["morning-feel-right"].isHittable)
+        shot("c29-back-again", app)
+
+        tap(app.buttons["sugg-later-manual-1"], in: app)
+        until("the server asked", within: 10) { relay?.bodies(notNow).count == 1 }
+        XCTAssertTrue(any(app, "sugg-title-manual-1").waitForExistence(timeout: 5), "the card and the suggestion on it are back")
+        XCTAssertEqual(relay?.bodies(dismiss).count, 2, "its card was not put away without it")
+
+        // and it can be tried again
+        relay?.rule = { what in
+            what.hasSuffix("/p1/morning") ? (200, feed) : what.hasSuffix("/dismiss") || what.hasSuffix("/insights/apply") ? (200, #"{"ok":true}"#) : nil
+        }
+        tap(app.buttons["morning-away-night"], in: app)
+        gone(night, "last night's card")
+
+        // a server before 0.1.56 offers again what was just applied: it stays done here
+        tap(app.buttons["sugg-apply-manual-1"], in: app)
+        says(app, "sugg-applied-manual-1", "label BEGINSWITH 'Added to your rhythm.'")
+        let reads = relay?.bodies("GET /api/people/p1/morning").count ?? 0
+        app.tabBars.buttons["Rhythm"].tap()
+        app.tabBars.buttons["Tonight"].tap()
+        until("the cards read again", within: 15) { (relay?.bodies("GET /api/people/p1/morning").count ?? 0) > reads }
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(any(app, "sugg-applied-manual-1").exists)
+        XCTAssertFalse(app.buttons["sugg-apply-manual-1"].exists, "not a second time")
+        XCTAssertFalse(night.exists, "nor the card that was put away")
+    }
+
+    /// The public demo is shared: what a visitor puts away stays on their own phone, until the demo starts over.
+    func testPutAwayInTheDemo() throws {
+        afternoon()
+        let run = String(UUID().uuidString.prefix(8))
+        let first = threeCards(#","demo_run":"\#(run)-1""#), second = threeCards(#","demo_run":"\#(run)-2""#)
+        func demo(_ feed: String) -> (String) -> (Int, String)? {
+            return { what in
+                what.hasSuffix("/p1/morning") ? (200, feed) : what.hasSuffix("/dismiss") ? (403, #"{"detail":"Not available in the demo."}"#) : nil
+            }
+        }
+        var app = try openThrough(demo(first))
+        XCTAssertTrue(any(app, "morning-night").waitForExistence(timeout: 20))
+        tap(app.buttons["morning-away-night"], in: app)
+        gone(any(app, "morning-night"), "last night's card")
+        tap(app.buttons["sugg-later-manual-1"], in: app)
+        gone(any(app, "morning-sugg"), "the suggestion, and its card with it")
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertFalse(any(app, "toast").exists)
+        XCTAssertFalse(any(app, "morning-night").exists, "it stays away")
+
+        // still so when the app is opened again
+        app.terminate()
+        app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(any(app, "morning-review").waitForExistence(timeout: 30))
+        XCTAssertFalse(any(app, "morning-night").exists)
+        XCTAssertFalse(any(app, "morning-sugg").exists)
+        XCTAssertEqual(relay?.bodies("POST /api/people/p1/morning/dismiss").count, 0, "nothing sent to a server everyone shares")
+        XCTAssertEqual(relay?.bodies("POST /api/people/p1/autopilot/suggestions/manual-1/dismiss").count, 0)
+
+        // the demo starts over
+        relay?.rule = demo(second)
+        app.tabBars.buttons["Rhythm"].tap()
+        app.tabBars.buttons["Tonight"].tap()
+        XCTAssertTrue(any(app, "morning-night").waitForExistence(timeout: 20), "back with a new run of the demo")
+        XCTAssertTrue(any(app, "morning-sugg").exists)
     }
 
     /// Up for long in the night after: what carries on with it comes after the cards, and can still be reached.

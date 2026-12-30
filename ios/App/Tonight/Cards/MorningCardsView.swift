@@ -34,7 +34,7 @@ struct MorningCardsView: View {
                     Text("Swipe a card away when you're done").font(.caption).foregroundStyle(palette.faint)
                 }
                 ForEach(feed.cards) { card in
-                    MorningCardFrame(card: card) { cards.morning.putAway(card, person, model) } content: {
+                    MorningCardFrame(card: card) { Task { await cards.morning.putAway(card, person, model) } } content: {
                         switch card.kind {
                         case .night: MorningNight(card: card, night: feed.night, late: late, state: state)
                         case .review: MorningReview(card: card, state: state)
@@ -321,8 +321,9 @@ private struct MorningSuggestions: View {
     }
 
     private func later(_ s: ReviewSuggestion) {
-        if card.items.count == 1 { cards.morning.putAway(card, person, model) }       // the last one: the card goes, on every device
-        cards.morning.later(s, person, model)
-        cards.today.again += 1
+        Task {
+            await cards.morning.later(s, on: card, person, model)
+            cards.today.again += 1                              // it may have been the Today note's too
+        }
     }
 }

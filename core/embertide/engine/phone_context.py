@@ -367,6 +367,37 @@ def steps_since(cur: dict | None, t: float, now: float) -> int | None:
     return max(0, round(pts[-1][1] - pts[0][1]))
 
 
+STILL_STEPS = 10               # fewer new steps than this since the last walk: the phone was handled, not carried about
+STILL_S = 3 * 60               # a check-in this long after the last walk without more steps: they have stopped walking
+
+
+def walking_since(cur: dict | None, t: float, now: float) -> int | None:
+    """Steps counted after `t` (steps_since) while their owner still looks up and about. None once a check-in STILL_S or
+    more after the last walk counted no more steps (they may have lain down since), and when the phone has gone quiet."""
+    n = steps_since(cur, t, now)
+    if n is None:
+        return None
+    walk = last_walk(cur, t)
+    last = max(float(at) for at, _ in cur["steps_hist"])
+    return n if walk is not None and last - walk < STILL_S else None
+
+
+def last_walk(cur: dict | None, t: float) -> float | None:
+    """The newest check-in after `t` that counted STILL_STEPS or more new steps: they were up some time before it."""
+    pts = [(float(at), float(tot)) for at, tot in ((cur or {}).get("steps_hist") or []) if float(at) >= t]
+    walk, mark = None, pts[0][1] if pts else 0.0
+    for at, tot in pts[1:]:
+        if tot - mark >= STILL_STEPS:
+            walk, mark = at, tot
+    return walk
+
+
+def gone_quiet(cur: dict | None, now: float) -> bool:
+    """The phone has reported before, but not for PHONE_FRESH_S. That is no evidence by itself (bedside_state says None);
+    pets.py only uses it to not drop what the phone's last word already established."""
+    return bool(cur and cur.get("seen") and now - float(cur["seen"]) > PHONE_FRESH_S)
+
+
 def bedside_vote(store, household, zone: str, now: float) -> float | None:
     """1.0 when the phone of the person on `zone` is lying by that side's dial; otherwise no vote at all."""
     p = next((x for x in household.people if x.zone == zone), None)
