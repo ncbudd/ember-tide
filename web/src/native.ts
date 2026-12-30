@@ -4,6 +4,7 @@ import { handleBack } from "./components/back";
 import { api, appServer, appToken, isApp } from "./api";
 import type { Snapshot, UpdateArtifact } from "./types";
 import { autoEnablePush, notePushChoice, pushTurnedOff } from "./pushChoice";
+import { dueToWrite, fillWrite, type WriteStatus } from "./healthWrite";
 
 interface EmberNative {
   configure(o: { server: string; token: string; person: string }): Promise<void>;
@@ -135,6 +136,11 @@ interface EmberHealth {
   setTypes(o: { types: string[] }): Promise<HealthStatus>;
   openSettings(): Promise<void>;
   disconnect(): Promise<HealthStatus>;
+  // writing the person's nights into Health Connect (HealthWriter.kt); app builds from before it reject these
+  writeStatus(): Promise<WriteStatus>;
+  setWrites(o: { choices: Record<string, string> }): Promise<WriteStatus>;
+  writeNow(o: { full: boolean }): Promise<WriteStatus>;
+  removeWritten(): Promise<WriteStatus>;
 }
 const Health = registerPlugin<EmberHealth>("EmberHealth");
 const fill = (s: HealthStatus): HealthStatus => ({
@@ -147,14 +153,29 @@ export const healthSync = (full = false) => Health.sync({ full });
 export const healthOpen = () => Health.openSettings();
 export const healthDisconnect = async () => fill(await Health.disconnect());
 export const healthSetTypes = async (types: string[]) => fill(await Health.setTypes({ types }));
+/** Writing nights into Health Connect. `healthWriteStatus` rejects in an app build from before it could. */
+export const healthWriteStatus = async () => { if (!isApp()) throw new Error("app only"); return fillWrite(await Health.writeStatus()); };
+/** What to write, kind → source (a kind left out is off). Asks Health Connect for a permission that is still missing. */
+export const healthSetWrites = async (choices: Record<string, string>) => fillWrite(await Health.setWrites({ choices }));
+/** Write now; `full`: the last 30 nights again, whatever was written before. */
+export const healthWriteNow = async (full = false) => fillWrite(await Health.writeNow({ full }));
+/** Turn writing off and delete everything the app wrote into Health Connect. */
+export const healthRemoveWritten = async () => fillWrite(await Health.removeWritten());
 
-/** When the app opens: if Health Connect is connected and the last sync is over 2 hours old, sync quietly. */
+/**
+ * When the app opens: if Health Connect is connected and the last sync is over 2 hours old, sync quietly (the app
+ * writes the chosen nights after it has read). Otherwise, when nights are chosen to be written and that was last done
+ * over 2 hours ago, write quietly.
+ */
 async function healthAutoSync() {
   if (!isApp()) return;
   try {
     const s = await Health.status();
-    if (s.sdk === "available" && s.connected && Date.now() - (s.last || 0) > 2 * 3600_000) await Health.sync({ full: false });
-  } catch { /* not connected, offline, or no permission yet */ }
+    if (s.sdk !== "available") return;
+    if (s.connected && Date.now() - (s.last || 0) > 2 * 3600_000) { await Health.sync({ full: false }); return; }
+    const w = await Health.writeStatus();
+    if (dueToWrite(w, Date.now())) await Health.writeNow({ full: false });
+  } catch { /* not connected, offline, no permission yet, or an app build from before it could write */ }
 }
 
 if (isApp()) {

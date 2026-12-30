@@ -95,6 +95,7 @@ web/                      React + Vite + TypeScript (one bundle: phone app + Stu
       FlashNotifier.java  ongoing flash notification + action receiver (also NOTIF_ACT for pushes)
       FlashTileService    Quick Settings "Hot flash" tile
       HealthSync.kt / EmberHealthPlugin.kt   Health Connect reads → /wearable, /stages; WorkManager 6 h
+      HealthWrite.kt / HealthWriter.kt       nights written into Health Connect when the person turns it on
       EmberPush.kt / EmberPushPlugin.kt / EmberFcmService.kt / EmberCrypto.kt   app notifications (FCM + UnifiedPush)
       EmberWear.kt        pushes sign-in to the watch over the Wear Data Layer
     app/src/debug/        HealthTestData receiver (fake night into Health Connect; adb only)
@@ -332,6 +333,38 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
   shifts older versions applied on weak evidence by forgetting those readings; lists by default, `{"apply": true}`
   carries it out once (kv `wear_repair:*`); then tap Re-import last 7 days on the phone.
 - Phone log: `adb logcat -s EmberHealth` shows each sync's window and per kind/app counts and time ranges (no values).
+
+### Writing nights into Health Connect (engine/health_export.py, HealthWrite.kt, HealthWriter.kt, web healthWrite.ts)
+- Off until the person turns a switch on (Settings → Watch or ring → Write to Health Connect, Android app only, not
+  for a view-only account). Kinds: `sleep`, `hr`, `resp_rate`; one source per kind.
+- Server, read-only, same access as `GET /night` (the person or the owner; no device keys), never asks the maker's
+  cloud: `GET /api/people/{pid}/health-export?days=7` (1 to 30) → `{kinds: {kind: [{id, label}]}, nights: [{date,
+  over, revs: {kind: {source: rev}}}]}`; `GET /api/people/{pid}/health-export/night?date=` → `{date, over, tz,
+  utc_offset_s, span: {start, end}, sleep: {source: {label, rev, start, end, in_bed, segments}}, hr / resp_rate:
+  {bed: {label, rev, unit, points}}}`. `rev` = first 12 hex of the SHA-256 of the entry without `rev` and `label`;
+  the same from both routes and across restarts. Times are whole seconds. Nothing while a night is going on
+  (`over: false`) and nothing for an away night.
+- Sources: sleep = the maker's staging (`orion`, when `compare.maker_sleep` lets it stand for the night), every stored
+  stage source except `health-connect` and `apple-health` (what a phone read from its health store is never written
+  back), `estimate` (only while `bed_stage_estimate` is on and the bed reports heart rate), `bed` (the night's times
+  as Sleep shows them, no stages). Heart rate and breathing: `bed` only, one mean a minute while in bed, without
+  stretches marked as the pet's.
+- `span`: night D runs from its own evening start to the next night's, so nights never share a second and everything
+  of a night lies inside its span. The phone deletes its own records of a kind inside the span before it writes the
+  night (a time-range delete only touches the calling app's records), then inserts with `clientRecordId`
+  `et:<person>:<date>:…` and a rising `clientRecordVersion`.
+- Finished nights are kept in memory per person and night (`health_export._KEPT`), keyed on `summary.night_version`
+  plus what else the answer depends on (stages in the window, "Fix this night", offsets, away log, the two settings,
+  the next night's rhythm).
+- Phone: prefs `hc_write` (choices) and `hc_written` (`date|kind` → source, rev, range, version; `rev` empty = started,
+  not finished; pruned to 60 days), both stamped with `server|person` and read as empty for anyone else; cleared by
+  `Ember.configure` when the server or person changes. Runs after the read sync (6-hour job, app open, Sync now):
+  last 7 nights, 30 after a choice changed or with "Write again" (which ignores the list). Order per night: mark
+  started → delete span → insert in chunks of 400 → mark written. The account is checked before every Health
+  Connect call and every change to the list.
+- The reader never reads this app's own records back (`HealthMerge.ownRecord`: by `dataOrigin.packageName`, for
+  sessions and every series, also while writing is off). A debug build lets its pretend watch (HealthTestData) through.
+- Not written yet: HRV, blood oxygen and skin temperature from cloud wearables; nothing in the app without a server.
 
 ### Assistant (assistant.py, assistant_api.py, ai.py; web studio/Insights.tsx Ask panel)
 - `/api/assistant/ask` → answer + change cards. Tools (assistant.ACTIONS, JSON schema + strict pydantic): adjust_tonight,

@@ -159,7 +159,8 @@ Keep both files private. They are covered by `.gitignore`; `scripts/publish_chec
 
 Health Connect is Android's shared health store. Ember & Tide reads heart rate, sleep sessions, and (if your watch writes
 them) HRV, skin temperature, breathing rate, SpO2, resting heart rate and similar, and sends them to your server
-(Studio, Insights show what came in). It only reads, and only what you allow.
+(Studio, Insights show what came in). It reads only what you allow, and writes nothing unless you turn that on
+(see [Write your nights to Health Connect](#write-your-nights-to-health-connect)).
 
 1. Install the Health Connect app if your Android version doesn't include it, and make sure your watch's app (Samsung
    Health, Fitbit or Pixel Watch, Garmin Connect via a bridge, Oura, ...) writes to it.
@@ -169,6 +170,29 @@ them) HRV, skin temperature, breathing rate, SpO2, resting heart rate and simila
    in particular); each sync re-reads the last 48 hours for that reason, so a night fills in during the day.
 
 If something looks missing, see [Troubleshooting](troubleshooting.md#health-connect-data-arrives-late-or-not-at-all).
+
+### Write your nights to Health Connect
+
+The bed maker's own app does not put its nights into Health Connect. Ember & Tide can: Settings, Watch or ring, Write to
+Health Connect. It is off until you turn a switch on, and Android asks for each permission only then.
+
+| Switch | What is written | From |
+|---|---|---|
+| Sleep | One sleep session a night, with its stages (awake, light, deep, REM) where the source has them | Your choice: the bed maker's sleep staging, a ring or watch that reports straight to your server, Ember & Tide's estimate from the bed's sensors (when that estimate is on), or just the night's times as the Sleep tab shows them, without stages |
+| Heart rate | One reading a minute while you are in bed | The bed's sensors, when your bed reports heart rate |
+| Breathing rate | One reading a minute while you are in bed | The bed's sensors, when your bed reports breathing rate |
+
+- Only finished nights are written, after each sync (every 6 hours, when the app opens, and on "Sync now"). The last
+  week is checked every time; after you change a choice, or with **Write again**, the last 30 nights.
+- A night is written once. When it changes later (you corrected it with "Fix this night", the maker scored more of
+  it), it is replaced, not added a second time. A night you mark as away afterwards is taken out again.
+- What your phone read from Health Connect (your watch) is never offered as a source and never written back. What
+  Ember & Tide wrote is never read back either.
+- The choices stay on that phone and belong to the person signed in. Signing out stops the writing; another person
+  signing in on the same phone starts with everything off.
+- Switching a kind off stops writing it and leaves what is already there. **Remove what Ember & Tide wrote** deletes
+  it all from Health Connect (only Ember & Tide's own records; Health Connect lets an app delete nothing else) and
+  turns writing off.
 
 ## Widget and Quick Settings tile
 

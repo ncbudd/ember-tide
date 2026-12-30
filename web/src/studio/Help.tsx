@@ -94,6 +94,7 @@ const SECTIONS: Section[] = [
       { term: "For the night", text: "Heart rate, skin temperature, sleep stages, heart rate variability, breathing rate, blood oxygen, resting heart rate, body temperature. On by default." },
       { term: "Your day", text: "Exercise, caffeine, steps, active calories, weight. Off by default; used by the tuning guide (e.g. late workouts) and weight helps a bed scale tell sleepers apart." },
       { term: "Duplicates and clocks", text: "The same reading from two apps (say Samsung Health and Health Sync) is stored once. A watch whose clock is off is lined up with the bed's own heart rate automatically." },
+      { term: "Write to Health Connect", text: "Off unless you turn it on, in the Android app: Settings → Watch or ring → Write to Health Connect. It writes your finished nights for other health apps to use: sleep with its stages, heart rate and breathing rate, each from the source you pick. A night is written once and replaced when it changes. What came from Health Connect is never written back, and what Ember & Tide wrote is never read back." },
     ],
   },
   {

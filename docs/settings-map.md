@@ -84,6 +84,7 @@ Notifications → Where they're sent); their old addresses open those sections.
 | dial sides, hidden dials, dial beacons | Studio → Integrations → Bedside dials | Owner |
 | this phone's sharing switches (location, Wi-Fi, calendar, alarm, charging, watch, dial, watch heart rate) | Phone (From this phone, Android app only); Me shows them read-only | Person, on their phone |
 | Health Connect types | Phone (Watch or ring, Android app) | Person, on their phone |
+| Write to Health Connect: sleep, heart rate, breathing rate, and the source of each | Phone (Watch or ring → Write to Health Connect, Android app); kept on that phone only | Person, on their phone (not a view-only account) |
 | keyboard layout (compact) | Phone (Appearance); kept on that phone only | That phone |
 
 ## Changes made in this pass

@@ -1,9 +1,18 @@
 import { useEffect, useState } from "react";
 import { h12 } from "../format";
-import { api } from "../api";
+import { api, type ApiError } from "../api";
 import Fold from "../components/Fold";
+import Sheet from "../components/Sheet";
 import { useApp } from "../ctx";
-import { healthConnect, healthDisconnect, healthOpen, healthSetTypes, healthStatus, healthSync, type HealthReport, type HealthStatus } from "../native";
+import { useAuth } from "../auth";
+import {
+  afterSwitchOn, chosen, inHealthConnect, kindLine, mayWrite, offersFor, picked, removedText, sourceGone, statusLine, switched, SWITCHED_OFF,
+  WRITE_KINDS, writeSummary, writeTrouble, type WriteOffers, type WriteStatus,
+} from "../healthWrite";
+import {
+  healthConnect, healthDisconnect, healthOpen, healthRemoveWritten, healthSetTypes, healthSetWrites, healthStatus, healthSync, healthWriteNow,
+  healthWriteStatus, type HealthReport, type HealthStatus,
+} from "../native";
 
 const NAMES: Record<string, string> = {
   hr: "heart rate", skin_temp: "skin temperature", hrv: "HRV", resp_rate: "breathing", spo2: "blood oxygen", sleep_sessions: "sleep nights",
@@ -45,20 +54,124 @@ const NIGHT_LABEL = (d: string) => new Date(d + "T12:00:00").toLocaleDateString(
 /** Recent nights from the server: what the watch or ring sent for each and what's still missing (and why). */
 type WearNight = { date: string; text: string; stages: string[]; hr: Record<string, number>; live: number | null };
 
-/** Watch or ring data from the phone's Health Connect, for Autopilot and the tuning guide. Only inside the Android app. */
+/**
+ * "Write to Health Connect": the person's nights (sleep, heart rate, breathing rate) written into the phone's Health
+ * Connect, each from the source they pick. Off until a switch is turned on. The words and decisions are healthWrite.ts.
+ */
+function WritePart({ w, offers, old, busy, run, setW }: {
+  w: WriteStatus; offers: WriteOffers | null; old: boolean; busy: string | null;
+  run: (label: string, f: () => Promise<unknown>) => Promise<void>; setW: (s: WriteStatus) => void;
+}) {
+  const [note, setNote] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const anyOn = Object.keys(w.choices).length > 0;
+
+  // Saving the choices asks Health Connect for a permission that is missing; what is allowed is then written at once.
+  const save = (label: string, choices: Record<string, string>, kind?: string, on?: boolean) => run(label, async () => {
+    setNote(null);
+    let s = await healthSetWrites(choices);
+    setW(s);
+    if (kind && on) setNote(afterSwitchOn(s, kind));
+    if (kind && on === false) setNote(SWITCHED_OFF);
+    if (Object.keys(s.choices).some(k => s.allowed.includes(k))) { s = await healthWriteNow(false); setW(s); }
+  });
+  const again = () => run("w:again", async () => { setNote(null); setW(await healthWriteNow(true)); });
+  const remove = () => run("w:remove", async () => {
+    setAsking(false);
+    const s = await healthRemoveWritten();
+    setW(s);
+    setNote(removedText(s));
+  });
+
+  const inside = inHealthConnect(w);
+  const line = statusLine(w, Date.now());
+  return <Fold id="health.write" title="Write to Health Connect" summary={writeSummary(w, offers)} attention={writeTrouble(w, offers)}>
+    <p className="mute" style={{ fontSize: 13, padding: "6px 0 2px" }}>
+      Ember & Tide can put your nights into Health Connect, so other health apps on this phone can use them. Nothing is written until you turn a switch on.
+    </p>
+    {old && <p style={{ fontSize: 13, padding: "6px 0" }} role="status">Your Ember & Tide server needs an update before nights can be written.</p>}
+    {!old && WRITE_KINDS.map(k => {
+      const all = offersFor(offers, k.key);
+      const on = !!w.choices[k.key];
+      const can = all.length > 0 || on;
+      const src = chosen(w, offers, k.key);
+      return <div key={k.key}>
+        <label className="row" style={{ padding: "10px 0", minHeight: 52, cursor: can ? "pointer" : "default" }}>
+          <span style={{ fontSize: 14.5 }}>{k.label}<br />
+            <span className="mute" style={{ fontSize: 12.5 }}>{kindLine(w, offers, k.key)}</span>
+          </span>
+          <input type="checkbox" className="toggle" aria-label={`Write to Health Connect: ${k.label}`} checked={on} disabled={!can || !!busy}
+            onChange={e => save("w:" + k.key, switched(w.choices, offers, k.key, e.target.checked), k.key, e.target.checked)} />
+        </label>
+        {on && all.length > 0 && (all.length > 1 || sourceGone(w, offers, k.key)) && <label className="row" style={{ padding: "0 0 10px", minHeight: 48 }}>
+          <span style={{ fontSize: 13.5 }}>From</span>
+          <select aria-label={`${k.label}: from which source`} style={{ minHeight: 48, maxWidth: "70%" }} disabled={!!busy}
+            value={src?.id ?? ""} onChange={e => save("w:" + k.key, picked(w.choices, offers, k.key, e.target.value))}>
+            {sourceGone(w, offers, k.key) && <option value="" disabled>Choose a source</option>}
+            {all.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+          </select>
+        </label>}
+      </div>;
+    })}
+    {!old && w.needs_permission.length > 0 && <div style={{ padding: "6px 0 2px" }}>
+      <span className="mute" style={{ fontSize: 13 }}>Not allowed yet: {w.needs_permission.map(k => WRITE_KINDS.find(x => x.key === k)?.label.toLowerCase() ?? k).join(", ")}</span>
+      <div className="pills" style={{ padding: "8px 0 4px", justifyContent: "flex-end" }}>
+        <button className="pill" style={{ minHeight: 48 }} onClick={() => healthOpen()}>Open Health Connect</button>
+        <button className="btn pri" style={{ minHeight: 48 }} disabled={!!busy} onClick={() => save("w:allow", w.choices)}>Allow</button>
+      </div>
+    </div>}
+    {(line || inside.length > 0) && <div style={{ display: "grid", gap: 4, fontSize: 13, padding: "8px 0" }} role="status">
+      {busy?.startsWith("w:") ? <span>{busy === "w:remove" ? "Removing…" : busy === "w:again" ? "Writing the last 30 nights again…" : "One moment…"}</span> : line && <span>{line}</span>}
+      {inside.length > 0 && <span className="mute">In Health Connect: {inside.map(x => `${x.label.toLowerCase()} for ${x.nights} night${x.nights === 1 ? "" : "s"} up to ${NIGHT_LABEL(x.newest)}`).join(" · ")}</span>}
+    </div>}
+    {note && <p style={{ fontSize: 13, paddingBottom: 8 }} role="status">{note}</p>}
+    {/* Remove is there whenever something may be in Health Connect: a kind is on, the list has nights, or writing is still allowed */}
+    {!old && (anyOn || inside.length > 0 || w.allowed.length > 0) && <div className="pills" style={{ padding: "4px 0 10px", justifyContent: "flex-end" }}>
+      {anyOn && <button className="pill" style={{ minHeight: 48 }} disabled={!!busy || !Object.keys(w.choices).some(k => w.allowed.includes(k))} onClick={again}>Write again</button>}
+      <button className="pill" style={{ minHeight: 48 }} disabled={!!busy} onClick={() => setAsking(true)}>Remove what Ember & Tide wrote</button>
+    </div>}
+    {asking && <Sheet onClose={() => setAsking(false)} role="alertdialog" aria-labelledby="hw-remove-title" aria-describedby="hw-remove-desc">
+      <h2 id="hw-remove-title" style={{ fontSize: 20 }}>Remove it from Health Connect?</h2>
+      <p id="hw-remove-desc" className="mute" style={{ fontSize: 14 }}>
+        This deletes the sleep, heart rate and breathing rate that Ember & Tide wrote into Health Connect on this phone, and turns writing off.
+        What your watch or other apps wrote is not touched, and your nights in Ember & Tide stay as they are.
+      </p>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 6 }}>
+        <button className="btn" style={{ minHeight: 48 }} onClick={() => setAsking(false)}>Cancel</button>
+        <button className="btn pri" style={{ minHeight: 48 }} onClick={remove}>Remove</button>
+      </div>
+    </Sheet>}
+  </Fold>;
+}
+
+/** Watch or ring data from the phone's Health Connect, for Autopilot and the tuning guide, and the person's nights
+ *  written into it when they turn that on. Only inside the Android app. */
 export default function HealthConnect() {
   const { me } = useApp();
+  const auth = useAuth();
   const [st, setSt] = useState<HealthStatus | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [showDetails, setShowDetails] = useState(false);
   const [nights, setNights] = useState<WearNight[]>([]);
+  // writing: what the app says (null in an app build from before it could), and what the server offers
+  const [w, setW] = useState<WriteStatus | null>(null);
+  const [offers, setOffers] = useState<WriteOffers | null>(null);
+  const [oldServer, setOldServer] = useState(false);
+  // whose nights this phone writes: the account's own person (the app hands the same one to its native side)
+  const own = auth.state.enabled ? auth.me?.person ?? null : me?.id ?? null;
+  const writes = mayWrite(auth.state.enabled, auth.me?.role, own);
 
   const load = () => {
     healthStatus().then(setSt).catch(() => setSt(null));
     if (me) api.get<WearNight[]>(`/api/people/${me.id}/wearable/nights?days=7`).then(setNights).catch(() => setNights([]));
+    if (!writes || !own) return;
+    healthWriteStatus().then(setW).catch(() => setW(null));
+    api.get<{ kinds: WriteOffers }>(`/api/people/${own}/health-export?days=1`)
+      .then(r => { setOffers(r.kinds); setOldServer(false); })
+      .catch(e => { setOffers(null); setOldServer([404, 405].includes((e as ApiError).status)); });   // a server from before it could
   };
-  useEffect(() => { load(); }, [me?.id]);
+  useEffect(() => { load(); }, [me?.id, own]);
   if (!st) return null;
 
   const run = async (label: string, f: () => Promise<unknown>) => {
@@ -101,9 +214,12 @@ export default function HealthConnect() {
     </label>;
   });
 
-  const trouble = st.sdk === "update" || (st.connected && st.needs_permission.length > 0) || !!(r && r.warnings.length);
+  const writing = writes && w ? w : null;
+  const trouble = st.sdk === "update" || (st.connected && st.needs_permission.length > 0) || !!(r && r.warnings.length)
+    || (st.sdk === "available" && !!writing && writeTrouble(writing, offers));
   const sum = st.sdk === "unavailable" ? "Not on this phone" : st.sdk === "update" ? "Needs installing"
-    : !st.connected ? "Not connected" : `Connected · ${st.last ? `synced ${ago(st.last)}` : "not synced yet"}`;
+    : !st.connected ? (writing && Object.keys(writing.choices).length ? "Writes your nights to Health Connect" : "Not connected")
+    : `Connected · ${st.last ? `synced ${ago(st.last)}` : "not synced yet"}`;
   return <Fold id="settings.health" anchor="watch" title="Watch or ring" summary={trouble ? `${sum} · needs a look` : sum} attention={trouble}>
     <div className="card list">
       {st.sdk === "unavailable" && <p className="mute" style={{ fontSize: 13, padding: "10px 0" }}>Health Connect isn't available on this phone.</p>}
@@ -113,7 +229,7 @@ export default function HealthConnect() {
       </div>}
       {st.sdk === "available" && !st.connected && <>
         <p style={{ fontSize: 14, padding: "8px 0 0" }}>Connect Health Connect so Autopilot can use your watch or ring: skin temperature most of all, plus heart rate and sleep stages.</p>
-        <p className="mute" style={{ fontSize: 13 }}>Read only. It goes to your own server and nowhere else. Choose what to share below.</p>
+        <p className="mute" style={{ fontSize: 13 }}>What it reads goes to your own server and nowhere else. Choose what to share below.</p>
         <div style={{ padding: "4px 0 8px" }}><button className="btn pri" disabled={!!busy || st.types.length === 0} onClick={connect}>{busy === "connect" ? "Connecting…" : "Connect Health Connect"}</button></div>
       </>}
       {st.sdk === "available" && st.connected && <>
@@ -147,11 +263,16 @@ export default function HealthConnect() {
       {st.sdk === "available" && <>
         <Fold id="health.night" title="For the night" summary={`${KINDS.filter(k => k.group === "night" && st.types.includes(k.key)).length} shared`} defaultOpen={!st.connected}>{list("night")}</Fold>
         <Fold id="health.day" title="Your day, for the tuning guide" summary={`${KINDS.filter(k => k.group === "day" && st.types.includes(k.key)).length} shared`}>{list("day")}</Fold>
+        {writing && <WritePart w={writing} offers={offers} old={oldServer} busy={busy} run={run} setW={setW} />}
       </>}
       {st.sdk === "available" && st.connected && <div className="pills" style={{ padding: "10px 0 8px" }}>
         <button className="pill" disabled={!!busy} onClick={() => sync(true)}>Re-import last 7 days</button>
         <button className="pill" onClick={() => healthOpen()}>Open Health Connect</button>
-        <button className="pill" disabled={!!busy} onClick={() => run("off", healthDisconnect)}>Disconnect</button>
+        <button className="pill" disabled={!!busy} onClick={() => run("off", async () => {
+          const wasWriting = !!writing && Object.keys(writing.choices).length > 0;
+          await healthDisconnect();
+          if (wasWriting) setMsg("Disconnected. Writing your nights to Health Connect is off as well. What was written stays there until you remove it.");
+        })}>Disconnect</button>
       </div>}
       {msg && <p style={{ fontSize: 13, paddingBottom: 8 }} role="status">{msg}</p>}
     </div>
