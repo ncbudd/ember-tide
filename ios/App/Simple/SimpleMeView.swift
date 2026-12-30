@@ -1,205 +1,194 @@
 import SwiftUI
 import EmberKit
 
-/// The Me tab of the Simple app (`Me` in `web/src/screens/SimpleApp.tsx`): name, colour, look, units, switching back
-/// to the full app, and signing out.
+/// Me of the Simple app (`Me` in `web/src/screens/SimpleApp.tsx`): your name and colour, the look, the units, and the
+/// way back to the full app.
 struct SimpleMeView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var palette
     @Environment(\.dynamicTypeSize) private var textSize
-
-    @State private var name = ""
-    @State private var savingName: String?
-    @FocusState private var nameFocused: Bool
     @State private var taps = 0
 
     var body: some View {
-        if let me = model.me, model.snapshot != nil {
+        if let me = model.me {
             Screen(title: "Me") {
-                settingsCard(me)
+                VStack(alignment: .leading, spacing: 0) {
+                    SimpleName(person: me.id, saved: me.name).id(me.id)
+                    RowLine()
+                    colour(me)
+                    RowLine()
+                    look(me)
+                    RowLine()
+                    units(me)
+                }
+                .card(palette)
 
-                // TODO(push): PhoneNotifications
-                // TODO(health): PhoneSources (compact)
+                // TODO(push): PhoneNotifications (notifications on this phone)
+                // TODO(health): PhoneSources, compact (what this phone reads from Apple Health)
 
-                moreOptionsCard(me)
+                more(me)
             }
-            .onAppear { name = me.name }
-            .onChange(of: me.id) { _, _ in name = me.name }
-            .onChange(of: me.name) { _, now in if !nameFocused { name = now } }
-            .onChange(of: nameFocused) { was, now in
-                if was && !now { Task { await saveName(me) } }
-            }
+            .scrollDismissesKeyboard(.interactively)
             .sensoryFeedback(.selection, trigger: taps)
         }
     }
 
-    // MARK: Settings card
-
-    private func settingsCard(_ me: PersonView) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Row(title: "Name") {
-                TextField("", text: $name)
-                    .font(.body)
-                    .foregroundStyle(palette.text)
-                    .tint(palette.acc)
-                    .multilineTextAlignment(.trailing)
-                    .submitLabel(.done)
-                    .focused($nameFocused)
-                    .padding(.horizontal, 12)
-                    .frame(maxWidth: 190, minHeight: 44)
-                    .background(palette.bg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(palette.line2, lineWidth: 1))
-                    .onChange(of: name) { _, now in
-                        if now.count > 40 { name = String(now.prefix(40)) }
-                    }
-                    .onSubmit {
-                        nameFocused = false
-                        Task { await saveName(me) }
-                    }
-                    .accessibilityLabel("Name")
-                    .accessibilityIdentifier("simple-me-name")
-            }
-            .padding(.vertical, 6)
-
-            RowLine()
-
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Your colour").font(.body).foregroundStyle(palette.text)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 44, maximum: 46), spacing: 8)], alignment: .leading, spacing: 8) {
-                    ForEach(Fmt.colors, id: \.key) { color in
-                        let on = Fmt.colorKey(me) == color.key
-                        Button {
-                            taps += 1
-                            Task { await model.saveSettings(["color": .string(color.key)], for: me.id) }
-                        } label: {
-                            ZStack {
-                                Circle()
-                                    .fill(palette.swatch(color.key))
-                                    .padding(on ? 4 : 0)
-                                if on {
-                                    Circle().strokeBorder(palette.text, lineWidth: 2)
-                                    Text("✓")
-                                        .font(.headline.weight(.bold))
-                                        .foregroundStyle(palette.bg)
-                                }
-                            }
-                            .frame(minWidth: 44, maxWidth: 46, minHeight: 44, maxHeight: 46)
-                            .contentShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(color.name)
-                        .accessibilityAddTraits(on ? .isSelected : [])
-                        .accessibilityIdentifier("simple-color-\(color.key)")
-                    }
-                }
-                .frame(maxWidth: 360)
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel("Your colour")
-            }
-            .padding(.vertical, 12)
-
-            RowLine()
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Look").font(.body).foregroundStyle(palette.text)
-                Choice(
-                    options: [("system", "Like my phone"), ("light", "Light"), ("dark", "Dark")],
-                    selection: lookBinding(me)
-                )
-                .asGroup("simple-look")
-            }
-            .padding(.vertical, 12)
-
-            RowLine()
-
-            if textSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Temperatures in").font(.body).foregroundStyle(palette.text)
-                    Choice(options: [("F", "°F"), ("C", "°C")], selection: unitsBinding(me))
-                        .asGroup("simple-units")
-                }
-                .padding(.vertical, 12)
-            } else {
-                Row(title: "Temperatures in") {
-                    Choice(
-                        options: [("F", "°F"), ("C", "°C")],
-                        selection: unitsBinding(me)
-                    )
-                    .frame(width: 140)
-                    .asGroup("simple-units")
-                }
-                .padding(.vertical, 6)
-            }
-        }
-        .card(palette)
+    private func save(_ changes: JSONValue, _ me: PersonView) {
+        taps += 1
+        Task { await model.saveSettings(changes, for: me.id) }
     }
 
-    // MARK: More options card
+    private func colour(_ me: PersonView) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Your colour").font(.body)
+            HStack(spacing: 0) {
+                ForEach(Fmt.colors, id: \.key) { color in
+                    let on = color.key == Fmt.colorKey(me)
+                    Button { save(["color": .string(color.key)], me) } label: {
+                        Circle().fill(shade(color.key, me)).frame(width: 36, height: 36)
+                            .overlay {
+                                if on { Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(palette.bg) }
+                            }
+                            .padding(4)
+                            .overlay { if on { Circle().strokeBorder(palette.text, lineWidth: 2) } }
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(color.name)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                    .accessibilityIdentifier("simple-color-\(color.key)")
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Your colour")
+        }
+        .padding(.vertical, 12)
+    }
 
-    private func moreOptionsCard(_ me: PersonView) -> some View {
+    /// One of the colours to choose from, as it looks in this look.
+    private func shade(_ key: String, _ me: PersonView) -> Color {
+        var other = me
+        other.settings.color = key
+        return palette.person(other)
+    }
+
+    private func look(_ me: PersonView) -> some View {
+        // "By time" (the full app's fourth choice) follows the phone here
+        let now = ["light", "dark"].contains(me.settings.appearance ?? "") ? me.settings.appearance ?? "system" : "system"
+        let options = [(value: "system", label: "Like my phone"), (value: "light", label: "Light"), (value: "dark", label: "Dark")]
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Look").font(.body)
+            if textSize.isAccessibilitySize {
+                VStack(spacing: 6) {
+                    ForEach(options, id: \.value) { option in
+                        Choice(options: [option], selection: Binding(get: { now }, set: { save(["appearance": .string($0)], me) }))
+                    }
+                }
+            } else {
+                Choice(options: options, selection: Binding(get: { now }, set: { save(["appearance": .string($0)], me) }))
+            }
+        }
+        .padding(.vertical, 12)
+        .asGroup("simple-look")
+    }
+
+    private func units(_ me: PersonView) -> some View {
+        let now = me.settings.fahrenheit ? "F" : "C"
+        return BesideOrBelow {
+            Text("Temperatures in").font(.body)
+        } control: {
+            Choice(options: [(value: "F", label: "°F"), (value: "C", label: "°C")],
+                   selection: Binding(get: { now }, set: { save(["units": .string($0)], me) }))
+                .frame(width: 140)
+        }
+        .asGroup("simple-units")
+    }
+
+    private func more(_ me: PersonView) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("More options").font(.body.weight(.medium)).foregroundStyle(palette.text)
+            Text("More options").font(.body)
             // TODO(solo): "Charts, sleep details, fine-tuning and how your bed is connected are in the full app."
             Text("Charts, sleep details and fine-tuning are in Studio, set up by the person who installed Ember & Tide. Ask them if something needs changing.")
-                .font(.subheadline)
-                .foregroundStyle(palette.mute)
+                .font(.footnote).foregroundStyle(palette.mute)
                 .fixedSize(horizontal: false, vertical: true)
-
-            Button("Switch to the full app") {
-                taps += 1
-                Task { await model.saveSettings(["app_mode": "full"], for: me.id) }
-            }
-            .buttonStyle(SoftButtonStyle())
-            .accessibilityIdentifier("simple-switch-full")
-
+                .accessibilityIdentifier("simple-more-about")
+            Button("Switch to the full app") { save(["app_mode": "full"], me) }
+                .buttonStyle(SoftButtonStyle())
+                .accessibilityIdentifier("simple-full-app")
             if model.auth?.enabled == true {
-                Button("Sign out") {
-                    Task { await model.signOut() }
-                }
-                .buttonStyle(LinkButtonStyle())
-                .accessibilityIdentifier("simple-sign-out")
+                Button("Sign out") { Task { await model.signOut() } }
+                    .buttonStyle(SimpleLinkStyle())
+                    .accessibilityIdentifier("simple-sign-out")
             }
         }
         .card(palette)
     }
+}
 
-    // MARK: Bindings & actions
+/// The name, saved when the field is left (or Done is pressed).
+private struct SimpleName: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.palette) private var palette
+    let person: String
+    let saved: String
+    @State private var text: String
+    @State private var sent: String?
+    @FocusState private var typing: Bool
 
-    private func lookBinding(_ me: PersonView) -> Binding<String> {
-        let current = (me.settings.appearance == "schedule" ? "system" : me.settings.appearance) ?? "system"
-        return Binding(
-            get: { current },
-            set: { next in
-                guard next != current else { return }
-                taps += 1
-                Task { await model.saveSettings(["appearance": .string(next)], for: me.id) }
-            }
-        )
+    init(person: String, saved: String) {
+        self.person = person
+        self.saved = saved
+        _text = State(initialValue: saved)
     }
 
-    private func unitsBinding(_ me: PersonView) -> Binding<String> {
-        let current = me.settings.units ?? "F"
-        return Binding(
-            get: { current },
-            set: { next in
-                guard next != current else { return }
-                taps += 1
-                Task { await model.saveSettings(["units": .string(next)], for: me.id) }
-            }
-        )
-    }
-
-    private func saveName(_ me: PersonView) async {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed != me.name, trimmed != savingName else { return }
-        savingName = trimmed
-        defer { savingName = nil }
-        do {
-            _ = try await model.api.json("PUT", "/api/people/\(me.id)/profile", body: ["name": .string(trimmed)])
-            model.say("Saved")
-            if !model.connected { await model.refresh() }
-        } catch {
-            model.say("Couldn't save: \(error.localizedDescription)")
+    var body: some View {
+        BesideOrBelow {
+            Text("Name").font(.body)
+        } control: {
+            TextField("Name", text: $text)
+                .font(.body).foregroundStyle(palette.text)
+                .focused($typing)
+                .submitLabel(.done)
+                .autocorrectionDisabled()
+                .padding(.horizontal, 12)
+                .frame(width: 190)
+                .frame(minHeight: 44)
+                .background(palette.raise, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .onSubmit { save() }
+                .accessibilityIdentifier("simple-name-field")
         }
+        .onChange(of: text) { _, now in if now.count > 40 { text = String(now.prefix(40)) } }
+        .onChange(of: typing) { _, now in if !now { save() } }
+        .onChange(of: saved) { _, now in if !typing { text = now } }
+        .onDisappear { save() }
+    }
+
+    private func save() {
+        let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != saved, name != sent else { return }
+        sent = name
+        Task { @MainActor in
+            do {
+                model.show(try await model.api.put("/api/people/\(person)/profile", ["name": .string(name)], as: Snapshot.self))
+                model.say("Saved")
+            } catch {
+                model.say("Couldn't save: \(error.localizedDescription)")
+            }
+            sent = nil
+        }
+    }
+}
+
+/// A quiet underlined choice ("Sign out"), as the web's links.
+private struct SimpleLinkStyle: ButtonStyle {
+    @Environment(\.palette) private var palette
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline)
+            .underline()
+            .foregroundStyle(palette.mute.opacity(configuration.isPressed ? 0.6 : 1))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
     }
 }

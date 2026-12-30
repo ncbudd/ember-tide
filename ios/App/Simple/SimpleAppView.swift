@@ -1,172 +1,149 @@
 import SwiftUI
 import EmberKit
 
-/// The Simple app (`app_mode == "simple"`): for someone who just wants their side of the bed to be right.
-/// Three tabs (Home, Schedule, Me), big buttons, plain words, no charts. Matches `web/src/screens/SimpleApp.tsx`.
+/// The Simple app, shown instead of the four tabs when a person's app style is "simple": for someone who just wants
+/// their side of the bed to be right. Home, Schedule and Me, big buttons, plain words, no charts. Everything else stays
+/// in Studio for whoever set it up. The same as the web app's `web/src/screens/SimpleApp.tsx`.
 struct SimpleAppView: View {
-    enum Tab: Hashable { case home, schedule, me }
+    private enum Tab: Hashable { case home, schedule, me }
     @State private var tab = Tab.home
 
     var body: some View {
+        // TODO(tonight-cards): the keys of a hardware keyboard (1, 2 and 3 for the tabs)
         TabView(selection: $tab) {
-            root { SimpleHomeView() }
-                .tabItem { Label("Home", systemImage: "house") }
-                .tag(Tab.home)
-            root { SimpleScheduleView() }
-                .tabItem { Label("Schedule", systemImage: "clock") }
-                .tag(Tab.schedule)
-            root { SimpleMeView() }
-                .tabItem { Label("Me", systemImage: "person") }
-                .tag(Tab.me)
+            root { SimpleHomeView() }.tabItem { Label("Home", systemImage: "house") }.tag(Tab.home)
+            root { SimpleScheduleView() }.tabItem { Label("Schedule", systemImage: "clock") }.tag(Tab.schedule)
+            root { SimpleMeView() }.tabItem { Label("Me", systemImage: "person") }.tag(Tab.me)
         }
     }
 
+    /// As in the full app: each tab's first screen carries its own title and has no bar.
     private func root<V: View>(@ViewBuilder _ view: () -> V) -> some View {
         NavigationStack { view().toolbar(.hidden, for: .navigationBar) }
     }
 }
 
-// MARK: Shared big controls for Simple Home and the black night screen
+// MARK: The big controls of Simple Home and of the night screen
 
-/// Two big flash buttons on the left (or extend + stop while a flash is running) and two tall + / − buttons on the
-/// right under a right thumb. Reused by both `SimpleHomeView` and `SimpleNightView`.
+/// Right-handed, as on Tonight: the temperature (used most) under the thumb on the right, the two flashes on the left.
+/// While a flash runs, its place is taken by "more minutes" and "stop".
 struct SimpleBigControls: View {
     @Environment(\.palette) private var palette
-    let activeFlash: FlashState?
-    let extendLabel: String
+    @ScaledMetric(relativeTo: .caption) private var scale: CGFloat = 1
+
+    /// The flash that is running, if one is.
+    let flash: FlashState?
+    let moreLabel: String
     let stopLabel: String
-    let flashesDisabled: Bool
-    let stepsDisabled: Bool
-    let showStepLabels: Bool
-    let stepWidth: CGFloat
-    let idPrefix: String
-    let onHotFlash: () -> Void
-    let onColdFlash: () -> Void
-    let onExtend: () -> Void
+    var flashesOff = false
+    var stepsOff = false
+    /// "Warmer" and "Cooler" written under the plus and the minus.
+    var stepNames = true
+    var stepWidth: CGFloat = 104
+    /// Before every identifier, so the night screen's controls are told from Tonight's ("night-").
+    var prefix = ""
+    let onFlash: (_ kind: String) -> Void
+    let onMore: () -> Void
     let onStop: () -> Void
-    let onWarmer: () -> Void
-    let onCooler: () -> Void
-
-    @ScaledMetric(relativeTo: .body) private var scaledStepWidth: CGFloat = 104
-
-    private var effectiveStepWidth: CGFloat {
-        min(max(stepWidth, scaledStepWidth * (stepWidth / 104)), 140)
-    }
+    let onStep: (_ sign: Double) -> Void
 
     var body: some View {
         VStack(spacing: 12) {
-            if activeFlash != nil {
-                row(
-                    left: plainButton(extendLabel, id: "\(idPrefix)flash-extend", action: onExtend),
-                    right: stepButton("plus", "Warmer", id: "\(idPrefix)warmer", action: onWarmer)
-                )
-                row(
-                    left: plainButton(stopLabel, id: "\(idPrefix)flash-stop", action: onStop),
-                    right: stepButton("minus", "Cooler", id: "\(idPrefix)cooler", action: onCooler)
-                )
-            } else {
-                row(
-                    left: flashButton(title: "Hot flash", detail: "Cool down fast", symbol: "snowflake",
-                                      tint: palette.cool, id: "\(idPrefix)hot-flash", action: onHotFlash),
-                    right: stepButton("plus", "Warmer", id: "\(idPrefix)warmer", action: onWarmer)
-                )
-                row(
-                    left: flashButton(title: "Cold flash", detail: "Warm up fast", symbol: "sun.max",
-                                      tint: palette.warm, id: "\(idPrefix)cold-flash", action: onColdFlash),
-                    right: stepButton("minus", "Cooler", id: "\(idPrefix)cooler", action: onCooler)
-                )
-            }
+            row(first, step("plus", "Warmer", 1))
+            row(second, step("minus", "Cooler", -1))
         }
     }
 
-    private func row<L: View, R: View>(left: L, right: R) -> some View {
+    @ViewBuilder private var first: some View {
+        if flash != nil {
+            plain(moreLabel, id: "flash-extend", action: onMore)
+        } else {
+            flashButton("Hot flash", "Cool down fast", "snowflake", palette.cool, kind: "hot")
+        }
+    }
+
+    @ViewBuilder private var second: some View {
+        if flash != nil {
+            plain(stopLabel, id: "flash-stop", action: onStop)
+        } else {
+            flashButton("Cold flash", "Warm up fast", "sun.max", palette.warm, kind: "cold")
+        }
+    }
+
+    /// A flash and the step next to it, as tall as the taller one.
+    private func row(_ left: some View, _ right: some View) -> some View {
         HStack(spacing: 12) {
             left
-            right.frame(width: effectiveStepWidth)
+            right.frame(width: min(stepWidth * scale, 140))
         }
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func flashButton(title: String, detail: String, symbol: String, tint: Color, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func flashButton(_ title: String, _ detail: String, _ symbol: String, _ tint: Color, kind: String) -> some View {
+        Button { onFlash(kind) } label: {
             HStack(spacing: 10) {
                 Image(systemName: symbol).font(.title3).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.headline)
+                    Text(title).font(.title3)
                     Text(detail).font(.caption).foregroundStyle(palette.mute)
                 }
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .buttonStyle(SimpleBigButtonStyle(tint: tint, tintedFill: !palette.bgIsPureBlack))
-        .disabled(flashesDisabled)
+        // on black only the edge and the words carry the colour
+        .buttonStyle(SimpleBigButtonStyle(tint: tint, filled: !palette.isNight))
+        .disabled(flashesOff)
         .accessibilityLabel(title)
         .accessibilityHint(detail)
-        .accessibilityIdentifier(id)
+        .accessibilityIdentifier("\(prefix)\(kind)-flash")
     }
 
-    private func plainButton(_ title: String, id: String, action: @escaping () -> Void) -> some View {
+    private func plain(_ title: String, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title)
-                .font(.headline)
+            Text(title).font(.title3)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .buttonStyle(SimpleBigButtonStyle(tint: nil, tintedFill: false))
-        .accessibilityIdentifier(id)
+        .buttonStyle(SimpleBigButtonStyle())
+        .accessibilityIdentifier("\(prefix)\(id)")
     }
 
-    private func stepButton(_ symbol: String, _ name: String, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func step(_ symbol: String, _ name: String, _ sign: Double) -> some View {
+        Button { onStep(sign) } label: {
             VStack(spacing: 4) {
-                Image(systemName: symbol)
-                    .font(.title2.weight(.light))
-                    .frame(minHeight: 24)
-                if showStepLabels {
-                    Text(name)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(palette.mute)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+                Image(systemName: symbol).font(.title.weight(.light)).frame(minHeight: 28)
+                if stepNames {
+                    Text(name).font(.caption.weight(.medium)).foregroundStyle(palette.mute)
+                        .lineLimit(1).minimumScaleFactor(0.7)
                 }
             }
         }
-        .buttonStyle(SimpleBigButtonStyle(tint: nil, tintedFill: false))
-        .disabled(stepsDisabled)
+        .buttonStyle(SimpleBigButtonStyle())
+        .disabled(stepsOff)
         .accessibilityLabel(name)
-        .accessibilityIdentifier(id)
+        .accessibilityIdentifier("\(prefix)\(name.lowercased())")
     }
 }
 
-private extension Palette {
-    /// On the pure-black night screen, flash buttons use a tinted border on the dark surface (no tinted fill).
-    var bgIsPureBlack: Bool { self == .amoled || self == .amoledRed }
-}
-
-/// Big rounded control button (`--r-lg` = 22pt radius, at least 76pt tall) for Simple Home and the night screen.
+/// The big buttons of the Simple app and the night screen: at least 76 points tall.
 struct SimpleBigButtonStyle: ButtonStyle {
     @Environment(\.palette) private var palette
     @Environment(\.isEnabled) private var enabled
-    let tint: Color?
-    let tintedFill: Bool
+    var tint: Color?
+    /// A wash of the tint behind the words.
+    var filled = false
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        let fill: Color = {
-            if let tint, tintedFill {
-                return tint.opacity(configuration.isPressed ? 0.18 : 0.10)
-            }
-            return configuration.isPressed ? palette.raise : palette.surf
-        }()
-        let border: Color = tint?.opacity(0.45) ?? palette.line2
-
+        let wash = tint.flatMap { filled ? $0.opacity(configuration.isPressed ? 0.2 : 0.1) : nil }
         configuration.label
             .foregroundStyle(tint ?? palette.text)
             .padding(.horizontal, 12).padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 76, maxHeight: .infinity)
-            .background(fill, in: shape)
-            .overlay(shape.strokeBorder(border, lineWidth: 1))
+            .background(wash ?? .clear, in: shape)
+            .background(configuration.isPressed && wash == nil ? palette.raise : palette.surf, in: shape)
+            .overlay(shape.strokeBorder(tint?.opacity(0.45) ?? palette.line2, lineWidth: 1))
             .contentShape(shape)
             .opacity(enabled ? 1 : 0.35)
     }

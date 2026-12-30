@@ -2,7 +2,8 @@ import SwiftUI
 import EmberKit
 
 /// The four tabs, with one banner above them when something needs saying: no connection, the bed isn't answering,
-/// or the bed's hub needs a look (the most urgent one only).
+/// or the bed's hub needs a look (the most urgent one only). For someone whose app style is "simple" the Simple app
+/// is there instead of the tabs.
 struct MainTabs: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var palette
@@ -13,13 +14,19 @@ struct MainTabs: View {
     var body: some View {
         VStack(spacing: 0) {
             if let banner { BannerView(text: banner) }
-            TabView(selection: Binding(get: { model.tab }, set: { model.tab = $0 })) {
-                root { TonightView() }.tabItem { Label("Tonight", systemImage: "moon.stars") }.tag(Tab.tonight)
-                root { RhythmView() }.tabItem { Label("Rhythm", systemImage: "waveform.path") }.tag(Tab.rhythm)
-                root { SleepView() }.tabItem { Label("Sleep", systemImage: "bed.double") }.tag(Tab.sleep)
-                root { SettingsView() }.tabItem { Label("Settings", systemImage: "gearshape") }.tag(Tab.settings)
+            if simple {
+                SimpleAppView()
+            } else {
+                TabView(selection: Binding(get: { model.tab }, set: { model.tab = $0 })) {
+                    root { TonightView() }.tabItem { Label("Tonight", systemImage: "moon.stars") }.tag(Tab.tonight)
+                    root { RhythmView() }.tabItem { Label("Rhythm", systemImage: "waveform.path") }.tag(Tab.rhythm)
+                    root { SleepView() }.tabItem { Label("Sleep", systemImage: "bed.double") }.tag(Tab.sleep)
+                    root { SettingsView() }.tabItem { Label("Settings", systemImage: "gearshape") }.tag(Tab.settings)
+                }
             }
         }
+        // into the Simple app and out of it always lands on the first screen: Home, or Tonight
+        .onChange(of: simple) { model.tab = .tonight }
         .task(id: model.connected) {
             // only once the connection has been gone for 5 s: a blip of a reconnect shows nothing
             lostLong = false
@@ -28,6 +35,9 @@ struct MainTabs: View {
             if !Task.isCancelled && !model.connected { lostLong = true }
         }
     }
+
+    /// The person's app style is "simple": the Simple app, not the tabs.
+    private var simple: Bool { model.me?.settings.appMode == "simple" }
 
     /// Each tab is its own stack: its first screen has no bar (the screen carries its own title), the pages opened
     /// from it get the usual bar with a back button.
@@ -42,7 +52,7 @@ struct MainTabs: View {
         if !model.leftOut.isEmpty { return "This app can't read everything your server sends, so some things may be missing. Update the app." }
         if lostLong { return "Lost the connection. Trying again… What you see may be out of date." }
         if snap.system?.online == false { return "The bed isn't answering right now. What you see may be out of date." }
-        if let hub = snap.system?.hub, hub.ok == false, model.tab == .tonight {
+        if let hub = snap.system?.hub, hub.ok == false, simple || model.tab == .tonight {
             return hub.line == "Check the water" ? "The bed hub's water needs a look." : "Bed hub: \(hub.line ?? "something needs a look")."
         }
         return nil

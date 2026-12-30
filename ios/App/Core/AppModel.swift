@@ -35,6 +35,8 @@ final class AppModel {
     private(set) var toast: String?
     /// The tab that is showing.
     var tab = Tab.tonight
+    /// The night screen is up in place of Tonight: the whole app is black for as long.
+    var nightScreen = false
     /// A setting some other screen asked to see (a registry id such as "autopilot"); the Settings tab opens it and
     /// sets this back to nil.
     var settingJump: String?

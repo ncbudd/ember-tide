@@ -1,314 +1,197 @@
 import SwiftUI
-import Observation
 import EmberKit
 
-/// The Schedule tab of the Simple app (`Schedule` and `ScheduleCard` in `web/src/screens/SimpleApp.tsx`):
-/// bedtime, wake up, and overall cooler / warmer for each rhythm, saved after a short pause.
+/// Schedule of the Simple app (`Schedule` and `ScheduleCard` in `web/src/screens/SimpleApp.tsx`): for each rhythm its
+/// bedtime, its wake-up time and the whole night a little cooler or warmer. An edit shows at once and is saved after a
+/// moment by `model.rhythmEdits`, the same that saves the Rhythm tab's, which outlives this view.
 struct SimpleScheduleView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var palette
-    @Environment(\.horizontalSizeClass) private var widthClass
-
-    @State private var rhythms: Loaded<[SimpleRhythm]> = .waiting
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var couldNotLoad = false
+    @State private var loads = 0
+    @State private var picking: TimePick?
+    @State private var taps = 0
 
     var body: some View {
-        if let me = model.me {
-            Screen(title: "Your schedule") {
-                // TODO(solo): "at your bedtime" when a solo bed cannot feel someone getting in
-                Note("Your side cools down before bed and warms up gently before you wake. It starts when you get into bed.")
+        if let me = model.me { screen(me) }
+    }
 
-                LoadedView(state: rhythms, retry: { Task { await load(me.id) } }) { list in
-                    if list.isEmpty {
-                        Note("No schedule yet. Ask the person who set up Ember & Tide to add one in Studio.")
-                            .accessibilityIdentifier("simple-sched-empty")
-                    } else if widthClass == .regular && list.count > 1 {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 14, alignment: .top)], spacing: 14) {
-                            cards(list, me: me)
-                        }
-                    } else {
-                        VStack(spacing: 14) {
-                            cards(list, me: me)
-                        }
-                    }
+    private func screen(_ me: PersonView) -> some View {
+        let edits = model.rhythmEdits
+        let list = edits.rhythms(me.id)
+        return Screen(title: "Your schedule") {
+            // TODO(solo): "at your bedtime" for a bed that can't notice someone getting in
+            words("Your side cools down before bed and warms up gently before you wake. It starts when you get into bed.", "simple-schedule-about")
+            if let list, list.isEmpty {
+                words("No schedule yet. Ask the person who set up Ember & Tide to add one in Studio.", "simple-schedule-none")
+            } else if let list {
+                ForEach(list) { rhythm in
+                    SimpleScheduleCard(person: me, rhythm: rhythm, limits: model.snapshot?.bedLimits ?? 10...45,
+                                       pick: { picking = $0 }, tapped: { taps += 1 })
                 }
-
-                // TODO(solo): "the full app" instead of "Studio" in solo mode
-                Text("The exact temperatures through the night can be fine-tuned in Studio.")
-                    .font(.footnote)
-                    .foregroundStyle(palette.faint)
-                    .fixedSize(horizontal: false, vertical: true)
+            } else if couldNotLoad {
+                words("Couldn't load your schedule right now.", "simple-schedule-load-error")
+                Button("Try again") { Task { await load(me.id) } }
+                    .buttonStyle(SoftButtonStyle())
+                    .accessibilityIdentifier("simple-schedule-load-again")
+            } else {
+                words("Loading…", "simple-schedule-loading")
             }
-            .refreshable { await load(me.id) }
-            .task(id: me.id) { await load(me.id) }
+            // TODO(solo): "the full app" in place of "Studio"
+            Text("The exact temperatures through the night can be fine-tuned in Studio.")
+                .font(.footnote).foregroundStyle(palette.faint)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .refreshable { await load(me.id) }
+        .sheet(item: $picking) { TimePickSheet(pick: $0, clock: Fmt.Clock(setting: me.settings.clock)) }
+        .sensoryFeedback(.selection, trigger: taps)
+        .task(id: me.id) { await load(me.id) }
+        .onChange(of: model.connected) { _, now in
+            // in touch again: what could not be saved is sent again
+            if now { Task { await load(me.id, keepRefused: true) } }
+        }
+        // an edit still waiting for its moment is saved at once when the screen or the app is left, not lost
+        .onChange(of: me.id) { before, _ in edits.flush(before) }
+        .onChange(of: scenePhase) { _, now in
+            if now == .active { Task { await load(me.id, keepRefused: true) } } else { edits.flush(me.id) }
+        }
+        .onDisappear { edits.flush(me.id) }
     }
 
-    private func cards(_ list: [SimpleRhythm], me: PersonView) -> some View {
-        ForEach(list) { rh in
-            SimpleScheduleCard(
-                rhythm: rh,
-                fahrenheit: me.settings.fahrenheit,
-                clockStyle: Fmt.Clock(setting: me.settings.clock),
-                limits: model.snapshot?.bedLimits ?? 10...45
-            ) { updated in
-                await save(updated, for: me.id)
-            }
-        }
+    private func words(_ text: String, _ id: String) -> some View {
+        Text(text).font(.body).foregroundStyle(palette.mute)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier(id)
     }
 
-    private func load(_ personId: String) async {
-        if case .failed = rhythms { rhythms = .waiting }
+    /// Fetch this person's rhythms; an edit that is not saved yet stays on top and is sent again.
+    private func load(_ person: String, keepRefused: Bool = false) async {
+        loads += 1
+        let mine = loads
+        couldNotLoad = false
         do {
-            let raw = try await model.api.json("GET", "/api/people/\(personId)/rhythms")
-            let items = (raw.array ?? []).map(SimpleRhythm.init(raw:))
-            rhythms = .there(items)
+            try await model.rhythmEdits.load(person, keepRefused: keepRefused)
         } catch {
-            rhythms = .failed(error.localizedDescription)
-        }
-    }
-
-    private func save(_ rhythm: SimpleRhythm, for personId: String) async -> Bool {
-        do {
-            _ = try await model.api.json("PUT", "/api/people/\(personId)/rhythms/\(rhythm.id)", body: rhythm.raw)
-            if case .there(var list) = rhythms, let idx = list.firstIndex(where: { $0.id == rhythm.id }) {
-                list[idx] = rhythm
-                rhythms = .there(list)
-            }
-            return true
-        } catch {
-            model.say("Couldn't save: \(error.localizedDescription)")
-            return false
+            if mine == loads { couldNotLoad = true }                      // only shows while there is nothing to show
         }
     }
 }
 
-/// One rhythm card in the Simple Schedule tab: Bedtime, Wake up, Overall temperature (− Cooler / + Warmer), and save
-/// status. Rapid taps stack on the newest draft and flush immediately when leaving the tab or backgrounding.
-@MainActor
+/// One rhythm: when it is used, its two times, and its temperatures as a whole.
 private struct SimpleScheduleCard: View {
+    @Environment(AppModel.self) private var model
     @Environment(\.palette) private var palette
-    @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dynamicTypeSize) private var textSize
-
-    let rhythm: SimpleRhythm
-    let fahrenheit: Bool
-    let clockStyle: Fmt.Clock
+    let person: PersonView
+    let rhythm: Rhythm
     let limits: ClosedRange<Double>
-    let onSave: (SimpleRhythm) async -> Bool
+    let pick: (TimePick) -> Void
+    let tapped: () -> Void
+    /// Something was changed here since the screen opened.
+    @State private var changed = false
 
-    @State private var debouncer: ScheduleDebouncer
-    @State private var status: String?
-    @State private var taps = 0
-
-    init(rhythm: SimpleRhythm, fahrenheit: Bool, clockStyle: Fmt.Clock,
-         limits: ClosedRange<Double>, onSave: @escaping (SimpleRhythm) async -> Bool) {
-        self.rhythm = rhythm
-        self.fahrenheit = fahrenheit
-        self.clockStyle = clockStyle
-        self.limits = limits
-        self.onSave = onSave
-        _debouncer = State(initialValue: ScheduleDebouncer(initial: rhythm))
-    }
-
-    private var cur: SimpleRhythm { debouncer.current }
-
-    /// Fixed UTC calendar with all 24 hours, so "HH:MM" never hits a DST gap.
-    private static let utcCalendar: Calendar = {
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
-        return c
-    }()
-
-    private var clockLocale: Locale {
-        guard clockStyle != .auto else { return .current }
-        var parts = Locale.Components(locale: .current)
-        parts.hourCycle = clockStyle == .twelve ? .oneToTwelve : .zeroToTwentyThree
-        return Locale(components: parts)
-    }
+    private var clock: Fmt.Clock { Fmt.Clock(setting: person.settings.clock) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(cur.name)
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(palette.text)
-                    .accessibilityIdentifier("sched-name-\(cur.id)")
-                Spacer(minLength: 8)
-                Text(WorkDays.rhythmNights(days: cur.days, nights: cur.nights))
-                    .font(.footnote)
-                    .foregroundStyle(palette.mute)
-                    .multilineTextAlignment(.trailing)
-                    .accessibilityIdentifier("sched-nights-\(cur.id)")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(rhythm.name).font(.body.weight(.medium))
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("simple-rhythm-\(rhythm.id)")
+                Text(WorkDays.rhythmNights(days: rhythm.days, nights: rhythm.nights))
+                    .font(.footnote).foregroundStyle(palette.mute)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("simple-nights-\(rhythm.id)")
             }
             .padding(.bottom, 12)
-
             RowLine()
-
-            Row(title: "Bedtime") {
-                DatePicker("Bedtime, \(cur.name)", selection: timeBinding(get: { cur.bedtime }, set: { hm in
-                    scheduleSave(debouncer.current.withBedtime(hm), delayMs: 700)
-                }), displayedComponents: .hourAndMinute)
-                .labelsHidden()
-                .datePickerStyle(.compact)
-                .environment(\.calendar, Self.utcCalendar)
-                .environment(\.timeZone, Self.utcCalendar.timeZone)
-                .environment(\.locale, clockLocale)
-                .accessibilityLabel("Bedtime, \(cur.name)")
-                .accessibilityIdentifier("sched-bedtime-\(cur.id)")
-            }
-            .padding(.vertical, 4)
-
+            time("Bedtime", "bedtime", rhythm.schedule.bedtime) { r, hm in r.moveBedtime(to: hm) }
             RowLine()
-
-            Row(title: "Wake up") {
-                DatePicker("Wake up, \(cur.name)", selection: timeBinding(get: { cur.wake }, set: { hm in
-                    scheduleSave(debouncer.current.withWake(hm), delayMs: 700)
-                }), displayedComponents: .hourAndMinute)
-                .labelsHidden()
-                .datePickerStyle(.compact)
-                .environment(\.calendar, Self.utcCalendar)
-                .environment(\.timeZone, Self.utcCalendar.timeZone)
-                .environment(\.locale, clockLocale)
-                .accessibilityLabel("Wake up, \(cur.name)")
-                .accessibilityIdentifier("sched-wake-\(cur.id)")
-            }
-            .padding(.vertical, 4)
-
+            time("Wake up", "wake", rhythm.schedule.wake) { r, hm in r.schedule.wake = hm }
             RowLine()
-
-            VStack(alignment: .leading, spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Overall temperature")
-                        .font(.body)
-                        .foregroundStyle(palette.text)
-                    Text("Coolest part of the night \(Fmt.temp(cur.coolestC, fahrenheit: fahrenheit))")
-                        .font(.footnote)
-                        .monospacedDigit()
-                        .foregroundStyle(palette.mute)
-                        .accessibilityIdentifier("sched-coolest-\(cur.id)")
-                }
-
-                if textSize.isAccessibilitySize {
-                    VStack(spacing: 10) {
-                        shiftButton("− Cooler", tint: palette.cool, sign: -1, spoken: "Cooler, \(cur.name)", id: "sched-cooler-\(cur.id)")
-                        shiftButton("+ Warmer", tint: palette.warm, sign: 1, spoken: "Warmer, \(cur.name)", id: "sched-warmer-\(cur.id)")
-                    }
-                } else {
-                    HStack(spacing: 10) {
-                        shiftButton("− Cooler", tint: palette.cool, sign: -1, spoken: "Cooler, \(cur.name)", id: "sched-cooler-\(cur.id)")
-                        shiftButton("+ Warmer", tint: palette.warm, sign: 1, spoken: "Warmer, \(cur.name)", id: "sched-warmer-\(cur.id)")
-                    }
-                }
+            overall
+            if !status.isEmpty {
+                Text(status).font(.footnote).foregroundStyle(palette.mute)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 10)
+                    .accessibilityIdentifier("simple-status-\(rhythm.id)")
             }
-            .padding(.top, 12)
-
-            Text(status ?? "")
-                .font(.footnote)
-                .foregroundStyle(palette.mute)
-                .frame(minHeight: 18, alignment: .leading)
-                .padding(.top, 8)
-                .accessibilityIdentifier("sched-status-\(cur.id)")
         }
         .card(palette)
-        .asGroup("sched-card-\(cur.id)")
-        .sensoryFeedback(.selection, trigger: taps)
-        .onChange(of: rhythm) { _, incoming in
-            if !debouncer.pending { debouncer.current = incoming }
+        .asGroup("simple-schedule-\(rhythm.id)")
+    }
+
+    private func change(_ change: (inout Rhythm) -> Void) {
+        model.rhythmEdits.edit(person.id, rhythm.id, change)
+        changed = true
+        tapped()
+    }
+
+    /// "Saving…" from an edit until the server has it, as on the web.
+    private var status: String {
+        if let problem = model.rhythmEdits.problem(person.id, rhythm.id) { return "Couldn't save: \(problem.why)" }
+        guard changed else { return "" }
+        return model.rhythmEdits.unsaved(person.id) ? "Saving…" : "Saved"
+    }
+
+    /// A time of day: tap it for a wheel.
+    private func time(_ label: String, _ id: String, _ value: String, _ set: @escaping (inout Rhythm, String) -> Void) -> some View {
+        let shown = Fmt.hm12(value, style: clock)
+        let wheel = TimePick(id: "simple-\(id)-\(rhythm.id)", title: label, start: value) { hm in
+            change { set(&$0, hm) }
         }
-        .onChange(of: scenePhase) { _, phase in
-            if phase != .active { debouncer.flush(using: onSave) }
-        }
-        .onDisappear {
-            debouncer.flush(using: onSave)
+        return BesideOrBelow {
+            Text(label).font(.body)
+        } control: {
+            Button { pick(wheel) } label: {
+                Text(shown).font(.title3).monospacedDigit().foregroundStyle(palette.text)
+                    .lineLimit(1)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 48)
+                    .background(palette.raise, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(label), \(rhythm.name), \(shown)")
+            .accessibilityHint("Opens a wheel to pick the time")
+            .accessibilityIdentifier("simple-\(id)-\(rhythm.id)")
         }
     }
 
-    private func shiftButton(_ label: String, tint: Color, sign: Double, spoken: String, id: String) -> some View {
-        Button {
-            taps += 1
-            let step = Fmt.stepC(fahrenheit: fahrenheit)
-            let next = debouncer.current.shiftedTemps(by: sign * step, limits: limits)
-            scheduleSave(next, delayMs: 900)
+    private var overall: some View {
+        let fahrenheit = person.settings.fahrenheit
+        let step = Fmt.stepC(fahrenheit: fahrenheit)
+        return VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Overall temperature").font(.body)
+                Text("Coolest part of the night \(Fmt.temp(rhythm.coolestC, fahrenheit: fahrenheit))")
+                    .font(.footnote).foregroundStyle(palette.mute)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("simple-coolest-\(rhythm.id)")
+            }
+            HStack(spacing: 10) {
+                shift("Cooler", "minus", palette.cool, -step)
+                shift("Warmer", "plus", palette.warm, step)
+            }
+        }
+        .padding(.top, 12)
+    }
+
+    private func shift(_ name: String, _ symbol: String, _ tint: Color, _ deltaC: Double) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return Button {
+            change { $0.shiftTemperatures(by: deltaC, limits: limits) }
         } label: {
-            Text(label)
-                .font(.body.weight(.medium))
-                .foregroundStyle(tint)
+            Label(name, systemImage: symbol).font(.callout).foregroundStyle(tint)
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .padding(.horizontal, 8)
                 .frame(maxWidth: .infinity, minHeight: 56)
-                .background(palette.bg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(palette.line2, lineWidth: 1))
-                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(palette.bg, in: shape)
+                .overlay(shape.strokeBorder(palette.line2, lineWidth: 1))
+                .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(spoken)
-        .accessibilityIdentifier(id)
-    }
-
-    private func scheduleSave(_ next: SimpleRhythm, delayMs: UInt64) {
-        status = "Saving…"
-        debouncer.schedule(next, delayMs: delayMs, using: onSave) { ok in
-            status = ok ? "Saved" : nil
-        }
-    }
-
-    private func timeBinding(get: @escaping () -> String, set: @escaping (String) -> Void) -> Binding<Date> {
-        Binding(
-            get: { Self.date(from: get()) },
-            set: { date in
-                let hm = Self.hm(from: date)
-                if hm != get() {
-                    taps += 1
-                    set(hm)
-                }
-            }
-        )
-    }
-
-    private static func date(from hm: String) -> Date {
-        let parts = hm.split(separator: ":").compactMap { Int($0) }
-        let minutes = parts.count >= 2 ? parts[0] * 60 + parts[1] : 0
-        return Date(timeIntervalSinceReferenceDate: Double(minutes) * 60)
-    }
-
-    private static func hm(from date: Date) -> String {
-        let c = utcCalendar.dateComponents([.hour, .minute], from: date)
-        return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
-    }
-}
-
-/// Holds the newest edited rhythm and its debounce timer so rapid taps build on each other and leaving the screen
-/// flushes the save instead of dropping it.
-@MainActor @Observable
-private final class ScheduleDebouncer {
-    var current: SimpleRhythm
-    private(set) var pending = false
-    @ObservationIgnored private var timer: Task<Void, Never>?
-
-    init(initial: SimpleRhythm) {
-        self.current = initial
-    }
-
-    func schedule(_ next: SimpleRhythm, delayMs: UInt64,
-                  using save: @escaping (SimpleRhythm) async -> Bool,
-                  done: @escaping (Bool) -> Void) {
-        current = next
-        pending = true
-        timer?.cancel()
-        timer = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: delayMs * 1_000_000)
-            guard let self, !Task.isCancelled else { return }
-            self.timer = nil
-            self.pending = false
-            let ok = await save(self.current)
-            done(ok)
-        }
-    }
-
-    func flush(using save: @escaping (SimpleRhythm) async -> Bool) {
-        guard pending else { return }
-        timer?.cancel()
-        timer = nil
-        pending = false
-        let toSave = current
-        Task { _ = await save(toSave) }
+        .accessibilityLabel("\(name), \(rhythm.name)")
+        .accessibilityIdentifier("simple-\(name.lowercased())-\(rhythm.id)")
     }
 }
