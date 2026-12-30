@@ -44,11 +44,13 @@ private struct SettingsHome: View {
         .environment(desk)
         .navigationDestination(item: $opened) { place in
             SettingsSectionPage(place: place).environment(desk).id(place.id)
+                .task(id: model.settingJump) { follow() }
         }
         .onChange(of: query) { _, now in found = SettingsSearch.answer(now, owner: desk.owner) }
         // what the rows say besides the snapshot: when Settings opens, and again after every page
         .task(id: [model.meId ?? "", opened == nil ? "here" : "away"]) { if opened == nil { await desk.look() } }
-        .task(id: model.settingJump) { follow() }
+        // (a task on this screen does not run while one of its pages covers it, so the pages look for one as well)
+        .onChange(of: model.settingJump, initial: true) { follow() }
     }
 
     // MARK: The parts

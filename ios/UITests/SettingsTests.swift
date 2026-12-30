@@ -9,6 +9,8 @@ final class SettingsTests: XCTestCase {
     private static var connected = false
     /// Both people as they were before the first test here.
     private static var before: [[String: Any]] = []
+    /// This phone's person's rhythms: the server changes their nights, and their names, with the work days.
+    private static var rhythms: [[String: Any]] = []
     private var relay: SettingsRelay?
     /// Undone at the end of a test on the server that asks for a sign-in.
     private var undo: [() -> Void] = []
@@ -16,7 +18,10 @@ final class SettingsTests: XCTestCase {
     override func setUp() {
         super.setUp()
         continueAfterFailure = false
-        if Self.before.isEmpty { Self.before = Self.people() }
+        if Self.before.isEmpty {
+            Self.before = Self.people()
+            Self.rhythms = Bed.get("/api/people/p1/rhythms") as? [[String: Any]] ?? []
+        }
         clean()
     }
 
@@ -36,6 +41,7 @@ final class SettingsTests: XCTestCase {
             _ = Bed.patch("/api/people/\(id)/settings", settings)
             Bed.put("/api/people/\(id)/profile", ["name": p["name"] ?? "", "persona": p["persona"] ?? "neutral"])
         }
+        for r in Self.rhythms { Bed.put("/api/people/p1/rhythms/\(r["id"] as? String ?? "")", r) }
     }
 
     // MARK: The server
@@ -90,6 +96,17 @@ final class SettingsTests: XCTestCase {
         app.tabBars.buttons["Settings"].tap()
         XCTAssertTrue(app.buttons["settings-you"].waitForExistence(timeout: 15), "the first screen", file: file, line: line)
     }
+    /// iOS offers to keep a password that was just typed; its question takes the next tap.
+    private func noThanks() {
+        for app in [XCUIApplication(bundleIdentifier: "com.apple.springboard"), XCUIApplication()] {
+            let later = app.buttons["Not Now"].firstMatch
+            if later.waitForExistence(timeout: 4) {
+                later.tap()
+                _ = later.waitForNonExistence(timeout: 5)
+                return
+            }
+        }
+    }
 
     /// The app with this test between it and the server.
     private func openThroughRelay(_ rule: @escaping (String) -> SettingsRelay.Way = { _ in .pass }, file: StaticString = #filePath,
@@ -112,13 +129,21 @@ final class SettingsTests: XCTestCase {
     private func reveal(_ e: XCUIElement, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(e.waitForExistence(timeout: 10), "\(e) exists", file: file, line: line)
         let screen = app.frame.height
-        let low = (app.tabBars.firstMatch.exists ? app.tabBars.firstMatch.frame.minY : screen) - 70      // and of a message above them
+        let tabs = app.tabBars.firstMatch.exists ? app.tabBars.firstMatch.frame.minY : screen
+        let low = tabs - 70                     // and of a message above them
         let high: CGFloat = 110
+        var last: CGRect?
         for _ in 0..<24 {
             settle(e)
             let f = e.frame
             let over = f.maxY > low ? f.maxY - low + 30 : f.minY < high && f.height < low - high ? f.minY - high - 30 : 0
             if over == 0 { return }
+            if let last, abs(last.minY - f.minY) < 2, f.maxY <= tabs, f.minY > 60 {
+                // the page ends here: what is last on it stays clear of the tabs, but not of a message
+                _ = app.staticTexts["toast"].waitForNonExistence(timeout: 6)
+                return
+            }
+            last = f
             drag(app, by: -max(-0.4, min(0.4, over / screen)))
         }
         XCTFail("could not scroll to \(e)", file: file, line: line)
@@ -152,10 +177,15 @@ final class SettingsTests: XCTestCase {
         tap("set-\(id)", app, file: file, line: line)
         let item = app.buttons[choice].firstMatch
         XCTAssertTrue(item.waitForExistence(timeout: 10), "\(choice) in the menu", file: file, line: line)
+        settle(item)                            // a tap while the menu is still opening is lost
         item.tap()
+        waitFor(app.buttons["set-\(id)"].firstMatch, "isHittable == true", file: file, line: line)       // the menu has closed
     }
     private func reads(_ id: String, _ label: String, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        waitFor(app.descendants(matching: .any).matching(identifier: id).firstMatch, "label == \"\(label)\"", file: file, line: line)
+        let e = app.descendants(matching: .any).matching(identifier: id).firstMatch
+        let same = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: e)      // it may have quotes in it
+        let there = XCTWaiter().wait(for: [same], timeout: 15) == .completed
+        XCTAssertTrue(there, "\(id) reads \(label), not \(e.exists ? e.label : "there at all")", file: file, line: line)
     }
     private func chosen(_ id: String, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         waitFor(app.buttons[id].firstMatch, "isSelected == true", file: file, line: line)
@@ -308,7 +338,7 @@ final class SettingsTests: XCTestCase {
         until("the rhythms follow") { nights("weeknights") == [0, 1, 2, 6] }
         tap("week-rhythm", app)
         waitFor(app.tabBars.buttons["Rhythm"], "isSelected == true")
-        tap("Weeknights", app)
+        tap("Work nights", app)                                            // no longer "Weeknights"
         waitFor(app.staticTexts["rhythm-nights"], "label CONTAINS 'Sun–Wed nights'")
         settingsTab2(app)
         tap("No fixed work days", app)
@@ -806,6 +836,7 @@ final class SettingsTests: XCTestCase {
         field.typeText(password)
         app.buttons["sign-in"].tap()
         XCTAssertTrue(app.staticTexts["tonight-state"].waitForExistence(timeout: 25))
+        noThanks()
         settingsTab(app)
         return (app, name, password)
     }
@@ -853,6 +884,7 @@ final class SettingsTests: XCTestCase {
         again.tap()
         again.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20) + next + "\n")
         tap("password-change", app)
+        noThanks()
         reads("account-message", "Password changed. Signed out 1 other device.", app)
         XCTAssertEqual(Door.status("POST", "/api/auth/login", ["username": name, "password": password]), 401)
         XCTAssertNoThrow(try Door.token(name, next))
