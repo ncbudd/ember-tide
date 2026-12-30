@@ -1,10 +1,11 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, appToken, useLive } from "./api";
+import { api, ApiError, appToken, useLive } from "./api";
 import { useAuth } from "./auth";
 import { useSolo } from "./solo";
 import { nativeSignedIn, nativeSnapshot } from "./native";
 import { setClockPref } from "./format";
-import type { PersonView, Snapshot } from "./types";
+import { createRhythmEdits, type RhythmEdits } from "./rhythmEdits";
+import type { PersonView, Rhythm, Snapshot } from "./types";
 
 interface Ctx {
   snap: Snapshot | null;
@@ -17,6 +18,7 @@ interface Ctx {
   put: (path: string, body: unknown) => Promise<void>;
   toast: string | null;
   say: (msg: string) => void;
+  rhythmEdits: RhythmEdits;
 }
 const C = createContext<Ctx | null>(null);
 
@@ -42,6 +44,15 @@ export function Provider({ children }: { children: ReactNode }) {
   const toastTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
   const say = (m: string) => { setToast(m); window.clearTimeout(toastTimer.current); toastTimer.current = window.setTimeout(() => setToast(null), 2600); };
+  // kept here and not in the Rhythm tab: they outlive the tab, and end with the sign-in
+  const [rhythmEdits] = useState(() => createRhythmEdits({
+    read: pid => api.get<Rhythm[]>(`/api/people/${pid}/rhythms`),
+    save: (pid, r) => api.put(`/api/people/${pid}/rhythms/${r.id}`, r, undefined, document.visibilityState === "hidden"),
+    refused: e => e instanceof ApiError && [400, 403, 404, 422].includes(e.status),
+    saved: () => say("Saved"),
+    failed: e => say(`Couldn't save: ${e.message}`),
+    later: (fn, ms) => { const t = window.setTimeout(fn, ms); return () => window.clearTimeout(t); },
+  }));
   useEffect(() => {
     const failed = (e: Event) => say(`Couldn't do that: ${(e as CustomEvent<string>).detail}`);
     window.addEventListener("et-failed", failed);
@@ -65,7 +76,7 @@ export function Provider({ children }: { children: ReactNode }) {
   const put = async (path: string, body: unknown) => {
     try { apply(await api.put<Snapshot>(path, body)); say("Saved"); } catch (e) { say(`Couldn't save: ${(e as Error).message}`); }
   };
-  return <C.Provider value={{ snap, connected, meId, setMe, me, partner, act, put, toast, say }}>{children}</C.Provider>;
+  return <C.Provider value={{ snap, connected, meId, setMe, me, partner, act, put, toast, say, rhythmEdits }}>{children}</C.Provider>;
 }
 export function useApp(): Ctx {
   const c = useContext(C);
