@@ -677,6 +677,7 @@ final class TonightCardsTests: XCTestCase {
         says(app, "layout-note", "label == 'Right side: its own temperature, 68°.'")
         app.buttons["layout-change"].tap()
         waitFor(app.tabBars.buttons["Settings"], "selected == true")
+        XCTAssertTrue(app.navigationBars["Bed layouts"].waitForExistence(timeout: 10), "its own page")
     }
 
     // MARK: Guest mode

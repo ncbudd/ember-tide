@@ -43,12 +43,12 @@ final class RhythmTests: XCTestCase {
     private static let wednesday: String = {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "America/New_York")!
-        var day = Date()
-        while cal.component(.weekday, from: day) != 4 { day = cal.date(byAdding: .day, value: -1, to: day)! }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = cal.timeZone
         f.dateFormat = "yyyy-MM-dd"
+        var day = f.date(from: TestServer.day) ?? Date()        // the run's own day, also past midnight
+        while cal.component(.weekday, from: day) != 4 { day = cal.date(byAdding: .day, value: -1, to: day)! }
         return f.string(from: day)
     }()
 
