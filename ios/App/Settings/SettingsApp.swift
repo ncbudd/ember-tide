@@ -64,9 +64,9 @@ struct SettingsAppearance: View {
 
 /// The Tonight tab: what it opens on, and the night screen.
 struct SettingsTonight: View {
-    @Environment(AppModel.self) private var model
     @Environment(SettingsDesk.self) private var desk
     let me: PersonView
+    let partner: String?
     /// "Night screen by default" is on its way out: its switch only shows for someone who has it on, and stays until
     /// the page is left after turning it off.
     @State private var justOff = false
@@ -87,7 +87,7 @@ struct SettingsTonight: View {
                 VStack(alignment: .leading, spacing: 8) {
                     SettingWords(title: "Open on")
                     SettingChoice(id: "open-on", about: "Tonight opens on",
-                                  options: [("me", "Me"), ("both", "Both"), ("partner", model.partner?.name ?? "Partner")],
+                                  options: [("me", "Me"), ("both", "Both"), ("partner", partner ?? "Partner")],
                                   selected: s.defaultView ?? "me") { v in desk.change { $0.defaultView = v } }
                 }
                 .padding(.vertical, 10)
@@ -154,6 +154,6 @@ struct SettingsSetup: View {
             .buttonStyle(.plain).accessibilityIdentifier("setup-again")
             .settingRow("setup-again")
         }
-        .sheet(isPresented: $moving) { SettingsMoveSheet().environment(model).environment(\.palette, palette) }
+        .sheet(isPresented: $moving) { MoveInSheet().environment(model).environment(\.palette, palette) }
     }
 }

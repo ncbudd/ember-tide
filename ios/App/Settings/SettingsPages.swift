@@ -1,8 +1,10 @@
 import SwiftUI
 import EmberKit
 
-/// The page behind one row of the Settings tab.
+/// The page behind one row of the Settings tab. It follows the live snapshot and hands the parts of the page only what
+/// they show, so they are drawn again when that changes and not with every snapshot (see `SettingsDesk.me`).
 struct SettingsSectionPage: View {
+    @Environment(AppModel.self) private var model
     @Environment(SettingsDesk.self) private var desk
     let place: SettingsPlace
 
@@ -14,16 +16,21 @@ struct SettingsSectionPage: View {
 
     @ViewBuilder private func page(_ me: PersonView) -> some View {
         switch place.section {
-        case "you": SettingsAboutYou(me: me)
+        case "you":
+            SettingsAboutYou(me: me, partner: desk.partner,
+                             people: (model.snapshot?.people ?? []).map { SettingsPerson(id: $0.id, name: $0.name) })
         case "week": SettingsWorkDays(me: me)
         case "units": SettingsUnits(me: me)
         case "flash": SettingsFlash(me: me)
-        case "autopilot": if let ap = me.settings.autopilot { SettingsAutopilot(me: me, ap: ap) }
-        case "sleepdata": SettingsSleepData(me: me)
+        case "autopilot":
+            if let ap = me.settings.autopilot {
+                SettingsAutopilot(me: me, ap: ap, saved: model.me?.settings.autopilot, partner: desk.partner?.name)
+            }
+        case "sleepdata": SettingsSleepData(me: me, driver: model.snapshot?.system?.driver)
         case "notify": SettingsNotify(me: me)
-        case "sharing": SettingsSharing(me: me)
+        case "sharing": SettingsSharing(me: me, partner: desk.partner?.name)
         case "appearance": SettingsAppearance(me: me)
-        case "tonight": SettingsTonight(me: me)
+        case "tonight": SettingsTonight(me: me, partner: desk.partner?.name)
         case "account": SettingsAccount()
         case "updates": SettingsVersion()
         case "setup": SettingsSetup()
@@ -98,11 +105,18 @@ private struct SettingsConnections: View {
 
 // MARK: About you
 
+private struct SettingsPerson: Hashable {
+    let id: String
+    let name: String
+}
+
 private struct SettingsAboutYou: View {
     @Environment(AppModel.self) private var model
     @Environment(SettingsDesk.self) private var desk
     @Environment(\.palette) private var palette
     let me: PersonView
+    let partner: PersonView?
+    let people: [SettingsPerson]
     @State private var persona: String?          // just tapped, until the server has it
 
     var body: some View {
@@ -128,7 +142,7 @@ private struct SettingsAboutYou: View {
             VStack(alignment: .leading, spacing: 8) {
                 SettingWords(title: "Your colour", detail: "For your name, chart and side everywhere, including the bedside dials")
                 swatches
-                if let partner = model.partner, Fmt.colorKey(partner) == Fmt.colorKey(me) {
+                if let partner, Fmt.colorKey(partner) == Fmt.colorKey(me) {
                     Note("Same as \(partner.name)'s. Fine, but a different one makes the chart easier to read.")
                         .accessibilityIdentifier("color-same")
                 }
@@ -139,7 +153,7 @@ private struct SettingsAboutYou: View {
                 RowLine()
                 let title = model.auth?.enabled == true ? "Showing the app as" : "This phone belongs to"
                 SettingRow(id: "phone-owner", title: title) {
-                    SettingMenu(id: "phone-owner", about: title, options: (model.snapshot?.people ?? []).map { (value: $0.id, label: $0.name) },
+                    SettingMenu(id: "phone-owner", about: title, options: people.map { (value: $0.id, label: $0.name) },
                                 selected: me.id) { model.setMe($0) }
                 }
             }
@@ -293,11 +307,11 @@ private struct SettingsUnits: View {
 // MARK: Sharing
 
 private struct SettingsSharing: View {
-    @Environment(AppModel.self) private var model
     @Environment(SettingsDesk.self) private var desk
     let me: PersonView
+    let partner: String?
     var body: some View {
-        let who = model.partner?.name ?? "Your partner"
+        let who = partner ?? "Your partner"
         SettingsCard {
             SettingToggle(id: "partner-flash", title: "\(who) can start a hot or cold flash on your side",
                           isOn: me.settings.partnerCanFlash == true) { v in desk.change { $0.partnerCanFlash = v } }

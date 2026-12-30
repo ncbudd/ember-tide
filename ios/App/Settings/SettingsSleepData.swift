@@ -12,10 +12,10 @@ enum SettingsTrust {
 
 /// How in-bed, asleep and wake times are worked out.
 struct SettingsSleepData: View {
-    @Environment(AppModel.self) private var model
     @Environment(SettingsDesk.self) private var desk
     @Environment(\.palette) private var palette
     let me: PersonView
+    let driver: String?                          // what the bed is connected through
 
     var body: some View {
         let s = me.settings
@@ -34,7 +34,7 @@ struct SettingsSleepData: View {
                           detail: "A rough guide worked out from the bed's heart rate, breathing and movement. It only shows on nights with nothing better: stages from your watch, your ring or the bed's maker come first, unless you trust the bed more.",
                           isOn: s.bedStageEstimate ?? true) { v in desk.change { $0.bedStageEstimate = v } }
             RowLine()
-            if model.snapshot?.system?.driver == "orion-cloud" {
+            if driver == "orion-cloud" {
                 SettingToggle(id: "end-maker-session", title: "End Orion's sleep tracking with my night",
                               detail: "When your night ends here and your side is empty, Orion's recording of it ends too, so its sleep stages arrive within minutes. For the Orion account this bed is connected with. It uses the call the Orion app makes itself, which Orion doesn't publish and may change.",
                               isOn: s.endMakerSession ?? false) { v in desk.change { $0.endMakerSession = v } }

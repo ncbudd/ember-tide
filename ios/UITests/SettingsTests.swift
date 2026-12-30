@@ -130,7 +130,8 @@ final class SettingsTests: XCTestCase {
         XCTAssertTrue(e.waitForExistence(timeout: 10), "\(e) exists", file: file, line: line)
         let screen = app.frame.height
         let tabs = app.tabBars.firstMatch.exists ? app.tabBars.firstMatch.frame.minY : screen
-        let low = tabs - 70                     // and of a message above them
+        let keys = app.keyboards.firstMatch.exists ? app.keyboards.firstMatch.frame.minY - 60 : screen      // with its bar of suggestions
+        let low = min(tabs - 70, keys)          // and of a message above the tabs
         let high: CGFloat = 110
         var last: CGRect?
         for _ in 0..<24 {
@@ -138,7 +139,7 @@ final class SettingsTests: XCTestCase {
             let f = e.frame
             let over = f.maxY > low ? f.maxY - low + 30 : f.minY < high && f.height < low - high ? f.minY - high - 30 : 0
             if over == 0 { return }
-            if let last, abs(last.minY - f.minY) < 2, f.maxY <= tabs, f.minY > 60 {
+            if let last, abs(last.minY - f.minY) < 2, f.maxY <= min(tabs, keys), f.minY > 60 {
                 // the page ends here: what is last on it stays clear of the tabs, but not of a message
                 _ = app.staticTexts["toast"].waitForNonExistence(timeout: 6)
                 return
@@ -177,9 +178,11 @@ final class SettingsTests: XCTestCase {
         tap("set-\(id)", app, file: file, line: line)
         let item = app.buttons[choice].firstMatch
         XCTAssertTrue(item.waitForExistence(timeout: 10), "\(choice) in the menu", file: file, line: line)
-        settle(item)                            // a tap while the menu is still opening is lost
-        item.tap()
-        waitFor(app.buttons["set-\(id)"].firstMatch, "isHittable == true", file: file, line: line)       // the menu has closed
+        settle(item)
+        let closed = NSPredicate(format: "isHittable == true")
+        press(item, app, id) {                  // while a menu is open, nothing under it can be hit
+            XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: closed, object: app.buttons["set-\(id)"].firstMatch)], timeout: 5) == .completed
+        }
     }
     private func reads(_ id: String, _ label: String, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let e = app.descendants(matching: .any).matching(identifier: id).firstMatch
@@ -193,8 +196,29 @@ final class SettingsTests: XCTestCase {
     private func fold(_ id: String, _ app: XCUIApplication, open: Bool = true, file: StaticString = #filePath, line: UInt = #line) {
         let b = app.buttons["fold-\(id)"].firstMatch
         reveal(b, app, file: file, line: line)
-        if (b.value as? String == "open") != open { b.tap() }
+        let now = NSPredicate(format: "value == %@", open ? "open" : "closed")
+        if (b.value as? String == "open") != open {
+            press(b, app, id) { XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: now, object: b)], timeout: 5) == .completed }
+        }
         waitFor(b, "value == '\(open ? "open" : "closed")'", file: file, line: line)
+    }
+    /// Tap, and once more when nothing came of it. A second tap is never silent: it leaves a picture called
+    /// "set-lost-tap-…", because a tap the app loses is worth knowing about.
+    private func press(_ e: XCUIElement, _ app: XCUIApplication, _ id: String, _ worked: () -> Bool) {
+        e.tap()
+        if worked() { return }
+        shot("set-lost-tap-\(id)", app)
+        e.tap()
+        XCTAssertTrue(worked(), "a second tap for \(id)")
+    }
+    /// Turn a wheel to a value and wait until it stands still there.
+    private func turn(_ wheel: XCUIElement, to value: String, file: StaticString = #filePath, line: UInt = #line) {
+        for _ in 0..<4 {
+            wheel.adjust(toPickerWheelValue: value)
+            Thread.sleep(forTimeInterval: 1)
+            if (wheel.value as? String ?? "").split(separator: " ").first.map(String.init) == value { return }
+        }
+        XCTFail("the wheel stands at \(wheel.value ?? ""), not at \(value)", file: file, line: line)
     }
     private func toast(_ text: String, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         waitFor(app.staticTexts["toast"].firstMatch, "label == \"\(text)\"", file: file, line: line)
@@ -592,8 +616,8 @@ final class SettingsTests: XCTestCase {
         tap("set-light-from", app)
         let wheels = app.pickerWheels
         XCTAssertTrue(wheels.firstMatch.waitForExistence(timeout: 10))
-        wheels.element(boundBy: 0).adjust(toPickerWheelValue: "6")
-        wheels.element(boundBy: 1).adjust(toPickerWheelValue: "30")
+        turn(wheels.element(boundBy: 0), to: "6")
+        turn(wheels.element(boundBy: 1), to: "30")
         app.buttons["sheet-done"].tap()
         reads("set-light-from", "Light from, 6:30 AM", app)
         until("the time") { self.setting("light_from") as? String == "06:30" }
@@ -701,6 +725,16 @@ final class SettingsTests: XCTestCase {
         reveal(link, app)
         link.tap()
         onPage("Work days", app)
+
+        // and from Tonight's sheet, with that page still open
+        app.tabBars.buttons["Tonight"].tap()
+        waitFor(app.buttons["tonight-menu"], "isHittable == true")
+        app.buttons["tonight-menu"].tap()
+        tap("sheet-settings", app)
+        waitFor(app.tabBars.buttons["Settings"], "selected == true")
+        onPage("Hot and cold flashes", app)
+        waitFor(app.buttons["hot-to-more"], "isHittable == true")
+        shot("set-55-from-tonight", app)
     }
 
     func testSuggestions() {
@@ -880,7 +914,9 @@ final class SettingsTests: XCTestCase {
         tap("password-change", app)
         reads("form-error", "The two new passwords don't match.", app)
         shot("set-71-password", app)
+        noThanks()
         let again = app.secureTextFields["password-again"]
+        reveal(again, app)
         again.tap()
         again.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20) + next + "\n")
         tap("password-change", app)

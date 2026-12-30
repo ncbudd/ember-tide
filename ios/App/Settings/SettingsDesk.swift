@@ -20,6 +20,7 @@ final class SettingsDesk {
     @ObservationIgnored private var waiting: [String: [Change]] = [:]
     @ObservationIgnored private var sending: Set<String> = []
     @ObservationIgnored private var count = 0
+    @ObservationIgnored private var nights: [String: NightView] = [:]
 
     /// Autopilot's learning nights, by person.
     private(set) var learning: [String: SettingsLearning] = [:]
@@ -33,8 +34,25 @@ final class SettingsDesk {
 
     /// This phone's person, with what was just changed here shown at once while the server catches up.
     var me: PersonView? {
-        guard var p = model.me else { return nil }
+        guard let me = model.me else { return nil }
+        var p = still(me)
         for c in changes[p.id] ?? [] { c.edit(&p.settings) }
+        return p
+    }
+    var partner: PersonView? { model.partner.map { still($0) } }
+
+    /// A person without what the bed measures: that is different in nearly every snapshot, a few seconds apart, and
+    /// Settings shows none of it. With it, every page would be drawn again each time, also under a finger or while a
+    /// menu is open, and the tap is then lost.
+    private func still(_ person: PersonView) -> PersonView {
+        var p = person
+        if let first = nights[p.id] { p.night = first } else { nights[p.id] = p.night }
+        p.bed = nil
+        p.presence = nil
+        p.next = nil
+        p.curve = nil
+        p.rhythmCurve = nil
+        p.actual = nil
         return p
     }
 

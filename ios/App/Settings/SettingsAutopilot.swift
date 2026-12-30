@@ -3,11 +3,12 @@ import EmberKit
 
 /// Autopilot: what it may do, how often its ideas show, and (when it is on) its limits.
 struct SettingsAutopilot: View {
-    @Environment(AppModel.self) private var model
     @Environment(SettingsDesk.self) private var desk
     @Environment(\.palette) private var palette
     let me: PersonView
     let ap: AutopilotPolicy
+    let saved: AutopilotPolicy?                  // as the server has it, without what is still on its way
+    let partner: String?
 
     private func change(_ edit: @escaping (inout AutopilotPolicy) -> Void) {
         desk.change { if $0.autopilot != nil { edit(&$0.autopilot!) } }
@@ -31,14 +32,12 @@ struct SettingsAutopilot: View {
         if on {
             suggestions
             AutopilotLimits(ap: ap, phases: me.phases, fahrenheit: me.settings.fahrenheit, change: change)
-            AutopilotStartOver(name: me.name, nights: ap.learnNights ?? 7)
+            AutopilotStartOver(name: me.name, nights: ap.learnNights ?? 7, partner: partner)
         }
         SettingsCard {
             StudioRow(path: "/studio/autopilot", title: "Autopilot details in Studio", detail: "Its decisions, what it trusts, replays and the AI review")
         }
     }
-
-    private var saved: AutopilotPolicy? { model.me?.settings.autopilot }
 
     private var means: String {
         switch ap.mode {
@@ -221,10 +220,10 @@ private struct AutopilotLimits: View {
 
 /// "Learn again from scratch", with a question first: what Autopilot has learned is gone after it.
 private struct AutopilotStartOver: View {
-    @Environment(AppModel.self) private var model
     @Environment(SettingsDesk.self) private var desk
     let name: String
     let nights: Int
+    let partner: String?
     @State private var asking = false
 
     var body: some View {
@@ -237,7 +236,7 @@ private struct AutopilotStartOver: View {
             if asking {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Start Autopilot over for \(name)?").font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
-                    Note("It forgets what it has learned about these nights and its past suggestions and changes, then watches for \(nights == 0 ? 7 : nights) nights before suggesting anything. Sleep history, rhythm and other settings stay, and so does everything of \(model.partner?.name ?? "the partner")'s.")
+                    Note("It forgets what it has learned about these nights and its past suggestions and changes, then watches for \(nights == 0 ? 7 : nights) nights before suggesting anything. Sleep history, rhythm and other settings stay, and so does everything of \(partner ?? "the partner")'s.")
                     BusyButton { await desk.startOver(); asking = false } label: { _ in Text("Yes, start over") }
                         .buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("recalibrate-yes")
                     Button("Cancel") { asking = false }
