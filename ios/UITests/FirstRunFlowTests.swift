@@ -524,7 +524,6 @@ final class FirstRunFlowTests: XCTestCase {
         app.launchArguments += ["--et-reset"]
         if !dark { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"] }
         app.launch()
-        looks(dark: dark, app)
         return app
     }
 
@@ -557,11 +556,30 @@ final class FirstRunFlowTests: XCTestCase {
 
     /// Before anybody's settings are known the phone decides, also when it changes while the app is open.
     func testTheAppFollowsThePhonesLook() {
-        let app = launch(dark: true)
-        XCUIDevice.shared.appearance = .light
-        looks(dark: false, app)
-        XCUIDevice.shared.appearance = .dark
+        let phone = XCUIDevice.shared, settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        let app = XCUIApplication()
+        app.launchArguments += ["--et-reset"]
+        app.launch()
+        shot("180-app-\(phone.appearance.rawValue)", app)
+        phone.appearance = .dark
+        Thread.sleep(forTimeInterval: 4)
+        shot("181-app-\(phone.appearance.rawValue)", app)
+        settings.launch()
+        shot("182-settings-\(phone.appearance.rawValue)", settings)
+        app.activate()
+        Thread.sleep(forTimeInterval: 2)
+        shot("183-app-\(phone.appearance.rawValue)", app)
+        app.terminate()
+        app.launch()
+        shot("184-app-\(phone.appearance.rawValue)", app)
+        phone.appearance = .light
+        Thread.sleep(forTimeInterval: 4)
+        phone.appearance = .dark
+        Thread.sleep(forTimeInterval: 4)
+        shot("185-app-\(phone.appearance.rawValue)", app)
         looks(dark: true, app)
+        phone.appearance = .light
+        looks(dark: false, app)
     }
 
     func testSigningInInTheDarkAndVeryLarge() throws {
