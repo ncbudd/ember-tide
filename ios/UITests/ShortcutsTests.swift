@@ -14,17 +14,12 @@ final class ShortcutsTests: XCTestCase {
     /// Every answer the bench gave in this test, kept with the test's results.
     private var answers: [String] = []
 
-    /// This evening, both sides in bed: where the run starts, whatever the tests before these did with the clock.
+    /// These can be the first tests of a run, when a simulator that just started still loses requests. The clock and
+    /// who is in bed are left as they are found (the evening the run starts on, both in bed): after a jump back the
+    /// bed goes on seeing someone for a while, and the tests after these need to empty it.
     override class func setUp() {
         super.setUp()
         Bed.reachable()
-        Bed.sim(time: "22:20", left: true, right: true)
-    }
-
-    /// And the same for the tests after these.
-    override class func tearDown() {
-        Bed.sim(time: "22:20", left: true, right: true)
-        super.tearDown()
     }
 
     override func setUp() {
