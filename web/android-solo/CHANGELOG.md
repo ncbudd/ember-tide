@@ -3,6 +3,28 @@
 Versions of the phone app that works without a server (tags `solo-v…`). The server and the normal app have their own
 [CHANGELOG](../../CHANGELOG.md).
 
+## 0.1.7
+
+Still **experimental**: tested on simulated beds only so far. Keep your bed's own app or remote at hand. Coming from 0.1.6? The update
+comes in the app. This version brings Solo level with version 0.1.56 of the server and the normal app: fixes from a full review of
+the app.
+
+- **An edit to your rhythm or schedule is no longer undone by leaving the tab.** Changing a temperature or a time and quickly
+  switching tabs no longer brings back the earlier value.
+- Turning off a side that was on by hand now also stops a hot or cold flash, so the side really goes off.
+- After turning a side back on during the day, the app now says "Tonight is back on" instead of "Back on" while the side is still
+  off.
+- A suggestion you applied is no longer offered again one step further.
+- Suggestions for your bedtime and wake time no longer count "nights" of only a few minutes (a lie-down, a nap, a pet on the bed),
+  which could suggest moving your wake time to the evening.
+- Opening an older night from Sleep, History shows that night's review, not last night's.
+- "Fix this night" is no longer an hour off on the nights the clocks change.
+- Sleep history no longer shows an average like "7 h 60".
+- The wake time under tonight's chart no longer prints over the hour before it.
+- A morning card that could not be put away comes back and says so.
+- "How did the temperature feel?" no longer says "Noted" or "Saved" for an answer that could not be saved; it asks again instead.
+- When your work days go back to Monday to Friday, your rhythms are called "Weeknights" and "Weekends" again.
+
 ## 0.1.6
 
 Still **experimental**: tested on simulated beds only so far. Keep your bed's own app or remote at hand. Coming from 0.1.5? The update
