@@ -35,9 +35,10 @@ final class TonightCardsTests: XCTestCase {
         super.tearDown()
     }
 
-    /// The clock goes back to this evening only once, for the tests after these.
+    /// An empty bed for the tests after these, and the clock stays where it is: after a jump back the scale and the
+    /// radar go on seeing someone until it has caught up with their last readings.
     override class func tearDown() {
-        Bed.sim(time: "22:20", left: true, right: true)
+        Bed.sim(left: false, right: false)
         super.tearDown()
     }
 
