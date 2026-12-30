@@ -689,7 +689,10 @@ def build_router(app_state) -> APIRouter:
     async def morning_cards(pid: str):
         """Tonight's morning cards: last night in brief with the check-in, its review, tonight's suggestions."""
         from .engine import morning
-        return morning.feed(ctl(), find(pid), ctl().clock.now_ts())
+        out = morning.feed(ctl(), find(pid), ctl().clock.now_ts())
+        if ctl().demo:                                     # shared by every visitor: the app keeps what is put away itself
+            out["demo_run"] = ctl().store.get("demo_run")
+        return out
 
     @r.post("/people/{pid}/morning/dismiss")
     async def dismiss_card(pid: str, b: CardBody):

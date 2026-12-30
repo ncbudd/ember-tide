@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, useVisibleInterval } from "../api";
 import { useApp } from "../ctx";
 import { hm12, temp } from "../format";
+import { morningAway, suggKey } from "./morningAway";
 import { useSwipeAway } from "./useSwipeAway";
 import { hoursMin } from "../hoursMin";
 
@@ -14,7 +15,7 @@ interface Card {
   state?: "ready" | "working"; answer?: string; model?: string | null; proposal?: Proposal | null;
   items?: Sugg[];
 }
-interface Feed { night: string; cards: Card[] }
+interface Feed { night: string; cards: Card[]; demo_run?: string }
 
 /** A phase's own name ("Fall asleep"), not its id ("fall_asleep"). */
 export function phaseLabel(id: string, phases: { id: string; name: string }[]): string {
@@ -34,17 +35,19 @@ const hm = (min?: number | null) => { if (min == null) return "—"; const [h, m
 /**
  * "This morning" on Tonight: last night in brief with the check-in, its review (shown at once as "Reviewing your
  * night…" and filled in when ready), and tonight's suggestions with their choices right on the card. Each card goes
- * away with a swipe or its × button, on every device (the server keeps it). All cards show together, unlike the one
- * calm note below them.
+ * away with a swipe or its × button, on every device (the server keeps it; see morningAway for the demo). All cards show
+ * together, unlike the one calm note below them.
  */
 // the last cards seen for each person while the app is open: coming back to Tonight shows them at once (and refreshes
 // quietly) instead of the screen drawing without them and reshuffling when they arrive
 const lastFeed = new Map<string, Feed>();
+const putAway = morningAway({ getItem: k => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v) });
 
 export default function MorningCards({ person, name, state, units, phases }: {
   person: string; name: string; state: string; units: "F" | "C"; phases: { id: string; name: string }[];
 }) {
-  const { snap } = useApp();
+  const { snap, say } = useApp();
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
   const [feed, setFeedState] = useState<Feed | null>(() => lastFeed.get(person) ?? null);
   const setFeed = (f: Feed | null | ((p: Feed | null) => Feed | null)) => setFeedState(prev => {
     const next = typeof f === "function" ? f(prev) : f;
@@ -65,22 +68,36 @@ export default function MorningCards({ person, name, state, units, phases }: {
     return () => { live = false; };
   }, [person, visible]);
   useVisibleInterval(() => loadRef.current(), visible ? (working ? 30_000 : 120_000) : null, [person, visible, working]);
-  if (!feed || !visible || feed.cards.length === 0) return null;
+  const cards = feed && visible ? putAway.left(feed, person) : [];
+  if (!feed || cards.length === 0) return null;
   const late = snap ? Number(new Intl.DateTimeFormat("en-US", { hour: "2-digit", hourCycle: "h23", timeZone: snap.tz }).format(new Date(snap.now * 1000))) % 24 >= 16 : false;
   const title = late ? "Last night" : "This morning";
-  const away = (id: string) => {
-    setFeed(f => (f ? { ...f, cards: f.cards.filter(c => c.id !== id) } : f));
-    api.post(`/api/people/${person}/morning/dismiss`, { id }).catch(() => { /* hidden here anyway */ });
+  const hide = async (what: string[], send: () => Promise<unknown>) => {
+    const sent = putAway.putAway(person, what, feed.demo_run, send);
+    redraw();
+    const why = await sent;
+    if (why !== null) { redraw(); say(`Couldn't put that away: ${why}`); }       // it's back on the screen
+  };
+  const dismiss = (id: string) => api.post(`/api/people/${person}/morning/dismiss`, { id });
+  const away = (id: string) => void hide([id], () => dismiss(id));
+  const later = (c: Card, s: Sugg) => {
+    const last = c.items?.length === 1;                    // the card goes with its last suggestion
+    void hide([suggKey(c.id, s), ...(last ? [c.id] : [])], async () => {
+      await (s.source === "guide"
+        ? api.post(`/api/people/${person}/insights/dismiss`, { id: s.id, sig: String(s.proposal?.to ?? "") })
+        : api.post(`/api/people/${person}/autopilot/suggestions/${s.id}/dismiss`, { forever: false }));
+      if (last) await dismiss(c.id);
+    });
   };
   const patch = (id: string, p: Partial<Card>) => setFeed(f => (f ? { ...f, cards: f.cards.map(c => (c.id === id ? { ...c, ...p } : c)) } : f));
   return (
     <section className="mcards" aria-label={title}>
       <div className="mcards-head"><span className="mcards-t">{title}</span><span className="faint">Swipe a card away when you're done</span></div>
-      {feed.cards.map(c => (
+      {cards.map(c => (
         <MCard key={c.id} card={c} onAway={() => away(c.id)}>
           {c.kind === "night" && <NightBody c={c} name={name} late={late} person={person} night={feed.night} onFeel={f => patch(c.id, { feel: f })} onDone={() => away(c.id)} />}
           {c.kind === "review" && <ReviewBody c={c} person={person} units={units} phases={phases} />}
-          {c.kind === "sugg" && <SuggBody c={c} person={person} units={units} onLeft={items => (items.length ? patch(c.id, { items }) : away(c.id))} />}
+          {c.kind === "sugg" && <SuggBody c={c} person={person} units={units} onLater={s => later(c, s)} />}
         </MCard>
       ))}
     </section>
@@ -156,19 +173,13 @@ function suggLine(s: Sugg, units: "F" | "C"): string | null {
   return null;
 }
 
-function SuggBody({ c, person, units, onLeft }: { c: Card; person: string; units: "F" | "C"; onLeft: (items: Sugg[]) => void }) {
+function SuggBody({ c, person, units, onLater }: { c: Card; person: string; units: "F" | "C"; onLater: (s: Sugg) => void }) {
   const { say } = useApp();
   const [done, setDone] = useState<Record<string, string>>({});
   const items = c.items ?? [];
   const apply = async (s: Sugg) => {
     try { await api.post(`/api/people/${person}/insights/apply`, { proposal: s.proposal, insight_id: s.id, source: s.source }); setDone(d => ({ ...d, [s.id]: "Added to your rhythm. Change it any time under Rhythm." })); }
     catch (e) { say(`Couldn't do that: ${(e as Error).message}`); }
-  };
-  const later = (s: Sugg) => {
-    onLeft(items.filter(x => x.id !== s.id));
-    (s.source === "guide"
-      ? api.post(`/api/people/${person}/insights/dismiss`, { id: s.id, sig: String(s.proposal?.to ?? "") })
-      : api.post(`/api/people/${person}/autopilot/suggestions/${s.id}/dismiss`, { forever: false })).catch(() => { /* hidden here anyway */ });
   };
   return <>
     {items.map(s => { const line = suggLine(s, units); return (
@@ -178,7 +189,7 @@ function SuggBody({ c, person, units, onLeft }: { c: Card; person: string; units
         <p className="mc-p">{s.detail}</p>
         {done[s.id] ? <span className="mc-ok">{done[s.id]}</span> : <div className="mc-acts">
           <button className="btn pri" style={{ minHeight: 44 }} onClick={() => apply(s)}>Apply</button>
-          <button className="btn" style={{ minHeight: 44 }} onClick={() => later(s)}>Not now</button>
+          <button className="btn" style={{ minHeight: 44 }} onClick={() => onLater(s)}>Not now</button>
           <Link className="mc-more" to="/sleep#review">Why? ›</Link>
         </div>}
       </div>); })}
