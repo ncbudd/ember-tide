@@ -34,6 +34,7 @@ struct FirstRunAuthFrame<Content: View>: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: 0).background(palette.bg) }     // not under the clock
         }
     }
 }
