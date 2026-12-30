@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, useVisibleInterval } from "../api";
 import { pushClear } from "../native";
+import { clearPetPushes } from "../petPush";
 
 export interface PetQ {
   id: string; zone: string; kind: "pet" | "unexplained" | "live"; status: string; answer: string | null;
@@ -10,13 +11,11 @@ export interface PetQ {
 
 /** "Was Biscuit on the bed around 12:40 AM–1:10 AM?" — the one open question for this person, with big answers.
  *  Shown on Tonight, the morning check-in (Sleep) and in Studio. Nothing when there's no question. */
-/** Take a pet-question notification off this phone once there's nothing left to answer (answered here, by the
- *  partner for the same visit, or by "Fix this night"). Web Push shows it under the tag et-pet_question-<person>. */
+/** Take this person's pet-question notifications off this phone once there's nothing left to answer (answered here,
+ *  by the partner for the same visit, or by "Fix this night"): the morning's question and the live "Is that you?". */
 function clearPushed(person: string, native = true) {
-  if (native) void pushClear("pet_question");                         // the Android app shows its own notification
-  if (!("serviceWorker" in navigator)) return;
-  navigator.serviceWorker.getRegistration().then(r => r?.getNotifications({ tag: `et-pet_question-${person}` }))
-    .then(ns => ns?.forEach(n => n.close())).catch(() => { /* no service worker here: nothing to clear */ });
+  const worker = "serviceWorker" in navigator ? navigator.serviceWorker.getRegistration().catch(() => undefined) : Promise.resolve(undefined);
+  void worker.then(w => clearPetPushes(person, native ? pushClear : null, w));
 }
 
 export default function PetQuestion({ person, start, end, onAnswered, notifications = true }: { person: string; start?: number; end?: number; onAnswered?: () => void;

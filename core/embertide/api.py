@@ -419,8 +419,9 @@ def build_router(app_state) -> APIRouter:
     async def put_settings(pid: str, s: PersonSettings, request: Request):
         p = find(pid)
         s.autopilot.learn_since = p.settings.autopilot.learn_since    # only "Start over: recalibrate" moves this
+        was = p.settings.work_days
         p.settings = s
-        sync_rhythm_days(p)
+        sync_rhythm_days(p, was)
         ctl().reload_household(ctl().household)
         return await refresh(pid, request)
 
@@ -430,13 +431,14 @@ def build_router(app_state) -> APIRouter:
         """Change only the given settings (e.g. the owner switching a partner's phone to the Simple app), so a change
         the person makes at the same moment isn't overwritten."""
         p = find(pid)
+        was = p.settings.work_days
         try:
             keep = p.settings.autopilot.learn_since
             p.settings = PersonSettings(**{**p.settings.model_dump(), **b})
             p.settings.autopilot.learn_since = keep
         except Exception as e:  # noqa: BLE001  (pydantic ValidationError)
             raise HTTPException(422, str(e).splitlines()[0])
-        sync_rhythm_days(p)                      # work days changed: the work-night / day-off rhythms follow
+        sync_rhythm_days(p, was)                 # work days changed: the work-night / day-off rhythms follow
         ctl().reload_household(ctl().household)
         return await refresh(pid, request)
 
