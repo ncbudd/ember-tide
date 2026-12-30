@@ -178,6 +178,7 @@ struct SleepMoments: View {
     @Environment(\.palette) private var palette
     @Environment(\.dynamicTypeSize) private var size
     @ScaledMetric(relativeTo: .footnote) private var timeWidth: CGFloat = 66
+    @ScaledMetric(relativeTo: .footnote) private var symbolWidth: CGFloat = 22
     let moments: [SleepMoment]
     let fahrenheit: Bool
     let tz: String?
@@ -207,7 +208,7 @@ struct SleepMoments: View {
                 .padding(.top, 2)
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: Self.symbol(m)).font(.footnote).foregroundStyle(palette.mute)
-                    .frame(width: 22).padding(.top, 2)
+                    .frame(width: symbolWidth).padding(.top, 2)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(said.title).font(.subheadline)

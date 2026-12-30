@@ -85,8 +85,10 @@ private struct SleepHome: View {
         let list = book.nights ?? []
         let at = list.firstIndex { $0.date == book.date }
         return VStack(alignment: .leading, spacing: 14) {
-            SleepDayNav(night: book.open.night, older: at.flatMap { list.dropFirst($0 + 1).first?.date },
-                        newer: at.flatMap { $0 > 0 ? list[$0 - 1].date : nil }) { book.pick($0, driver: driver) }
+            if !list.isEmpty || (book.nights == nil && !book.failed) {
+                SleepDayNav(night: book.open.night ?? (book.open.failed ? book.night(book.date) : nil), older: at.flatMap { list.dropFirst($0 + 1).first?.date },
+                            newer: at.flatMap { $0 > 0 ? list[$0 - 1].date : nil }) { book.pick($0, driver: driver) }
+            }
             if list.count > 1 {
                 SleepWeekStrip(nights: Array(list.prefix(7).reversed()), open: book.open.night, date: book.date) { book.pick($0, driver: driver) }
             }
@@ -155,7 +157,7 @@ private struct SleepNightPage: View {
             if part == .review {
                 SleepReviewPart(person: me.id, date: date, label: label, visit: 0, older: older, newer: newer) { date = $0 }
             } else if let snap = model.snapshot {
-                SleepDayNav(night: state.night, older: older, newer: newer) { date = $0 }
+                SleepDayNav(night: state.night ?? (state.failed ? nights.first { $0.date == date } : nil), older: older, newer: newer) { date = $0 }
                 if state.night == nil && !state.failed {
                     Note("Loading…")
                 } else {

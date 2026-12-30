@@ -72,10 +72,14 @@ struct SleepHistoryPart: View {
             }
             ForEach(Array(list.enumerated()), id: \.element.id) { i, n in
                 if i > 0 { RowLine() }
-                Button { open(n.date, over) } label: { SleepHistoryRow(night: n) }
-                    .buttonStyle(.plain)
-                    .disabled(!n.canOpen)
-                    .accessibilityIdentifier("history-night-\(n.date)")
+                Group {
+                    if n.canOpen {
+                        Button { open(n.date, over) } label: { SleepHistoryRow(night: n) }.buttonStyle(.plain)
+                    } else {
+                        SleepHistoryRow(night: n)              // not a button that is off: that would fade its words
+                    }
+                }
+                .accessibilityIdentifier("history-night-\(n.date)")
             }
         }
         .card(palette)
@@ -92,11 +96,11 @@ private struct SleepHistoryRow: View {
         let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 12))
         HStack(spacing: 8) {
             layout {
-                VStack(spacing: 1) {
+                VStack(alignment: size.isAccessibilitySize ? .leading : .center, spacing: 1) {
                     Text(SleepTimes.dayNumber(night.date)).font(.title3.weight(.semibold))
                     Text(SleepTimes.weekday(night.date)).font(.caption2).textCase(.uppercase).foregroundStyle(palette.mute)
                 }
-                .frame(minWidth: dayWidth)
+                .frame(minWidth: size.isAccessibilitySize ? nil : dayWidth)
                 VStack(alignment: .leading, spacing: 5) {
                     Text(SleepWords.historyLine(night)).font(.subheadline).fixedSize(horizontal: false, vertical: true)
                     if hasTags {

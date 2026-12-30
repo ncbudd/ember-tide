@@ -332,6 +332,7 @@ private struct SleepTimeRow: View {
                 }
             }
         }
+        .padding(.vertical, size.isAccessibilitySize ? 10 : 0)
         .frame(minHeight: 56)
     }
 }

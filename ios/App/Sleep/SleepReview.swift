@@ -20,6 +20,8 @@ struct SleepReviewPart: View {
     @State private var failed = false
     @State private var why = false
     @State private var done: [String: String] = [:]
+    /// What was applied here, as it was then: the server words the same suggestion anew from the changed rhythm.
+    @State private var kept: [String: ReviewSuggestion] = [:]
     @State private var worked = 0
 
     private var clock: Fmt.Clock { .init(setting: model.me?.settings.clock) }
@@ -54,6 +56,7 @@ struct SleepReviewPart: View {
         }
         .onChange(of: date) {
             done = [:]
+            kept = [:]
             why = false
         }
         .sensoryFeedback(.selection, trigger: page?.feel)
@@ -156,12 +159,20 @@ struct SleepReviewPart: View {
 
     // MARK: Tonight's suggestions
 
+    /// Without those already applied from this night: the server still offers them, another step further, and a second
+    /// tap would change the bed twice.
+    private func open(_ p: ReviewPage) -> [ReviewSuggestion] {
+        let applied = Set(p.applied.map(\.id))
+        return p.suggestions.compactMap { s in kept[s.id] ?? (applied.contains(s.id) ? nil : s) }
+    }
+
     @ViewBuilder private func suggestions(_ p: ReviewPage) -> some View {
+        let list = open(p)
         SectionHeader("Suggestions for tonight")
-        if p.suggestions.isEmpty {
+        if list.isEmpty {
             Note(p.applied.isEmpty ? "Nothing to change tonight." : "Nothing else to change tonight.").accessibilityIdentifier("suggestions-none")
         }
-        ForEach(p.suggestions) { s in
+        ForEach(list) { s in
             VStack(alignment: .leading, spacing: 8) {
                 Text(s.title).font(.headline).fixedSize(horizontal: false, vertical: true)
                 if let line = SleepWords.change(s.proposal, fahrenheit: fahrenheit, style: clock) {
@@ -192,6 +203,7 @@ struct SleepReviewPart: View {
     private func apply(_ s: ReviewSuggestion) async {
         do {
             _ = try await model.api.json("POST", "\(path)/insights/apply", body: ["proposal": s.proposal, "insight_id": .string(s.id), "source": .string(s.source)])
+            kept[s.id] = s
             done[s.id] = "Applied for tonight"
             worked += 1
             await load()
@@ -239,6 +251,7 @@ struct SleepReviewPart: View {
             let r = try await model.api.json("POST", "\(path)/insights/undo", body: ["insight_id": .string(a.id)])
             model.say("Undone: \(r["undone"].string ?? "")")
             done[a.id] = nil                                           // the suggestion can come back as new
+            kept[a.id] = nil
             await load()
         } catch { model.say(error.localizedDescription) }
     }

@@ -149,6 +149,8 @@ struct SleepHypnogram: View {
     let tz: String?
     let clock: Fmt.Clock
     @State private var at: Date?
+    /// The height of one stage's row, growing with its name.
+    @ScaledMetric(relativeTo: .caption2) private var row: CGFloat = 22
 
     private var start: Double { segments.first?.start ?? 0 }
     private var end: Double { max(start + 60, segments.last?.end ?? 0) }
@@ -160,36 +162,42 @@ struct SleepHypnogram: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             readout
-            Chart {
-                ForEach(Array(segments.enumerated()), id: \.offset) { _, s in
-                    RectangleMark(xStart: .value("From", Date(timeIntervalSince1970: s.start)), xEnd: .value("To", Date(timeIntervalSince1970: s.end)),
-                                  y: .value("Stage", SleepWords.stageName(s.stage)), height: .fixed(14))
-                        .foregroundStyle(SleepStage.color(s.stage, palette))
-                        .cornerRadius(2)
-                }
-                if let at {
-                    RuleMark(x: .value("Now", at)).foregroundStyle(palette.text.opacity(0.6)).lineStyle(StrokeStyle(lineWidth: 1))
-                }
-            }
-            .chartYScale(domain: SleepStage.rows.map(SleepWords.stageName))
-            .chartYAxis {
-                AxisMarks(position: .leading) { value in
-                    AxisGridLine().foregroundStyle(palette.line)
-                    AxisValueLabel {
-                        if let name = value.as(String.self) { Text(name).font(.caption2).foregroundStyle(palette.mute) }
+            HStack(alignment: .top, spacing: 8) {
+                // the names beside the chart, a row each: as labels of its axis they would lie over the first stages
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(SleepStage.rows, id: \.self) { s in
+                        Text(SleepWords.stageName(s)).font(.caption2).foregroundStyle(palette.mute).lineLimit(1).frame(height: row)
                     }
                 }
+                .fixedSize(horizontal: true, vertical: false)
+                chart
             }
-            .chartXScale(domain: Date(timeIntervalSince1970: start)...Date(timeIntervalSince1970: end))
-            .modifier(SleepHours(start: start, end: end, tz: tz, clock: clock))
-            .modifier(SleepScrub(at: $at))
-            .frame(height: 118)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Sleep stages through the night. Slide along it to see each stage.")
         .accessibilityValue(at == nil ? SleepWords.stageLabel(totals, from: nil) : spoken)
         .accessibilityAdjustableAction { step($0) }
         .accessibilityIdentifier("stages-chart")
+    }
+
+    private var chart: some View {
+        Chart {
+            ForEach(Array(segments.enumerated()), id: \.offset) { _, s in
+                RectangleMark(xStart: .value("From", Date(timeIntervalSince1970: s.start)), xEnd: .value("To", Date(timeIntervalSince1970: s.end)),
+                              y: .value("Stage", SleepWords.stageName(s.stage)), height: .fixed(row * 0.64))
+                    .foregroundStyle(SleepStage.color(s.stage, palette))
+                    .cornerRadius(2)
+            }
+            if let at {
+                RuleMark(x: .value("Now", at)).foregroundStyle(palette.text.opacity(0.6)).lineStyle(StrokeStyle(lineWidth: 1))
+            }
+        }
+        .chartYScale(domain: SleepStage.rows.map(SleepWords.stageName))
+        .chartYAxis { AxisMarks { _ in AxisGridLine().foregroundStyle(palette.line) } }
+        .chartXScale(domain: Date(timeIntervalSince1970: start)...Date(timeIntervalSince1970: end))
+        .modifier(SleepHours(start: start, end: end, tz: tz, clock: clock))
+        .modifier(SleepScrub(at: $at))
+        .chartPlotStyle { $0.frame(height: row * CGFloat(SleepStage.rows.count)) }
     }
 
     @ViewBuilder private var readout: some View {
@@ -241,11 +249,13 @@ struct SleepHours: ViewModifier {
         let all = SleepTimes.ticks(from: start, to: end, tz: tz)
         // every second hour; every fourth when the text is very large
         let shown = size.isAccessibilitySize ? all.enumerated().filter { $0.offset % 2 == 0 }.map(\.element) : all
+        // an hour right at the edge keeps its line, but there is no room to write it out
+        let edge = (end - start) * (size.isAccessibilitySize ? 0.16 : 0.07)
         content.chartXAxis {
             AxisMarks(values: shown.map { Date(timeIntervalSince1970: $0) }) { value in
                 AxisGridLine().foregroundStyle(palette.line)
                 AxisValueLabel(anchor: .top) {
-                    if let d = value.as(Date.self) {
+                    if let d = value.as(Date.self), d.timeIntervalSince1970 >= start + edge, d.timeIntervalSince1970 <= end - edge {
                         Text(SleepTimes.hour(d.timeIntervalSince1970, tz: tz, style: clock)).font(.caption2).foregroundStyle(palette.mute)
                     }
                 }

@@ -2,7 +2,8 @@ import Network
 import XCTest
 
 /// The Sleep tab against a server with two weeks of nights behind it (ios/scripts/seed-nights.py says which night is
-/// which). Every test starts on the morning after the last of them, and leaves the nights as it found them.
+/// which). Every test starts on the morning after the last of them and takes back the fixes, settings and check-ins it
+/// made. What cannot be taken back (how the last night felt, and with it its review) only testReviewAndSuggestions touches.
 final class SleepTests: XCTestCase {
     private var relay: SleepRelay?
 
@@ -20,7 +21,13 @@ final class SleepTests: XCTestCase {
     private func tidy() {
         Past.at("10:30")
         for back in [1, 2] { Past.send("DELETE", "/api/people/p1/night-fix?date=\(Past.date(back))") }
-        Past.send("PATCH", "/api/people/p1/settings", ["appearance": "system", "units": "F", "clock": "12", "bed_stage_estimate": true])
+        let now = Past.send("PATCH", "/api/people/p1/settings", ["appearance": "system", "units": "F", "clock": "12", "bed_stage_estimate": true]) as? [String: Any]
+        // "Don't suggest this" turned one switch of Autopilot's off; a change replaces them all, so the rest goes along
+        let me = (now?["people"] as? [[String: Any]])?.first { $0["id"] as? String == "p1" }
+        if var autopilot = (me?["settings"] as? [String: Any])?["autopilot"] as? [String: Any], autopilot["suggest_manual"] as? Bool == false {
+            autopilot["suggest_manual"] = true
+            Past.send("PATCH", "/api/people/p1/settings", ["autopilot": autopilot])
+        }
         Past.send("POST", "/api/people/p1/feedback", ["date": Past.date(2), "temp": "warm", "rested": 2, "note": "woke up hot around 3"])
     }
 
@@ -30,8 +37,8 @@ final class SleepTests: XCTestCase {
         let night = Past.night(1)
         let app = open()
         says(app, "night-title", Past.label(1))
+        waitFor(el(app, "sleep-story"), "label BEGINSWITH 'In bed 10:'")
         let story = el(app, "sleep-story").label
-        XCTAssertTrue(story.hasPrefix("In bed 10:"), story)
         XCTAssertTrue(story.contains("\(hours(night["in_bed_min"])) in all. Asleep about \(hours(night["settled_min"])),"), story)
         XCTAssertTrue(story.hasSuffix("got up once. One flash along the way."), story)
         XCTAssertFalse(el(app, "night-newer").isEnabled, "nothing after last night")
@@ -301,9 +308,18 @@ final class SleepTests: XCTestCase {
         shot("sleep-62-suggestions", app)
         app.buttons["apply-\(manual)"].tap()
         says(app, "done-\(manual)", "Applied for tonight")
+        XCTAssertTrue(app.buttons["undo-\(manual)"].waitForExistence(timeout: 15))
+        XCTAssertEqual(el(app, "change-\(manual)").label, "72° → 70°", "what was applied, not the next step down")
         reveal(app, "undo-\(manual)")
         XCTAssertTrue(app.staticTexts["Changes can be undone here for 7 days, or changed any time under Rhythm."].exists)
         shot("sleep-63-applied", app)
+        // coming back, it is not offered a second time (it would go another two degrees down)
+        reveal(app, "Night")
+        app.buttons["Night"].tap()
+        app.buttons["Review"].tap()
+        reveal(app, "apply-\(guide)")
+        XCTAssertFalse(app.buttons["apply-\(manual)"].exists)
+        reveal(app, "undo-\(manual)")
         app.buttons["undo-\(manual)"].tap()
         waitFor(el(app, "toast"), "label BEGINSWITH 'Undone: '")
         XCTAssertTrue(app.buttons["undo-\(manual)"].waitForNonExistence(timeout: 10))
@@ -368,7 +384,8 @@ final class SleepTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Nightly duration totals only; WHOOP does not provide stage timing for this chart."].exists)
         XCTAssertEqual(el(app, "stage-history-\(Past.date(3))").label, "\(Past.label(3)) · WHOOP stage totals: Deep 71 min, Light 231 min, REM 102 min, Awake 19 min")
         shot("sleep-70-history", app)
-        XCTAssertFalse(el(app, "history-night-\(Past.date(4))").isEnabled, "nothing to open for a night away")
+        XCTAssertTrue(el(app, "history-night-\(Past.date(4))").exists)
+        XCTAssertFalse(app.buttons["history-night-\(Past.date(4))"].exists, "nothing to open for a night away")
         XCTAssertEqual(el(app, "history-night-\(Past.date(4))").label, "\(Past.label(4)), Away")
         XCTAssertTrue(el(app, "history-night-\(Past.date(6))").label.contains(", Nothing recorded"))
         XCTAssertTrue(el(app, "history-night-\(Past.date(2))").label.hasSuffix(", Too warm"))
@@ -426,6 +443,7 @@ final class SleepTests: XCTestCase {
         relay.rule = { $0.contains("/nights?") ? (500, "{}") : nil }
         let app = open(relay, title: false)
         says(app, "sleep-error", "Couldn't load your nights right now.")
+        XCTAssertFalse(el(app, "night-title").exists, "no night to name")
         shot("sleep-83-no-nights", app)
         app.buttons["History"].tap()
         says(app, "sleep-error", "Couldn't load your nights right now.")
@@ -436,9 +454,11 @@ final class SleepTests: XCTestCase {
         relay.rule = { $0.contains("/night?") ? (500, "{}") : nil }
         app.buttons["Night"].tap()
         says(app, "sleep-error", "Couldn't load this night right now.")
+        says(app, "night-title", Past.label(1))
         shot("sleep-84-no-night", app)
         relay.rule = { $0.hasPrefix("POST ") ? (500, "{\"detail\":\"no\"}") : nil }
         app.buttons["sleep-retry"].tap()
+        XCTAssertTrue(el(app, "sleep-story").waitForExistence(timeout: 15))
         says(app, "night-title", Past.label(1))
 
         // an answer that could not be saved is said, and not shown as given
@@ -686,7 +706,7 @@ private enum Past {
     static func send(_ method: String, _ path: String, _ body: [String: Any]? = nil, file: StaticString = #filePath, line: UInt = #line) -> Any? {
         var r = URLRequest(url: URL(string: "http://\(address)\(path)")!)
         r.httpMethod = method
-        r.timeoutInterval = path == "/api/sim" ? 90 : 20                 // a clock jump takes a while on a busy runner
+        r.timeoutInterval = 60
         r.setValue("1", forHTTPHeaderField: "X-Embertide")
         if let body {
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -695,7 +715,10 @@ private enum Past {
         let done = DispatchSemaphore(value: 0)
         var answer: Any?
         var problem: String?
-        URLSession.shared.dataTask(with: r) { data, response, error in
+        // a connection of its own: one kept from before may have been closed by the server while the runner stalled
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.finishTasksAndInvalidate() }
+        session.dataTask(with: r) { data, response, error in
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if let error { problem = error.localizedDescription }
             else if !(200..<300).contains(status) { problem = "\(status) \(String(decoding: data ?? Data(), as: UTF8.self))" }
