@@ -133,6 +133,12 @@ final class TonightTests: XCTestCase {
         waitFor(text, format, timeout: timeout, file: file, line: line)
     }
 
+    /// A toast that reads like this comes up. One look for both: it is gone again after a moment.
+    private func toast(_ app: XCUIApplication, _ format: String, file: StaticString = #filePath, line: UInt = #line) {
+        let match = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'toast' AND \(format)")).firstMatch
+        XCTAssertTrue(match.waitForExistence(timeout: 20), "a toast with \(format)", file: file, line: line)
+    }
+
     private func gone(_ element: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element.waitForNonExistence(timeout: 15), "\(what) gone", file: file, line: line)
     }
@@ -302,7 +308,7 @@ final class TonightTests: XCTestCase {
         // how it feels changes nothing by itself, and says so
         openMenu(app)
         app.buttons["feel-too_hot"].tap()
-        says(app, "toast", "label == 'Noted. Cooler is one tap away if you want it now.'")
+        toast(app, "label == 'Noted. Cooler is one tap away if you want it now.'")
         XCTAssertTrue(night("p1")["override"] is NSNull || night("p1")["override"] == nil)
     }
 
@@ -388,7 +394,7 @@ final class TonightTests: XCTestCase {
 
         openMenu(app)
         tap(app.buttons["tonight-skip"], in: app)
-        says(app, "toast", "label == 'Your side stays off tonight.'")
+        toast(app, "label == 'Your side stays off tonight.'")
         says(app, "tonight-state", "label == 'Off tonight'")
         says(app, "tonight-temp", "label == 'Off'")
         says(app, "tonight-next", "label == 'Your side stays off'")
@@ -440,6 +446,7 @@ final class TonightTests: XCTestCase {
         tap(app.buttons["end-night"], in: app)
         XCTAssertTrue(app.buttons["end-confirm"].waitForExistence(timeout: 5), "asks once")
         shot("t23-end-the-night", app)
+        XCTAssertFalse(underDock(app.buttons["end-confirm"], app), "the question is in sight, not under the controls")
         tap(app.buttons["end-cancel"], in: app)
         shot("t24-morning", app)
         openMenu(app)
@@ -448,7 +455,7 @@ final class TonightTests: XCTestCase {
         gone(app.buttons["sheet-cancel"], "the sheet")
         tap(app.buttons["end-night"], in: app)
         tap(app.buttons["end-confirm"], in: app)
-        says(app, "toast", "label == 'Night ended. Your side is off.'")
+        toast(app, "label == 'Night ended. Your side is off.'")
         says(app, "tonight-state", "label == 'Done for the night'")
 
         // "off tonight" now means the coming night, and can be taken back
@@ -459,7 +466,7 @@ final class TonightTests: XCTestCase {
         openMenu(app)
         XCTAssertTrue(app.buttons["tonight-resume"].label.contains("Undo off tonight"), app.buttons["tonight-resume"].label)
         tap(app.buttons["tonight-resume"], in: app)
-        says(app, "toast", "label == 'Your side runs tonight as usual.'")
+        toast(app, "label == 'Your side runs tonight as usual.'")
         says(app, "tonight-next", "label != 'Your side stays off tonight'")
     }
 
@@ -476,6 +483,16 @@ final class TonightTests: XCTestCase {
         tap(app.buttons["end-confirm"], in: app)
         says(app, "tonight-state", "label == 'Done for the night'")
         XCTAssertEqual(night("p1")["state"] as? String, "done")
+    }
+
+    func testTheSettingsRowOpensSettings() {
+        jump("21:45", left: false, right: false)
+        let app = open()
+        openMenu(app)
+        tap(app.buttons["sheet-settings"], in: app)
+        gone(app.buttons["sheet-cancel"], "the sheet")
+        let tab = app.tabBars.buttons["Settings"]
+        waitFor(tab, "selected == true")
     }
 
     func testOutOfBedForLongPutsTheNightOnHold() {
@@ -586,7 +603,7 @@ final class TonightTests: XCTestCase {
         says(app, "leak-text", "label BEGINSWITH 'Water sensor reported water at 2:0' AND label CONTAINS 'still reading wet'")
         shot("t34-leak", app)
         app.buttons["leak-clear"].tap()
-        says(app, "toast", "label BEGINSWITH \"Couldn't do that: Water sensor still reports water.\"")
+        toast(app, "label BEGINSWITH \"Couldn't do that: Water sensor still reports water.\"")
         sensor["params"] = ["kind": "leak", "wet": false]
         Bed.put("/api/sources/testleak", sensor)
         says(app, "leak-text", "label CONTAINS 'make sure everything is dry'")
@@ -611,7 +628,7 @@ final class TonightTests: XCTestCase {
         XCTAssertTrue(any(app, "two-phones-note").waitForExistence(timeout: 20))
 
         tap(app.buttons["phone-use-dev:Bedside phone"], in: app)
-        says(app, "toast", "label == 'Listening to Bedside phone.'")
+        toast(app, "label == 'Listening to Bedside phone.'")
         gone(any(app, "two-phones-note"), "the note")
     }
 

@@ -153,7 +153,8 @@ struct TonightView: View {
             if state.special {
                 special(state)
             } else {
-                now(state)
+                // the question takes the plan's place, so it is in front of you and not under the controls
+                if !(state.morning && askingEnd && !menu) { now(state) }
                 if state.morning {
                     GettingUp(state: state, asking: $askingEnd) { endNight(state) }.showWhole()
                 }

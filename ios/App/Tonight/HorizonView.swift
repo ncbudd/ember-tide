@@ -359,7 +359,8 @@ struct HorizonView: View {
                     let low = left && before < pads.t + 26
                     ctx.draw(
                         Text("in bed").font(.caption2).foregroundStyle(color),
-                        at: CGPoint(x: left ? ix - 4 : ix + 3, y: low ? H - pads.b - 2 : pads.t),
+                        at: CGPoint(x: left ? ix - 11 : ix + 3,             // clear of the dot
+                                    y: low ? H - pads.b - 2 : pads.t),
                         anchor: left ? (low ? .bottomTrailing : .topTrailing) : .topLeading
                     )
                 }
