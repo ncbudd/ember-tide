@@ -1,13 +1,13 @@
 import { registerPlugin } from "@capacitor/core";
 import { App as CapApp } from "@capacitor/app";
 import { handleBack } from "./components/back";
-import { api, appServer, appToken, isApp } from "./api";
+import { api, appServer, appToken, isApp, serverIdNow } from "./api";
 import type { Snapshot, UpdateArtifact } from "./types";
 import { autoEnablePush, notePushChoice, pushTurnedOff } from "./pushChoice";
 import { dueToWrite, fillWrite, type WriteStatus } from "./healthWrite";
 
 interface EmberNative {
-  configure(o: { server: string; token: string; person: string }): Promise<void>;
+  configure(o: { server: string; token: string; person: string; serverId?: string }): Promise<void>;
   signOut(): Promise<void>;
   showFlash(o: { kind: string; end: number; name: string; now?: number; extend?: number }): Promise<void>;
   clearFlash(): Promise<void>;
@@ -34,8 +34,10 @@ export async function nativeSignedIn(person: string | null) {
   const key = `${appServer()}|${person}|${appToken().slice(0, 8)}`;
   if (key === configuredFor) return;
   configuredFor = key;
+  const server = appServer(), token = appToken();
   try {
-    await Native.configure({ server: appServer(), token: appToken(), person });
+    // with the server's own id: what the phone keeps for this person on this server survives a change of address
+    await Native.configure({ server, token, person, serverId: await serverIdNow() });
     void healthAutoSync();
     void (async () => {
       try {
@@ -135,7 +137,7 @@ interface EmberHealth {
   sync(o: { full: boolean }): Promise<HealthReport>;
   setTypes(o: { types: string[] }): Promise<HealthStatus>;
   openSettings(): Promise<void>;
-  disconnect(): Promise<HealthStatus>;
+  disconnect(o?: { remove?: boolean }): Promise<HealthStatus & { write?: WriteStatus }>;
   // writing the person's nights into Health Connect (HealthWriter.kt); app builds from before it reject these
   writeStatus(): Promise<WriteStatus>;
   setWrites(o: { choices: Record<string, string> }): Promise<WriteStatus>;
@@ -151,7 +153,12 @@ export const healthStatus = async () => { if (!isApp()) throw new Error("app onl
 export const healthConnect = async () => fill(await Health.connect());
 export const healthSync = (full = false) => Health.sync({ full });
 export const healthOpen = () => Health.openSettings();
-export const healthDisconnect = async () => fill(await Health.disconnect());
+/** Give every Health Connect permission back. `remove`: first delete what the app wrote there (it can't afterwards);
+ *  `write` then says how that went (`not_removed`). */
+export const healthDisconnect = async (remove = false): Promise<{ status: HealthStatus; write: WriteStatus | null }> => {
+  const r = await Health.disconnect({ remove });
+  return { status: fill(r), write: r.write ? fillWrite(r.write) : null };
+};
 export const healthSetTypes = async (types: string[]) => fill(await Health.setTypes({ types }));
 /** Writing nights into Health Connect. `healthWriteStatus` rejects in an app build from before it could. */
 export const healthWriteStatus = async () => { if (!isApp()) throw new Error("app only"); return fillWrite(await Health.writeStatus()); };
