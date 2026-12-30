@@ -118,12 +118,15 @@ def off_nights(work_days: list[int]) -> list[int]:
     return sorted(set(range(7)) - set(work_nights(work_days)))
 
 
+MON_FRI = [0, 1, 2, 3, 4]
 DEFAULT_RHYTHM_NAMES = {"work": ("Weeknights", "Work nights"), "off": ("Weekends", "Days off")}
 
 
-def sync_rhythm_days(person: Person) -> bool:
-    """Point the rhythms that follow work days at this person's nights. True if anything changed."""
+def sync_rhythm_days(person: Person, was: list[int] | None = None) -> bool:
+    """Point the rhythms that follow work days at this person's nights. True if anything changed.
+    `was`: the work days before this save, when the caller knows them."""
     wd = person.settings.work_days
+    back = was is not None and was != MON_FRI and wd == MON_FRI       # the work days went back to Monday to Friday
     changed = False
     for rh in person.rhythms:
         if not rh.nights:
@@ -131,9 +134,11 @@ def sync_rhythm_days(person: Person) -> bool:
         days = work_nights(wd) if rh.nights == "work" else off_nights(wd)
         if rh.days != days:
             rh.days, changed = days, True
-        old, new = DEFAULT_RHYTHM_NAMES[rh.nights]
-        if rh.name == old and wd != [0, 1, 2, 3, 4]:      # "Weeknights" would be wrong for someone who works weekends
-            rh.name, changed = new, True
+        usual, other = DEFAULT_RHYTHM_NAMES[rh.nights]
+        if rh.name == usual and wd != MON_FRI:            # "Weeknights" would be wrong for someone who works weekends
+            rh.name, changed = other, True
+        elif rh.name == other and back:                   # and back with them; on a Monday-to-Friday week "Work nights"
+            rh.name, changed = usual, True                # is a name someone typed, and stays
     return changed
 
 
