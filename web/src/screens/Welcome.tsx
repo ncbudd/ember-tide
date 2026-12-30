@@ -63,7 +63,7 @@ const MORE_HINT_MIN_PX = 160;   // hidden content needed before the "More below"
 
 export default function Welcome({ me, onDone }: { me: PersonView; onDone: () => void }) {
   const auth = useAuth();
-  const { snap } = useApp();
+  const { snap, rhythmEdits } = useApp();
   const owner = !auth.state.enabled || auth.isOwner;
   const s0 = me.settings;
   const done0 = useRef(new Set(s0.setup_steps ?? []));
@@ -107,7 +107,7 @@ export default function Welcome({ me, onDone }: { me: PersonView; onDone: () => 
     return () => { (window as unknown as { __etWelcome?: boolean }).__etWelcome = false; };
   }, []);
   useEffect(() => {
-    api.get<Rhythm[]>(`/api/people/${me.id}/rhythms`).then(rs => {
+    rhythmEdits.settled(me.id).then(() => api.get<Rhythm[]>(`/api/people/${me.id}/rhythms`)).then(rs => {
       setRhythms(rs);
       const pick = (k: "work" | "off", fb: number) => rs.find(r => r.nights === k) ?? rs[fb] ?? rs[0];
       const w = pick("work", 0), o = pick("off", 1);

@@ -28,7 +28,7 @@ function planAt(pts: { m: number; c: number; ramp: number }[], m: number, end: n
 }
 
 export default function RhythmEditor() {
-  const { snap, say } = useApp();
+  const { snap, say, rhythmEdits } = useApp();
   const mine = useOwnPerson();
   const [pid, setPid] = useState<string | null>(null);
   const [rhythms, setRhythms] = useState<Rhythm[] | null>(null);
@@ -51,7 +51,8 @@ export default function RhythmEditor() {
     if (!person) return;
     let live = true;
     setLoadErr(false);
-    api.get<Rhythm[]>(`/api/people/${person.id}/rhythms`).then(r => {
+    // after the Rhythm tab's last save has arrived, or this draft would start without it
+    rhythmEdits.settled(person.id).then(() => api.get<Rhythm[]>(`/api/people/${person.id}/rhythms`)).then(r => {
       if (!live) return;
       setRhythms(r);
       const id = person.schedule?.rhythm_id ?? r[0]?.id;
