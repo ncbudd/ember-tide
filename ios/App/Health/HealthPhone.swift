@@ -65,3 +65,30 @@ struct HealthFile {
 
     static func erase() { try? FileManager.default.removeItem(at: folder) }
 }
+
+/// Beside it, in a file of its own: what the person chose to have written into Apple Health, and the list of what was.
+extension HealthFile {
+    private static var book: URL { folder.appending(path: "written.json") }
+
+    /// What was kept, or nothing yet. Throws while the phone has not been unlocked since it was switched on.
+    static func written() throws -> HealthWriteLedger {
+        guard FileManager.default.fileExists(atPath: book.path(percentEncoded: false)) else { return HealthWriteLedger() }
+        guard let data = try? Data(contentsOf: book) else { throw Problem.sealed }
+        return (try? JSONDecoder().decode(HealthWriteLedger.self, from: data)) ?? HealthWriteLedger()
+    }
+
+    /// False when it could not be put on disk: then nothing may be done that relies on it.
+    static func keep(_ ledger: HealthWriteLedger) -> Bool {
+        do {
+            var place = folder
+            try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+            var out = URLResourceValues()
+            out.isExcludedFromBackup = true
+            try place.setResourceValues(out)
+            try JSONEncoder().encode(ledger).write(to: book, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            return true
+        } catch {
+            return false
+        }
+    }
+}

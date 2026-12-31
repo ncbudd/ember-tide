@@ -129,8 +129,25 @@ carry. The pieces are in place so the HealthKit plugin drops in exactly like Hea
   | `bodyTemperature`, `basalBodyTemperature` | `body_temp` | |
   | workouts, `stepCount`, `activeEnergyBurned`, `dietaryCaffeine`, `bodyMass` | `exercise_min`, `steps`, `active_kcal`, `caffeine_mg`, `weight_kg` | day context, off by default |
 
-- **Entitlements:** HealthKit + HealthKit Background Delivery; `NSHealthShareUsageDescription`. Read-only (no
-  `NSHealthUpdateUsageDescription`).
+- **Entitlements:** HealthKit + HealthKit Background Delivery; `NSHealthShareUsageDescription` for reading, and
+  `NSHealthUpdateUsageDescription` for writing the person's own nights back (below). The app asks for permission to
+  write only for the kinds the person switches on, when they switch them on.
+- **Writing nights to Apple Health (off until switched on):** sleep (`sleepAnalysis`: in bed, core, deep, REM, awake;
+  one "asleep" sample for a source without stages), heart rate and breathing rate, each from the source the person
+  picks among those the server offers (`GET /api/people/{pid}/health-export`). Every sample carries a sync identifier
+  (person, night, kind, moment), a rising sync version, the night's time zone and the app's own mark; before a night is
+  written, what the app itself wrote of that kind inside the night's span is deleted, so nothing is ever there twice.
+  Only samples with the app's source and mark are deleted, and the reader never reads the app's own samples back.
+  Apple Health keeps one set of samples for the app, whoever they were written for: once the phone is another
+  person's, or works with another server, nothing is written next to what it wrote before and nothing is deleted on
+  its own; the page says so and offers Remove in place of the switches.
+  Apple's sheet settles reading and writing of a kind together, and in the simulator Apple Health forgot the half a
+  sheet did not name (a sheet for reading heart rate took back the permission to write it). So every request names
+  both: what the app reads, and the kinds switched on for writing (`HealthAsk`). And because Apple Health answers
+  "denied" for writing a kind it only ever asked about reading, a kind counts as refused only when Apple's sheet would
+  not be shown for it again (`statusForAuthorizationRequest`).
+  The decisions are `EmberKit/Health/HealthWrite*.swift` (shared with the Android app's `HealthWrite.kt`, same test
+  cases); the HealthKit calls are `App/Health/HealthWriter.swift`.
 - **Background delivery:** `enableBackgroundDelivery(for:frequency: .hourly)` on sleep analysis and heart rate, plus
   an `HKObserverQuery` per type that calls the same sync as the button, and a `BGAppRefreshTask` as a backstop.
   Delivery is best-effort (iOS decides); the morning sync on app open covers the rest.

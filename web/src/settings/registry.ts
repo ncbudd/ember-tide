@@ -197,6 +197,8 @@ export const SETTINGS: Setting[] = [
   { id: "share-steps", section: "phone", title: "Steps", keywords: "steps walking pedometer", app: true },
   { id: "wifi-away", section: "phone", title: "Off the home Wi-Fi means away", keywords: "away travel vacation trip wifi", app: true, rec: "On" },
   { id: "health-connect", section: "watch", title: "Watch or ring", keywords: "health connect samsung health google fit pixel watch fitbit apple watch oura garmin whoop withings wearable tracker" },
+  { id: "health-write", section: "watch", title: "Write to Health Connect", keywords: "write export health connect orion sleep stages heart rate google fit fitbit samsung health", app: true,
+    help: "Puts your nights into Health Connect for other health apps: sleep, heart rate and breathing rate, each from the source you pick. Off until you turn it on." },
   { id: "oura", section: "watch", title: "Oura ring, direct", keywords: "oura cloud ring", app: true },
   { id: "garmin", section: "watch", title: "Garmin, direct", keywords: "garmin hrv cloud", app: true },
   { id: "devices", section: "sensors", title: "Devices and calibration", keywords: "sensor radar bed scale room temperature humidity calibration add device leak light", route: { studio: "/studio/devices" }, owner: true },

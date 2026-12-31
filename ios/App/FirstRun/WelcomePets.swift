@@ -40,9 +40,14 @@ struct PetsEditorView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var palette
     let weightUnit: Fmt.WeightUnit
+    /// The switch for leaving out readings that look like a pet (Settings; not the welcome).
+    var showIgnore = false
+    /// Under each pet, what the bed has learned about it, with a way to have it forgotten (Settings; not the welcome).
+    var learned = false
     let changed: ([PetItem]) -> Void
 
     @State private var pets: Loaded<[PetItem]> = .waiting
+    @State private var reports: [String: PetLearned] = [:]
     @State private var ignore = true
     @State private var form: Form?
     @State private var tried = false                 // show what is missing only after a try to save
@@ -82,6 +87,7 @@ struct PetsEditorView: View {
                         .accessibilityIdentifier("pet-add")
                 }
                 if let status { Note(status).accessibilityIdentifier("pet-status") }
+                if showIgnore, !list.isEmpty { ignoring(list) }
             }
         }
         .task { await load() }
@@ -188,8 +194,32 @@ struct PetsEditorView: View {
                 }
             }
             .disabled(busy)
+            if learned, let id = pet.id, let report = reports[id] {
+                PetLearnedView(pet: report, canForget: true) { now in
+                    reports = Dictionary(now.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+                    status = "Forgotten"
+                    Task {
+                        try? await Task.sleep(nanoseconds: 1_500_000_000)
+                        if status == "Forgotten" { status = nil }
+                    }
+                }
+            }
         }
         .card(palette)
+    }
+
+    /// "Ignore readings that look like a pet": saved with the list, as everything here is.
+    private func ignoring(_ list: [PetItem]) -> some View {
+        ToggleRow(title: "Ignore readings that look like a pet",
+                  detail: "A light weight on the bed scale, or a cat's fast heart on the bed sensor, isn't counted as someone in bed and isn't used by Autopilot.",
+                  isOn: Binding(get: { ignore }, set: { on in
+                      ignore = on
+                      Task { if !(await send(list)) { ignore = !on } }
+                  }))
+            .disabled(busy)
+            .accessibilityIdentifier("set-pet-ignore")
+            .sensoryFeedback(.selection, trigger: ignore)
+            .card(palette)
     }
 
     private func weightText(_ kg: Double) -> String {
@@ -215,6 +245,12 @@ struct PetsEditorView: View {
         } catch {
             if pets.value == nil { pets = .failed(error.localizedDescription) }
         }
+        await loadReports()
+    }
+
+    private func loadReports() async {
+        guard learned, let all = try? await PetLearnedView.load(model.api) else { return }
+        reports = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
     }
 
     private func save(_ list: [PetItem]) async {
@@ -255,6 +291,7 @@ struct PetsEditorView: View {
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
                 if status == "Saved" { status = nil }
             }
+            Task { await loadReports() }
             return true
         } catch {
             status = "Couldn't save: \(error.localizedDescription)"

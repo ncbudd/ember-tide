@@ -2,7 +2,8 @@ import Foundation
 import HealthKit
 import EmberKit
 
-/// Apple Health itself. Only ever read: the app asks for no permission to write.
+/// Apple Health itself, as the app reads it. (Writing the person's nights into it, when they turned that on, is
+/// HealthWriter.swift.) What this app saved there itself is never read back as if a watch had measured it.
 final class AppleHealth: HealthPhone, @unchecked Sendable {
     private let store = HKHealthStore()
     private let lock = NSLock()
@@ -41,8 +42,12 @@ final class AppleHealth: HealthPhone, @unchecked Sendable {
         }
     }
 
+    /// Apple's sheet for reading these kinds. The request also names what is read and written already (`HealthAsk`):
+    /// Apple Health shows only what it has not asked before, and would forget what a sheet leaves out.
     func ask(for kinds: [HealthKind]) async throws {
-        try await store.requestAuthorization(toShare: [], read: Set(kinds.compactMap { sampleType($0) as HKObjectType? }))
+        let read = Set(kinds).union(HealthAsk.reading).compactMap { sampleType($0) as HKObjectType? }
+        let write = HealthAsk.writing.compactMap { AppleHealthWriter.type($0) }
+        try await store.requestAuthorization(toShare: Set(write), read: Set(read))
     }
 
     // MARK: Reading
@@ -56,10 +61,11 @@ final class AppleHealth: HealthPhone, @unchecked Sendable {
                 let query = HKAnchoredObjectQueryDescriptor(predicates: [.sample(type: type, predicate: recent)], anchor: anchor, limit: limit)
                 let found = try await query.result(for: self.store)
                 anchor = found.newAnchor
-                // samples taken out again are no news for the server, but there may be new ones behind them
-                if found.addedSamples.isEmpty && !found.deletedObjects.isEmpty { continue }
+                let added = found.addedSamples.filter { !Self.ours($0) }
+                // samples taken out again, and the app's own, are no news for the server, but there may be new ones behind them
+                if added.isEmpty && (!found.deletedObjects.isEmpty || !found.addedSamples.isEmpty) { continue }
                 let next = try NSKeyedArchiver.archivedData(withRootObject: found.newAnchor, requiringSecureCoding: true)
-                return HealthPage(found.addedSamples.map { self.plain($0, kind) }, next: next)
+                return HealthPage(added.map { self.plain($0, kind) }, next: next)
             }
         }
     }
@@ -68,7 +74,7 @@ final class AppleHealth: HealthPhone, @unchecked Sendable {
         guard let type = sampleType(kind) else { return [] }
         return try await reading {
             let query = HKSampleQueryDescriptor(predicates: [.sample(type: type, predicate: Self.span(from, to))], sortDescriptors: [])
-            return try await query.result(for: self.store).map { self.plain($0, kind) }
+            return try await query.result(for: self.store).filter { !Self.ours($0) }.map { self.plain($0, kind) }
         }
     }
 
@@ -85,6 +91,17 @@ final class AppleHealth: HealthPhone, @unchecked Sendable {
             }
             return out
         }
+    }
+
+    /// Saved by this app itself: the nights it writes into Apple Health. Only a debug build's made-up test data
+    /// (WrittenHealth.swift) is read like anyone else's.
+    static func ours(_ s: HKSample) -> Bool {
+        let own = s.sourceRevision.source.bundleIdentifier == HKSource.default().bundleIdentifier
+        #if DEBUG
+        return HealthMark.passOver(own: own, test: s.metadata?[HealthMark.test] != nil, debug: true)
+        #else
+        return HealthMark.passOver(own: own, test: false, debug: false)
+        #endif
     }
 
     private static func span(_ from: Double, _ to: Double) -> NSPredicate {

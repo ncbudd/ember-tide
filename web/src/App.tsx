@@ -111,7 +111,7 @@ function PhoneApp() {
   if (!snap) return <div className={`app${theme === "light" ? " light" : ""}`}><div className="screen" style={{ justifyContent: "center", textAlign: "center" }}><h1 style={{ fontFamily: "var(--brand)" }}>Ember &amp; Tide</h1><p className="mute">Connecting…</p></div></div>;
   return (
     <div className={`app ${lay.className}${compact ? " compact" : ""}${arrive ? " arrive" : ""} ${simpleOn && !easy ? (me?.settings.simple_red ? "amoled night" : "amoled") : theme === "light" ? "light" : ""}`} style={lay.style}>
-      {compact && me && !easy && !simpleOn && (welcomeDone || !needsWelcome(me, auth.state.enabled, auth.me?.person)) && (
+      {compact && me && !easy && !simpleOn && (welcomeDone || !needsWelcome(me, auth.state.enabled, auth.me?.person, auth.me?.role)) && (
         <nav className="ctabs" aria-label="Main">
           <NavLink end to="/"><kbd>1</kbd>Tonight</NavLink><NavLink to="/rhythm"><kbd>2</kbd>Rhythm</NavLink><NavLink to="/sleep"><kbd>3</kbd>Sleep</NavLink><NavLink to="/settings"><kbd>4</kbd>Settings</NavLink>
         </nav>
@@ -126,7 +126,7 @@ function PhoneApp() {
           {auth.isOwner && <> See <SettingLink id="hub">Settings → Bed hub</SettingLink>.</>}</div>
         : null}
       <ErrorBoundary full name="phone" resetKey={`${loc.pathname}|${easy}|${simpleOn}`}>
-      {me && !welcomeDone && needsWelcome(me, auth.state.enabled, auth.me?.person) ? <Welcome me={me} onDone={() => { setWelcomeDone(true); setArrive(true); }} /> :
+      {me && !welcomeDone && needsWelcome(me, auth.state.enabled, auth.me?.person, auth.me?.role) ? <Welcome me={me} onDone={() => { setWelcomeDone(true); setArrive(true); }} /> :
        !me ? <WhoAmI /> : easy ? <SimpleApp /> : (
         <Routes>
           <Route path="/" element={<Tonight setSimpleOn={setSimpleOn} />} />
@@ -137,13 +137,13 @@ function PhoneApp() {
         </Routes>
       )}
       </ErrorBoundary>
-      {me && !easy && !simpleOn && (welcomeDone || !needsWelcome(me, auth.state.enabled, auth.me?.person)) && (
+      {me && !easy && !simpleOn && (welcomeDone || !needsWelcome(me, auth.state.enabled, auth.me?.person, auth.me?.role)) && (
         <nav className="tabs" aria-label="Main">
           <NavLink end to="/">Tonight</NavLink><NavLink to="/rhythm">Rhythm</NavLink><NavLink to="/sleep">Sleep</NavLink><NavLink to="/settings">Settings</NavLink>
         </nav>
       )}
       {me && <ErrorBoundary silent name="keys"><KeyLayer compact={compact} easy={easy} setSimpleOn={setSimpleOn}
-        welcome={!welcomeDone && needsWelcome(me, auth.state.enabled, auth.me?.person)} /></ErrorBoundary>}
+        welcome={!welcomeDone && needsWelcome(me, auth.state.enabled, auth.me?.person, auth.me?.role)} /></ErrorBoundary>}
       <Toast />
       <p className="desk-note">This is the phone view, sized like a phone on purpose. Add it to your home screen on your phone. The full tools are in <a href="/studio">Studio</a>.</p>
     </div>

@@ -4,6 +4,7 @@ import EmberKit
 
 /// Apple Health on the "Watch or ring" page (web/src/screens/HealthConnect.tsx). Apple never tells an app what the
 /// person allowed it to read, so nothing here says that a kind is allowed or connected, only what has arrived.
+/// Under it, the other direction: the person's nights written into Apple Health (HealthWriteSettings.swift).
 struct HealthSettings: View {
     @Environment(HealthSync.self) private var health
     @Environment(AppModel.self) private var model
@@ -23,6 +24,10 @@ struct HealthSettings: View {
             HealthKinds(id: "health.night", title: "For the night", kinds: HealthKind.night, defaultOpen: !health.choices.connected, tz: tz, clock: clock)
             HealthKinds(id: "health.day", title: "Your day, for the tuning guide", kinds: HealthKind.day, defaultOpen: false, tz: tz, clock: clock)
             if health.choices.connected { HealthActions() }
+            HealthWritePart(me: me)
+            #if DEBUG && targetEnvironment(simulator)
+            if HealthAudit.address != nil { HealthAuditButton() }
+            #endif
         }
     }
 }
@@ -44,7 +49,7 @@ private struct HealthStatusCard: View {
             } else {
                 line("Connect Apple Health so your nights and Autopilot can use your watch or ring: sleep stages and heart rate most of all.",
                      palette.text, "health-intro")
-                Note("Read only. The app sends it to your own server and nowhere else. Choose what to share below.")
+                Note("The app sends what it reads to your own server and nowhere else. Choose what to share below. It writes to Apple Health only if you turn that on further down.")
                 Button(health.doing == .connecting ? "Connecting…" : "Connect Apple Health") { Task { await health.connect() } }
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(health.doing != nil || health.choices.shared.isEmpty)

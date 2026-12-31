@@ -272,6 +272,8 @@ enum SettingsCatalog {
                 keywords: "away travel vacation trip wifi"),
         Setting(id: "health-connect", section: "watch", title: "Watch or ring",
                 keywords: "health connect samsung health google fit pixel watch fitbit apple watch oura garmin whoop withings wearable tracker"),
+        Setting(id: "health-write", section: "watch", title: "Write to Apple Health",
+                keywords: "apple health write export nights sleep stages heart rate breathing rate healthkit other apps"),
         Setting(id: "oura", section: "watch", title: "Oura ring, direct",
                 keywords: "oura cloud ring"),
         Setting(id: "garmin", section: "watch", title: "Garmin, direct",
@@ -379,6 +381,7 @@ extension SettingsCatalog {
             return "settings.autopilot.limits"
         case "in-bed-after", "up-after", "lie-in-up": return "settings.sleepdata.timings"
         case "oura", "garmin": return "settings.\(setting)"
+        case "health-write": return "health.write"
         case "notify-reminders", "notify-trouble", "notify-care", "notify-where", "notify-device": return nil
         default: return setting.hasPrefix("notify-") ? "settings.notify.each" : nil
         }
