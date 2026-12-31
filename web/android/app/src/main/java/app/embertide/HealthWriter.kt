@@ -312,9 +312,17 @@ object HealthWriter {
             // with every chosen kind allowed; a choice changed meanwhile, or a night left "started", keeps it.
             val same = choices(c) == chosen && use.size == chosen.size
             val next = HealthWrite.fullNext(prefs.getBoolean("hc_write_full", false), full, error, same, written(c), today)
-            val e = prefs.edit().putString("hc_write_report", report.toString())
+            // a run with nothing to do, right after one that wrote, leaves that one's report as the last word
+            val last = prefs.getString("hc_write_report", null)?.let { try { JSONObject(it) } catch (e: org.json.JSONException) { null } }
+                ?.takeIf { it.optString("who") == who.key }
+            val idle = done.isEmpty() && removed == 0 && failed.isEmpty() && error == null
+            val stands = last != null && HealthWrite.reportStands(last.optLong("ts"),
+                (last.optJSONObject("nights")?.length() ?: 0) > 0 || last.optInt("removed") > 0, last.has("error"), report.getLong("ts"), idle)
+            val e = prefs.edit()
+            if (!stands) e.putString("hc_write_report", report.toString())
             if (next) e.putBoolean("hc_write_full", true) else e.remove("hc_write_full")
             e.commit()
+            if (stands) { last!!.remove("who"); return last }
         }
         report.remove("who")
         return report

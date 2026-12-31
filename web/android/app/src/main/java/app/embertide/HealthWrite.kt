@@ -430,6 +430,18 @@ object HealthWrite {
     fun unsettledAny(before: Map<String, Written>, after: Map<String, Written>): Boolean =
         before.any { (k, w) -> w.done && after[k]?.done == false }
 
+    /**
+     * Two runs can follow each other within a second: the page writes as soon as a switch is on, and the app coming
+     * back to the front (from Health Connect's own sheet) starts its quiet run. The second finds nothing to do, and
+     * its "Health Connect already had your nights" would take the place of "Wrote sleep for 29 nights" a moment
+     * after that was said. So a run with nothing to do and no trouble (`idle`) leaves the last report standing when
+     * that one wrote or took back something (`did`) without trouble, less than REPORT_STANDS_MS ago.
+     */
+    fun reportStands(lastTs: Long, did: Boolean, trouble: Boolean, now: Long, idle: Boolean): Boolean =
+        idle && did && !trouble && now >= lastTs && now - lastTs < REPORT_STANDS_MS
+
+    const val REPORT_STANDS_MS = 60_000L
+
     /** Nights written in a run, per kind: each night once, however often the run came back to it. `keys`: key(date, kind). */
     fun counted(keys: Set<String>): Map<String, Int> {
         val out = LinkedHashMap<String, Int>()

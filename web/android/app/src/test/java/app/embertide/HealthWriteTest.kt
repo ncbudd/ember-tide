@@ -312,6 +312,24 @@ class HealthWriteTest {
     }
 
     @Test
+    fun aRunWithNothingToDoDoesNotTakeTheWordsOfOneThatJustWrote() {
+        val t = 1_798_000_000_000L
+        // The switch is turned on, Health Connect asks, the app comes back to the front: the page's run writes 29
+        // nights and the app's own quiet run follows it within a second and finds nothing to do.
+        assertTrue(HealthWrite.reportStands(t, did = true, trouble = false, now = t + 70, idle = true))
+        assertTrue(HealthWrite.reportStands(t, did = true, trouble = false, now = t + HealthWrite.REPORT_STANDS_MS - 1, idle = true))
+        // later it is news again that nothing was missing
+        assertFalse(HealthWrite.reportStands(t, did = true, trouble = false, now = t + HealthWrite.REPORT_STANDS_MS, idle = true))
+        // a run that did something, or had trouble, always speaks for itself
+        assertFalse(HealthWrite.reportStands(t, did = true, trouble = false, now = t + 70, idle = false))
+        // the last one did nothing either, or was cut short (the page must not keep saying "the rest wasn't written"), or the clock went back
+        assertFalse(HealthWrite.reportStands(t, did = false, trouble = false, now = t + 70, idle = true))
+        assertFalse(HealthWrite.reportStands(t, did = true, trouble = true, now = t + 70, idle = true))
+        assertFalse(HealthWrite.reportStands(t, did = true, trouble = false, now = t - 5, idle = true))
+        assertFalse(HealthWrite.reportStands(0, did = false, trouble = false, now = t, idle = true))
+    }
+
+    @Test
     fun aSourceThatIsNoLongerOfferedChangesNothing() {
         val w = afterWriting(mapOf("sleep" to "oura"), mapOf("2026-11-05|sleep" to HealthWrite.Written("oura", "x", 100, 200, 1, 1)))
         assertEquals(setOf("sleep"), HealthWrite.gone(list(), mapOf("sleep" to "oura", "hr" to "bed")))
