@@ -204,6 +204,10 @@ object HealthWriter {
             for (pass in 0 until 2) {                      // a second look: nights the first pass unsettled
                 val steps = HealthWrite.plan(listing, use, written, again && pass == 0, failed)
                 if (steps.isEmpty()) break
+                if (again && pass == 0) {                  // what this run does not get to is left to the next one
+                    val marked = HealthWrite.askedAgain(written, steps)
+                    if (marked != written) { written = marked; keep(c, who, written, today, full = true) }
+                }
                 nights@ for ((date, group) in steps.groupBy { it.date }) {
                     for (st in group.filterIsInstance<HealthWrite.Remove>()) {
                         val k = HealthWrite.key(date, st.kind)

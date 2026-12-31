@@ -415,6 +415,17 @@ object HealthWrite {
     fun refusedNights(written: Map<String, Written>, kinds: Set<String>): Int =
         written.filter { it.value.refused && it.key.substringAfter('|') in kinds }.keys.map { it.substringBefore('|') }.toSet().size
 
+    /**
+     * "Write again" writes every night whatever the list says. A run can stop before it got to all of them (the
+     * server gone, Health Connect saying "not now"), and the next run has no "again": so before the first night is
+     * touched, every listed night the plan is going to write goes back to "started". What the run does not reach is
+     * then done by the next one, as the page says ("The next sync tries again").
+     */
+    fun askedAgain(written: Map<String, Written>, steps: List<Step>): Map<String, Written> {
+        val keys = steps.filterIsInstance<Write>().map { key(it.date, it.kind) }.toSet()
+        return written.mapValues { (k, w) -> if (k in keys && !w.started) Written(w.source, "", w.from, w.to, w.version, w.records) else w }
+    }
+
     /** Did `after` set a written night back to "started" that `before` had as written? */
     fun unsettledAny(before: Map<String, Written>, after: Map<String, Written>): Boolean =
         before.any { (k, w) -> w.done && after[k]?.done == false }

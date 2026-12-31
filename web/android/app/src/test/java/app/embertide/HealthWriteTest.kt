@@ -285,6 +285,33 @@ class HealthWriteTest {
     }
 
     @Test
+    fun writeAgainThatIsCutShortLeavesTheRestToTheNextRun() {
+        val w = afterWriting()
+        assertTrue(steps(written = w).isEmpty())
+        val asked = HealthWrite.plan(list(), all, w, true)
+        // every night it is about to write again goes back to "started" before the first one is touched
+        val marked = HealthWrite.askedAgain(w, asked)
+        assertTrue(asked.all { marked.getValue(HealthWrite.key(it.date, it.kind)).started })
+        assertTrue(HealthWrite.unsettledAny(w, marked))
+        // the run gets one night done and then the server is gone: the next run has no "again" and still writes the rest
+        val first = asked.first() as HealthWrite.Write
+        val after = HealthWrite.finished(marked, HealthWrite.key(first.date, first.kind), first.rev)
+        val next = HealthWrite.plan(list(), all, after)
+        assertEquals(asked.size - 1, next.size)
+        assertTrue(next.none { it.date == first.date && it.kind == first.kind } && next.all { it is HealthWrite.Write })
+        // and it keeps looking at 30 nights until they are done
+        assertTrue(HealthWrite.fullNext(false, false, null, true, after, LocalDate.parse("2026-11-06")))
+        // a night Health Connect refused is asked for again too; what the plan does not name stays as it is
+        val k = "2026-11-05|sleep"
+        val refused = HealthWrite.refused(w, k, "orion", w.getValue(k).rev, 2L) + ("2026-10-01|sleep" to HealthWrite.Written("orion", "old", 1, 2, 1, 1))
+        val again = HealthWrite.askedAgain(refused, HealthWrite.plan(list(), all, refused, true))
+        assertTrue(again.getValue(k).started && !again.getValue(k).refused)
+        assertTrue(again.getValue("2026-10-01|sleep").done)
+        // a kind taken back in the same plan is not touched here
+        assertEquals(w, HealthWrite.askedAgain(w, listOf(HealthWrite.Remove("2026-11-05", "sleep"))))
+    }
+
+    @Test
     fun aSourceThatIsNoLongerOfferedChangesNothing() {
         val w = afterWriting(mapOf("sleep" to "oura"), mapOf("2026-11-05|sleep" to HealthWrite.Written("oura", "x", 100, 200, 1, 1)))
         assertEquals(setOf("sleep"), HealthWrite.gone(list(), mapOf("sleep" to "oura", "hr" to "bed")))
