@@ -16,6 +16,9 @@ server as the web and Android apps. Studio stays a web page.
 | `Intents/` | What the app and its widget extension both compile: the button intents of the widgets, Control Center and the Lock Screen card, and where the widgets' key is kept. `SETUP.md` lists what is left for the owner of the Apple developer account. |
 | `Widgets/` | The widget extension (`EmberTideWidgets`): Home Screen and Lock Screen widgets, Control Center buttons (iOS 18), the Lock Screen card while a flash runs. `Widgets/Views/` is also compiled into the app, for the gallery. The logic of all of it is in `EmberKit/Sources/EmberKit/Shortcuts/`. |
 | `UITests/` | Tests that drive the app in the simulator against a real server with the simulated bed, and keep screenshots. |
+| `Watch/` | The Apple Watch app (`EmberTideWatch`, carried inside the iPhone app): the Wear OS app's four pages, drawn from `EmberKit/Sources/EmberKit/Watch/`, which holds its rules, words and requests. The phone signs it in (`App/Core/WatchLink.swift`, `Watch/PhoneLink.swift`). `SETUP.md` lists what is left for the owner of the Apple developer account. |
+| `WatchWidgets/` | The watch's widget extension: the Smart Stack widget with its two buttons, and the watch-face complications. `WatchWidgets/Shared/` is also compiled into the watch app, for its test gallery. |
+| `WatchUITests/` | Tests that drive the watch app in watch simulators (the smallest and the largest) against a server that asks for a sign-in, and keep screenshots. Their classes start with `Watch`. |
 
 ## Building and testing
 
@@ -26,6 +29,11 @@ iPhone simulator, and uploads the screenshots and logs. The UI tests run as thre
 servers: part 1 the classes named in the workflow's `FIRST` (artifact `ios-simulator`), part 2 those in `SECOND`
 (`ios-simulator-2`), part 3 every other class (`ios-simulator-3`). The servers' clocks start at noon of the day the run began (`ios/scripts/serve.py`) and
 the tests use that one day throughout (`TestServer.day`), so a run gives the same result at any hour.
+
+The watch app has a job of its own in the same workflow (`watch`, artifact `ios-watch`): `swift test`, then the
+watch's UI tests in the smallest and the largest watch simulator of the newest watchOS on the runner and in one of
+the oldest. `[only:Watch]` at the end of a commit message runs that job alone, `[only:WatchSideTests]` one of its
+classes; a marker that names only iPhone tests skips it.
 
 On a Mac: `brew install xcodegen`, then in `ios/`: `xcodegen generate && open EmberTide.xcodeproj`. For the UI tests,
 start a server first: `cd core && ET_AUTH=off python -m embertide`. All but `FirstRunFlowTests` expect both people to
