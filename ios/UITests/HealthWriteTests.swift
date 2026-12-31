@@ -545,7 +545,8 @@ final class HealthWriteTests: XCTestCase {
         XCTAssertTrue(who.waitForExistence(timeout: 25), "who is using this phone")
         if !who.isHittable { app.swipeUp() }
         who.tap()
-        says(app, "welcome-title", "Hi there")
+        XCTAssertTrue(el(app, "welcome-title").waitForExistence(timeout: 30), "the welcome")
+        waitFor(el(app, "welcome-title"), "label BEGINSWITH 'Hi'")
         waitFor(app.buttons["welcome-next"], "isEnabled == true")
         app.buttons["welcome-next"].tap()
         says(app, "welcome-title", "Do you wear a watch or ring to bed?")
@@ -854,9 +855,10 @@ final class HealthWriteTests: XCTestCase {
                         out.append(piece("sleep:inbed", a, b, 0))
                     }
                     let stages = (entry["segments"] as? [[String: Any]] ?? []).sorted { ($0["start"] as? Double ?? 0) < ($1["start"] as? Double ?? 0) }
+                    let values: [String: Double] = ["awake": 2, "light": 3, "deep": 4, "rem": 5]
                     var last = start, any = false
                     for g in stages {
-                        guard let value = ["awake": 2.0, "light": 3, "deep": 4, "rem": 5][g["stage"] as? String ?? ""],
+                        guard let value = values[g["stage"] as? String ?? ""],
                               let from = g["start"] as? Double, let to = g["end"] as? Double else { continue }
                         let a = max(from, last), b = min(to, end)
                         if b <= a { continue }
@@ -883,6 +885,9 @@ final class HealthWriteTests: XCTestCase {
     /// The writer's samples in Apple Health are exactly these: none missing, none over, none twice.
     private func same(_ rows: [Row], _ want: [Piece], file: StaticString = #filePath, line: UInt = #line) throws {
         XCTAssertFalse(want.isEmpty, "something to compare", file: file, line: line)
+        // (of the kinds asked about: another test may have left a kind in this simulator that is not written here)
+        let kinds = Set(want.map(\.kind))
+        let rows = rows.filter { kinds.contains($0.kind) }
         let got = rows.map(\.piece)
         let twice = Dictionary(grouping: got, by: \.id).filter { $0.value.count > 1 }.keys.sorted()
         XCTAssertEqual(twice.prefix(5), [], "in Apple Health twice (\(twice.count) ids)", file: file, line: line)

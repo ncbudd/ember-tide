@@ -43,6 +43,8 @@ enum HealthAudit {
             do {
                 let query = HKSampleQueryDescriptor(predicates: [.sample(type: type, predicate: nil)], sortDescriptors: [SortDescriptor(\.startDate)])
                 for s in try await query.result(for: store) { rows.append(row(kind, s)) }
+            } catch let e as HKError where e.code == .errorAuthorizationNotDetermined || e.code == .errorAuthorizationDenied {
+                notes.append("\(kind.rawValue): nothing to see, Apple Health was not asked or said no")
             } catch {
                 notes.append("\(kind.rawValue) could not be read: \(error)")
             }
@@ -86,7 +88,7 @@ enum HealthAudit {
         func when(_ t: Double) -> Date { Date(timeIntervalSince1970: t) }
         switch probe {
         case "resave", "older":
-            for (kind, type) in types {
+            for (kind, type) in types where store.authorizationStatus(for: type) == .sharingAuthorized {
                 var again: [HKObject] = []
                 for s in try await own(store, type) {
                     guard var meta = s.metadata, meta[HealthMark.night] != nil, let version = (meta[HKMetadataKeySyncVersion] as? NSNumber)?.int64Value else { continue }
@@ -118,7 +120,7 @@ enum HealthAudit {
                                                   start: when(at), end: when(at), metadata: [HealthMark.test: true]))
             notes.append("testdata: 1")
         case "wipe":
-            for (kind, type) in types {
+            for (kind, type) in types where store.authorizationStatus(for: type) == .sharingAuthorized {
                 let other = try await own(store, type).filter { $0.metadata?[HealthMark.night] == nil }
                 if !other.isEmpty { try await store.delete(other) }
                 notes.append("wipe \(kind.rawValue): \(other.count)")
