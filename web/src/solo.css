@@ -17,6 +17,12 @@
 .solo-ask .btn{flex:none;min-height:48px}
 .solo-set small{display:block;font-size:13px}
 .solo-set .row>span:last-child:not(:first-child){white-space:nowrap}
+/* a value beside its label leaves the label and its note 11em of room. One that is longer than what is left over
+   ("Tonight is sent, the week is on its way" on a phone) goes under them, and may wrap there, instead of squeezing
+   them into a column of single words. */
+.solo-set>.row{flex-wrap:wrap;row-gap:2px}
+.solo-set>.row>span:first-child:not(:last-child){flex:1 1 11em}
+.solo-set>.row>span:last-child:not(:first-child){white-space:normal}
 /* short phones: what is asked matters more than the logo */
 @media (max-height:780px){.authcard:has(.solo-step)>.bm,.authcard:has(.solo-step)>.brand{display:none}}
 /* the way on is always in view, however long the choices are */

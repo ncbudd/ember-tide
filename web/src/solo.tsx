@@ -4,6 +4,7 @@ import { Shell, useAuth } from "./auth";
 import Sheet from "./components/Sheet";
 import { NEEDS_FEELING, NOT_SOLO } from "./settings/registry";
 import { BED_NAMES, type Kind } from "./soloBeds";
+import { planNote, planState } from "./soloPlanRow";
 import { NewerBox, useNewer, VersionRow } from "./soloUpdate";
 import { WorksSheet } from "./soloWorks";
 import "./solo.css";
@@ -197,12 +198,12 @@ export function SoloSettings() {
     setBusy(false);
   };
   const startBy = async (v: string) => { setErr(null); try { set(await api.post<SoloState>("/api/solo/start-by", { start_by: v })); } catch (e) { setErr((e as Error).message); } };
-  const sent = s.plan.tonight.filter(x => x.sent).length, away = !b.online && !s.practice;
+  const away = !b.online && !s.practice;
   return <>
     <div className="row"><span>{s.practice ? "Practice bed" : b.name}<small className="mute">{s.practice ? "A pretend bed inside this phone" : `${b.online ? "Connected with" : "Uses"} ${orion && s.how === "key" ? "your Orion key" : HOW[b.kind].replace("Your", "your")}`}</small></span>
       <span className="mute">{b.online ? "Working" : "Not reachable"}</span></div>
-    {b.keeps_plan ? <div className="row"><span>Tonight's plan<small className="mute">{orion ? "Orion moves the bed even when this phone is off, for about a week ahead." : s.plan.note ?? `Your ${b.name} follows it even when this phone is off.`}</small></span>
-      <span className="mute">{!s.plan.missing && (orion || !s.plan.error) ? "Up to date" : orion ? sent < s.plan.tonight.length ? `${sent} of ${s.plan.tonight.length} sent` : "Tonight is sent, the week is on its way" : "Not saved yet"}</span></div>
+    {b.keeps_plan ? <div className="row"><span>Tonight's plan<small className="mute">{planNote(s)}</small></span>
+      <span className="mute">{planState(s)}</span></div>
       : <div className="row"><span>At night<small className="mute">This phone moves your bed in the background, also with its screen off. Keep it on its charger{b.kind === "bedjet" ? " near your bed" : b.kind === "ha-climate" ? " on your home Wi-Fi" : ""}.</small></span></div>}
     <button type="button" className="row rowbtn" onClick={() => setWorks(true)}><span>What works with your bed<small className="mute">And what doesn't, without a server</small></span><span className="mute" aria-hidden>›</span></button>
     {!orion && <div className="solo-by"><span id="solo-by">Your night starts</span>
