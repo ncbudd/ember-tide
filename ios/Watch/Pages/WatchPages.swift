@@ -22,7 +22,7 @@ struct WatchPages: View {
         let since = snap == nil ? Int64(0) : max(0, tick - bed.fetchedAt)
         let flashOn = snap.map { WatchLogic.flashing($0.me, nowS: $0.nowS, sinceFetchMs: since) } ?? false
         ZStack {
-            WatchInk.night.ignoresSafeArea()
+            if crownTry != "no-night" { WatchInk.night.ignoresSafeArea() }
             TabView(selection: $page) {
                 // page 1 has two layouts: the in-bed one while the server says you are in bed
                 ZStack {
@@ -32,14 +32,15 @@ struct WatchPages: View {
                         MainPage(bed: bed, since: since, front: page == 0).transition(.opacity)
                     }
                 }
-                .animation(.easeInOut(duration: 0.4), value: bed.bedMode)
+                .animation(crownTry == "no-animation" ? nil : .easeInOut(duration: 0.4), value: bed.bedMode)
                 .tag(0)
-                FlashPage(bed: bed, since: since, flashOn: flashOn).tag(1)
-                if snap?.partner != nil { PartnerPage(bed: bed).tag(2) }
-                if ProcessInfo.processInfo.environment["ET_WATCH_NO_SETTINGS"] == nil { SettingsPage(bed: bed).tag(3) }
+                if crownTry != "first-only" { FlashPage(bed: bed, since: since, flashOn: flashOn).tag(1) }
+                if crownTry != "first-only", snap?.partner != nil { PartnerPage(bed: bed).tag(2) }
+                if crownTry != "first-only" { SettingsPage(bed: bed).tag(3) }
             }
             .tabViewStyle(.page)
         }
+        .crownSteps(crownTry == "root" && page == 0 && bed.bedMode) { bed.nudge($0) }
         .task(id: Counting(flashOn: flashOn, fetchedAt: bed.fetchedAt, front: phase == .active)) {
             tick = WatchClock.ms()
             while !Task.isCancelled {

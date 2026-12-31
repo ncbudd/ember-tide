@@ -49,7 +49,7 @@ struct EmberTideWatchApp: App {
 
     @ViewBuilder private var root: some View {
         #if DEBUG
-        if CrownBench.on { CrownBench() } else if WatchBench.gallery { WidgetGallery() } else { WatchPages(bed: bed).modifier(BenchHandOver()) }
+        if CrownBench.on { CrownBench() } else if WatchBench.gallery { WidgetGallery() } else if crownTry == "no-hand-over" { WatchPages(bed: bed) } else { WatchPages(bed: bed).modifier(BenchHandOver()) }
         #else
         WatchPages(bed: bed)
         #endif

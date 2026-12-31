@@ -101,6 +101,8 @@ struct StepButton: View {
     }
 }
 
+let crownTry = ProcessInfo.processInfo.environment["ET_WATCH_TRY"] ?? ""
+
 /// Turning the Digital Crown changes the temperature by whole steps, gathered like the taps.
 struct CrownSteps: ViewModifier {
     let on: Bool
@@ -116,7 +118,7 @@ struct CrownSteps: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .focusable(on, interactions: .edit)
+            .focusable(on || crownTry == "always", interactions: crownTry == "no-edit" ? .automatic : .edit)
             .focused($focused)
             .focusEffectDisabled()
             .digitalCrownRotation($turned, from: -1_000_000, through: 1_000_000, by: 1, sensitivity: .low,

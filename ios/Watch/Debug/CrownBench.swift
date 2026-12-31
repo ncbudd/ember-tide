@@ -9,8 +9,7 @@ struct CrownBench: View {
     @State private var value = 50.0
     @State private var steps = 0
     @State private var top: CGFloat = 0
-    @State private var page = 0
-    @State private var ticks = 0
+    @State private var late = false
     @State private var armed = false
     @FocusState private var focused: Bool
 
@@ -21,6 +20,7 @@ struct CrownBench: View {
                 .accessibilityIdentifier("crown-out")
             way.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .task { try? await Task.sleep(nanoseconds: 4_000_000_000); late = true }
     }
 
     private var number: some View { Text("Number").frame(width: 100, height: 60) }
@@ -29,48 +29,23 @@ struct CrownBench: View {
 
     @ViewBuilder private var way: some View {
         switch kind {
-        case "tap":
-            HStack { Button("A") {}; number; Button("B") {} }.crownSteps(true) { steps += $0 }
-        case "tab-tap":
+        case "late":                            // nothing that takes the focus at first
+            if late { HStack { Button("A") {}; number; Button("B") {} }.crownSteps(true) { steps += $0 } } else { Text("Wait") }
+        case "tab-late":
             TabView {
-                HStack { Button("A") {}; number; Button("B") {} }.crownSteps(true) { steps += $0 }
+                ZStack { if late { HStack { Button("A") {}; number; Button("B") {} }.crownSteps(true) { steps += $0 } } else { Text("Wait") } }
                 Text("Other")
             }
             .tabViewStyle(.page)
-        case "tab-scroll":
+        case "tab-late-scroll":                 // something that scrolls stood there first
             TabView {
-                HStack { Button("A") {}; number; Button("B") {} }.crownSteps(true) { steps += $0 }
+                ZStack { if late { HStack { Button("A") {}; number; Button("B") {} }.crownSteps(true) { steps += $0 } } else { rows } }
                 Text("Other")
-                rows
             }
             .tabViewStyle(.page)
-        case "tab-next-scroll":
+        case "tab-armed":
             TabView {
-                HStack { Button("A") {}; number; Button("B") {} }.crownSteps(true) { steps += $0 }
-                rows
-            }
-            .tabViewStyle(.page)
-        case "tab-select":
-            TabView(selection: $page) {
-                HStack { Button("A") {}; number; Button("B") {} }.crownSteps(page == 0) { steps += $0 }.tag(0)
-                Text("Other").tag(1)
-            }
-            .tabViewStyle(.page)
-        case "tab-ticks":
-            TabView {
-                HStack { Button("A") { ticks += 1 }; number; Button("B") {} }.crownSteps(true) { steps += $0 }
-                Text("Other \(ticks)")
-            }
-            .tabViewStyle(.page)
-            .task { while !Task.isCancelled { try? await Task.sleep(nanoseconds: 200_000_000); ticks += 1 } }
-        case "tab-fixed":
-            TabView {
-                ZStack {
-                    if page == 0 {
-                        FixedPage { _ in HStack { Button("A") {}; number; Button("B") {} } }.crownSteps(page == 0) { steps += $0 }.transition(.opacity)
-                    }
-                }
-                .animation(.easeInOut(duration: 0.4), value: page)
+                HStack { Button("A") {}; number; Button("B") {} }.crownSteps(late) { steps += $0 }
                 Text("Other")
             }
             .tabViewStyle(.page)
@@ -85,6 +60,13 @@ struct CrownBench: View {
                 Text("Other")
             }
             .tabViewStyle(.page)
+        case "tab-root":
+            TabView {
+                ZStack { if late { HStack { Button("A") {}; number; Button("B") {} } } else { Text("Wait") } }
+                Text("Other")
+            }
+            .tabViewStyle(.page)
+            .crownSteps(late) { steps += $0 }
         default:
             Text("?")
         }

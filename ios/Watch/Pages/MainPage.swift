@@ -135,13 +135,13 @@ struct StandIn: View {
     let bed: WatchBed
 
     var body: some View {
-        FixedPage { _ in
+        if crownTry == "plain-standin" { Text("Loading") } else { FixedPage { _ in
             // on a small watch with large text the words are longer than the screen
             ViewThatFits(in: .vertical) {
                 words
                 ScrollView { words.padding(.bottom, 8) }
             }
-        }
+        } }
     }
 
     private var words: some View {
