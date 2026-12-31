@@ -426,18 +426,25 @@ def _asleep_from(ctx: dict) -> float | None:
 
 def lean_summary(store, p, s: dict, tz, now: float) -> dict:
     """Apply the person's "Which to trust more" times and duration to a /nights list entry so week bars match /night."""
+    return lean_parts(store, p, s, tz, now)[0]
+
+
+def lean_parts(store, p, s: dict, tz, now: float) -> tuple[dict, dict | None, list[dict]]:
+    """lean_summary() together with what it read on the way: the chosen-times context (None when there was nothing to
+    lean on) and every stage source of that night (stages.collect). For a caller that needs those too, so the night's
+    history is read once (engine/health_export.py)."""
     if not s or not s.get("has_data") or s.get("away"):
-        return s
+        return s, None, []
     from .stages import collect
     ctx = _times_context(store, p, date.fromisoformat(s["date"]), tz, now)
     if not ctx:
-        return s
+        return s, None, []
     cmp = {"available": True, "has_wearable": bool(ctx["wear"]), "trust": ctx["trust"], "times": ctx["times"]}
     st = collect(store, p, *ctx["win"], asleep_from=_asleep_from(ctx))
     stages = next((x for x in st if x.get("kind") != "summary"), None)
     if ctx["trust"] == "bed" and not s.get("slept_away"):
         stages = next((x for x in st if x.get("kind") == "estimate"), stages)
-    return lean_on(s, cmp, stages, now)
+    return lean_on(s, cmp, stages, now), ctx, st
 
 
 def shown_night(store, p, d: date, tz, now: float) -> dict | None:

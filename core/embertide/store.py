@@ -266,6 +266,13 @@ class Store:
             out.setdefault(src, {"source": src, "label": label, "segments": []})["segments"].append({"start": a, "end": b, "stage": st})
         return out
 
+    def stage_sources(self, person: str, since: float) -> dict[str, str]:
+        """Every source that stored sleep stages for this person since `since`, with the label it last used."""
+        with self._lock:
+            rows = self._db.execute("SELECT source,label,MAX(start) FROM stages WHERE person=? AND start>=? GROUP BY source ORDER BY source",
+                                    (person, since)).fetchall()
+        return {src: label or src for src, label, _ in rows}
+
     def _mine(self) -> dict[str, str]:
         """Every kv row about people and nights: no credentials, and nothing about which bed the phone app looks after."""
         return {k: v for k, v in self._db.execute("SELECT key, value FROM kv").fetchall() if not is_sealed_key(k) and not k.startswith("solo_")}

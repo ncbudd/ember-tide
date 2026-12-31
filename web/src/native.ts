@@ -1,12 +1,13 @@
 import { registerPlugin } from "@capacitor/core";
 import { App as CapApp } from "@capacitor/app";
 import { handleBack } from "./components/back";
-import { api, appServer, appToken, isApp } from "./api";
+import { api, appServer, appToken, isApp, serverIdNow } from "./api";
 import type { Snapshot, UpdateArtifact } from "./types";
 import { autoEnablePush, notePushChoice, pushTurnedOff } from "./pushChoice";
+import { dueToWrite, fillWrite, type WriteStatus } from "./healthWrite";
 
 interface EmberNative {
-  configure(o: { server: string; token: string; person: string }): Promise<void>;
+  configure(o: { server: string; token: string; person: string; serverId?: string }): Promise<void>;
   signOut(): Promise<void>;
   showFlash(o: { kind: string; end: number; name: string; now?: number; extend?: number }): Promise<void>;
   clearFlash(): Promise<void>;
@@ -26,6 +27,8 @@ export const nativeTakeLink = () => (Native as unknown as { takeLink(): Promise<
 let lastFlashEnd = -1;
 let lastWidget = 0;
 let configuredFor = "";
+/** Sent on `window` once the Android app has been told who it works for now (after sign-in, and after a change of person or server). */
+export const NATIVE_CONFIGURED = "et-native-configured";
 
 /** Hand the tile, widget and flash notification what they need (only inside the Android app). */
 export async function nativeSignedIn(person: string | null) {
@@ -33,8 +36,13 @@ export async function nativeSignedIn(person: string | null) {
   const key = `${appServer()}|${person}|${appToken().slice(0, 8)}`;
   if (key === configuredFor) return;
   configuredFor = key;
+  const server = appServer(), token = appToken();
   try {
-    await Native.configure({ server: appServer(), token: appToken(), person });
+    // with the server's own id: what the phone keeps for this person on this server survives a change of address
+    await Native.configure({ server, token, person, serverId: await serverIdNow() });
+    // what the phone keeps per person (its Health Connect choices and list) is this person's from here on: a page
+    // that asked it earlier asks again
+    window.dispatchEvent(new Event(NATIVE_CONFIGURED));
     void healthAutoSync();
     void (async () => {
       try {
@@ -134,7 +142,14 @@ interface EmberHealth {
   sync(o: { full: boolean }): Promise<HealthReport>;
   setTypes(o: { types: string[] }): Promise<HealthStatus>;
   openSettings(): Promise<void>;
-  disconnect(): Promise<HealthStatus>;
+  disconnect(o?: { remove?: boolean }): Promise<HealthStatus & { write?: WriteStatus }>;
+  // writing the person's nights into Health Connect (HealthWriter.kt); app builds from before it reject these
+  writeStatus(): Promise<WriteStatus>;
+  setWrites(o: { choices: Record<string, string> }): Promise<WriteStatus>;
+  writeNow(o: { full: boolean }): Promise<WriteStatus>;
+  removeWritten(): Promise<WriteStatus>;
+  // "runEnded": a read-and-write run is over, whoever started it (app builds from before it never send it)
+  addListener(eventName: "runEnded", cb: () => void): Promise<{ remove: () => Promise<void> }>;
 }
 const Health = registerPlugin<EmberHealth>("EmberHealth");
 const fill = (s: HealthStatus): HealthStatus => ({
@@ -145,16 +160,47 @@ export const healthStatus = async () => { if (!isApp()) throw new Error("app onl
 export const healthConnect = async () => fill(await Health.connect());
 export const healthSync = (full = false) => Health.sync({ full });
 export const healthOpen = () => Health.openSettings();
-export const healthDisconnect = async () => fill(await Health.disconnect());
+/** Give every Health Connect permission back. `remove`: first delete what the app wrote there (it can't afterwards);
+ *  `write` then says how that went (`not_removed`). */
+export const healthDisconnect = async (remove = false): Promise<{ status: HealthStatus; write: WriteStatus | null }> => {
+  const r = await Health.disconnect({ remove });
+  return { status: fill(r), write: r.write ? fillWrite(r.write) : null };
+};
 export const healthSetTypes = async (types: string[]) => fill(await Health.setTypes({ types }));
+/** Writing nights into Health Connect. `healthWriteStatus` rejects in an app build from before it could. */
+export const healthWriteStatus = async () => { if (!isApp()) throw new Error("app only"); return fillWrite(await Health.writeStatus()); };
+/** What to write, kind → source (a kind left out is off). Asks Health Connect for a permission that is still missing. */
+export const healthSetWrites = async (choices: Record<string, string>) => fillWrite(await Health.setWrites({ choices }));
+/** Write now; `full`: the last 30 nights again, whatever was written before. */
+export const healthWriteNow = async (full = false) => fillWrite(await Health.writeNow({ full }));
+/** Turn writing off and delete everything the app wrote into Health Connect. */
+export const healthRemoveWritten = async () => fillWrite(await Health.removeWritten());
 
-/** When the app opens: if Health Connect is connected and the last sync is over 2 hours old, sync quietly. */
+/** Call `cb` whenever a Health Connect run ends (Sync now, the app-open sync, the 6-hour job). Returns how to stop. */
+export function onHealthRunEnded(cb: () => void): () => void {
+  if (!isApp()) return () => {};
+  let off = false;
+  let handle: { remove: () => Promise<void> } | null = null;
+  Health.addListener("runEnded", () => { if (!off) cb(); })
+    .then(h => { if (off) void h.remove(); else handle = h; })
+    .catch(() => { /* an app build from before it could */ });
+  return () => { off = true; void handle?.remove(); };
+}
+
+/**
+ * When the app opens: if Health Connect is connected and the last sync is over 2 hours old, sync quietly (the app
+ * writes the chosen nights after it has read). Otherwise, when nights are chosen to be written and that was last done
+ * over 2 hours ago, write quietly.
+ */
 async function healthAutoSync() {
   if (!isApp()) return;
   try {
     const s = await Health.status();
-    if (s.sdk === "available" && s.connected && Date.now() - (s.last || 0) > 2 * 3600_000) await Health.sync({ full: false });
-  } catch { /* not connected, offline, or no permission yet */ }
+    if (s.sdk !== "available") return;
+    if (s.connected && Date.now() - (s.last || 0) > 2 * 3600_000) { await Health.sync({ full: false }); return; }
+    const w = await Health.writeStatus();
+    if (dueToWrite(w, Date.now())) await Health.writeNow({ full: false });
+  } catch { /* not connected, offline, no permission yet, or an app build from before it could write */ }
 }
 
 if (isApp()) {
