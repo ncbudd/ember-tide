@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { h12 } from "../format";
 import { api, type ApiError } from "../api";
 import Fold from "../components/Fold";
@@ -11,7 +11,7 @@ import {
 } from "../healthWrite";
 import {
   healthConnect, healthDisconnect, healthOpen, healthRemoveWritten, healthSetTypes, healthSetWrites, healthStatus, healthSync, healthWriteNow,
-  healthWriteStatus, type HealthReport, type HealthStatus,
+  healthWriteStatus, NATIVE_CONFIGURED, onHealthRunEnded, type HealthReport, type HealthStatus,
 } from "../native";
 
 const NAMES: Record<string, string> = {
@@ -182,6 +182,20 @@ export default function HealthConnect() {
       });
   };
   useEffect(() => { load(); }, [me?.id, own]);
+  // What this part shows is the phone's state for who is signed in now, and of its latest run. Both can change while
+  // the page is open and without it: the app is told who it works for a moment after this page first asks (a change
+  // of person or server), a run started elsewhere ends (the app-open sync, the 6-hour job), or the person comes back
+  // from Health Connect's own screens. Each time, ask again.
+  const again = useRef(load);
+  again.current = load;
+  useEffect(() => {
+    const ask = () => again.current();
+    const seen = () => { if (document.visibilityState === "visible") ask(); };
+    document.addEventListener("visibilitychange", seen);
+    window.addEventListener(NATIVE_CONFIGURED, ask);
+    const off = onHealthRunEnded(ask);
+    return () => { document.removeEventListener("visibilitychange", seen); window.removeEventListener(NATIVE_CONFIGURED, ask); off(); };
+  }, []);
   if (!st) return null;
 
   const run = async (label: string, f: () => Promise<unknown>) => {

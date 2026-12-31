@@ -22,7 +22,16 @@ import org.json.JSONObject
 class EmberHealthPlugin : Plugin() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    // A run can end while the settings page is open and did not start it (the app-open sync, the 6-hour job): the page
+    // is told, so what it shows is the latest run's.
+    private val runEnded: () -> Unit = { notifyListeners("runEnded", JSObject()) }
+
+    override fun load() {
+        HealthWriter.onRunEnd = runEnded
+    }
+
     override fun handleOnDestroy() {
+        if (HealthWriter.onRunEnd === runEnded) HealthWriter.onRunEnd = null
         scope.cancel()
         super.handleOnDestroy()
     }

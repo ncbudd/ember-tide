@@ -396,6 +396,9 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
   repeat own ones and these are at least 80 % of its readings inside that night are they dropped; a watch whose
   reading now and then falls on the bed's second and value keeps every reading. A debug build lets its pretend watch
   (HealthTestData) through.
+- The page asks for both statuses again whenever what it shows may be stale: the plugin's `runEnded` event (sent at
+  the end of every `HealthWriter.run`, whoever started it), `et-native-configured` on `window` (after
+  `Native.configure` told the app who it works for), and when the page becomes visible again.
 - Not written yet: HRV, blood oxygen and skin temperature from cloud wearables; nothing in the app without a server.
 
 ### Assistant (assistant.py, assistant_api.py, ai.py; web studio/Insights.tsx Ask panel)

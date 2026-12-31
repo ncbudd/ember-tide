@@ -27,6 +27,8 @@ export const nativeTakeLink = () => (Native as unknown as { takeLink(): Promise<
 let lastFlashEnd = -1;
 let lastWidget = 0;
 let configuredFor = "";
+/** Sent on `window` once the Android app has been told who it works for now (after sign-in, and after a change of person or server). */
+export const NATIVE_CONFIGURED = "et-native-configured";
 
 /** Hand the tile, widget and flash notification what they need (only inside the Android app). */
 export async function nativeSignedIn(person: string | null) {
@@ -38,6 +40,9 @@ export async function nativeSignedIn(person: string | null) {
   try {
     // with the server's own id: what the phone keeps for this person on this server survives a change of address
     await Native.configure({ server, token, person, serverId: await serverIdNow() });
+    // what the phone keeps per person (its Health Connect choices and list) is this person's from here on: a page
+    // that asked it earlier asks again
+    window.dispatchEvent(new Event(NATIVE_CONFIGURED));
     void healthAutoSync();
     void (async () => {
       try {
@@ -143,6 +148,8 @@ interface EmberHealth {
   setWrites(o: { choices: Record<string, string> }): Promise<WriteStatus>;
   writeNow(o: { full: boolean }): Promise<WriteStatus>;
   removeWritten(): Promise<WriteStatus>;
+  // "runEnded": a read-and-write run is over, whoever started it (app builds from before it never send it)
+  addListener(eventName: "runEnded", cb: () => void): Promise<{ remove: () => Promise<void> }>;
 }
 const Health = registerPlugin<EmberHealth>("EmberHealth");
 const fill = (s: HealthStatus): HealthStatus => ({
@@ -168,6 +175,17 @@ export const healthSetWrites = async (choices: Record<string, string>) => fillWr
 export const healthWriteNow = async (full = false) => fillWrite(await Health.writeNow({ full }));
 /** Turn writing off and delete everything the app wrote into Health Connect. */
 export const healthRemoveWritten = async () => fillWrite(await Health.removeWritten());
+
+/** Call `cb` whenever a Health Connect run ends (Sync now, the app-open sync, the 6-hour job). Returns how to stop. */
+export function onHealthRunEnded(cb: () => void): () => void {
+  if (!isApp()) return () => {};
+  let off = false;
+  let handle: { remove: () => Promise<void> } | null = null;
+  Health.addListener("runEnded", () => { if (!off) cb(); })
+    .then(h => { if (off) void h.remove(); else handle = h; })
+    .catch(() => { /* an app build from before it could */ });
+  return () => { off = true; void handle?.remove(); };
+}
 
 /**
  * When the app opens: if Health Connect is connected and the last sync is over 2 hours old, sync quietly (the app

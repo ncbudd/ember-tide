@@ -139,9 +139,18 @@ object HealthWriter {
      * or taken back as HealthWrite.plan says. Returns the report, also kept for the settings page; null when there
      * was nothing to do at all (signed out, nothing chosen, nothing allowed) or the account changed on the way.
      */
-    suspend fun run(c: Context, again: Boolean = false): JSONObject? = lock.withLock {
-        try { runLocked(c, again) } catch (e: Stopped) { null }
+    suspend fun run(c: Context, again: Boolean = false): JSONObject? = try {
+        lock.withLock {
+            try { runLocked(c, again) } catch (e: Stopped) { null }
+        }
+    } finally {
+        // every caller reads first and writes last (Sync now, app open, the 6-hour job): this is where a run is over
+        try { onRunEnd?.invoke() } catch (e: Exception) { android.util.Log.w(TAG, "run end: $e") }
     }
+
+    /** Told when a run is over, whoever started it and however it went: the settings page, while it is open, then asks
+     *  for both statuses again (EmberHealthPlugin sends its "runEnded" event). */
+    @Volatile var onRunEnd: (() -> Unit)? = null
 
     /** One answer of the server. `list`: the list of nights. null: that night is no night any more, pass it over. */
     private fun ask(c: Context, who: Who, path: String, list: Boolean): String? {
