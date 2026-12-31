@@ -98,6 +98,25 @@ def test_the_light_going_off_counts_as_awake_until_then(tmp_path):
     assert off + 5 * 60 <= s["fell_asleep_est"] <= off + 7 * 60
 
 
+def test_putting_the_phone_on_the_charger_counts_as_awake_until_then(tmp_path):
+    """Reported: in bed at 1:12, the phone on the charger by the bed at 1:31, "settled in 0 min"."""
+    store, p = _night(tmp_path)
+    put = ts("2026-11-06T01:03")
+    store.event(put + 40, "sleep_anchor", p.id, None, at=put, why="charger", in_bed=IN_BED, late_min=19, held=False)
+    s = summarize(store, p, D, TZ, NOW)
+    assert put + 5 * 60 <= s["fell_asleep_est"] <= put + 7 * 60 and 24 <= s["time_to_settle_min"] <= 26
+    assert _stage_at(_stages(store, p, s), put - 120) == "awake"
+
+
+def test_signs_that_are_not_something_they_did_say_nothing(tmp_path):
+    """Bedtime mode can come on by a schedule, and the usual bedtime or lying still is no act at all."""
+    store, p = _night(tmp_path)
+    for k, why in enumerate(("bedtime_mode", "settled", "watch", "bedtime", "quiet", "held_long")):
+        at = ts("2026-11-06T01:00") + 60 * k
+        store.event(at, "sleep_anchor", p.id, None, at=at, why=why, in_bed=IN_BED, late_min=0, held=False)
+    assert awake_moments(store.events_between(IN_BED, NOW), p.id) == []
+
+
 def test_estimate_without_either_is_as_before():
     rows = [{"ts": IN_BED + k * 30, "occupied": 1, "hr": 60, "status": 0} for k in range(240)]
     assert estimate(rows) == estimate(rows, (), None)
