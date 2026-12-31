@@ -34,6 +34,7 @@ struct SettingsGuest: View {
                                                mode: .me, target: person, isOwner: desk.owner, connected: model.connected)) {}
             }
             .settingRow("guest")
+            .sensoryFeedback(.success, trigger: active.count) { was, now in now < was }       // a guest's side has ended
             .task { await naming.refresh(model.api) }
         }
     }
@@ -57,6 +58,5 @@ private struct GuestEnd: View {
         }
         .disabled(busy)
         .accessibilityLabel("End guest mode on the \(side)")
-        .sensoryFeedback(.success, trigger: busy) { was, now in was && !now }
     }
 }

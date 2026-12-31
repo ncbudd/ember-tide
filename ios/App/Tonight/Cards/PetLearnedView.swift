@@ -91,6 +91,6 @@ struct PetLearnedView: View {
         defer { busy = false }
         do {
             onForgotten(try await model.api.delete("/api/pets/\(pet.id)/learned", as: PetsLearned.self).pets)
-        } catch { model.say(error.localizedDescription) }
+        } catch { model.say("Couldn't forget: \(error.localizedDescription)") }
     }
 }

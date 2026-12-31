@@ -108,14 +108,17 @@ enum CareDay {
         return f.string(from: noon)
     }
 
+    /// The server's days are Gregorian ones, whatever calendar this phone keeps: a wheel may show the year 2569.
+    private static let calendar = Calendar(identifier: .gregorian)
+
     /// Noon of that day on this phone, for a date wheel.
     static func date(_ iso: String?) -> Date? {
         guard let iso, let day = parts(iso) else { return nil }
-        return Calendar.current.date(from: day)
+        return calendar.date(from: day)
     }
 
     static func iso(_ date: Date) -> String {
-        let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 }
@@ -265,6 +268,7 @@ private struct CareJobSheet: View {
     @State private var removing = false
     @State private var busy = false
     @State private var said: String?
+    @State private var failed = false                // what is said went wrong
     @FocusState private var typing: Bool
 
     init(job: CareJob, owner: Bool, today: String?, done: @escaping (CareJob) async -> Void,
@@ -442,7 +446,7 @@ private struct CareJobSheet: View {
         }
         .disabled(busy)
         .card(palette)
-        .sensoryFeedback(.success, trigger: said)
+        .sensoryFeedback(trigger: said) { _, now in now == nil ? nil : failed ? .error : .success }
     }
 
     /// A change to this job. What came of it is said here: a line at the bottom of the screen would be under the sheet.
@@ -450,9 +454,11 @@ private struct CareJobSheet: View {
         busy = true
         do {
             _ = try await model.api.json("PUT", "/api/care/\(job.id)", body: change)
+            failed = false
             said = saying
             picking = false
         } catch {
+            failed = true
             said = bedProblem(error)
         }
         await changed()
@@ -466,6 +472,7 @@ private struct CareJobSheet: View {
             dismiss()
             model.say("Removed.")
         } catch {
+            failed = true
             said = bedProblem(error)
             removing = false
         }
