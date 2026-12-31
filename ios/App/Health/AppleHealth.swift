@@ -42,8 +42,12 @@ final class AppleHealth: HealthPhone, @unchecked Sendable {
         }
     }
 
+    /// Apple's sheet for reading these kinds. The request also names what is read and written already (`HealthAsk`):
+    /// Apple Health shows only what it has not asked before, and would forget what a sheet leaves out.
     func ask(for kinds: [HealthKind]) async throws {
-        try await store.requestAuthorization(toShare: [], read: Set(kinds.compactMap { sampleType($0) as HKObjectType? }))
+        let read = Set(kinds).union(HealthAsk.reading).compactMap { sampleType($0) as HKObjectType? }
+        let write = HealthAsk.writing.compactMap { AppleHealthWriter.type($0) }
+        try await store.requestAuthorization(toShare: Set(write), read: Set(read))
     }
 
     // MARK: Reading

@@ -253,7 +253,14 @@ final class HealthWriting {
         return kept
     }
 
+    /// Say which kinds are on, for Apple's next sheet (`HealthAsk`).
+    func tell() {
+        open()
+        HealthAsk.writing = phone is AppleHealthWriter ? Set(ledger.choices.keys).intersection(HealthWrite.kinds) : []
+    }
+
     private func ask(_ kinds: [HealthKind]) async {
+        tell()
         await phone.learn()
         check()
         let need = kinds.filter { (leave[$0] ?? .notAsked) == .notAsked }

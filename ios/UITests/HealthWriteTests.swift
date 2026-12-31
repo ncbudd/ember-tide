@@ -503,10 +503,10 @@ final class HealthWriteTests: XCTestCase {
     }
 
     /// The way most people get here: Apple Health is connected for reading, and writing comes before or after that.
-    /// Apple's sheet for reading says nothing about writing, and Apple Health answers "denied" for writing a kind the
-    /// person was only asked to let the app read. So the page must not take that for a no: turning a switch on opens
-    /// Apple's sheet for writing, and a kind that was written before the sheet for reading came is still written
-    /// after it, at most after one tap on Allow.
+    /// Apple Health answers "denied" for writing a kind the person was only asked to let the app read, and a sheet
+    /// that names only one half of a kind makes it forget the other. So every sheet names both halves, the page does
+    /// not take that "denied" for a no, and neither half is lost: a kind written before the sheet for reading came is
+    /// still written after it, and a kind read before its switch for writing was turned on is still read.
     func testWritingNextToReading() throws {
         XCUIApplication().resetAuthorizationStatus(for: .health)
         let n = try count("hr", "bed"), nights = try count("sleep", "demo_ring")
@@ -515,7 +515,7 @@ final class HealthWriteTests: XCTestCase {
 
         // writing first
         fold(app, "health.write", open: true)
-        switchOn(app, "hr")
+        switchOn(app, "hr", shot: "hw-64-writing-first")
         says(app, "health-write-status", wrote([("heart rate", n)]))
         let first = try audit(app)
         record("2 heart rate allowed", first)
@@ -530,8 +530,11 @@ final class HealthWriteTests: XCTestCase {
         fold(app, "health.write", open: true)
         let read = try audit(app)
         record("3 after the sheet for reading", read)
-        XCTAssertNotEqual(read.leave["hr"], "denied", "the person never said no to writing heart rate: \(read.raw)")
-        XCTAssertNotEqual(read.leave["sleep"], "denied", "nor to sleep, which was never asked for: \(read.raw)")
+        continueAfterFailure = true                      // what Apple Health does is looked at to the end, whatever it is
+        XCTAssertEqual(read.leave["hr"], "allowed", "heart rate is still written: \(read.raw)")
+        XCTAssertNotEqual(read.leave["sleep"], "denied", "nobody said no to writing sleep: \(read.raw)")
+        XCTAssertEqual(read.raw["hr"], "authorized, no sheet, to read: no sheet")
+        XCTAssertEqual(read.raw["sleep"]?.hasSuffix("to read: no sheet"), true, "\(read.raw)")
         if read.leave["hr"] != "allowed" {
             // Apple Health took the permission back with its sheet for reading: the page says so, and Allow brings it back
             says(app, "health-write-waiting", "Not allowed right now: heart rate")
@@ -548,10 +551,13 @@ final class HealthWriteTests: XCTestCase {
         try same(back.written.filter { $0.kind == "hr" }, try expected(["hr": "bed"]))
 
         // and a kind whose writing was never asked for, after reading it was allowed: its switch opens Apple's sheet
-        switchOn(app, "sleep")
+        switchOn(app, "sleep", shot: "hw-69-writing-after-reading")
         let both = try audit(app)
         record("5 sleep switched on", both)
         XCTAssertEqual(both.leave["sleep"], "allowed", "\(both.raw)")
+        XCTAssertEqual(both.raw["sleep"], "authorized, no sheet, to read: no sheet", "sleep is still read")
+        XCTAssertEqual(both.raw["hr"], "authorized, no sheet, to read: no sheet")
+        XCTAssertEqual(both.raw["resp_rate"]?.hasSuffix("to read: no sheet"), true, "\(both.raw)")
         says(app, "health-write-status", wrote([("sleep", nights)]))
         try same(both.written, try expected(["sleep": "demo_ring", "hr": "bed"]))
         shot("hw-68-reading-and-writing", app)
@@ -803,12 +809,20 @@ final class HealthWriteTests: XCTestCase {
         waitFor(s, "value == '1' AND isEnabled == true", timeout: 240, file: file, line: line)
     }
 
-    /// Allow everything on Apple's sheet, if it opens before `done` is so.
+    /// Allow everything on Apple's sheet, if it opens before `done` is so (and stays so for a moment: right after a
+    /// tap the page can look finished before it has begun). What the sheet offered is kept with the run.
     private func allowIfAsked(_ app: XCUIApplication, shot name: String? = nil, until done: () -> Bool, file: StaticString = #filePath, line: UInt = #line) {
         let all = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Turn On All'")).firstMatch
-        for _ in 0..<120 {
+        var calm = 0
+        for _ in 0..<240 {
             if all.exists {
                 settle(all)
+                let parts = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Allow '")).allElementsBoundByIndex.map(\.label)
+                let offered = app.switches.allElementsBoundByIndex.map { "\($0.label)=\($0.value as? String ?? "?")" }
+                let note = XCTAttachment(string: "\(parts.joined(separator: " / ")): \(offered.joined(separator: ", "))")
+                note.name = "hw-sheet \(name ?? "unnamed")"
+                note.lifetime = .keepAlways
+                add(note)
                 all.tap()
                 let allow = app.buttons["Allow"].firstMatch
                 waitFor(allow, "isEnabled == true", timeout: 10, file: file, line: line)
@@ -817,7 +831,8 @@ final class HealthWriteTests: XCTestCase {
                 _ = all.waitForNonExistence(timeout: 10)
                 return
             }
-            if done() { return }
+            calm = done() ? calm + 1 : 0
+            if calm >= 4 { return }
             Thread.sleep(forTimeInterval: 0.5)
         }
     }

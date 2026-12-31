@@ -220,6 +220,7 @@ final class HealthSync {
         await perform(.connecting) {
             guard let here else { throw Say("Say first whose phone this is.") }
             let kinds = choices.shared
+            writing.tell()
             try await phone.ask(for: kinds)
             choices.asked.formUnion(kinds)
             choices.owner = here
@@ -241,6 +242,7 @@ final class HealthSync {
             guard choices.connected else { return }
             if on {
                 if !choices.asked.contains(kind) {
+                    writing.tell()
                     try await phone.ask(for: [kind])
                     choices.asked.insert(kind)
                     keep()
@@ -292,7 +294,18 @@ final class HealthSync {
         opened = true
         choices = kept.choices
         progress = kept.progress
+        tell()
         listen()
+    }
+
+    /// Say which kinds are read, for Apple's next sheet (`HealthAsk`).
+    private func tell() {
+        #if DEBUG && targetEnvironment(simulator)
+        let real = phone is AppleHealth || phone is WrittenHealth
+        #else
+        let real = phone is AppleHealth
+        #endif
+        HealthAsk.reading = real && choices.connected ? Set(choices.shared.filter(choices.asked.contains)) : []
     }
 
     private func keep(_ now: HealthProgress) {
@@ -303,6 +316,7 @@ final class HealthSync {
 
     private func keep() {
         guard opened else { return }
+        tell()
         HealthFile.write(HealthFile.Contents(choices: choices, progress: progress))
     }
 }

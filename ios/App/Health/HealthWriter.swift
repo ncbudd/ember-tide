@@ -14,6 +14,30 @@ protocol HealthWritePhone: HealthWriteStore {
     func ask(for kinds: [HealthKind]) async throws
 }
 
+/// What the app reads from Apple Health and what it writes there, for whoever shows Apple's sheet next.
+///
+/// Apple's sheet settles reading and writing of a kind in one go, and Apple Health forgets the half the sheet did
+/// not name: a sheet for reading heart rate takes back the permission to write it, without the person having said
+/// so (seen in the simulator; `HealthWriteTests.testWritingNextToReading`). So every request names both halves as
+/// they stand: the kinds the person switched on for writing, and the kinds the app reads.
+enum HealthAsk {
+    private static let lock = NSLock()
+    private static var read: Set<HealthKind> = []
+    private static var write: Set<HealthKind> = []
+
+    /// The kinds Apple Health was asked to let the app read, while it is connected.
+    static var reading: Set<HealthKind> {
+        get { lock.withLock { read } }
+        set { lock.withLock { read = newValue } }
+    }
+
+    /// The kinds the person switched on for writing.
+    static var writing: Set<HealthKind> {
+        get { lock.withLock { write } }
+        set { lock.withLock { write = newValue } }
+    }
+}
+
 /// Writes into Apple Health itself: sleep, heart rate and breathing rate, and nothing else.
 ///
 /// Everything it saves carries the night it belongs to (`HealthMark.night`), an id of its own and a version, and the
@@ -63,7 +87,8 @@ final class AppleHealthWriter: HealthWritePhone, @unchecked Sendable {
     }
 
     #if DEBUG
-    /// For the tests: what Apple Health itself answers for each kind, before this app reads anything into it.
+    /// For the tests: what Apple Health itself answers for each kind, before this app reads anything into it: may it
+    /// be written, would Apple's sheet be shown for writing it, and would it be shown for reading it.
     func raw() async -> [String: String] {
         var out: [String: String] = [:]
         for kind in HealthWrite.kinds {
@@ -77,7 +102,9 @@ final class AppleHealthWriter: HealthWritePhone, @unchecked Sendable {
             }
             let asked = try? await store.statusForAuthorizationRequest(toShare: [type], read: [])
             let sheet = asked == .shouldRequest ? "sheet" : asked == .unnecessary ? "no sheet" : "unknown"
-            out[kind.rawValue] = "\(status), \(sheet)"
+            let reading = try? await store.statusForAuthorizationRequest(toShare: [], read: [type])
+            let read = reading == .shouldRequest ? "sheet" : reading == .unnecessary ? "no sheet" : "unknown"
+            out[kind.rawValue] = "\(status), \(sheet), to read: \(read)"
         }
         return out
     }
@@ -88,7 +115,9 @@ final class AppleHealthWriter: HealthWritePhone, @unchecked Sendable {
     func ask(for kinds: [HealthKind]) async throws {
         let types = Set(kinds.compactMap { Self.type($0) })
         guard available, !types.isEmpty else { return }
-        try await store.requestAuthorization(toShare: types, read: [])
+        let reader = AppleHealth()
+        let read = Set(HealthAsk.reading.compactMap { reader.sampleType($0) as HKObjectType? })
+        try await store.requestAuthorization(toShare: types.union(HealthAsk.writing.compactMap { Self.type($0) }), read: read)
     }
 
     func clear(_ kind: HealthKind, from: Int64?, to: Int64?) async throws {
