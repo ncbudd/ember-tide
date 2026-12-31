@@ -116,7 +116,7 @@ enum Bed {
         return present(id) && scale?["value"] as? Double == 1
     }
 
-    static func until(_ what: String, within: TimeInterval = 40, _ ready: () -> Bool, file: StaticString = #filePath, line: UInt = #line) {
+    static func until(_ what: String, within: TimeInterval = 40, file: StaticString = #filePath, line: UInt = #line, _ ready: () -> Bool) {
         let end = Date().addingTimeInterval(within)
         while Date() < end {
             if ready() { return }
