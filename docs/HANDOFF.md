@@ -381,13 +381,16 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
   is deleted on its own. The first person signing back in gets the line too (their list is gone).
 - A run (after the read sync: 6-hour job, app open, Sync now, which answers only after the writer ran): last 7 nights,
   30 while `hc_write_full` is set (a choice changed, a night was set back to "started") or with "Write again" (which
-  ignores the list). Per night and kind: mark started (and set back neighbours the delete can reach,
+  ignores the list, and first sets every listed night it is going to write back to "started", `HealthWrite.askedAgain`,
+  so a run that is cut short leaves the rest to the next sync). Per night and kind: mark started (and set back neighbours the delete can reach,
   `HealthWrite.unsettled`, also for a take-back) → delete span → insert in chunks of 400 → mark written. A night that
   fails waits for the next run (not retried in the same run; two failed nights end the run). Records Health Connect
   refuses as invalid (`IllegalArgumentException` when built or inserted): the night is taken out, marked refused and
   left alone until its rev or source changes or "Write again". `hc_write_full` is cleared only by a full run without
   trouble for unchanged choices (`HealthWrite.fullNext`). The account is checked before every Health Connect call and
-  every change to the list. Report: `{ts, nights, removed, failed, gone, full, have, late, error?}`; errors `signin`,
+  every change to the list. A run with nothing to do and no trouble, less than a minute after one that wrote
+  or took back something, leaves that one's report standing (`HealthWrite.reportStands`: the page's run and the
+  app-open run follow each other when the app comes back from Health Connect's sheet). Report: `{ts, nights, removed, failed, gone, full, have, late, error?}`; errors `signin`,
   `server_old` (only the list route unknown), `person`, `server`, `permission`, `health`.
 - Remove deletes per kind it may still write and answers `not_removed` (known to be written, no permission) and
   `not_checked` (no permission, nothing known). Disconnect revokes the write permissions too, so the page asks first
