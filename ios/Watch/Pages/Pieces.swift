@@ -101,9 +101,9 @@ struct StepButton: View {
     }
 }
 
-let crownTry = ProcessInfo.processInfo.environment["ET_WATCH_TRY"] ?? ""
-
-/// Turning the Digital Crown changes the temperature by whole steps, gathered like the taps.
+/// Turning the Digital Crown changes the temperature by whole steps, gathered like the taps. It goes around
+/// WatchPages' pages and not on the first of them: the crown belongs to what has the focus, and with the other pages
+/// next to it that page was never given it, however often it asked (watchOS 26.2; WatchCrownTests looks at this).
 struct CrownSteps: ViewModifier {
     let on: Bool
     var step: (Int) -> Void
@@ -118,7 +118,7 @@ struct CrownSteps: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .focusable(on || crownTry == "always", interactions: crownTry == "no-edit" ? .automatic : .edit)
+            .focusable(on, interactions: .edit)
             .focused($focused)
             .focusEffectDisabled()
             .digitalCrownRotation($turned, from: -1_000_000, through: 1_000_000, by: 1, sensitivity: .low,
@@ -128,13 +128,14 @@ struct CrownSteps: ViewModifier {
                 let steps = Int(new.rounded()) - Int(old.rounded())
                 if steps != 0 { for _ in 0..<abs(steps) { step(steps > 0 ? 1 : -1) } }
             }
-            // the crown belongs to what has the focus. Asked for in the moment a view appears or becomes able to take
-            // it, the focus is not given: so ask a little later and until it is there, and again should it get lost
+            // asked for in the moment a view appears or becomes able to take it, the focus is not given: so ask a little
+            // later and until it is there, and again should it get lost while the app is on the screen
             .task(id: Wants(on: on, front: phase == .active)) {
                 guard on else {
                     focused = false
                     return
                 }
+                guard phase == .active else { return }
                 var asked = 0
                 while !Task.isCancelled {
                     try? await Task.sleep(nanoseconds: asked < 20 ? 100_000_000 : 1_000_000_000)
@@ -142,13 +143,6 @@ struct CrownSteps: ViewModifier {
                     asked += 1
                 }
             }
-            #if DEBUG
-            .overlay(alignment: .top) {
-                if ProcessInfo.processInfo.arguments.contains("--et-watch-crown-look") {
-                    Text("on \(on ? 1 : 0) f \(focused ? 1 : 0) t \(turned)").font(.system(size: 9)).accessibilityIdentifier("crown-state")
-                }
-            }
-            #endif
     }
 }
 

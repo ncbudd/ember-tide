@@ -1,54 +1,67 @@
 import XCTest
 
-/// Which ways of taking the Digital Crown work on a simulator.
+/// The Digital Crown belongs to the page on the screen: the temperature on the first one, scrolling in the settings, and
+/// nothing on the others. (WatchInBedTests and WatchSideTests turn the temperature with it and look at the server.)
 final class WatchCrownTests: XCTestCase {
-    private func keep(_ found: [String], _ name: String) {
-        let a = XCTAttachment(string: found.joined(separator: "\n"))
-        a.name = name
-        a.lifetime = .keepAlways
-        add(a)
-        XCTFail(name + ": " + found.joined(separator: " | "))
-    }
-
-    func testWays() {
-        continueAfterFailure = true
-        var found: [String] = []
-        for way in ["late", "tab-late", "tab-late-scroll", "tab-armed", "tab-button", "tab-root"] {
-            let app = watch(handed: nil, ["--et-watch-crown"], ["ET_WATCH_CROWN": way])
-            let out = any(app, "crown-out")
-            guard out.waitForExistence(timeout: 60) else { found.append("\(way): no page"); continue }
-            Thread.sleep(forTimeInterval: 7)
-            var said = [out.label]
-            if way == "tab-button" {
-                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
-                Thread.sleep(forTimeInterval: 2)
-            }
-            XCUIDevice.shared.rotateDigitalCrown(delta: 2, velocity: 1)
-            Thread.sleep(forTimeInterval: 2)
-            said.append(out.label)
-            found.append("\(way): \(said)")
-        }
-        keep(found, "crown ways")
-    }
-
-    func testInTheApp() {
-        continueAfterFailure = true
+    override func setUp() {
+        continueAfterFailure = false
         Bed.reachable()
         Bed.clean()
-        Bed.asleep(from: "23:00")
-        var found: [String] = []
-        for what in ["", "first-only", "plain-standin", "no-night", "no-animation", "only-number", "number", "root", "always", "no-edit", "no-hand-over"] {
-            let app = watch(["--et-watch-crown-look"], ["ET_WATCH_TRY": what])
-            let temp = any(app, "watch-bed-temp")
-            guard temp.waitForExistence(timeout: 60) else { found.append("\(what): no page"); continue }
-            Thread.sleep(forTimeInterval: 3)
-            func now() -> String { "\(app.staticTexts.matching(identifier: "crown-state").allElementsBoundByIndex.map(\.label)) \(temp.label)" }
-            let first = now()
-            XCUIDevice.shared.rotateDigitalCrown(delta: what.count % 2 == 0 ? -1 : 1, velocity: 1)
-            Thread.sleep(forTimeInterval: 1)
-            found.append("\(what): \(first) -> \(now())")
-        }
+    }
+
+    override func tearDown() {
         Bed.clean()
-        keep(found, "crown in the app")
+    }
+
+    private func serverF() -> Double { (Bed.night("p1")["target_c"] as? Double ?? -100) * 9 / 5 + 32 }
+
+    /// Turn it and wait until the page says something else; what it says then, and the server too.
+    private func turn(_ app: XCUIApplication, _ delta: CGFloat, _ why: String, file: StaticString = #filePath, line: UInt = #line) -> String {
+        let number = any(app, "watch-bed-temp")
+        let before = number.label
+        XCUIDevice.shared.rotateDigitalCrown(delta: delta, velocity: 1)
+        let moved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", before), object: number)
+        XCTAssertEqual(XCTWaiter().wait(for: [moved], timeout: 20), .completed, "\(why) (it says \(number.label))", file: file, line: line)
+        Thread.sleep(forTimeInterval: 1.5)
+        let after = number.label
+        let degrees = Double(after.prefix { $0.isNumber }) ?? -999
+        Bed.until("\(after) at the server: \(why)", file: file, line: line) { abs(self.serverF() - degrees) < 0.7 }
+        return after
+    }
+
+    func testTheCrownTurnsOnlyTheFirstPage() {
+        Bed.asleep(from: "23:00")
+        let app = watch()
+        says(app, "watch-bed-temp", "label MATCHES '[0-9]+°'", timeout: 120)
+        Thread.sleep(forTimeInterval: 1)
+        let cooler = turn(app, -1, "the crown changes the temperature")
+
+        // on the page with the flashes it does nothing
+        let sent = serverF()
+        nextPage(app)
+        XCTAssertTrue(any(app, "watch-flash-hot").waitForExistence(timeout: 20))
+        XCUIDevice.shared.rotateDigitalCrown(delta: 1, velocity: 1)
+        Thread.sleep(forTimeInterval: 3)
+        XCTAssertEqual(serverF(), sent, accuracy: 0.05, "nothing is sent from another page")
+
+        // back on the first page it turns the temperature again
+        previousPage(app)
+        says(app, "watch-bed-temp", "label == '\(cooler)'")
+        _ = turn(app, 1, "the crown is the first page's again")
+    }
+
+    func testTheCrownScrollsTheSettings() {
+        let app = watch(handed: nil, [], ["ET_WATCH_TEXT": "accessibility3"])
+        XCTAssertTrue(any(app, "watch-standin-title").waitForExistence(timeout: 120))
+        nextPage(app)
+        nextPage(app)
+        let version = any(app, "watch-version")
+        XCTAssertTrue(version.waitForExistence(timeout: 20))
+        let before = version.frame.minY
+        XCUIDevice.shared.rotateDigitalCrown(delta: 2, velocity: 1)
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertLessThan(version.frame.minY, before - 10, "the crown scrolls the settings page")
+        XCTAssertLessThan(version.frame.maxY, app.frame.maxY, "down to its last line")
+        shot("w18-settings-scrolled-large-text")
     }
 }

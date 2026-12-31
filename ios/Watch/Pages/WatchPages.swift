@@ -7,6 +7,8 @@ struct WatchPages: View {
     let bed: WatchBed
     @Environment(\.scenePhase) private var phase
     @State private var page = 0
+    /// The number on the first page was tapped: for ten seconds the crown changes it.
+    @State private var crown = false
     /// The watch's clock, moved on only while something on the screen counts down.
     @State private var tick: Int64 = WatchClock.ms()
 
@@ -21,26 +23,36 @@ struct WatchPages: View {
         let snap = bed.snap
         let since = snap == nil ? Int64(0) : max(0, tick - bed.fetchedAt)
         let flashOn = snap.map { WatchLogic.flashing($0.me, nowS: $0.nowS, sinceFetchMs: since) } ?? false
+        // in bed the crown turns the temperature straight away, on the full page after a tap on the number; on the other
+        // pages it scrolls what can scroll
+        let turns = page == 0 && snap.map { bed.bedMode || (crown && WatchLogic.isOn($0.me)) } ?? false
         ZStack {
-            if crownTry != "no-night" { WatchInk.night.ignoresSafeArea() }
+            WatchInk.night.ignoresSafeArea()
             TabView(selection: $page) {
                 // page 1 has two layouts: the in-bed one while the server says you are in bed
                 ZStack {
                     if bed.bedMode {
-                        InBedPage(bed: bed, since: since, flashOn: flashOn, front: page == 0).transition(.opacity)
+                        InBedPage(bed: bed, since: since, flashOn: flashOn).transition(.opacity)
                     } else {
-                        MainPage(bed: bed, since: since, front: page == 0).transition(.opacity)
+                        MainPage(bed: bed, since: since, crown: $crown).transition(.opacity)
                     }
                 }
-                .animation(crownTry == "no-animation" ? nil : .easeInOut(duration: 0.4), value: bed.bedMode)
+                .animation(.easeInOut(duration: 0.4), value: bed.bedMode)
                 .tag(0)
-                if crownTry != "first-only" { FlashPage(bed: bed, since: since, flashOn: flashOn).tag(1) }
-                if crownTry != "first-only", snap?.partner != nil { PartnerPage(bed: bed).tag(2) }
-                if crownTry != "first-only" { SettingsPage(bed: bed).tag(3) }
+                FlashPage(bed: bed, since: since, flashOn: flashOn).tag(1)
+                if snap?.partner != nil { PartnerPage(bed: bed).tag(2) }
+                SettingsPage(bed: bed).tag(3)
             }
             .tabViewStyle(.page)
         }
-        .crownSteps(crownTry == "root" && page == 0 && bed.bedMode) { bed.nudge($0) }
+        .crownSteps(turns) { bed.nudge($0) }
+        .task(id: crown) {
+            guard crown else { return }
+            try? await Task.sleep(nanoseconds: WatchPace.crown)
+            if !Task.isCancelled { crown = false }
+        }
+        .onChange(of: page) { _, _ in crown = false }
+        .onChange(of: bed.bedMode) { _, _ in crown = false }
         .task(id: Counting(flashOn: flashOn, fetchedAt: bed.fetchedAt, front: phase == .active)) {
             tick = WatchClock.ms()
             while !Task.isCancelled {

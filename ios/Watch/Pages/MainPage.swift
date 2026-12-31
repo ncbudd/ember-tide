@@ -6,11 +6,9 @@ import EmberKit
 struct MainPage: View {
     let bed: WatchBed
     let since: Int64
-    /// This page is the one on the screen (the crown belongs to it).
-    let front: Bool
+    /// Tapping the number lets the crown change it for ten seconds (WatchPages counts them and has the crown).
+    @Binding var crown: Bool
 
-    /// Tapping the number lets the crown change it for ten seconds.
-    @State private var crown = false
     @State private var confirmOff = false
     @ScaledMetric(relativeTo: .title) private var big: CGFloat = 30
 
@@ -86,7 +84,6 @@ struct MainPage: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(!on)
-                    .crownSteps(crown && on && front) { bed.nudge($0) }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(on ? shown : "\(shown), Off")
                     .accessibilityValue(on && crown ? "Turn the crown" : "")
@@ -116,16 +113,11 @@ struct MainPage: View {
                 .accessibilityIdentifier("watch-power")
             }
         }
-        // "Tap to confirm" goes back by itself, and so does the crown
+        // "Tap to confirm" goes back by itself
         .task(id: confirmOff) {
             guard confirmOff else { return }
             try? await Task.sleep(nanoseconds: WatchPace.confirm)
             if !Task.isCancelled { confirmOff = false }
-        }
-        .task(id: crown) {
-            guard crown else { return }
-            try? await Task.sleep(nanoseconds: WatchPace.crown)
-            if !Task.isCancelled { crown = false }
         }
     }
 }
@@ -135,13 +127,13 @@ struct StandIn: View {
     let bed: WatchBed
 
     var body: some View {
-        if crownTry == "plain-standin" { Text("Loading") } else { FixedPage { _ in
+        FixedPage { _ in
             // on a small watch with large text the words are longer than the screen
             ViewThatFits(in: .vertical) {
                 words
                 ScrollView { words.padding(.bottom, 8) }
             }
-        } }
+        }
     }
 
     private var words: some View {

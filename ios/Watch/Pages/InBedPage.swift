@@ -2,12 +2,11 @@ import SwiftUI
 import EmberKit
 
 /// Page 1 while you are in bed: a big temperature, − and +, one on/off. Dark buttons, soft text (dim red with "Red
-/// text on the night screen"), and the crown turns the temperature straight away.
+/// text on the night screen"), and the crown turns the temperature straight away (see WatchPages).
 struct InBedPage: View {
     let bed: WatchBed
     let since: Int64
     let flashOn: Bool
-    let front: Bool
 
     @State private var confirmOff = false
     @ScaledMetric(relativeTo: .largeTitle) private var big: CGFloat = 40
@@ -30,7 +29,7 @@ struct InBedPage: View {
         let status = bed.bedLine(since: since)
         let shown = WatchLogic.shownTemp(me, pendingSteps: bed.pending, presetSteps: bed.preset, snap)
         let label = confirmOff ? "Tap again" : WatchLogic.bedPowerLabel(me)
-        return Group { if crownTry == "only-number" { Text(shown).accessibilityIdentifier("watch-bed-temp") } else { FixedPage { room in
+        return FixedPage { room in
             let h = room.height
             let round = min(h * 0.34, room.width * 0.29)
             VStack(spacing: 0) {
@@ -79,7 +78,6 @@ struct InBedPage: View {
                         .minimumScaleFactor(0.5)
                         .frame(maxWidth: .infinity)
                         .accessibilityIdentifier("watch-bed-temp")
-                        .crownSteps(front && crownTry == "number") { bed.nudge($0) }
                     StepButton(sign: "+", spoken: BedAction.warmer.title, side: round, fill: WatchInk.bedButton, ink: ink) { bed.nudge(1) }
                         .disabled(!canUp)
                         .accessibilityIdentifier("watch-bed-warmer")
@@ -102,8 +100,7 @@ struct InBedPage: View {
                 .padding(.horizontal, 28)
                 .accessibilityIdentifier("watch-bed-power")
             }
-        } } }
-        .crownSteps(front && crownTry != "root" && crownTry != "number") { bed.nudge($0) }
+        }
         .task(id: confirmOff) {
             guard confirmOff else { return }
             try? await Task.sleep(nanoseconds: WatchPace.confirm)
