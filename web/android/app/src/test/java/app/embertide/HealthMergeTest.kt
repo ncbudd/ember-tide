@@ -202,6 +202,21 @@ class HealthMergeTest {
     }
 
     @Test
+    fun anAppThatCarriesAWatchsReadingsAndACopyOfTheNightLosesOnlyTheCopy() {
+        // One app can hand Health Connect both a watch's own readings and a copy of the night this app wrote. The copy
+        // is then only half of that app's readings, and still a copy: it repeats nearly every reading this app wrote.
+        val mine = HealthMerge.Pts("hr", false, minutes(480), own = true)
+        val watch = (0 until 480).map { Pair(it * 60.0 + 20.0, 66.0) }
+        val both = HealthMerge.Pts("hr", true, (minutes(480, shift = 0.3) + watch).toMutableList(), origin = "carrier.app")
+        assertEquals(480, HealthMerge.dropCopiesOfOwn(listOf(mine, both)))
+        assertEquals(watch, both.points)                                                // the watch's own are all still there
+        // a watch on whole minutes whose every fifth reading happens to equal the bed's is no such app
+        val near = HealthMerge.Pts("hr", false, (0 until 480).map { Pair(it * 60.0, if (it % 5 == 0) mine.points[it].second else 90.0) }.toMutableList(), origin = "minute.watch")
+        assertEquals(0, HealthMerge.dropCopiesOfOwn(listOf(mine, near)))
+        assertEquals(480, near.points.size)
+    }
+
+    @Test
     fun aWatchsReadingsThatOnlyComeThroughACopyingAppStayBesideTheBedsOwn() {
         // this app wrote one reading a minute all night; the watch's heart rate reaches Health Connect only through a
         // copying app. Every one of them lies within half a minute of a reading this app wrote, and none is a copy of it
