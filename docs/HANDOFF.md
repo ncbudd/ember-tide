@@ -387,9 +387,12 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
   when anything may have been written (`mayHaveWritten`) and `disconnect({remove: true})` deletes before revoking.
 - The reader never reads this app's own records back (`HealthMerge.ownRecord`: by `dataOrigin.packageName`, for
   sessions and every series, also while writing is off), nor another app's copies of them: a sleep session that
-  starts and ends within a minute of an own one (`copiesOfOwn`), a reading in the same second with the same value as
-  an own one (`dropCopiesOfOwn`; the value must match because one own reading a minute is "near" everything). A
-  debug build lets its pretend watch (HealthTestData) through.
+  starts and ends within a minute of an own one (`copiesOfOwn`), and readings in the same second with the same value
+  as own ones (`dropCopiesOfOwn`; the value must match because one own reading a minute is "near" everything). The
+  readings rule is decided per other app and per night this app wrote: only when at least 10 of that app's readings
+  repeat own ones and these are at least 80 % of its readings inside that night are they dropped; a watch whose
+  reading now and then falls on the bed's second and value keeps every reading. A debug build lets its pretend watch
+  (HealthTestData) through.
 - Not written yet: HRV, blood oxygen and skin temperature from cloud wearables; nothing in the app without a server.
 
 ### Assistant (assistant.py, assistant_api.py, ai.py; web studio/Insights.tsx Ask panel)

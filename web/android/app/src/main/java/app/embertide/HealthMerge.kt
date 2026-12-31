@@ -23,6 +23,9 @@ object HealthMerge {
     const val COPY_S = 30.0                   // a copying app's reading within half a minute of the original app's is a copy
     const val OWN_COPY_S = 1.0                // another app's reading within a second of one this app wrote, with the same value, is a copy of it
     const val OWN_COPY_VALUE = 0.05
+    const val OWN_COPY_MIN = 10               // fewer readings of an app than this that repeat own ones: chance, no copy
+    const val OWN_COPY_SHARE = 0.8            // and they must be this share of that app's readings inside the night this app wrote
+    const val OWN_NIGHT_GAP_S = 3600.0        // own readings further apart than this belong to different nights
     const val OWN_COPY_SESSION_MS = 60_000L   // another app's sleep that starts and ends within a minute of one this app wrote is a copy of it
 
     /** Start of the window this sync must cover (epoch ms). */
@@ -47,18 +50,24 @@ object HealthMerge {
         records.filter { !ownRecord(origin(it), ownPackage, debugTestData(it)) }
 
     /** One series of readings from one app: (seconds, value) pairs. `own`: this app wrote them itself (never sent). */
-    class Pts(val metric: String, val fromSyncApp: Boolean, val points: MutableList<Pair<Double, Double>>, val own: Boolean = false)
+    class Pts(val metric: String, val fromSyncApp: Boolean, val points: MutableList<Pair<Double, Double>>, val own: Boolean = false, val origin: String = "")
 
     /**
      * What this app wrote into Health Connect can be copied there by another app (Health Sync and the like, under
      * their own name). Read as a watch's, such a copy would be the bed's night coming back as "a watch". So before the
-     * own series are left out, every other app's reading that repeats an own one is dropped: the same second (within
+     * own series are left out, another app's readings that repeat own ones are dropped: the same second (within
      * OWN_COPY_S) and the same value. Returns how many were dropped.
+     *
+     * An app is only taken for a copier where it plainly is one. A watch measures on whole minutes too, and now and
+     * then one of its readings falls on the same second with the same value as the bed's: that is no copy, and leaving
+     * it out would lose a real reading. So it is decided for each other app (`origin`) and each night this app wrote
+     * (its readings with no gap over OWN_NIGHT_GAP_S between them): only when at least OWN_COPY_MIN of that app's
+     * readings repeat own ones, and these are at least OWN_COPY_SHARE of all its readings inside that night, are the
+     * repeating ones dropped. Otherwise every reading of that app is kept and nothing counts as a copy.
      *
      * Why the value has to match too: this app writes one reading a minute, so "an own reading within half a minute"
      * (dropCopies' rule for a watch's originals) is true of every moment of the night, and a watch's real heart rate
-     * that only reaches Health Connect through a copying app would all be thrown away. A real reading that happens to
-     * fall on the same second with the same value is lost with the copies; it said nothing the bed did not.
+     * that only reaches Health Connect through a copying app would all be thrown away.
      */
     fun dropCopiesOfOwn(all: Collection<Pts>): Int {
         var dropped = 0
@@ -66,14 +75,34 @@ object HealthMerge {
             val mine = group.filter { it.own }.flatMap { it.points }.sortedBy { it.first }
             if (mine.isEmpty()) continue
             val times = DoubleArray(mine.size) { mine[it].first }
-            for (s in group) {
-                if (s.own) continue
-                val before = s.points.size
-                s.points.retainAll { p -> !repeats(times, mine, p) }
-                dropped += before - s.points.size
+            val nights = ownNights(times)
+            for ((_, app) in group.filter { !it.own }.groupBy { it.origin }) {
+                for ((from, to) in nights) {
+                    fun inside(p: Pair<Double, Double>) = p.first >= from - OWN_COPY_S && p.first <= to + OWN_COPY_S
+                    var there = 0
+                    var same = 0
+                    for (s in app) for (p in s.points) if (inside(p)) { there++; if (repeats(times, mine, p)) same++ }
+                    if (same < OWN_COPY_MIN || same < OWN_COPY_SHARE * there) continue
+                    for (s in app) {
+                        val before = s.points.size
+                        s.points.retainAll { p -> !(inside(p) && repeats(times, mine, p)) }
+                        dropped += before - s.points.size
+                    }
+                }
             }
         }
         return dropped
+    }
+
+    /** The nights in this app's own readings (sorted seconds): each from its first reading to its last. */
+    private fun ownNights(times: DoubleArray): List<Pair<Double, Double>> {
+        val out = ArrayList<Pair<Double, Double>>()
+        var from = times[0]
+        for (i in 1 until times.size) {
+            if (times[i] - times[i - 1] > OWN_NIGHT_GAP_S) { out += Pair(from, times[i - 1]); from = times[i] }
+        }
+        out += Pair(from, times[times.size - 1])
+        return out
     }
 
     private fun repeats(times: DoubleArray, mine: List<Pair<Double, Double>>, p: Pair<Double, Double>): Boolean {

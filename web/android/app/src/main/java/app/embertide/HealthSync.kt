@@ -248,7 +248,7 @@ object HealthSync {
     }
 
     private class Series(val metric: String, val device: String, val pkg: String, val relative: Boolean = false, own: Boolean = false) {
-        val merge = HealthMerge.Pts(metric, !own && pkg in SYNC_APPS, ArrayList(), own)
+        val merge = HealthMerge.Pts(metric, !own && pkg in SYNC_APPS, ArrayList(), own, pkg)
         val points: MutableList<Pair<Double, Double>> get() = merge.points        // seconds, value
         fun add(t: Instant, v: Double) { points += Pair(t.toEpochMilli() / 1000.0, v) }
     }
