@@ -12,6 +12,8 @@ comes in the app. This version brings Solo level with version 0.1.58 of the serv
 - After "Fix this night", the Sleep tab no longer says you were asleep longer than you were in bed.
 - After a single night, Sleep History shows that night's time in bed instead of "Last 1 nights … on average".
 - Autopilot no longer says "1 nights", and "Start over" names the number of learning nights you actually set.
+- With an Orion: sleep stages that arrive a second time no longer overlap the first version, so a night's stage totals are not
+  counted twice.
 
 ## 0.1.7
 
