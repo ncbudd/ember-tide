@@ -285,6 +285,51 @@ class HealthWriteTest {
     }
 
     @Test
+    fun writeAgainThatIsCutShortLeavesTheRestToTheNextRun() {
+        val w = afterWriting()
+        assertTrue(steps(written = w).isEmpty())
+        val asked = HealthWrite.plan(list(), all, w, true)
+        // every night it is about to write again goes back to "started" before the first one is touched
+        val marked = HealthWrite.askedAgain(w, asked)
+        assertTrue(asked.all { marked.getValue(HealthWrite.key(it.date, it.kind)).started })
+        assertTrue(HealthWrite.unsettledAny(w, marked))
+        // the run gets one night done and then the server is gone: the next run has no "again" and still writes the rest
+        val first = asked.first() as HealthWrite.Write
+        val after = HealthWrite.finished(marked, HealthWrite.key(first.date, first.kind), first.rev)
+        val next = HealthWrite.plan(list(), all, after)
+        assertEquals(asked.size - 1, next.size)
+        assertTrue(next.none { it.date == first.date && it.kind == first.kind } && next.all { it is HealthWrite.Write })
+        // and it keeps looking at 30 nights until they are done
+        assertTrue(HealthWrite.fullNext(false, false, null, true, after, LocalDate.parse("2026-11-06")))
+        // a night Health Connect refused is asked for again too; what the plan does not name stays as it is
+        val k = "2026-11-05|sleep"
+        val refused = HealthWrite.refused(w, k, "orion", w.getValue(k).rev, 2L) + ("2026-10-01|sleep" to HealthWrite.Written("orion", "old", 1, 2, 1, 1))
+        val again = HealthWrite.askedAgain(refused, HealthWrite.plan(list(), all, refused, true))
+        assertTrue(again.getValue(k).started && !again.getValue(k).refused)
+        assertTrue(again.getValue("2026-10-01|sleep").done)
+        // a kind taken back in the same plan is not touched here
+        assertEquals(w, HealthWrite.askedAgain(w, listOf(HealthWrite.Remove("2026-11-05", "sleep"))))
+    }
+
+    @Test
+    fun aRunWithNothingToDoDoesNotTakeTheWordsOfOneThatJustWrote() {
+        val t = 1_798_000_000_000L
+        // The switch is turned on, Health Connect asks, the app comes back to the front: the page's run writes 29
+        // nights and the app's own quiet run follows it within a second and finds nothing to do.
+        assertTrue(HealthWrite.reportStands(t, did = true, trouble = false, now = t + 70, idle = true))
+        assertTrue(HealthWrite.reportStands(t, did = true, trouble = false, now = t + HealthWrite.REPORT_STANDS_MS - 1, idle = true))
+        // later it is news again that nothing was missing
+        assertFalse(HealthWrite.reportStands(t, did = true, trouble = false, now = t + HealthWrite.REPORT_STANDS_MS, idle = true))
+        // a run that did something, or had trouble, always speaks for itself
+        assertFalse(HealthWrite.reportStands(t, did = true, trouble = false, now = t + 70, idle = false))
+        // the last one did nothing either, or was cut short (the page must not keep saying "the rest wasn't written"), or the clock went back
+        assertFalse(HealthWrite.reportStands(t, did = false, trouble = false, now = t + 70, idle = true))
+        assertFalse(HealthWrite.reportStands(t, did = true, trouble = true, now = t + 70, idle = true))
+        assertFalse(HealthWrite.reportStands(t, did = true, trouble = false, now = t - 5, idle = true))
+        assertFalse(HealthWrite.reportStands(0, did = false, trouble = false, now = t, idle = true))
+    }
+
+    @Test
     fun aSourceThatIsNoLongerOfferedChangesNothing() {
         val w = afterWriting(mapOf("sleep" to "oura"), mapOf("2026-11-05|sleep" to HealthWrite.Written("oura", "x", 100, 200, 1, 1)))
         assertEquals(setOf("sleep"), HealthWrite.gone(list(), mapOf("sleep" to "oura", "hr" to "bed")))
@@ -344,6 +389,30 @@ class HealthWriteTest {
         assertTrue(quiet.keep)
         assertEquals("id-one", quiet.serverId)
         assertEquals(quiet.from, quiet.to)
+    }
+
+    @Test
+    fun whatThisPhoneWroteForSomeoneElseIsRememberedUntilItIsRemoved() {
+        val none = emptySet<String>()
+        // still the same person on the same server: nothing in Health Connect is anyone else's
+        assertTrue(HealthWrite.othersAfter(true, none, setOf("sleep", "hr")).isEmpty())
+        // another person or another server, and this phone wrote before: those records are the last person's
+        assertEquals(listOf("sleep", "hr"), HealthWrite.othersAfter(false, none, setOf("hr", "sleep")))
+        // it never wrote: nothing to remember
+        assertTrue(HealthWrite.othersAfter(false, none, none).isEmpty())
+        // it stays through every later change: back to the first person too (their list is gone), and on every app start
+        assertEquals(listOf("sleep", "hr"), HealthWrite.othersAfter(true, setOf("hr", "sleep"), setOf("sleep", "hr")))
+        assertEquals(listOf("sleep", "hr", "resp_rate"), HealthWrite.othersAfter(false, setOf("sleep"), setOf("hr", "resp_rate")))
+        // "Remove" ends it for the kinds it could delete; one it may no longer delete stays
+        assertEquals(listOf("hr"), HealthWrite.othersLeft(setOf("sleep", "hr"), setOf("sleep", "resp_rate")))
+        assertTrue(HealthWrite.othersLeft(setOf("sleep", "hr"), setOf("sleep", "hr", "resp_rate")).isEmpty())
+        // while anything of someone else's is left nothing can be chosen (switching everything off always works)
+        assertFalse(HealthWrite.mayChoose(setOf("hr"), mapOf("sleep" to "orion")))
+        assertTrue(HealthWrite.mayChoose(setOf("hr"), emptyMap()))
+        assertTrue(HealthWrite.mayChoose(none, mapOf("sleep" to "orion")))
+        // as kept on the phone: kinds with commas between, in the usual order, nothing unknown
+        assertEquals(listOf("sleep", "resp_rate"), HealthWrite.kinds("resp_rate,,steps,sleep"))
+        assertTrue(HealthWrite.kinds(null).isEmpty() && HealthWrite.kinds("").isEmpty())
     }
 
     @Test

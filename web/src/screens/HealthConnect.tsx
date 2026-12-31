@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { h12 } from "../format";
 import { api, type ApiError } from "../api";
 import Fold from "../components/Fold";
@@ -6,12 +6,12 @@ import Sheet from "../components/Sheet";
 import { useApp } from "../ctx";
 import { useAuth } from "../auth";
 import {
-  afterSwitchOn, chosen, disconnectedText, inHealthConnect, kindLine, mayHaveWritten, mayWrite, offersFor, OFFERS_UNREACHED, picked, removedText,
-  serverTooOld, sourceGone, statusLine, switched, SWITCHED_OFF, WRITE_KINDS, writeBlocked, writeSummary, writeTrouble, type WriteOffers, type WriteStatus,
+  canSwitch, chosen, disconnectedText, inHealthConnect, kindLine, mayHaveWritten, mayWrite, NOT_ALLOWED, offersFor, othersLine, othersLocked, OFFERS_UNREACHED, picked, removedText,
+  SERVER_OLD, serverTooOld, sourceGone, statusLine, statusUnderNote, switched, SWITCHED_OFF, WRITE_KINDS, writeBlocked, writeSummary, writeTrouble, type WriteOffers, type WriteStatus,
 } from "../healthWrite";
 import {
   healthConnect, healthDisconnect, healthOpen, healthRemoveWritten, healthSetTypes, healthSetWrites, healthStatus, healthSync, healthWriteNow,
-  healthWriteStatus, type HealthReport, type HealthStatus,
+  healthWriteStatus, NATIVE_CONFIGURED, onHealthRunEnded, type HealthReport, type HealthStatus,
 } from "../native";
 
 const NAMES: Record<string, string> = {
@@ -71,7 +71,6 @@ function WritePart({ w, offers, old, unreached, blocked, busy, run, setW }: {
     setNote(null);
     let s = await healthSetWrites(choices);
     setW(s);
-    if (kind && on) setNote(afterSwitchOn(s, kind));
     if (kind && on === false) setNote(SWITCHED_OFF);
     if (Object.keys(s.choices).some(k => s.allowed.includes(k))) { s = await healthWriteNow(false); setW(s); }
   });
@@ -84,19 +83,22 @@ function WritePart({ w, offers, old, unreached, blocked, busy, run, setW }: {
   });
 
   const inside = inHealthConnect(w);
-  const line = blocked ? "" : statusLine(w, Date.now(), offers);
-  const off = old || !!blocked;                       // no switches: they could not work
-  return <Fold id="health.write" title="Write to Health Connect" summary={blocked ? "Needs sign-in" : writeSummary(w, offers)} attention={!blocked && writeTrouble(w, offers)}>
+  const others = othersLine(w);                       // another account's records are still in Health Connect: remove first
+  const line = blocked || others ? "" : statusUnderNote(statusLine(w, Date.now(), offers), old);
+  const off = old || !!blocked || !!others;           // no switches: they could not work
+  return <Fold id="health.write" title="Write to Health Connect" summary={blocked && !others ? "Needs sign-in" : writeSummary(w, offers)}
+    attention={!!others || (!blocked && writeTrouble(w, offers))}>
     <p className="mute" style={{ fontSize: 13, padding: "6px 0 2px" }}>
       Ember & Tide can put your nights into Health Connect, so other health apps on this phone can use them. Nothing is written until you turn a switch on.
     </p>
     {blocked && <p style={{ fontSize: 13, padding: "6px 0" }} role="status">{blocked}</p>}
-    {!blocked && old && <p style={{ fontSize: 13, padding: "6px 0" }} role="status">Your Ember & Tide server needs an update before nights can be written.</p>}
+    {!blocked && old && !others && <p style={{ fontSize: 13, padding: "6px 0" }} role="status">{SERVER_OLD}</p>}
+    {others && <p style={{ fontSize: 13, padding: "6px 0" }} role="status">{others}</p>}
     {!off && unreached && <p style={{ fontSize: 13, padding: "6px 0" }} role="status">{OFFERS_UNREACHED}</p>}
     {!off && WRITE_KINDS.map(k => {
       const all = offersFor(offers, k.key);
       const on = !!w.choices[k.key];
-      const can = all.length > 0 || on;
+      const can = canSwitch(offers, k.key, on, unreached);
       const src = chosen(w, offers, k.key);
       return <div key={k.key}>
         <label className="row" style={{ padding: "10px 0", minHeight: 52, cursor: can ? "pointer" : "default" }}>
@@ -108,7 +110,8 @@ function WritePart({ w, offers, old, unreached, blocked, busy, run, setW }: {
         </label>
         {on && all.length > 0 && (all.length > 1 || sourceGone(w, offers, k.key)) && <label className="row" style={{ padding: "0 0 10px", minHeight: 48 }}>
           <span style={{ fontSize: 13.5 }}>From</span>
-          <select aria-label={`${k.label}: from which source`} style={{ minHeight: 48, maxWidth: "70%" }} disabled={!!busy}
+          {/* takes the room that is left in the row and no more: its longest source name must not make the page wider than the screen */}
+          <select aria-label={`${k.label}: from which source`} style={{ minHeight: 48, maxWidth: "70%", width: 0, minWidth: 0, flex: "1 1 0", textOverflow: "ellipsis" }} disabled={!!busy || unreached}
             value={src?.id ?? ""} onChange={e => save("w:" + k.key, picked(w.choices, offers, k.key, e.target.value))}>
             {sourceGone(w, offers, k.key) && <option value="" disabled>Choose a source</option>}
             {all.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
@@ -117,7 +120,7 @@ function WritePart({ w, offers, old, unreached, blocked, busy, run, setW }: {
       </div>;
     })}
     {!off && w.needs_permission.length > 0 && <div style={{ padding: "6px 0 2px" }}>
-      <span className="mute" style={{ fontSize: 13 }}>Not allowed yet: {w.needs_permission.map(k => WRITE_KINDS.find(x => x.key === k)?.label.toLowerCase() ?? k).join(", ")}</span>
+      <span className="mute" style={{ fontSize: 13 }}>{NOT_ALLOWED(w.needs_permission)}</span>
       <div className="pills" style={{ padding: "8px 0 4px", justifyContent: "flex-end" }}>
         <button className="pill" style={{ minHeight: 48 }} onClick={() => healthOpen()}>Open Health Connect</button>
         <button className="btn pri" style={{ minHeight: 48 }} disabled={!!busy} onClick={() => save("w:allow", w.choices)}>Allow</button>
@@ -131,6 +134,7 @@ function WritePart({ w, offers, old, unreached, blocked, busy, run, setW }: {
     {/* Remove is there whenever something may be in Health Connect: a kind is on, the list has nights, the phone remembers writing, or writing is still allowed */}
     {mayHaveWritten(w) && <div className="pills" style={{ padding: "4px 0 10px", justifyContent: "flex-end" }}>
       {anyOn && !off && <button className="pill" style={{ minHeight: 48 }} disabled={!!busy || !Object.keys(w.choices).some(k => w.allowed.includes(k))} onClick={again}>Write again</button>}
+      {others && othersLocked(w).length > 0 && <button className="pill" style={{ minHeight: 48 }} onClick={() => healthOpen()}>Open Health Connect</button>}
       <button className="pill" style={{ minHeight: 48 }} disabled={!!busy} onClick={() => setAsking(true)}>Remove what Ember & Tide wrote</button>
     </div>}
     {asking && <Sheet onClose={() => setAsking(false)} role="alertdialog" aria-labelledby="hw-remove-title" aria-describedby="hw-remove-desc">
@@ -182,6 +186,20 @@ export default function HealthConnect() {
       });
   };
   useEffect(() => { load(); }, [me?.id, own]);
+  // What this part shows is the phone's state for who is signed in now, and of its latest run. Both can change while
+  // the page is open and without it: the app is told who it works for a moment after this page first asks (a change
+  // of person or server), a run started elsewhere ends (the app-open sync, the 6-hour job), or the person comes back
+  // from Health Connect's own screens. Each time, ask again.
+  const again = useRef(load);
+  again.current = load;
+  useEffect(() => {
+    const ask = () => again.current();
+    const seen = () => { if (document.visibilityState === "visible") ask(); };
+    document.addEventListener("visibilitychange", seen);
+    window.addEventListener(NATIVE_CONFIGURED, ask);
+    const off = onHealthRunEnded(ask);
+    return () => { document.removeEventListener("visibilitychange", seen); window.removeEventListener(NATIVE_CONFIGURED, ask); off(); };
+  }, []);
   if (!st) return null;
 
   const run = async (label: string, f: () => Promise<unknown>) => {

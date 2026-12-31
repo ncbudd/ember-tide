@@ -22,7 +22,16 @@ import org.json.JSONObject
 class EmberHealthPlugin : Plugin() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    // A run can end while the settings page is open and did not start it (the app-open sync, the 6-hour job): the page
+    // is told, so what it shows is the latest run's.
+    private val runEnded: () -> Unit = { notifyListeners("runEnded", JSObject()) }
+
+    override fun load() {
+        HealthWriter.onRunEnd = runEnded
+    }
+
     override fun handleOnDestroy() {
+        if (HealthWriter.onRunEnd === runEnded) HealthWriter.onRunEnd = null
         scope.cancel()
         super.handleOnDestroy()
     }
@@ -125,6 +134,9 @@ class EmberHealthPlugin : Plugin() {
         // Like the read sync: nothing runs without the account's session. Refused here, before anything is saved and
         // before Health Connect is asked for a permission that could not be used. (Switching everything off always works.)
         if (choices.isNotEmpty() && !Ember.ready(context)) { call.reject("Sign in first"); return }
+        // What this phone wrote for another account is still in Health Connect: nothing is written next to it, so
+        // nothing is chosen and no permission is asked for until it is removed. The page shows that in place of the switches.
+        if (!HealthWriter.mayChoose(context, choices)) { call.reject("Remove what was written for another account first"); return }
         HealthWriter.setChoices(context, choices)
         scope.launch {
             try {

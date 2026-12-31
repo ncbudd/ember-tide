@@ -35,7 +35,9 @@ import kotlin.reflect.KClass
  *
  * Kept on the phone: `hc_write` (the choices), `hc_written` (the list), `hc_write_report` (the last run), all three
  * stamped with the person and the server's own id; `hc_write_full` (look at 30 nights next time); `hc_wrote` (the
- * kinds this phone has ever written, whoever for: what "Remove" and "Disconnect" go by when the list is gone).
+ * kinds this phone has ever written, whoever for: what "Remove" and "Disconnect" go by when the list is gone);
+ * `hc_others` (kinds it wrote for another person or server than the one it works for now, set by Ember.configure:
+ * while any is left nothing is written and nothing can be chosen, until "Remove" deleted them).
  */
 object HealthWriter {
     private const val TAG = "EmberHealth"
@@ -77,8 +79,13 @@ object HealthWriter {
     private fun written(c: Context) = HealthWrite.readWritten(Ember.prefs(c).getString("hc_written", null), whoNow(c))
 
     /** The kinds this phone has ever written into Health Connect, for whichever person (until "Remove" deleted them). */
-    private fun everWritten(c: Context): Set<String> =
-        (Ember.prefs(c).getString("hc_wrote", "") ?: "").split(",").filter { it in HealthWrite.KINDS }.toSet()
+    private fun everWritten(c: Context): Set<String> = HealthWrite.kinds(Ember.prefs(c).getString("hc_wrote", "")).toSet()
+
+    /** The kinds this phone wrote for someone else than the person it works for now, and that are still in Health Connect. */
+    fun others(c: Context): Set<String> = HealthWrite.kinds(Ember.prefs(c).getString("hc_others", "")).toSet()
+
+    /** May these choices be saved now? (Not next to another account's records: HealthWrite.mayChoose.) */
+    fun mayChoose(c: Context, choices: Map<String, String>): Boolean = HealthWrite.mayChoose(others(c), choices)
 
     /** Save the choices (kinds left out are off). A changed choice makes the next run look at the last 30 nights. */
     fun setChoices(c: Context, choices: Map<String, String>) {
@@ -120,6 +127,7 @@ object HealthWriter {
         o.put("refused", HealthWrite.refusedNights(list, chosen.keys))
         val ever = everWritten(c)
         o.put("wrote", JSONArray(HealthWrite.KINDS.filter { it in ever }))
+        o.put("others", JSONArray(HealthWrite.kinds(Ember.prefs(c).getString("hc_others", ""))))
         if (o.getString("sdk") != "available") return o
         val have = HealthSync.client(c).permissionController.getGrantedPermissions()
         o.put("allowed", JSONArray(HealthWrite.KINDS.filter { perm(it) in have }))
@@ -139,9 +147,18 @@ object HealthWriter {
      * or taken back as HealthWrite.plan says. Returns the report, also kept for the settings page; null when there
      * was nothing to do at all (signed out, nothing chosen, nothing allowed) or the account changed on the way.
      */
-    suspend fun run(c: Context, again: Boolean = false): JSONObject? = lock.withLock {
-        try { runLocked(c, again) } catch (e: Stopped) { null }
+    suspend fun run(c: Context, again: Boolean = false): JSONObject? = try {
+        lock.withLock {
+            try { runLocked(c, again) } catch (e: Stopped) { null }
+        }
+    } finally {
+        // every caller reads first and writes last (Sync now, app open, the 6-hour job): this is where a run is over
+        try { onRunEnd?.invoke() } catch (e: Exception) { android.util.Log.w(TAG, "run end: $e") }
     }
+
+    /** Told when a run is over, whoever started it and however it went: the settings page, while it is open, then asks
+     *  for both statuses again (EmberHealthPlugin sends its "runEnded" event). */
+    @Volatile var onRunEnd: (() -> Unit)? = null
 
     /** One answer of the server. `list`: the list of nights. null: that night is no night any more, pass it over. */
     private fun ask(c: Context, who: Who, path: String, list: Boolean): String? {
@@ -162,7 +179,7 @@ object HealthWriter {
         if (!Ember.ready(c) || HealthSync.sdk(c) != "available") return null
         val who = Who(c)
         val chosen = choices(c)
-        if (chosen.isEmpty()) return null
+        if (chosen.isEmpty() || !mayChoose(c, chosen)) return null     // never next to another account's records
         val cl = HealthSync.client(c)
         val have = cl.permissionController.getGrantedPermissions()
         val use = chosen.filterKeys { perm(it) in have }
@@ -187,6 +204,10 @@ object HealthWriter {
             for (pass in 0 until 2) {                      // a second look: nights the first pass unsettled
                 val steps = HealthWrite.plan(listing, use, written, again && pass == 0, failed)
                 if (steps.isEmpty()) break
+                if (again && pass == 0) {                  // what this run does not get to is left to the next one
+                    val marked = HealthWrite.askedAgain(written, steps)
+                    if (marked != written) { written = marked; keep(c, who, written, today, full = true) }
+                }
                 nights@ for ((date, group) in steps.groupBy { it.date }) {
                     for (st in group.filterIsInstance<HealthWrite.Remove>()) {
                         val k = HealthWrite.key(date, st.kind)
@@ -291,9 +312,17 @@ object HealthWriter {
             // with every chosen kind allowed; a choice changed meanwhile, or a night left "started", keeps it.
             val same = choices(c) == chosen && use.size == chosen.size
             val next = HealthWrite.fullNext(prefs.getBoolean("hc_write_full", false), full, error, same, written(c), today)
-            val e = prefs.edit().putString("hc_write_report", report.toString())
+            // a run with nothing to do, right after one that wrote, leaves that one's report as the last word
+            val last = prefs.getString("hc_write_report", null)?.let { try { JSONObject(it) } catch (e: org.json.JSONException) { null } }
+                ?.takeIf { it.optString("who") == who.key }
+            val idle = done.isEmpty() && removed == 0 && failed.isEmpty() && error == null
+            val stands = last != null && HealthWrite.reportStands(last.optLong("ts"),
+                (last.optJSONObject("nights")?.length() ?: 0) > 0 || last.optInt("removed") > 0, last.has("error"), report.getLong("ts"), idle)
+            val e = prefs.edit()
+            if (!stands) e.putString("hc_write_report", report.toString())
             if (next) e.putBoolean("hc_write_full", true) else e.remove("hc_write_full")
             e.commit()
+            if (stands) { last!!.remove("who"); return last }
         }
         report.remove("who")
         return report
@@ -337,6 +366,7 @@ object HealthWriter {
             written = written.filterKeys { !it.endsWith("|$kind") }
             synchronized(Ember::class.java) {
                 val e = Ember.prefs(c).edit().putString("hc_wrote", (everWritten(c) - kind).joinToString(","))
+                    .putString("hc_others", HealthWrite.othersLeft(others(c), setOf(kind)).joinToString(","))
                 if (whoNow(c) == who.key) e.putString("hc_written", HealthWrite.writtenJson(who.key, written))
                 e.commit()
             }

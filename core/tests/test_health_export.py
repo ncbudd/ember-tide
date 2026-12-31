@@ -270,6 +270,65 @@ async def test_a_correction_changes_the_times_the_readings_and_the_rev(tmp_path)
     assert [t for t, _ in before["hr"]["bed"]["points"] if a <= t <= b - 60]
 
 
+def test_segments_are_cut_to_the_time_in_bed_and_around_what_was_the_pet():
+    segs = [{"start": 0, "end": 300, "stage": "awake"}, {"start": 300, "end": 900, "stage": "light"},
+            {"start": 900, "end": 1500, "stage": "deep"}, {"start": 1500, "end": 2100, "stage": "light"}]
+    assert HX.cut_segments(segs, 120, 2000) == [
+        {"start": 120, "end": 300, "stage": "awake"}, {"start": 300, "end": 900, "stage": "light"},
+        {"start": 900, "end": 1500, "stage": "deep"}, {"start": 1500, "end": 2000, "stage": "light"}]
+    # a stretch that was the pet leaves a gap: a segment across its edge is cut there, one wholly inside it goes
+    assert HX.cut_segments(segs, 0, 2100, [(600.0, 1000.0), (1400.4, 1600.0)]) == [
+        {"start": 0, "end": 300, "stage": "awake"}, {"start": 300, "end": 600, "stage": "light"},
+        {"start": 1000, "end": 1400, "stage": "deep"}, {"start": 1600, "end": 2100, "stage": "light"}]
+    assert HX.cut_segments(segs, 0, 2100, [(0.0, 5000.0)]) == []
+    assert HX.cut_segments(segs, 400, 400) == []
+    assert HX.cut_segments(segs, 0, 2100) == segs and HX.cut_segments(segs, 0, 2100) is not segs
+
+
+async def test_the_estimate_lies_inside_the_time_in_bed_also_a_corrected_one(tmp_path):
+    n = await morning(tmp_path)
+    orion(n)
+    before = night(n)["sleep"]
+    est = before["estimate"]
+    # made from the bed's sensors in five-minute blocks: it never reaches past the time in bed
+    assert est["in_bed"]["start"] <= est["start"] and est["end"] <= est["in_bed"]["end"]
+    a, b = round(ts("2026-11-05T23:07")), round(ts("2026-11-06T05:03"))
+    n.store.put("night_fix:p1:2026-11-05", {"in_bed_at": a, "out_at": b, "ups_wrong": [], "ups_added": [], "stretches": []})
+    got = night(n)["sleep"]
+    est = got["estimate"]
+    assert est["in_bed"] == {"start": a, "end": b} and (est["start"], est["end"]) == (a, b)
+    assert all(a <= g["start"] < g["end"] <= b for g in est["segments"])
+    assert est["segments"] == HX.clean_segments(est["segments"], a, b) and est["rev"] != before["estimate"]["rev"]
+    # like the bed's own sleep and its readings: all inside what they corrected it to
+    assert (got["bed"]["start"], got["bed"]["end"]) == (a, b)
+    hr = night(n)["hr"]["bed"]["points"]
+    assert a - 60 < hr[0][0] and hr[-1][0] <= b
+    # the maker's staging is not the bed's sensors: it stays whole, as Sleep shows it for that night
+    assert got["orion"]["segments"] == before["orion"]["segments"] and len(got["orion"]["segments"]) == len(ORION)
+    assert (got["orion"]["start"], got["orion"]["end"]) == (round(ORION[0]["start"]), round(ORION[-1]["end"]))
+    assert got["orion"]["in_bed"] == {"start": a, "end": b}
+
+
+async def test_the_estimate_claims_no_sleep_in_a_stretch_marked_as_the_pet(tmp_path):
+    n = await morning(tmp_path)
+    before = night(n)["sleep"]["estimate"]
+    a, b = round(ts("2026-11-06T01:02")), round(ts("2026-11-06T02:01"))
+    assert [g for g in before["segments"] if g["start"] < b and g["end"] > a and g["stage"] != "awake"]
+    n.store.put("night_fix:p1:2026-11-05", {"ups_wrong": [], "ups_added": [], "stretches": [
+        {"start": a, "end": b, "who": "pet", "pet": None}, {"start": round(ts("2026-11-06T03:00")), "end": round(ts("2026-11-06T03:30")), "who": "me", "pet": None}]})
+    est = night(n)["sleep"]["estimate"]
+    assert not [g for g in est["segments"] if g["start"] < b and g["end"] > a]
+    assert [g for g in est["segments"] if g["end"] == a] and [g for g in est["segments"] if g["start"] == b]
+    # "that was me" takes nothing away
+    me0, me1 = round(ts("2026-11-06T03:00")), round(ts("2026-11-06T03:30"))
+    assert [g for g in est["segments"] if g["start"] < me1 and g["end"] > me0]
+    assert est["rev"] != before["rev"] and (est["start"], est["end"]) == (before["start"], before["end"])
+    # a pet for the whole night: nothing of the estimate is left to write
+    lo, hi = before["in_bed"]["start"], before["in_bed"]["end"]
+    n.store.put("night_fix:p1:2026-11-05", {"ups_wrong": [], "ups_added": [], "stretches": [{"start": lo - 600, "end": hi + 600, "who": "pet", "pet": None}]})
+    assert "estimate" not in night(n)["sleep"]
+
+
 async def test_a_night_still_going_on_has_nothing_to_write(tmp_path):
     n = Night(tmp_path, "2026-11-05T22:00")
     n.present("left", True)

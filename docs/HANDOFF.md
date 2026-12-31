@@ -352,7 +352,10 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
 - Sources: sleep = the maker's staging (`orion`, when `compare.maker_sleep` lets it stand for the night), every stored
   stage source that did not come out of a phone's health store, `estimate` (only while `bed_stage_estimate` is on and
   the bed reports heart rate), `bed` (no stages). Heart rate and breathing: `bed` only, one mean a minute while in
-  bed, without stretches marked as the pet's.
+  bed, without stretches marked as the pet's. The `estimate` entry is the bed's sensors too: cut to `in_bed` (also a
+  corrected one; `start`/`end` follow) with a gap for each stretch marked as the pet's (`cut_segments`), so its
+  segments need not touch each other. Stage sources that are not the bed stay whole under "Fix this night", as the
+  Sleep tab shows them.
 - Never written back (`health_export.from_a_health_store`): `health-connect` (Android app), `apple-health` (native
   iPhone app) and every `healthkit-…` id (the older iPhone app). Such a source is not offered, has no entry, and lends
   no time to anything: the `bed` entry and every entry's `in_bed` are the bed's own measurements with "Fix this
@@ -371,25 +374,39 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
   as empty for anyone else. The web app hands the id over with `configure` (`api.serverIdNow`).
   `HealthWrite.handover` decides in `Ember.configure`: same id (or, without ids, same address) and same person keep
   them, so moving to the https address changes nothing; anything else clears them. `hc_wrote`: kinds this phone ever
-  wrote, whoever for.
+  wrote, whoever for. `hc_others`: the kinds of `hc_wrote` at such a clearing handover, so records of another account
+  that are still in Health Connect (`HealthWrite.othersAfter`). While any is left the status has `others: [kinds]`,
+  the page shows one line and Remove in place of the switches (`othersLine`), `setWrites` refuses and no run writes
+  (`mayChoose`); Remove takes out each kind it could delete (`othersLeft`). Two people's nights never mix and nothing
+  is deleted on its own. The first person signing back in gets the line too (their list is gone).
 - A run (after the read sync: 6-hour job, app open, Sync now, which answers only after the writer ran): last 7 nights,
   30 while `hc_write_full` is set (a choice changed, a night was set back to "started") or with "Write again" (which
-  ignores the list). Per night and kind: mark started (and set back neighbours the delete can reach,
+  ignores the list, and first sets every listed night it is going to write back to "started", `HealthWrite.askedAgain`,
+  so a run that is cut short leaves the rest to the next sync). Per night and kind: mark started (and set back neighbours the delete can reach,
   `HealthWrite.unsettled`, also for a take-back) → delete span → insert in chunks of 400 → mark written. A night that
   fails waits for the next run (not retried in the same run; two failed nights end the run). Records Health Connect
   refuses as invalid (`IllegalArgumentException` when built or inserted): the night is taken out, marked refused and
   left alone until its rev or source changes or "Write again". `hc_write_full` is cleared only by a full run without
   trouble for unchanged choices (`HealthWrite.fullNext`). The account is checked before every Health Connect call and
-  every change to the list. Report: `{ts, nights, removed, failed, gone, full, have, late, error?}`; errors `signin`,
+  every change to the list. A run with nothing to do and no trouble, less than a minute after one that wrote
+  or took back something, leaves that one's report standing (`HealthWrite.reportStands`: the page's run and the
+  app-open run follow each other when the app comes back from Health Connect's sheet). Report: `{ts, nights, removed, failed, gone, full, have, late, error?}`; errors `signin`,
   `server_old` (only the list route unknown), `person`, `server`, `permission`, `health`.
 - Remove deletes per kind it may still write and answers `not_removed` (known to be written, no permission) and
   `not_checked` (no permission, nothing known). Disconnect revokes the write permissions too, so the page asks first
   when anything may have been written (`mayHaveWritten`) and `disconnect({remove: true})` deletes before revoking.
 - The reader never reads this app's own records back (`HealthMerge.ownRecord`: by `dataOrigin.packageName`, for
   sessions and every series, also while writing is off), nor another app's copies of them: a sleep session that
-  starts and ends within a minute of an own one (`copiesOfOwn`), a reading in the same second with the same value as
-  an own one (`dropCopiesOfOwn`; the value must match because one own reading a minute is "near" everything). A
-  debug build lets its pretend watch (HealthTestData) through.
+  starts and ends within a minute of an own one (`copiesOfOwn`), and readings in the same second with the same value
+  as own ones (`dropCopiesOfOwn`; the value must match because one own reading a minute is "near" everything). The
+  readings rule is decided per other app and per night this app wrote: only when at least 10 of that app's readings
+  repeat own ones, and these are at least 80 % of its readings inside that night or repeat at least 80 % of the
+  readings this app wrote for it (an app that carries a watch's readings and a copy), are they dropped; a watch whose
+  reading now and then falls on the bed's second and value keeps every reading. A debug build lets its pretend watch
+  (HealthTestData) through.
+- The page asks for both statuses again whenever what it shows may be stale: the plugin's `runEnded` event (sent at
+  the end of every `HealthWriter.run`, whoever started it), `et-native-configured` on `window` (after
+  `Native.configure` told the app who it works for), and when the page becomes visible again.
 - Not written yet: HRV, blood oxygen and skin temperature from cloud wearables; nothing in the app without a server.
 
 ### Assistant (assistant.py, assistant_api.py, ai.py; web studio/Insights.tsx Ask panel)

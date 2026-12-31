@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  afterSwitchOn, chosen, disconnectedText, dueToWrite, fillWrite, inHealthConnect, kindLine, mayHaveWritten, mayWrite, picked, removedText,
-  serverTooOld, sourceGone, statusLine, switched, troubleText, writeBlocked, writeSummary, writeTrouble,
+  canSwitch, chosen, disconnectedText, dueToWrite, fillWrite, inHealthConnect, kindLine, mayHaveWritten, mayWrite, NOT_ALLOWED, othersLine, othersLocked, picked, removedText,
+  SERVER_OLD, serverTooOld, sourceGone, statusLine, statusUnderNote, switched, troubleText, writeBlocked, writeSummary, writeTrouble,
 } from "../src/healthWrite.ts";
 
 // what the server offers a home with an Orion bed and nothing else
@@ -60,13 +60,49 @@ test("a source that is no longer offered is said, not silently written from some
   assert.equal(kindLine(bedGone, PLAIN, "hr"), "Your bed doesn't report heart rate. Nothing more is written.");
 });
 
-test("a kind that is on but not allowed yet says so and asks for a look", () => {
+test("a kind that is on but not allowed says so once, in words true whether it was declined or taken away later", () => {
   const s = st({ choices: { sleep: "orion" }, needs_permission: ["sleep"] });
-  assert.equal(kindLine(s, OFFERS, "sleep"), "Health Connect hasn't allowed this yet. Tap Allow below.");
+  assert.equal(kindLine(s, OFFERS, "sleep"), "Health Connect doesn't allow this right now. Tap Allow below.");
+  assert.equal(NOT_ALLOWED(["sleep", "resp_rate"]), "Not allowed right now: sleep, breathing rate");
   assert.equal(statusLine(s, NOW), "Nothing is written until Health Connect allows it.");
   assert.equal(writeTrouble(s, OFFERS), true);
-  assert.equal(afterSwitchOn(s, "sleep"), "Health Connect didn't allow it, so nothing is written. You can allow it in Health Connect.");
-  assert.equal(afterSwitchOn(st({ choices: { sleep: "orion" }, allowed: ["sleep"] }), "sleep"), null);
+});
+
+test("while the server did not say what can be written, no switch can be moved", () => {
+  // the page says "these can't be changed right now": the switches must not move then, on or off
+  assert.equal(canSwitch(null, "sleep", true, true), false);
+  assert.equal(canSwitch(null, "sleep", false, true), false);
+  assert.equal(canSwitch(OFFERS, "sleep", true, true), false);
+  // reached: a kind with a source can be turned on, one that is on can always be turned off, one with no source stays off
+  assert.equal(canSwitch(OFFERS, "sleep", false, false), true);
+  assert.equal(canSwitch(PLAIN, "hr", true, false), true);
+  assert.equal(canSwitch(PLAIN, "hr", false, false), false);
+  assert.equal(canSwitch(null, "sleep", true, false), true, "still loading: off works");
+});
+
+test("what this phone wrote for another account is said plainly and has to be removed first", () => {
+  const s = st({ others: ["sleep", "hr"], wrote: ["sleep", "hr"], allowed: ["sleep", "hr", "resp_rate"] });
+  assert.equal(othersLine(s), "This phone wrote sleep and heart rate for another account into Health Connect. Remove them first, so two people's nights don't mix.");
+  assert.equal(othersLine(st({ others: ["resp_rate"], allowed: ["resp_rate"] })),
+    "This phone wrote breathing rate for another account into Health Connect. Remove it first, so two people's nights don't mix.");
+  // nobody else's, or an app build from before it kept track: nothing to say
+  assert.equal(othersLine(st()), "");
+  assert.equal(othersLine(fillWrite({ sdk: "available" })), "");
+  assert.deepEqual(fillWrite({ sdk: "available" }).others, []);
+  // it asks for the person's eye, and Remove is there
+  assert.equal(writeSummary(s, OFFERS), "Needs a look");
+  assert.equal(writeTrouble(s, OFFERS), true);
+  assert.equal(mayHaveWritten(st({ others: ["hr"] })), true);
+  assert.equal(writeTrouble(st(), OFFERS), false);
+  // a kind Health Connect no longer lets the app change cannot be removed: the line says which, and what to do
+  const locked = st({ others: ["sleep", "hr"], wrote: ["sleep", "hr"], allowed: ["sleep"] });
+  assert.deepEqual(othersLocked(locked), ["hr"]);
+  assert.deepEqual(othersLocked(s), []);
+  assert.equal(othersLine(locked), "This phone wrote sleep and heart rate for another account into Health Connect. Remove them first, so two people's nights don't mix. "
+    + "Health Connect doesn't let Ember & Tide change heart rate right now: allow that in Health Connect, then remove.");
+  // after Remove: all gone reads as ever; what is left is named once more, without "Writing is off" (it never was on for them)
+  assert.equal(removedText(st({ allowed: ["sleep", "hr", "resp_rate"] })), "Removed. Writing is off.");
+  assert.equal(removedText(st({ others: ["hr"], wrote: ["hr"], not_removed: ["hr"], allowed: ["sleep"] })), "Ember & Tide could not remove heart rate.");
 });
 
 test("the summary names what is written", () => {
@@ -84,9 +120,9 @@ test("the status line says what the last run did, in plain words", () => {
   const ran = (report) => st({ ...on, report: { ts: NOW - 5 * 60_000, nights: {}, removed: 0, failed: 0, gone: [], ...report } });
   assert.equal(statusLine(ran({ nights: { sleep: 3, hr: 1 } }), NOW), "Wrote sleep for 3 nights and heart rate for 1 night, 5 min ago.");
   assert.equal(statusLine(ran({}), NOW), "Health Connect already had your nights, 5 min ago.");
-  assert.equal(statusLine(ran({ removed: 1 }), NOW), "Took back 1 night that is no longer in Ember & Tide, 5 min ago.");
+  assert.equal(statusLine(ran({ removed: 1 }), NOW), "Took back 1 night the source you chose has nothing for, 5 min ago.");
   assert.equal(statusLine(ran({ error: "server" }), NOW), "Your server couldn't be reached, so nothing new was written. The next sync tries again.");
-  assert.equal(statusLine(ran({ nights: { sleep: 1 }, removed: 2 }), NOW), "Wrote sleep for 1 night and took back 2 nights that are no longer in Ember & Tide, 5 min ago.");
+  assert.equal(statusLine(ran({ nights: { sleep: 1 }, removed: 2 }), NOW), "Wrote sleep for 1 night and took back 2 nights the source you chose has nothing for, 5 min ago.");
   assert.equal(statusLine(ran({ nights: { sleep: 2 }, failed: 1, error: "health" }), NOW),
     "Wrote sleep for 2 nights, 5 min ago. Health Connect didn't take everything this time. The rest is written on the next sync.");
   assert.equal(statusLine(st({ written: { sleep: { nights: 4, newest: "2026-11-05", source: "orion" }, hr: { nights: 4, newest: "2026-11-05", source: "bed" } } }), NOW),
@@ -122,7 +158,7 @@ test("after a run the server cut short, the page says the rest was not written, 
   assert.equal(statusLine(ran({ nights: { sleep: 2 }, error: "server" }), NOW),
     "Wrote sleep for 2 nights, 5 min ago. Then your server couldn't be reached, so the rest wasn't written. The next sync tries again.");
   assert.equal(statusLine(ran({ removed: 1, error: "server" }), NOW),
-    "Took back 1 night that is no longer in Ember & Tide, 5 min ago. Then your server couldn't be reached, so the rest wasn't written. The next sync tries again.");
+    "Took back 1 night the source you chose has nothing for, 5 min ago. Then your server couldn't be reached, so the rest wasn't written. The next sync tries again.");
   assert.doesNotMatch(statusLine(ran({ nights: { sleep: 2 }, error: "server" }), NOW), /nothing new was written/);
   assert.equal(statusLine(ran({ error: "server" }), NOW), "Your server couldn't be reached, so nothing new was written. The next sync tries again.");
   assert.equal(statusLine(ran({ error: "person" }), NOW), "Your server no longer has this person, so nothing is written.");
@@ -144,6 +180,17 @@ test("every way a run can fail has its own calm sentence", () => {
   // only what the person can do something about opens the section by itself
   const s = (error) => st({ choices: { sleep: "orion" }, allowed: ["sleep"], report: { ts: NOW, nights: {}, removed: 0, failed: 0, gone: [], error } });
   assert.deepEqual(["signin", "server_old", "permission", "server", "health"].map(e => writeTrouble(s(e), OFFERS)), [true, true, true, false, false]);
+});
+
+test("with an older server the page says so once, not twice in a row", () => {
+  const s = (error, nights = {}) => st({ choices: { sleep: "orion" }, allowed: ["sleep"], report: { ts: NOW, nights, removed: 0, failed: 0, gone: [], error } });
+  assert.equal(SERVER_OLD, troubleText("server_old"));
+  // the page already says it where the switches would be: the status line under it would be the same sentence again
+  assert.equal(statusUnderNote(statusLine(s("server_old"), NOW, OFFERS), true), "");
+  // a line that says something else stays, and so does everything while the server is not an older one
+  assert.equal(statusUnderNote(statusLine(s(undefined, { sleep: 3 }), NOW, OFFERS), true), "Wrote sleep for 3 nights, just now.");
+  assert.equal(statusUnderNote(statusLine(s("server_old"), NOW, OFFERS), false), SERVER_OLD);
+  assert.equal(statusUnderNote("", true), "");
 });
 
 test("what is in Health Connect is listed per kind", () => {
@@ -177,6 +224,10 @@ test("removing says what could not be removed, and what it could not even look a
   assert.doesNotMatch(none, /^Removed/);
   assert.match(none, /could not look for anything to remove/);
   assert.match(removedText(st({ not_removed: ["sleep"], not_checked: ["hr", "resp_rate"] })), /change sleep, so that part is still there/);
+  // the list still has that kind: the status line above already says "Writing is off" and what is still there
+  const listed = st({ not_removed: ["hr"], written: { hr: { nights: 29, newest: "2026-11-05", source: "bed" } } });
+  assert.equal(statusLine(listed, NOW), "Writing is off. What was written earlier (heart rate) is still in Health Connect.");
+  assert.equal(removedText(listed), "Health Connect no longer lets Ember & Tide change heart rate. Allow it again and remove once more, or delete it in Health Connect itself.");
 });
 
 test("disconnect asks first whenever something of this app's may be in Health Connect", () => {

@@ -69,6 +69,26 @@ object HealthWrite {
             who(serverKey(oldId, oldAddress), oldPerson), who(serverKey(id, newAddress), newPerson))
     }
 
+    /** Kinds as kept on the phone (commas between), in the usual order; anything unknown is left out. */
+    fun kinds(text: String?): List<String> = (text ?: "").split(",").let { got -> KINDS.filter { it in got } }
+
+    /**
+     * Health Connect keeps one set of records for this app, whoever they were written for. So when the app is told it
+     * now works for another person or another server (a handover that is not `keep`) and this phone wrote before
+     * (`everWritten`), those records are someone else's: remembered here per kind, on top of what was remembered
+     * already (`others`). While any is left nothing is written and nothing can be chosen (mayChoose), so two people's
+     * nights never mix; nothing is deleted on its own either. The person removes them ("Remove", othersLeft).
+     * The first person coming back gets the same: their list is gone, so the phone cannot know the records for theirs.
+     */
+    fun othersAfter(keep: Boolean, others: Set<String>, everWritten: Set<String>): List<String> =
+        KINDS.filter { it in others || (!keep && it in everWritten) }
+
+    /** After "Remove" deleted the `removed` kinds: what is still someone else's (kinds it may no longer delete). */
+    fun othersLeft(others: Set<String>, removed: Set<String>): List<String> = KINDS.filter { it in others && it !in removed }
+
+    /** May these choices be saved? Not while records of someone else are left; switching everything off always works. */
+    fun mayChoose(others: Set<String>, choices: Map<String, String>): Boolean = others.isEmpty() || choices.isEmpty()
+
     /** A kept text (choices, list or report) stamped `from` comes back stamped `to`; anything else comes back as it is. */
     fun restamp(saved: String?, from: String, to: String): String? {
         if (saved.isNullOrEmpty() || from == to) return saved
@@ -395,9 +415,32 @@ object HealthWrite {
     fun refusedNights(written: Map<String, Written>, kinds: Set<String>): Int =
         written.filter { it.value.refused && it.key.substringAfter('|') in kinds }.keys.map { it.substringBefore('|') }.toSet().size
 
+    /**
+     * "Write again" writes every night whatever the list says. A run can stop before it got to all of them (the
+     * server gone, Health Connect saying "not now"), and the next run has no "again": so before the first night is
+     * touched, every listed night the plan is going to write goes back to "started". What the run does not reach is
+     * then done by the next one, as the page says ("The next sync tries again").
+     */
+    fun askedAgain(written: Map<String, Written>, steps: List<Step>): Map<String, Written> {
+        val keys = steps.filterIsInstance<Write>().map { key(it.date, it.kind) }.toSet()
+        return written.mapValues { (k, w) -> if (k in keys && !w.started) Written(w.source, "", w.from, w.to, w.version, w.records) else w }
+    }
+
     /** Did `after` set a written night back to "started" that `before` had as written? */
     fun unsettledAny(before: Map<String, Written>, after: Map<String, Written>): Boolean =
         before.any { (k, w) -> w.done && after[k]?.done == false }
+
+    /**
+     * Two runs can follow each other within a second: the page writes as soon as a switch is on, and the app coming
+     * back to the front (from Health Connect's own sheet) starts its quiet run. The second finds nothing to do, and
+     * its "Health Connect already had your nights" would take the place of "Wrote sleep for 29 nights" a moment
+     * after that was said. So a run with nothing to do and no trouble (`idle`) leaves the last report standing when
+     * that one wrote or took back something (`did`) without trouble, less than REPORT_STANDS_MS ago.
+     */
+    fun reportStands(lastTs: Long, did: Boolean, trouble: Boolean, now: Long, idle: Boolean): Boolean =
+        idle && did && !trouble && now >= lastTs && now - lastTs < REPORT_STANDS_MS
+
+    const val REPORT_STANDS_MS = 60_000L
 
     /** Nights written in a run, per kind: each night once, however often the run came back to it. `keys`: key(date, kind). */
     fun counted(keys: Set<String>): Map<String, Int> {

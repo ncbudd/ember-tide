@@ -24,6 +24,7 @@ export interface WriteStatus {
   report?: WriteReport;
   wrote?: string[];                           // kinds this phone has ever written (app builds that keep track)
   refused?: number;                           // nights Health Connect did not accept: left out, and not tried again as they are
+  others: string[];                           // kinds this phone wrote for another account, still in Health Connect: remove first
   not_removed?: string[];                     // after "Remove": kinds that were written but could not be deleted (no permission)
   not_checked?: string[];                     // after "Remove": other kinds it may not write, so it could not look
 }
@@ -39,6 +40,7 @@ const known = (kind: string) => kind in NAME;
 /** An app build that doesn't know a field yet answers without it. */
 export const fillWrite = (s: WriteStatus): WriteStatus => ({
   ...s, choices: s.choices ?? {}, allowed: s.allowed ?? [], needs_permission: s.needs_permission ?? [], written: s.written ?? {},
+  others: s.others ?? [],
 });
 
 /**
@@ -66,6 +68,14 @@ export const serverTooOld = (status: number, message: string): boolean =>
 
 /** Next to the switches when the server did not answer what can be written (away from home): they can't be changed now. */
 export const OFFERS_UNREACHED = "Your server couldn't be reached, so these can't be changed right now.";
+
+/**
+ * May a kind's switch be moved now? Not while the server did not say what can be written (`unreached`): the page says
+ * they can't be changed, so they don't move. Otherwise a kind that is on can be turned off, and one that is off can be
+ * turned on when there is a source for it.
+ */
+export const canSwitch = (offers: WriteOffers | null, kind: string, on: boolean, unreached: boolean): boolean =>
+  !unreached && (on || (offers?.[kind] ?? []).length > 0);
 
 export const offersFor = (offers: WriteOffers | null, kind: string): WriteOffer[] => offers?.[kind] ?? [];
 
@@ -110,18 +120,28 @@ export function kindLine(st: WriteStatus, offers: WriteOffers | null, kind: stri
   const all = offersFor(offers, kind);
   if (st.choices[kind]) {
     if (sourceGone(st, offers, kind)) return all.length ? "Its source is no longer available. Choose another one." : `${k.none} Nothing more is written.`;
-    if (st.needs_permission.includes(kind)) return "Health Connect hasn't allowed this yet. Tap Allow below.";
+    // declined just now or taken away later in Health Connect: the app cannot tell which, so the words fit both
+    if (st.needs_permission.includes(kind)) return "Health Connect doesn't allow this right now. Tap Allow below.";
   }
   if (!all.length) return k.none;
   return all.length === 1 ? `${k.what} From: ${all[0].label}.` : k.what;
 }
+
+/** Next to the Allow button: the kinds that are on and may not be written. */
+export const NOT_ALLOWED = (kinds: string[]): string =>
+  `Not allowed right now: ${kinds.map(k => WRITE_KINDS.find(x => x.key === k)?.label.toLowerCase() ?? k).join(", ")}`;
+
+/** What the page says, in place of the switches, when the server is from before it could hand out nights. */
+export const SERVER_OLD = "Your Ember & Tide server needs an update before nights can be written.";
+/** The status line under that note: left out when it would only be the same sentence again. */
+export const statusUnderNote = (line: string, old: boolean): string => old && line === SERVER_OLD ? "" : line;
 
 /** What went wrong on the last run, in words. `partial`: something was written or taken back before it. `null`: nothing did. */
 export function troubleText(code: string | undefined, partial = false): string | null {
   switch (code) {
     case undefined: case "": return null;
     case "signin": return "Sign in again so your nights can be written.";
-    case "server_old": return "Your Ember & Tide server needs an update before nights can be written.";
+    case "server_old": return SERVER_OLD;
     case "person": return "Your server no longer has this person, so nothing is written.";
     case "server": return partial ? "Then your server couldn't be reached, so the rest wasn't written. The next sync tries again."
       : "Your server couldn't be reached, so nothing new was written. The next sync tries again.";
@@ -158,7 +178,9 @@ export function statusLine(st: WriteStatus, now: number, offers?: WriteOffers | 
   if (waiting.length === on.length) return "Nothing is written until Health Connect allows it.";
   if (!r) return "Your last nights are written on the next sync.";
   const wrote = Object.entries(r.nights).filter(([k, n]) => known(k) && n > 0).map(([k, n]) => `${NAME[k]} for ${nightsOf(n)}`);
-  const took = r.removed > 0 ? `${wrote.length ? "took" : "Took"} back ${nightsOf(r.removed)} that ${r.removed === 1 ? "is" : "are"} no longer in Ember & Tide` : "";
+  // taken back: the chosen source has nothing for that night (any more): the night is gone, was an away night after
+  // all, or the source was changed to one that has no such night
+  const took = r.removed > 0 ? `${wrote.length ? "took" : "Took"} back ${nightsOf(r.removed)} the source you chose has nothing for` : "";
   const partial = wrote.length > 0 || r.removed > 0;
   const trouble = troubleText(r.error, partial);
   const did = wrote.length ? `Wrote ${list(wrote)}${took ? ` and ${took}` : ""}` : took || idle(st, on);
@@ -176,8 +198,27 @@ export function inHealthConnect(st: WriteStatus): { kind: string; label: string;
   return WRITE_KINDS.filter(k => st.written[k.key]?.nights > 0).map(k => ({ kind: k.key, label: k.label, nights: st.written[k.key].nights, newest: st.written[k.key].newest }));
 }
 
+/**
+ * Health Connect keeps one set of records for this app, whoever they were written for. After the phone was signed in
+ * for another account (or on another server) what it wrote before is still there and is not this account's. Nothing
+ * is written next to it and nothing is deleted on its own: the part shows this line and Remove in place of the
+ * switches. Someone signing back in gets it too (the phone no longer knows the records for theirs). "" when there is
+ * nothing of the kind.
+ */
+export function othersLine(st: WriteStatus): string {
+  const kinds = st.others.filter(known);
+  if (!kinds.length) return "";
+  const names = (ks: string[]) => list(ks.map(k => NAME[k]));
+  const locked = othersLocked(st);
+  return `This phone wrote ${names(kinds)} for another account into Health Connect. Remove ${kinds.length === 1 ? "it" : "them"} first, so two people's nights don't mix.`
+    + (locked.length ? ` Health Connect doesn't let Ember & Tide change ${names(locked)} right now: allow that in Health Connect, then remove.` : "");
+}
+/** Of those, the kinds Remove cannot delete as things are: Health Connect lets an app delete only what it may write. */
+export const othersLocked = (st: WriteStatus): string[] => st.others.filter(k => known(k) && !st.allowed.includes(k));
+
 /** Does this part need the person's eye (the section opens itself and says so)? */
 export function writeTrouble(st: WriteStatus, offers: WriteOffers | null): boolean {
+  if (st.others.some(known)) return true;
   const on = Object.keys(st.choices).filter(known);
   if (!on.length) return false;
   return on.some(k => st.needs_permission.includes(k) || sourceGone(st, offers, k)) || ["signin", "server_old", "permission"].includes(st.report?.error ?? "");
@@ -185,6 +226,7 @@ export function writeTrouble(st: WriteStatus, offers: WriteOffers | null): boole
 
 /** The fold's one-line summary. */
 export function writeSummary(st: WriteStatus, offers: WriteOffers | null): string {
+  if (st.others.some(known)) return "Needs a look";
   const on = WRITE_KINDS.filter(k => st.choices[k.key]);
   if (!on.length) return "Off";
   if (writeTrouble(st, offers)) return "Needs a look";
@@ -207,9 +249,14 @@ export function removedText(st: WriteStatus): string {
   const left = (st.not_removed ?? []).filter(known);
   const blind = (st.not_checked ?? []).filter(k => known(k) && !left.includes(k));
   const names = (ks: string[]) => list(ks.map(k => NAME[k]));
+  // another account's records that are still there: the line above stays, names them and says what to do
+  const others = st.others.filter(known);
+  if (others.length) return `Ember & Tide could not remove ${names(others)}.`;
   if (left.length) {
-    return `Writing is off. Health Connect no longer lets Ember & Tide change ${names(left)}, so that part is still there. `
-      + "Allow it again and remove once more, or delete it in Health Connect itself.";
+    const how = "Allow it again and remove once more, or delete it in Health Connect itself.";
+    // while the list still has such a kind, the status line next to this says "Writing is off" and what is still there
+    return Object.keys(st.written).some(known) ? `Health Connect no longer lets Ember & Tide change ${names(left)}. ${how}`
+      : `Writing is off. Health Connect no longer lets Ember & Tide change ${names(left)}, so that part is still there. ${how}`;
   }
   if (blind.length === WRITE_KINDS.length) return `Writing is off. Ember & Tide may not write to Health Connect, so it could not look for anything to remove. If it wrote there before, delete it in Health Connect itself.`;
   if (blind.length) return `Removed. Writing is off. Ember & Tide may not write ${names(blind)} to Health Connect, so it did not look for ${blind.length === 1 ? "that" : "those"}.`;
@@ -223,7 +270,8 @@ export function removedText(st: WriteStatus): string {
  * its list cannot know better).
  */
 export const mayHaveWritten = (st: WriteStatus | null): boolean =>
-  !!st && (Object.keys(st.choices).some(known) || Object.keys(st.written).some(known) || (st.wrote ?? []).some(known) || st.allowed.some(known));
+  !!st && (Object.keys(st.choices).some(known) || Object.keys(st.written).some(known) || (st.wrote ?? []).some(known) || st.allowed.some(known)
+    || st.others.some(known));
 
 /** What the page says after Disconnect. `asked`: the sheet was shown. `removed`: the status after removing first, else null. */
 export function disconnectedText(asked: boolean, removed: WriteStatus | null): string | null {
@@ -232,11 +280,6 @@ export function disconnectedText(asked: boolean, removed: WriteStatus | null): s
   const left = (removed.not_removed ?? []).filter(known);
   if (left.length) return `Disconnected. Ember & Tide could not remove ${list(left.map(k => NAME[k]))}: Health Connect no longer let it. You can delete that in Health Connect itself.`;
   return "Disconnected. What Ember & Tide wrote into Health Connect is removed.";
-}
-
-/** After a switch was turned on and Health Connect was asked. */
-export function afterSwitchOn(st: WriteStatus, kind: string): string | null {
-  return st.choices[kind] && !st.allowed.includes(kind) ? "Health Connect didn't allow it, so nothing is written. You can allow it in Health Connect." : null;
 }
 
 export const SWITCHED_OFF = "Ember & Tide has stopped writing it. What it already wrote stays in Health Connect until you remove it below.";
