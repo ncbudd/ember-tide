@@ -279,12 +279,12 @@ final class HealthWriteTests: XCTestCase {
         let most = try XCTUnwrap(theirs["nights"] as? [[String: Any]]).filter { $0["over"] as? Bool == true && has($0, "hr", "bed") }.count
         XCTAssertGreaterThan(most, 0, "the server has heart rate for Left")
         switchOn(app, "hr")
-        let left = try audit(app).written.filter { $0.kind == "hr" }
-        let nights = Set(left.map(\.night)).count
-        XCTAssertTrue(nights > 0 && nights <= most, "\(nights) of \(most) nights")
-        XCTAssertTrue(left.allSatisfy { $0.id.hasPrefix("et:p1:") }, "only Left's nights")
-        XCTAssertEqual(Set(left.map(\.id)).count, left.count)
-        says(app, "health-write-status", wrote([("heart rate", nights)]))
+        let now = try audit(app).written.filter { $0.kind == "hr" }
+        let many = Set(now.map(\.night)).count
+        XCTAssertTrue(many > 0 && many <= most, "\(many) of \(most) nights")
+        XCTAssertTrue(now.allSatisfy { $0.id.hasPrefix("et:p1:") }, "only Left's nights")
+        XCTAssertEqual(Set(now.map(\.id)).count, now.count)
+        says(app, "health-write-status", wrote([("heart rate", many)]))
         shot("hw-26-the-next-person", app)
     }
 
