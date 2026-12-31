@@ -24,10 +24,10 @@ final class WatchHandoffTests: XCTestCase {
     }
 
     private func keep(_ transport: FakeTransport, session: Session? = nil, auth: AuthState? = signedIn(), watch: Bool,
-                      told: WatchHandoff.Told = .nothing, store: WatchHandoff.KeyStore) async -> WatchHandoff.Word? {
+                      told: WatchHandoff.Receipt? = nil, making: Bool = true, store: WatchHandoff.KeyStore) async -> WatchHandoff.Word? {
         let session = session ?? makeSession(server: home, token: "phone-session")
         return await WatchHandoff.keep(session: session, api: APIClient(session: session, transport: transport), auth: auth,
-                                       watch: watch, told: told, in: store)
+                                       watch: watch, told: told, making: making, in: store)
     }
 
     private func body(_ r: URLRequest) -> JSONValue? { r.httpBody.flatMap { try? JSONValue(data: $0) } }
@@ -61,23 +61,20 @@ final class WatchHandoffTests: XCTestCase {
         let transport = server(listed: ["t_new"])
         let store = WatchHandoff.KeyStore(MemoryStore())
         store.write(WatchHandoff.Kept(server: home, person: "p1", token: "et_d_new", id: "t_new"))
-        let word = await keep(transport, watch: true, told: .access(handed), store: store)
+        let word = await keep(transport, watch: true, told: WatchHandoff.Receipt(handed), store: store)
         XCTAssertNil(word)
         XCTAssertEqual(transport.asked, ["GET \(home)/api/auth/me/device-tokens"], "only: is the key still good?")
         // a watch that was never told (a new watch, or the app put on it later) gets the key that is there
-        let later = await keep(transport, watch: true, told: .nothing, store: store)
+        let later = await keep(transport, watch: true, told: nil, store: store)
         XCTAssertEqual(later, .hand(handed))
         XCTAssertFalse(transport.asked.contains { $0.hasPrefix("POST") }, "no second key")
-        // and one that was signed out before is signed in again
-        let again = await keep(transport, watch: true, told: .signedOut, store: store)
-        XCTAssertEqual(again, .hand(handed))
     }
 
     func testAKeyRevokedWhileTheWatchIsThereIsMadeAgain() async {
         let transport = server(listed: ["t_other"])
         let store = WatchHandoff.KeyStore(MemoryStore())
         store.write(WatchHandoff.Kept(server: home, person: "p1", token: "et_d_old", id: "t_old"))
-        let word = await keep(transport, watch: true, told: .access(WatchAccess(server: home, token: "et_d_old", person: "p1")), store: store)
+        let word = await keep(transport, watch: true, told: WatchHandoff.Receipt(WatchAccess(server: home, token: "et_d_old", person: "p1")), store: store)
         XCTAssertEqual(word, .hand(handed))
         XCTAssertEqual(transport.asked, ["GET \(home)/api/auth/me/device-tokens", "POST \(home)/api/auth/me/device-tokens"])
         XCTAssertEqual(store.read()?.token, "et_d_new")
@@ -88,7 +85,7 @@ final class WatchHandoffTests: XCTestCase {
         let transport = server(listed: [])
         let store = WatchHandoff.KeyStore(MemoryStore())
         store.write(WatchHandoff.Kept(server: home, person: "p1", token: "et_d_old", id: "t_old"))
-        let word = await keep(transport, watch: false, told: .access(WatchAccess(server: home, token: "et_d_old", person: "p1")), store: store)
+        let word = await keep(transport, watch: false, told: WatchHandoff.Receipt(WatchAccess(server: home, token: "et_d_old", person: "p1")), store: store)
         XCTAssertEqual(word, .signOut)
         XCTAssertEqual(transport.asked, ["GET \(home)/api/auth/me/device-tokens"])
         XCTAssertNil(store.read())
@@ -99,27 +96,25 @@ final class WatchHandoffTests: XCTestCase {
         let store = WatchHandoff.KeyStore(MemoryStore())
         store.write(WatchHandoff.Kept(server: home, person: "p1", token: "et_d_new", id: "t_new"))
         let out = AuthState(enabled: true, setupNeeded: false, me: nil)
-        let word = await keep(transport, auth: out, watch: true, told: .access(handed), store: store)
+        let word = await keep(transport, auth: out, watch: true, told: WatchHandoff.Receipt(handed), store: store)
         XCTAssertEqual(word, .signOut)
         XCTAssertNil(store.read(), "the phone forgets the key too")
         XCTAssertTrue(transport.asked.isEmpty)
         // said once: a watch that was told is not told again
-        let again = await keep(transport, auth: out, watch: true, told: .signedOut, store: store)
+        let again = await keep(transport, auth: out, watch: true, told: nil, store: store)
         XCTAssertNil(again)
-        let never = await keep(transport, auth: out, watch: true, told: .nothing, store: store)
-        XCTAssertNil(never)
     }
 
     func testASignInThatHasEndedSignsTheWatchOut() async {
         // the phone still thinks it is signed in; the server says otherwise
         let store = WatchHandoff.KeyStore(MemoryStore())
         store.write(WatchHandoff.Kept(server: home, person: "p1", token: "et_d_new", id: "t_new"))
-        let listing = await keep(server(list: 401), watch: true, told: .access(handed), store: store)
+        let listing = await keep(server(list: 401), watch: true, told: WatchHandoff.Receipt(handed), store: store)
         XCTAssertEqual(listing, .signOut)
         XCTAssertNil(store.read())
-        let minting = await keep(server(mint: (401, #"{"detail":"Please sign in."}"#)), watch: true, told: .access(handed), store: store)
+        let minting = await keep(server(mint: (401, #"{"detail":"Please sign in."}"#)), watch: true, told: WatchHandoff.Receipt(handed), store: store)
         XCTAssertEqual(minting, .signOut)
-        let nothingToTakeBack = await keep(server(mint: (401, "{}")), watch: true, told: .nothing, store: store)
+        let nothingToTakeBack = await keep(server(mint: (401, "{}")), watch: true, told: nil, store: store)
         XCTAssertNil(nothingToTakeBack)
     }
 
@@ -128,7 +123,7 @@ final class WatchHandoffTests: XCTestCase {
         store.write(WatchHandoff.Kept(server: home, serverId: "one", person: "p1", token: "et_d_new", id: "t_new"))
         // "Server: … · change": no server at all
         let none = Session(plain: MemoryStore(), secret: MemoryStore())
-        let gone = await keep(server(), session: none, auth: nil, watch: true, told: .access(handed), store: store)
+        let gone = await keep(server(), session: none, auth: nil, watch: true, told: WatchHandoff.Receipt(handed), store: store)
         XCTAssertEqual(gone, .signOut)
         XCTAssertNil(store.read())
         // another server, signed in there: its own key, to its own address
@@ -136,7 +131,7 @@ final class WatchHandoffTests: XCTestCase {
         let other = makeSession(server: "https://sleep.example.com", token: "other-session")
         other.serverId = "two"
         let transport = server()
-        let word = await keep(transport, session: other, watch: true, told: .access(WatchAccess(server: home, token: "et_d_old", person: "p1")), store: store)
+        let word = await keep(transport, session: other, watch: true, told: WatchHandoff.Receipt(WatchAccess(server: home, token: "et_d_old", person: "p1")), store: store)
         XCTAssertEqual(word, .hand(WatchAccess(server: "https://sleep.example.com", token: "et_d_new", person: "p1")))
         XCTAssertEqual(transport.asked, ["POST https://sleep.example.com/api/auth/me/device-tokens"], "the old key is never sent to the new server")
         XCTAssertEqual(store.read()?.serverId, "two")
@@ -148,7 +143,7 @@ final class WatchHandoffTests: XCTestCase {
         let moved = makeSession(server: "https://sleep.example.com", token: "phone-session")
         moved.serverId = "one"
         let transport = server(listed: ["t_new"])
-        let word = await keep(transport, session: moved, watch: true, told: .access(handed), store: store)
+        let word = await keep(transport, session: moved, watch: true, told: WatchHandoff.Receipt(handed), store: store)
         XCTAssertEqual(word, .hand(WatchAccess(server: "https://sleep.example.com", token: "et_d_new", person: "p1")), "the watch learns the new address")
         XCTAssertFalse(transport.asked.contains { $0.hasPrefix("POST") })
         XCTAssertEqual(store.read()?.server, "https://sleep.example.com")
@@ -158,7 +153,7 @@ final class WatchHandoffTests: XCTestCase {
         let transport = server()
         let store = WatchHandoff.KeyStore(MemoryStore())
         store.write(WatchHandoff.Kept(server: home, person: "p1", token: "et_d_new", id: "t_new"))
-        let word = await keep(transport, auth: nil, watch: true, told: .access(handed), store: store)
+        let word = await keep(transport, auth: nil, watch: true, told: WatchHandoff.Receipt(handed), store: store)
         XCTAssertNil(word)
         XCTAssertNotNil(store.read(), "kept as it is")
         XCTAssertTrue(transport.asked.isEmpty)
@@ -169,12 +164,12 @@ final class WatchHandoffTests: XCTestCase {
         let store = WatchHandoff.KeyStore(MemoryStore())
         store.write(WatchHandoff.Kept(server: home, person: "p1", token: "et_d_new", id: "t_new"))
         // the key that is there still stands
-        let stays = await keep(silent, watch: true, told: .access(handed), store: store)
+        let stays = await keep(silent, watch: true, told: WatchHandoff.Receipt(handed), store: store)
         XCTAssertNil(stays)
         XCTAssertNotNil(store.read())
         // and none can be made
         store.write(nil)
-        let none = await keep(silent, watch: true, told: .nothing, store: store)
+        let none = await keep(silent, watch: true, told: nil, store: store)
         XCTAssertNil(none)
     }
 
@@ -201,29 +196,85 @@ final class WatchHandoffTests: XCTestCase {
         let transport = server(listed: ["t_old"])
         let store = WatchHandoff.KeyStore(MemoryStore())
         store.write(WatchHandoff.Kept(server: home, person: "p2", token: "et_d_old", id: "t_old"))
-        let word = await keep(transport, watch: true, told: .access(WatchAccess(server: home, token: "et_d_old", person: "p2")), store: store)
+        let word = await keep(transport, watch: true, told: WatchHandoff.Receipt(WatchAccess(server: home, token: "et_d_old", person: "p2")), store: store)
         XCTAssertEqual(word, .hand(handed))
         XCTAssertEqual(transport.asked, ["POST \(home)/api/auth/me/device-tokens"])
     }
 
     // MARK: What goes across
 
-    func testWhatGoesAcrossAndComesBack() {
-        let sent = WatchHandoff.context(.hand(handed), at: 1_800_000_000_000)
-        XCTAssertEqual(Set(sent.keys), ["server", "token", "person", "ts"])
-        XCTAssertEqual(WatchHandoff.told(sent), .access(handed))
-        XCTAssertEqual(WatchHandoff.stamp(sent), 1_800_000_000_000)
-        // it survives being stored and sent as a property list
-        let packed = try? PropertyListSerialization.data(fromPropertyList: sent, format: .binary, options: 0)
-        let unpacked = packed.flatMap { try? PropertyListSerialization.propertyList(from: $0, format: nil) } as? [String: Any]
-        XCTAssertEqual(WatchHandoff.told(unpacked ?? [:]), .access(handed))
-        XCTAssertEqual(WatchHandoff.stamp(unpacked ?? [:]), 1_800_000_000_000)
+    func testWhatGoesAcrossAndComesBack() throws {
+        let sent = WatchHandoff.message(.hand(handed))
+        XCTAssertEqual(Set(sent.keys), ["server", "token", "person"])
+        XCTAssertEqual(WatchHandoff.word(sent), .hand(handed))
+        // it survives being sent as a property list
+        let packed = try PropertyListSerialization.data(fromPropertyList: sent, format: .binary, options: 0)
+        let unpacked = try XCTUnwrap(PropertyListSerialization.propertyList(from: packed, format: nil) as? [String: Any])
+        XCTAssertEqual(WatchHandoff.word(unpacked), .hand(handed))
 
-        let out = WatchHandoff.context(.signOut, at: 5)
-        XCTAssertEqual(WatchHandoff.told(out), .signedOut)
-        XCTAssertEqual(WatchHandoff.told([:]), .nothing)
-        XCTAssertEqual(WatchHandoff.told(["something": "else"]), .nothing)
-        XCTAssertNil(WatchHandoff.stamp([:]))
+        XCTAssertEqual(WatchHandoff.word(WatchHandoff.message(.signOut)), .signOut)
+        XCTAssertNil(WatchHandoff.word([:]), "not a word from the phone: nothing is forgotten for it")
+        XCTAssertNil(WatchHandoff.word(["something": "else"]))
+        // the watch's own word to the phone is neither, and only it means "lost"
+        XCTAssertNil(WatchHandoff.word(WatchHandoff.lost))
+        XCTAssertTrue(WatchHandoff.isLost(WatchHandoff.lost))
+        XCTAssertFalse(WatchHandoff.isLost(sent))
+        XCTAssertFalse(WatchHandoff.isLost([:]))
+    }
+
+    func testWhatThePhoneNotesDownHasNoKeyInIt() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("watch-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = WatchHandoff.ReceiptFile(folder: folder)
+        XCTAssertNil(file.read())
+        let receipt = WatchHandoff.Receipt(handed)
+        file.write(receipt)
+        XCTAssertEqual(file.read(), receipt)
+        let inside = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        XCTAssertEqual(inside.map(\.lastPathComponent), ["handed-over.json"])
+        let text = try String(contentsOf: inside[0], encoding: .utf8)
+        XCTAssertFalse(text.contains(handed.token)); XCTAssertFalse(text.contains("et_d_"))
+        // it tells one key, one person and one server from another
+        XCTAssertNotEqual(receipt, WatchHandoff.Receipt(WatchAccess(server: home, token: "et_d_old", person: "p1")))
+        XCTAssertNotEqual(receipt, WatchHandoff.Receipt(WatchAccess(server: home, token: "et_d_new", person: "p2")))
+        XCTAssertNotEqual(receipt, WatchHandoff.Receipt(WatchAccess(server: "https://sleep.example.com", token: "et_d_new", person: "p1")))
+        file.write(nil)
+        XCTAssertNil(file.read())
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
+        // no watch: there is no folder, and nothing is kept
+        let nowhere = WatchHandoff.ReceiptFile(folder: nil)
+        nowhere.write(receipt)
+        XCTAssertNil(nowhere.read())
+    }
+
+    func testSigningOutWhileTheServerIsOutOfReachSignsTheWatchOut() async {
+        // the phone forgot its sign-in, but nobody could say so to the server: its last answer still names the person
+        let silent = FakeTransport { _ in throw URLError(.cannotConnectToHost) }
+        let store = WatchHandoff.KeyStore(MemoryStore())
+        store.write(WatchHandoff.Kept(server: home, person: "p1", token: "et_d_new", id: "t_new"))
+        let out = makeSession(server: home, token: "")
+        let word = await keep(silent, session: out, auth: signedIn(), watch: true, told: WatchHandoff.Receipt(handed), store: store)
+        XCTAssertEqual(word, .signOut)
+        XCTAssertNil(store.read())
+        XCTAssertTrue(silent.asked.isEmpty, "nothing has to be asked for that")
+    }
+
+    func testAWatchThatLostItsKeyGetsItAgainButNoNewOne() async {
+        let store = WatchHandoff.KeyStore(MemoryStore())
+        store.write(WatchHandoff.Kept(server: home, person: "p1", token: "et_d_new", id: "t_new"))
+        let there = server(listed: ["t_new"])
+        let again = await keep(there, watch: true, told: nil, making: false, store: store)
+        XCTAssertEqual(again, .hand(handed))
+        XCTAssertEqual(there.asked, ["GET \(home)/api/auth/me/device-tokens"])
+        // revoked in Settings a moment ago: the watch asking does not undo that
+        let gone = server(listed: [])
+        let no = await keep(gone, watch: true, told: nil, making: false, store: store)
+        XCTAssertNil(no)
+        XCTAssertEqual(gone.asked, ["GET \(home)/api/auth/me/device-tokens"])
+        // opening the app does
+        let opened = await keep(gone, watch: true, told: nil, store: store)
+        XCTAssertEqual(opened, .hand(handed))
+        XCTAssertEqual(gone.asked.last, "POST \(home)/api/auth/me/device-tokens")
     }
 
     func testTheKeyIsKeptAndForgotten() {

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// The phone's side of signing the watch in and out: the Wear OS phone app's `EmberWear.sync`, for an Apple Watch.
@@ -6,6 +7,9 @@ import Foundation
 /// bed and acts on this person's own side, nothing else, and stops working when the phone signs out) and hands the
 /// watch the server's address, that key and whose watch it is. Everything that decides is here, so it can be tested
 /// without a watch; `App/Core/WatchLink.swift` only carries the result across.
+///
+/// The key rests in two places only: the phone's own Keychain and the watch's. What the phone notes down about the
+/// watch (`Receipt`) has a digest in its place, and it goes across in a message that is gone once delivered.
 public enum WatchHandoff {
     public static let keyLabel = "Apple Watch"
 
@@ -15,14 +19,43 @@ public enum WatchHandoff {
         case signOut
     }
 
-    /// What the watch was told last, as far as the phone knows.
-    public enum Told: Equatable, Sendable {
-        case nothing
-        case signedOut
-        case access(WatchAccess)
+    /// What the phone notes down about what it handed the watch last: enough to see whether that is still right, and
+    /// nothing that opens anything.
+    public struct Receipt: Codable, Equatable, Sendable {
+        public var server: String
+        public var person: String
+        /// The first half of the key's SHA-256.
+        public var key: String
 
-        /// The watch has (or had) something to forget.
-        var holdsKey: Bool { if case .access = self { return true }; return false }
+        public init(_ access: WatchAccess) {
+            server = access.server
+            person = access.person
+            key = SHA256.hash(data: Data(access.token.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+        }
+    }
+
+    /// Where the receipt is kept: a small file in the folder iOS has for the watch that is paired now. iOS removes that
+    /// folder when the app is taken off the watch or the watch is unpaired, and gives another watch its own, so the
+    /// receipt never speaks for a watch that has nothing.
+    public struct ReceiptFile {
+        private let file: URL?
+
+        public init(folder: URL?) { file = folder?.appendingPathComponent("handed-over.json") }
+
+        public func read() -> Receipt? {
+            guard let file, let data = try? Data(contentsOf: file) else { return nil }
+            return try? JSONDecoder().decode(Receipt.self, from: data)
+        }
+
+        public func write(_ receipt: Receipt?) {
+            guard let file else { return }
+            guard let receipt, let data = try? JSONEncoder().encode(receipt) else {
+                try? FileManager.default.removeItem(at: file)
+                return
+            }
+            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: file, options: .atomic)
+        }
     }
 
     /// The watch key the phone made, kept in the phone's own Keychain (never where an extension can read it).
@@ -64,25 +97,27 @@ public enum WatchHandoff {
 
     // MARK: What goes across
 
-    /// The dictionary sent to the watch (its "application context": the latest one wins, and it waits until the watch
-    /// can take it). Signing out sends the same keys, empty.
-    public static func context(_ word: Word, at ms: Double) -> [String: Any] {
+    /// The dictionary sent to the watch. Signing out sends the same keys, empty.
+    public static func message(_ word: Word) -> [String: Any] {
         switch word {
-        case .hand(let a): return ["server": a.server, "token": a.token, "person": a.person, "ts": ms]
-        case .signOut: return ["server": "", "token": "", "person": "", "ts": ms]
+        case .hand(let a): return ["server": a.server, "token": a.token, "person": a.person]
+        case .signOut: return ["server": "", "token": "", "person": ""]
         }
     }
 
-    /// The other way round: on the watch for what arrived, on the phone for what was sent last.
-    public static func told(_ context: [String: Any]) -> Told {
-        guard let server = context["server"] as? String, let token = context["token"] as? String,
-              let person = context["person"] as? String else { return .nothing }
+    /// The other way round, on the watch; nil for anything else.
+    public static func word(_ message: [String: Any]) -> Word? {
+        guard let server = message["server"] as? String, let token = message["token"] as? String,
+              let person = message["person"] as? String else { return nil }
         let access = WatchAccess(server: server, token: token, person: person)
-        return access.ready ? .access(access) : .signedOut
+        return access.ready ? .hand(access) : .signOut
     }
 
-    /// When it was sent, to tell one message from the next.
-    public static func stamp(_ context: [String: Any]) -> Double? { context["ts"] as? Double }
+    /// What a watch that has nothing (or a key that no longer works) says to the phone: what it was handed is lost.
+    /// The phone then hands it over again: at once while its app is open, else the next time it is opened, which is
+    /// what the watch asks the person to do.
+    public static var lost: [String: Any] { ["lost": true] }
+    public static func isLost(_ message: [String: Any]) -> Bool { message["lost"] as? Bool == true }
 
     // MARK: Deciding
 
@@ -95,20 +130,26 @@ public enum WatchHandoff {
 
     /// Called after sign-in, at sign-out, when the server changes, and each time the app starts or comes to the
     /// front. `auth` is the server's last answer to "who is signed in" (nil: not known yet), `watch` whether a watch
-    /// with the app on it is paired, `told` what the watch was told last. Returns what to tell the watch now, or nil
-    /// when there is nothing to say.
+    /// with the app on it is paired, `told` what the watch was handed last (nil: nothing, or taken back). Returns
+    /// what to tell the watch now, or nil when there is nothing to say.
     ///
     /// A key is only made when a watch is there (or one was signed in before). A key revoked while no watch is there
     /// isn't made again: the watch is signed out instead. A phone that is signed out, has moved to another server, or
     /// whose account has no side of the bed signs the watch out.
-    public static func keep(session: Session, api: APIClient, auth: AuthState?, watch: Bool, told: Told, in store: KeyStore) async -> Word? {
+    ///
+    /// `making` is false when only the watch asked: it gets the key that is there again, but no new one, so a key just
+    /// revoked in Settings stays revoked until the app is opened the next time, as it says there.
+    public static func keep(session: Session, api: APIClient, auth: AuthState?, watch: Bool, told: Receipt?, making: Bool = true,
+                            in store: KeyStore) async -> Word? {
         let server = session.server
         func signedOut() -> Word? {
             store.write(nil)
-            return told.holdsKey ? .signOut : nil
+            return told != nil ? .signOut : nil
         }
         guard !server.isEmpty else { return signedOut() }
         guard let auth else { return nil }                                       // still asking the server who this is
+        // signed out on the phone while the server is out of reach: the last answer still names someone
+        if auth.enabled == true && session.token.isEmpty { return signedOut() }
         guard auth.enabled == true, auth.setupNeeded != true, let account = auth.me, let person = account.person, !person.isEmpty else {
             return signedOut()                                                   // no sign-in, signed out, or no side of the bed
         }
@@ -125,7 +166,7 @@ public enum WatchHandoff {
                 store.write(kept)
             }
         }
-        if !watch && !told.holdsKey { return nil }                               // no watch: no key
+        if !watch && told == nil { return nil }                                  // no watch: no key
 
         // revoked in Settings or Studio, or gone with an earlier sign-in: the server no longer lists it
         if let k = kept {
@@ -143,6 +184,7 @@ public enum WatchHandoff {
 
         if kept == nil {
             if !watch { return signedOut() }                                     // revoked (a lost watch?): don't hand out a new one
+            if !making { return nil }
             do {
                 let made = try await api.post("/api/auth/me/device-tokens", ["scope": "watch", "label": .string(keyLabel)], as: Made.self)
                 guard let token = made.token, !token.isEmpty else { return nil }
@@ -158,6 +200,6 @@ public enum WatchHandoff {
 
         guard let k = kept else { return nil }
         let access = WatchAccess(server: k.server, token: k.token, person: k.person)
-        return told == .access(access) ? nil : .hand(access)
+        return told == Receipt(access) ? nil : .hand(access)
     }
 }

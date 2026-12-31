@@ -34,11 +34,14 @@ struct EmberTideWatchApp: App {
                 // on opening and every 30 seconds while the app is on the screen
                 .task(id: phase) {
                     guard phase == .active else { return }
+                    var opened = true
                     while !Task.isCancelled {
-                        bed.refresh()
+                        bed.refresh(opened: opened)
+                        opened = false
                         try? await Task.sleep(nanoseconds: 30_000_000_000)
                     }
                 }
+                .onChange(of: bed.problem) { _, _ in PhoneLink.shared.sayIfLost() }
         }
         // the phone handed something over while the app was closed: the watch wakes it for a moment to take it
         .backgroundTask(.watchConnectivity) { await PhoneLink.shared.settle() }

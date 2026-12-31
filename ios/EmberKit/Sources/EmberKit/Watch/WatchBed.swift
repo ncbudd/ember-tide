@@ -52,6 +52,10 @@ public final class WatchBed {
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private var holdTask: Task<Void, Never>?
     @ObservationIgnored private var sending = false
+    /// The steps on their way to the server right now (part of `pending`).
+    @ObservationIgnored private var inFlight = 0
+    /// What the server answered 401 to: not asked with again and again.
+    @ObservationIgnored private var refused: WatchAccess?
     @ObservationIgnored private var absentAt: Int64?
 
     /// `pause` waits some milliseconds (tests put their own in).
@@ -89,17 +93,24 @@ public final class WatchBed {
 
     // MARK: Fetching
 
-    public func refresh() {
-        inTurn { [weak self] in await self?.fetch() }
+    /// `opened`: the person just looked (the app came to the screen, or "Try again"). Only then is a key the server has
+    /// refused tried once more; until the phone hands over another one there is nothing to ask for.
+    public func refresh(opened: Bool = false) {
+        inTurn { [weak self] in
+            if opened { self?.refused = nil }
+            await self?.fetch()
+        }
     }
 
-    /// The phone handed over something new (or took it back): forget what was kept and ask again.
+    /// The phone handed over something new (or took it back): the widgets are drawn again at once (the watch may have
+    /// woken the app for this moment only), what was kept is forgotten, and the server is asked again.
     public func accessChanged() {
+        onChanged?()
         inTurn { [weak self] in
             guard let self else { return }
+            self.refused = nil
             await self.api.invalidateSnapshot()
             await self.fetch()
-            self.onChanged?()
         }
     }
 
@@ -112,6 +123,7 @@ public final class WatchBed {
             loading = false
             return
         }
+        if a == refused { return }                             // signed out, and nothing new since
         do {
             let hit = try await api.snapshotWithAge()
             if let s = WatchLogic.snap(hit.snapshot, personId: a.person) {
@@ -128,6 +140,7 @@ public final class WatchBed {
             // the watch key was revoked or the phone signed out; opening the app on the phone hands over a new one
             snap = nil
             problem = .signedOut
+            refused = a
         } catch {
             problem = .unreachable
         }
@@ -176,9 +189,12 @@ public final class WatchBed {
     private func act(_ okText: @escaping @MainActor () -> String, _ block: @escaping @MainActor () async throws -> Void) {
         if busy { return }
         busy = true
+        let who = access
         inTurn { [weak self] in
             guard let self else { return }
             do {
+                // the phone handed over somebody else's side since the tap: it was not meant for that one
+                guard self.readAccess() == who else { throw WatchApi.Failure.unreachable }
                 try await block()
                 self.say(okText(), true)
             } catch {
@@ -210,20 +226,30 @@ public final class WatchBed {
     // MARK: Power (same rules as the widget; see WatchLogic.powerAction)
 
     public func power() {
-        guard let me = snap?.me else { return }
-        let plan = WatchLogic.powerAction(me)
-        let api = self.api
-        act({ WatchLogic.powerDoneText(plan) }) { [weak self] in
-            guard let self, let snap = self.snap else { return }
-            try await WatchActions.power(api, plan, snap: snap, preset: self.preset, person: self.access.person)
+        guard !busy, let snap else { return }
+        let plan = WatchLogic.powerAction(snap.me)
+        let api = self.api, preset = self.preset, person = access.person
+        dropSteps()
+        act({ WatchLogic.powerDoneText(plan) }) {
+            try await WatchActions.power(api, plan, snap: snap, preset: preset, person: person)
         }
+    }
+
+    /// Steps that were not sent yet are not sent any more: after "Off" the server would take a late degree warmer as
+    /// "I want my side back" and turn it on again.
+    private func dropSteps() {
+        if !sending {
+            nudgeTask?.cancel()
+            nudgeTask = nil
+        }
+        pending = inFlight
     }
 
     // MARK: Temperature: taps and crown turns are gathered for a moment, then sent once
 
     public func nudge(_ steps: Int) {
         guard let s = snap else { return }
-        if steps == 0 || problem == .notSignedIn { return }
+        if steps == 0 || busy || problem == .notSignedIn { return }        // busy: the crown waits like the buttons
         let dir = steps > 0 ? 1 : -1
         if WatchLogic.canPreset(s.me) {                    // off: choose the starting temperature, send nothing
             if WatchLogic.canPresetStep(s.me, s, presetSteps: preset, dir: dir) { preset += dir }
@@ -245,14 +271,13 @@ public final class WatchBed {
     private func flushNudge() async {
         sending = true
         let steps = pending
-        guard let s = snap, let plan = WatchLogic.adjustPlan(s.me, s, steps: steps) else {
-            pending -= steps
-            sending = false
-            return
-        }
-        let api = self.api
+        inFlight = steps
+        let api = self.api, who = access
         await inTurn { [weak self] in
-            guard let self else { return }
+            // worked out from the side as it is when its turn comes; steps for a side that has gone off meanwhile, or
+            // that is somebody else's now, are not sent
+            guard let self, self.readAccess() == who, let s = self.snap, WatchLogic.isOn(s.me),
+                  let plan = WatchLogic.adjustPlan(s.me, s, steps: steps) else { return }
             do {
                 try await WatchActions.adjust(api, plan)
                 self.say("Set", true)
@@ -263,6 +288,7 @@ public final class WatchBed {
             self.onChanged?()
         }.value
         pending -= steps
+        inFlight = 0
         sending = false
         if pending != 0 {
             nudgeTask = Task { @MainActor [weak self] in

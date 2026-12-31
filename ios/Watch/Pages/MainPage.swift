@@ -157,7 +157,7 @@ struct StandIn: View {
                     .minimumScaleFactor(0.8)
                     .accessibilityIdentifier("watch-standin-body")
                 if words.retry {
-                    WideButton(title: "Try again") { bed.refresh() }
+                    WideButton(title: "Try again") { bed.refresh(opened: true) }
                         .frame(height: 40)
                         .padding(.horizontal, 16)
                         .padding(.top, 2)

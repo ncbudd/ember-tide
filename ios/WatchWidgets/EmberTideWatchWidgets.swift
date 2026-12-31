@@ -21,8 +21,8 @@ struct BedEntry: TimelineEntry {
 }
 
 /// Asks the server once and lays the answer out over time: a running flash counts down by itself. It asks again just
-/// after a flash ends, every 10 minutes while a night runs and every 30 minutes otherwise; the watch decides how
-/// often it really lets a widget ask.
+/// after a flash ends or the side changes, every 10 minutes while a night runs and every 30 minutes otherwise; the
+/// watch decides how often it really lets a widget ask, so a reading that got old says so by itself.
 struct BedTimeline: TimelineProvider {
     func placeholder(in context: Context) -> BedEntry { BedEntry(date: Date(), face: .preview) }
 

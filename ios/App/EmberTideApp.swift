@@ -11,6 +11,7 @@ struct EmberTideApp: App {
         let model = AppModel.live()
         _model = State(initialValue: model)
         _health = State(initialValue: HealthSync(model: model))
+        WatchLink.shared.start()                     // the Apple Watch may have something to say while no screen is up
     }
 
     var body: some Scene {

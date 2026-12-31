@@ -66,6 +66,9 @@ public final class URLSessionTransport: NSObject, HTTPTransport, URLSessionTaskD
         return reusedConnection && !anyAnswer
     }
 
+    /// No more requests on this one: lets go of its connections (a URLSession keeps its delegate, this object, until then).
+    public func finish() { session.finishTasksAndInvalidate() }
+
     /// For the live connection: a WebSocket on the same session (same no-cookie, no-redirect rules).
     public func webSocket(with url: URL) -> URLSessionWebSocketTask { session.webSocketTask(with: url) }
 }

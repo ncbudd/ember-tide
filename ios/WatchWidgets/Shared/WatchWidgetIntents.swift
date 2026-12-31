@@ -14,13 +14,15 @@ struct WatchPressIntent: AppIntent {
     /// A `WatchPress`: "hot", "extend", "stop", "power".
     @Parameter(title: "Button") var button: String
 
+    private static let line = WatchPressLine()
+
     init() {}
     init(_ press: WatchPress) { self.button = press.rawValue }
 
     func perform() async throws -> some IntentResult {
-        if let press = WatchPress(rawValue: button),
-           let out = await WatchActions.press(press, api: WatchDesk.api, access: WatchDesk.access()) {
-            WatchNote.say(out.note)
+        guard let press = WatchPress(rawValue: button) else { return .result() }
+        await WatchPressIntent.line.alone { () async -> Void in
+            if let out = await WatchActions.press(press, api: WatchDesk.api, access: WatchDesk.access()) { WatchNote.say(out.note) }
         }
         // the complications follow; the widget itself is drawn again after every press
         WatchDesk.redraw()

@@ -48,6 +48,26 @@ public final class WatchAccessStore: @unchecked Sendable {
     }
 }
 
+/// How the watch's requests leave it. Readings share one session. A change goes out once, on a connection of its own.
+///
+/// `URLSessionTransport` sends a request a second time when it went into a connection the server had just closed. For
+/// a phone's taps that is right nearly always; a watch hops between the phone's connection and its own Wi-Fi all the
+/// time, and a request the server did get looks just the same when the way back is cut. The server adds changes up
+/// ("5 more minutes", one degree warmer), so sent twice they are not what was tapped. A new connection never goes into
+/// a closed one, so nothing has to be repeated: a change that got no answer says so, and the person decides.
+public final class WatchTransport: HTTPTransport {
+    private let readings = URLSessionTransport()
+
+    public init() {}
+
+    public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        if (request.httpMethod ?? "GET") == "GET" { return try await readings.send(request) }
+        let once = URLSessionTransport()
+        defer { once.finish() }
+        return try await once.send(request)
+    }
+}
+
 /// The watch's tiny HTTP client: the requests the Wear OS app's `WearApi` makes, with the same method, path, body and
 /// headers, and one snapshot shared for a few seconds between whoever asks in this process.
 public actor WatchApi {
@@ -70,10 +90,12 @@ public actor WatchApi {
     private var cached: Snapshot?
     private var cachedAt: Int64 = 0
     private var cachedKey = ""
+    /// Counts the changes: a reading that was asked for before one of them is not kept after it.
+    private var changes = 0
 
     /// `access` is asked before every request (the phone may have handed over something new); `clock` counts
     /// milliseconds that only go forward.
-    public init(access: @escaping @Sendable () -> WatchAccess, transport: HTTPTransport = URLSessionTransport(),
+    public init(access: @escaping @Sendable () -> WatchAccess, transport: HTTPTransport = WatchTransport(),
                 clock: @escaping @Sendable () -> Int64 = { WatchClock.ms() }) {
         self.access = access
         self.transport = transport
@@ -84,12 +106,15 @@ public actor WatchApi {
         cached = nil
         cachedAt = 0
         cachedKey = ""
+        changes += 1
     }
 
-    /// One request. Any change (anything but GET) drops the kept snapshot before the fetch that follows it.
+    /// One request. Any change (anything but GET) drops the kept snapshot before the fetch that follows it, and so that
+    /// a reading that was on its way at the same time is not kept.
     @discardableResult
     public func call(_ method: String, _ path: String, body: String? = nil) async throws -> Data {
         if method != "GET" { invalidateSnapshot() }
+        defer { if method != "GET" { invalidateSnapshot() } }
         let a = access()
         guard let url = URL(string: a.server + path) else { throw Failure.unreachable }
         var r = URLRequest(url: url)
@@ -126,12 +151,15 @@ public actor WatchApi {
             let age = now - cachedAt
             if age >= 0 && age < WatchApi.snapshotTtlMs { return (cached, age) }
         }
+        let asked = changes
         let raw = try await call("GET", "/api/snapshot")
         let snap: Snapshot
         do { snap = try EmberJSON.decode(Snapshot.self, from: raw) } catch { throw Failure.unreachable }
-        cached = snap
-        cachedAt = clock()
-        cachedKey = key
+        if asked == changes {
+            cached = snap
+            cachedAt = clock()
+            cachedKey = key
+        }
         return (snap, 0)
     }
 
@@ -164,9 +192,16 @@ public struct WatchFace: Codable, Equatable, Sendable {
     public var flashLeftMs: Int64
     public var ok: Bool
     public var extendMin: Int?
+    /// Seconds until this side changes by itself (the next phase, the end of a by-hand session or a pause,
+    /// pre-conditioning): from then on this reading is surely not how it is. nil when nothing is coming up.
+    public var changesInS: Double?
+    /// Seconds a flash takes to ease back once it has ended.
+    public var easeS: Double
+    /// Nothing newer could be read for a while: `state` says how old this is, and no small slot shows a temperature.
+    public var old = false
 
     public init(name: String, temp: String, state: String, short: String, on: Bool, flashKind: String? = nil,
-                flashLeftMs: Int64 = 0, ok: Bool = true, extendMin: Int? = nil) {
+                flashLeftMs: Int64 = 0, ok: Bool = true, extendMin: Int? = nil, changesInS: Double? = nil, easeS: Double = 0) {
         self.name = name
         self.temp = temp
         self.state = state
@@ -176,6 +211,8 @@ public struct WatchFace: Codable, Equatable, Sendable {
         self.flashLeftMs = flashLeftMs
         self.ok = ok
         self.extendMin = extendMin
+        self.changesInS = changesInS
+        self.easeS = easeS
     }
 
     public static let appName = "Ember & Tide"
@@ -186,8 +223,9 @@ public struct WatchFace: Codable, Equatable, Sendable {
     /// For the widget gallery and a locked watch: nobody's name or temperature.
     public static let preview = WatchFace(name: "Left", temp: "64°", state: "Cooling", short: "Cooling", on: true)
 
-    /// What the complication shows in a small slot: the temperature, or "Hot 12m" during a flash.
-    public var main: String { flashLeftMs > 0 ? short : temp }
+    /// What the complication shows in a small slot: the temperature, or "Hot 12m" during a flash. There is no room there
+    /// to say how old a reading is, so an old one is not shown.
+    public var main: String { old ? "–" : flashLeftMs > 0 ? short : temp }
     /// "64° · Cooling", for a wide slot.
     public var long: String { "\(temp) · \(state)" }
     /// What VoiceOver says for it.
@@ -200,9 +238,14 @@ public struct WatchFace: Codable, Equatable, Sendable {
         let n = me.night
         let on = n.targetC != nil
         var left: Int64 = 0
+        var ease = 0.0
         if let flash = n.flash, let end = flash.end, snap.now < end {
             left = max(0, WatchLogic.wholeMs((end - snap.now) * 1000) - ageMs)
+            ease = max(0, (flash.easeEnd ?? end) - end)
         }
+        // the moments the iPhone's widget knows about too (`BedStatus.changesIn`)
+        let coming = [me.next?.at, n.pauseUntil, n.override?.endTs, on ? nil : me.schedule?.precool]
+            .compactMap { $0 }.map { $0 - snap.now - Double(ageMs) / 1000 }.filter { $0 > 0 }.min()
         let kind = left > 0 ? (n.flash?.kind ?? "") : nil
         let state: String
         let short: String
@@ -228,7 +271,8 @@ public struct WatchFace: Codable, Equatable, Sendable {
             }
         }
         return WatchFace(name: me.name, temp: n.targetC.map { WatchLogic.degrees($0, fahrenheit: f) } ?? "Off", state: state, short: short,
-                         on: on, flashKind: kind, flashLeftMs: left, extendMin: kind.flatMap { WatchLogic.extendMin(me.settings, kind: $0) })
+                         on: on, flashKind: kind, flashLeftMs: left, extendMin: kind.flatMap { WatchLogic.extendMin(me.settings, kind: $0) },
+                         changesInS: coming, easeS: left > 0 ? ease : 0)
     }
 
     /// Asks the server (or says why it can't).
@@ -246,10 +290,51 @@ public struct WatchFace: Codable, Equatable, Sendable {
     }
 
     /// When the widget should ask again, in seconds: just after a flash ends (between 30 s and 10 min), every
-    /// 10 minutes while a night is running, every 30 minutes when idle.
+    /// 10 minutes while a night is running, every 30 minutes when idle, and just after the side changes by itself. A
+    /// key the server refused is not tried over and over (every 6 hours): the phone hands over a new one, and the
+    /// widget is drawn again when it does.
     public var freshForS: Double {
+        if self == .signIn || self == .signInAgain { return 21_600 }
         if flashLeftMs > 0 { return Double(min(max(flashLeftMs + 5_000, 30_000), 600_000)) / 1000 }
-        return on ? 600 : 1800
+        let usual: Double = on ? 600 : 1800
+        return changesInS.map { min(usual, max(30, $0 + 10)) } ?? usual
+    }
+
+    /// From this age on, in seconds, a reading is not shown as how the bed is now. The watch decides how often a widget
+    /// may really ask, and can leave one alone for hours: half an hour while the side is on, an hour while it is off,
+    /// ten minutes after the side was to change by itself, and as soon as a flash that has ended has eased back.
+    public var oldAfterS: Double {
+        if flashLeftMs > 0 { return min(1800, Double(flashLeftMs) / 1000 + max(5, easeS)) }
+        return min(on ? 1800 : 3600, (changesInS ?? .infinity) + 600)
+    }
+
+    /// This reading once it is old and nothing newer came: how old it is stands where the side's doing stood. The
+    /// temperature stays for two hours at most, and not past a moment it was to change.
+    public func aged(_ ageS: Double) -> WatchFace {
+        guard ok else { return self }
+        var copy = self
+        copy.old = true
+        copy.on = false
+        copy.state = "Updated \(Fmt.ago(ageS))"
+        copy.short = "–"
+        if flashLeftMs > 0 || ageS >= 7200 || ageS >= (changesInS ?? .infinity) { copy.temp = "–" }
+        copy.flashKind = nil
+        copy.flashLeftMs = 0
+        copy.extendMin = nil
+        return copy
+    }
+
+    /// The flash has run out by the watch's own count and nothing newer was read yet: which temperature it is easing
+    /// back to is not known.
+    public func flashOver() -> WatchFace {
+        var copy = self
+        copy.temp = "–"
+        copy.state = easeS > 0 ? "Easing back" : "On"
+        copy.short = copy.state
+        copy.flashKind = nil
+        copy.flashLeftMs = 0
+        copy.extendMin = nil
+        return copy
     }
 
     /// The same reading some whole minutes later, while its flash is still running: only the countdown moves.
@@ -335,6 +420,27 @@ public enum WatchActions {
     }
 }
 
+/// One press on the widget at a time: a second one before the first is answered is not sent (the watch app's `busy`).
+public final class WatchPressLine: @unchecked Sendable {
+    private let lock = NSLock()
+    private var taken = false
+
+    public init() {}
+
+    /// Runs `work` unless a press is still on its way; nil when it was not run.
+    @discardableResult
+    public func alone<T: Sendable>(_ work: @Sendable () async -> T) async -> T? {
+        let mine = lock.withLock { () -> Bool in
+            if taken { return false }
+            taken = true
+            return true
+        }
+        guard mine else { return nil }
+        defer { lock.withLock { taken = false } }
+        return await work()
+    }
+}
+
 /// A button on the Smart Stack widget: the Wear OS tile's four.
 public enum WatchPress: String, Sendable, CaseIterable {
     case hot, extend, stop, power
@@ -379,21 +485,39 @@ public extension WatchFace {
     static let noteForMs: Int64 = 8_000
 
     /// This reading as the frames of a timeline: now (with the words after a press, if any), the moment those words
-    /// go, and each moment a running flash has one minute less.
+    /// go, each moment a running flash has one minute less, the moment it is over, and then, in case nothing newer
+    /// comes, how old the reading has become: every 5 minutes at first, every hour later, for a day.
     func frames(note: String? = nil) -> [Frame] {
+        let oldAt = ok ? WatchLogic.wholeMs(oldAfterS * 1000) : Int64.max
         var marks: Set<Int64> = []                               // milliseconds from now
         if note != nil { marks.insert(WatchFace.noteForMs) }
         if flashLeftMs > 0 {
             let minutes = Int64((Double(flashLeftMs) / 60000.0).rounded(.up))
             var t = flashLeftMs - (minutes - 1) * 60_000
-            while t < flashLeftMs && marks.count < 240 {
+            while t < min(flashLeftMs, oldAt) {
                 marks.insert(t)
                 t += 60_000
             }
+            if flashLeftMs < oldAt { marks.insert(flashLeftMs) }
+        }
+        if ok {
+            marks.insert(oldAt)
+            for t in stride(from: Int64(300_000), to: 5_400_000, by: 300_000) where t > oldAt { marks.insert(t) }
+            marks.insert(5_400_000)
+            for hour in 2...24 { marks.insert(Int64(hour) * 3_600_000) }
+            if let changesInS, changesInS < 7200 {               // the temperature goes at that moment (`aged`)
+                let t = Int64((changesInS * 1000).rounded(.up))
+                if t > oldAt { marks.insert(t) }
+            }
+        }
+        func face(_ ms: Int64) -> WatchFace {
+            if ms >= oldAt { return aged(Double(ms) / 1000) }
+            if flashLeftMs > 0 { return later(byMs: ms) ?? flashOver() }
+            return self
         }
         var out = [Frame(afterS: 0, face: self, note: note)]
-        for ms in marks.sorted() {
-            out.append(Frame(afterS: Double(ms) / 1000, face: later(byMs: ms) ?? self, note: ms < WatchFace.noteForMs ? note : nil))
+        for ms in marks.sorted() where ms > 0 {
+            out.append(Frame(afterS: Double(ms) / 1000, face: face(ms), note: ms < WatchFace.noteForMs ? note : nil))
         }
         return out
     }

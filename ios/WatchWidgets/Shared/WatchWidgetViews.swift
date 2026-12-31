@@ -51,8 +51,11 @@ struct BedStackView: View {
                     press(.hot, spoken: BedAction.hot.title) {
                         Image(systemName: BedAction.hot.symbol).foregroundStyle(WatchInk.tide)
                     }
-                    press(.power, spoken: face.on ? "Turn off for tonight" : BedAction.on.title) {
-                        Image(systemName: BedAction.on.symbol).foregroundStyle(WatchInk.text)
+                    // what the power button does depends on what the side is doing: not offered on an old reading
+                    if !face.old {
+                        press(.power, spoken: face.on ? "Turn off for tonight" : BedAction.on.title) {
+                            Image(systemName: BedAction.on.symbol).foregroundStyle(WatchInk.text)
+                        }
                     }
                 }
             }
@@ -100,7 +103,8 @@ struct BedCornerView: View {
     let face: WatchFace
 
     /// Along the edge: what it is doing in a word ("Cooling", "Off"); the temperature while the corner counts a flash.
-    static func edge(_ face: WatchFace) -> String { face.flashLeftMs > 0 ? face.temp : face.short }
+    /// An old reading says how old it is.
+    static func edge(_ face: WatchFace) -> String { face.old ? face.state : face.flashLeftMs > 0 ? face.temp : face.short }
 
     var body: some View {
         Text(face.main)

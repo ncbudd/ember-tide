@@ -1,3 +1,4 @@
+import Network
 import XCTest
 
 /// The phone's end of signing the Apple Watch in and out (App/Core/WatchLink.swift). No watch is paired with a
@@ -23,8 +24,8 @@ final class LinkToWatchTests: XCTestCase {
         }
     }
 
-    private func signIn(_ app: XCUIApplication) {
-        typeServer(app, TestServer.signInAddress)
+    private func signIn(_ app: XCUIApplication, at address: String = TestServer.signInAddress) {
+        typeServer(app, address)
         let user = app.textFields["username"]
         XCTAssertTrue(user.waitForExistence(timeout: 20))
         user.tap()
@@ -58,6 +59,12 @@ final class LinkToWatchTests: XCTestCase {
         let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5 - share / 2))
         let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5 + share / 2))
         from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.3)
+    }
+
+    /// The next test starts without a watch key, whatever this one left behind.
+    private func leave(_ owner: String) {
+        for key in watchKeys(owner) { WatchDoor.call("DELETE", "/api/auth/me/device-tokens/\(key["id"] as? String ?? "")", nil, owner) }
+        WatchDoor.call("POST", "/api/auth/logout", [:], owner)
     }
 
     /// The watch keys the server has for this account.
@@ -114,6 +121,113 @@ final class LinkToWatchTests: XCTestCase {
         shot("link-02-watch-signed-out", app)
     }
 
+    /// The app is put on the watch later, while the phone's app is closed: the next time that is opened the watch gets
+    /// its key.
+    func testTheAppPutOnTheWatchLater() throws {
+        let owner = try WatchDoor.token(TestServer.username, TestServer.password)
+        defer { leave(owner) }
+        let app = XCUIApplication()
+        app.launchArguments += ["--et-reset", "--et-watch-link-later"]
+        app.launch()
+        signIn(app)
+        Thread.sleep(forTimeInterval: 4)
+        XCTAssertEqual(said(app).label, "nothing", "no watch app: no key")
+        XCTAssertEqual(watchKeys(owner).count, 0)
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 3)
+        XCTAssertEqual(watchKeys(owner).count, 0, "nothing is made behind the person's back")
+        app.activate()
+        waitFor(said(app), "label == 'hand 1 · p1 · http://\(TestServer.signInAddress) · watch key'", timeout: 30)
+        XCTAssertEqual(watchKeys(owner).count, 1)
+    }
+
+    /// The watch says that it lost what it was handed (the watch app was deleted and installed again, say): it gets the
+    /// key that is there once more, and no second one is made.
+    func testTheWatchLostItsKey() throws {
+        let owner = try WatchDoor.token(TestServer.username, TestServer.password)
+        defer { leave(owner) }
+        let app = XCUIApplication()
+        app.launchArguments += ["--et-reset", "--et-watch-link-lost"]
+        app.launch()
+        signIn(app)
+        waitFor(said(app), "label == 'hand 2 · p1 · http://\(TestServer.signInAddress) · watch key'", timeout: 40)
+        XCTAssertEqual(watchKeys(owner).count, 1)
+    }
+
+    /// Settings lists the watch's key. Revoked there, the watch gets no new one until the app is opened again, which is
+    /// what the message says.
+    func testRevokingTheWatchInSettings() throws {
+        let owner = try WatchDoor.token(TestServer.username, TestServer.password)
+        defer { leave(owner) }
+        let app = XCUIApplication()
+        app.launchArguments += ["--et-reset", "--et-watch-link"]
+        app.launch()
+        signIn(app)
+        waitFor(said(app), "label BEGINSWITH 'hand 1 '", timeout: 30)
+        app.tabBars.buttons["Settings"].tap()
+        let account = app.buttons["settings-account"]
+        reveal(account, app)
+        account.tap()
+        XCTAssertTrue(app.navigationBars["Account"].waitForExistence(timeout: 15))
+        let devices = app.buttons["account-signed-in-devices"]
+        reveal(devices, app)
+        devices.tap()
+        let revoke = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'key-revoke-'")).firstMatch
+        XCTAssertTrue(revoke.waitForExistence(timeout: 15))
+        reveal(revoke, app)
+        XCTAssertTrue(app.staticTexts["Watch · from this phone"].exists)
+        shot("link-03-watch-in-settings", app)
+        revoke.tap()
+        let message = app.staticTexts["account-message"]
+        XCTAssertTrue(message.waitForExistence(timeout: 15))
+        XCTAssertEqual(message.label, "Watch key revoked. Opening the app on that phone makes a new one.")
+        reveal(message, app)
+        shot("link-04-watch-revoked", app)
+        Thread.sleep(forTimeInterval: 4)
+        XCTAssertEqual(watchKeys(owner).count, 0, "it stays revoked")
+        XCTAssertTrue(said(app).label.hasPrefix("hand 1 "))
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        waitFor(said(app), "label BEGINSWITH 'hand 2 '", timeout: 30)
+        XCTAssertEqual(watchKeys(owner).count, 1)
+    }
+
+    /// Signing out on the phone while the server is out of reach: nobody can tell the server, but the watch is told.
+    func testSigningOutWhileTheServerIsOutOfReach() throws {
+        let owner = try WatchDoor.token(TestServer.username, TestServer.password)
+        defer { leave(owner) }
+        let line = try Line(to: TestServer.signInAddress)
+        defer { line.cut() }
+        let app = XCUIApplication()
+        app.launchArguments += ["--et-reset", "--et-watch-link"]
+        app.launch()
+        signIn(app, at: "http://127.0.0.1:\(line.port)")
+        waitFor(said(app), "label == 'hand 1 · p1 · http://127.0.0.1:\(line.port) · watch key'", timeout: 30)
+        app.tabBars.buttons["Settings"].tap()
+        let out = app.buttons["sign-out"]
+        reveal(out, app)
+        line.cut()
+        // out of reach alone changes nothing for the watch
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        Thread.sleep(forTimeInterval: 4)
+        XCTAssertTrue(said(app).label.hasPrefix("hand 1 "))
+        reveal(out, app)
+        out.tap()
+        waitFor(said(app), "label == 'sign out 2'", timeout: 45)
+        shot("link-05-signed-out-out-of-reach", app)
+    }
+
+    /// No server at that address: nothing to hand over.
+    func testAServerThatCannotBeReached() {
+        let app = XCUIApplication()
+        app.launchArguments += ["--et-reset", "--et-watch-link"]
+        app.launch()
+        typeServer(app, "127.0.0.1:9")
+        Thread.sleep(forTimeInterval: 8)
+        XCTAssertEqual(said(app).label, "nothing")
+    }
+
     /// A phone without a watch asks for no watch key.
     func testNoWatchNoKey() throws {
         let owner = try WatchDoor.token(TestServer.username, TestServer.password)
@@ -136,6 +250,51 @@ final class LinkToWatchTests: XCTestCase {
         connect(app)
         Thread.sleep(forTimeInterval: 5)
         XCTAssertEqual(said(app).label, "nothing")
+    }
+}
+
+/// The network between the app and the server, until it is cut.
+private final class Line: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "line")
+    private let listener: NWListener
+    private var open: [NWConnection] = []
+
+    var port: UInt16 { listener.port?.rawValue ?? 0 }
+
+    init(to address: String) throws {
+        let parts = address.split(separator: ":")
+        let host = NWEndpoint.Host(String(parts[0])), port = try XCTUnwrap(NWEndpoint.Port(String(parts[1])))
+        listener = try NWListener(using: .tcp, on: .any)
+        let ready = DispatchSemaphore(value: 0)
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
+        listener.newConnectionHandler = { [weak self] app in
+            guard let self else { return app.cancel() }
+            let server = NWConnection(host: host, port: port, using: .tcp)
+            self.open += [app, server]
+            app.start(queue: self.queue)
+            server.start(queue: self.queue)
+            self.pass(app, server)
+            self.pass(server, app)
+        }
+        listener.start(queue: queue)
+        XCTAssertEqual(ready.wait(timeout: .now() + 10), .success, "the line is open")
+    }
+
+    func cut() {
+        queue.sync {
+            listener.cancel()
+            for c in open { c.cancel() }
+            open = []
+        }
+    }
+
+    private func pass(_ a: NWConnection, _ b: NWConnection) {
+        a.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, done, error in
+            let over = done || error != nil
+            b.send(content: data, completion: .contentProcessed { _ in
+                if over { a.cancel(); b.cancel() } else { self.pass(a, b) }
+            })
+        }
     }
 }
 

@@ -53,8 +53,8 @@ final class WatchWidgetTests: XCTestCase {
         shot("w75-widget-back-on")
 
         // everything else they can say, one to a page
-        for (index, name) in ["preview", "off", "off-tonight", "paused", "warming", "hot-flash", "cold-flash", "said", "failed",
-                              "sign-in", "sign-in-again", "no-side", "unreachable"].enumerated() {
+        for (index, name) in ["preview", "off", "off-tonight", "paused", "warming", "hot-flash", "cold-flash", "flash-over", "old",
+                              "very-old", "said", "failed", "sign-in", "sign-in-again", "no-side", "unreachable"].enumerated() {
             app.swipeUp()
             Thread.sleep(forTimeInterval: 0.8)
             let page = any(app, "gallery-face-\(name)")
@@ -70,6 +70,6 @@ final class WatchWidgetTests: XCTestCase {
         says(app, "gallery-face-live", "label BEGINSWITH 'Ember & Tide: –, Open the app on your phone to sign in'", timeout: 120)
         XCTAssertFalse(any(app, "watch-widget-hot").exists)
         XCTAssertFalse(any(app, "watch-widget-power").exists)
-        shot("w90-widget-not-signed-in")
+        shot("w95-widget-not-signed-in")
     }
 }

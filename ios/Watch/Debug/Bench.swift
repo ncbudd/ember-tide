@@ -11,11 +11,11 @@ struct BenchHandOver: ViewModifier {
         content.task {
             if let wait = WatchBench.later {
                 try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
-                PhoneLink.shared.apply(WatchHandoff.told(WatchHandoff.context(.hand(WatchBench.handed), at: 1)))
+                if let word = WatchHandoff.word(WatchHandoff.message(.hand(WatchBench.handed))) { PhoneLink.shared.apply(word) }
             }
             if let wait = WatchBench.signOutAfter {
                 try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
-                PhoneLink.shared.apply(WatchHandoff.told(WatchHandoff.context(.signOut, at: 2)))
+                if let word = WatchHandoff.word(WatchHandoff.message(.signOut)) { PhoneLink.shared.apply(word) }
             }
         }
     }
@@ -54,6 +54,10 @@ struct WidgetGallery: View {
         ("warming", WatchFace(name: "Right", temp: "27.5°", state: "Warming", short: "Warming", on: true), nil),
         ("hot-flash", WatchFace(name: "Left", temp: "55°", state: "Hot flash · 12 min", short: "Hot 12m", on: true, flashKind: "hot", flashLeftMs: 700_000, extendMin: 5), nil),
         ("cold-flash", WatchFace(name: "Left", temp: "86°", state: "Cold flash · 1 min", short: "Cold 1m", on: true, flashKind: "cold", flashLeftMs: 40_000), nil),
+        // what a widget says by itself when nothing newer could be read
+        ("flash-over", WatchFace(name: "Left", temp: "55°", state: "Hot flash · 1 min", short: "Hot 1m", on: true, flashKind: "hot", flashLeftMs: 40_000, easeS: 300).flashOver(), nil),
+        ("old", WatchFace.preview.aged(2_100), nil),
+        ("very-old", WatchFace.preview.aged(3 * 3_600), nil),
         ("said", .preview, "Off for tonight"),
         ("failed", .preview, "Couldn't reach it"),
         ("sign-in", .signIn, nil),

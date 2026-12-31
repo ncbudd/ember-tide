@@ -5,6 +5,7 @@ import EmberKit
 /// 4 settings.
 struct WatchPages: View {
     let bed: WatchBed
+    @Environment(\.scenePhase) private var phase
     @State private var page = 0
     /// The watch's clock, moved on only while something on the screen counts down.
     @State private var tick: Int64 = WatchClock.ms()
@@ -12,6 +13,8 @@ struct WatchPages: View {
     private struct Counting: Equatable {
         let flashOn: Bool
         let fetchedAt: Int64
+        /// Back on the screen after a while: how old the reading is counts from now, not from when it was last seen.
+        let front: Bool
     }
 
     var body: some View {
@@ -37,7 +40,7 @@ struct WatchPages: View {
             }
             .tabViewStyle(.page)
         }
-        .task(id: Counting(flashOn: flashOn, fetchedAt: bed.fetchedAt)) {
+        .task(id: Counting(flashOn: flashOn, fetchedAt: bed.fetchedAt, front: phase == .active)) {
             tick = WatchClock.ms()
             while !Task.isCancelled {
                 var wait: Int64 = 20_000

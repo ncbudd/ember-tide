@@ -24,13 +24,23 @@ itself, over the phone's connection or its own Wi-Fi or mobile data; it does not
   watch with the app is paired, the phone asks the server for a watch key (`POST /api/auth/me/device-tokens`, scope
   `watch`). The server lets that key read the bed and act on that person's own side, nothing else, and drops it when
   the phone signs out. It can also be revoked on its own, in Settings on the web.
+  A key revoked there stays revoked until the phone app is opened again; then the watch gets a new one.
 - The phone sends the watch the server's address, that key and whose watch it is with WatchConnectivity
-  (`updateApplicationContext`: the latest message wins and waits until the watch can take it). Signing out on the
-  phone, or moving it to another server, sends the same message empty.
+  (`transferUserInfo`: it waits until the watch can take it and is gone once delivered; an older message still waiting
+  is taken back first). Not `updateApplicationContext`, which keeps its last message on both devices for good. Signing
+  out on the phone, or moving it to another server, sends the same message empty, also while the server is out of reach.
+- To know what the watch has, the phone keeps a small receipt (server, person and a digest of the key, never the key)
+  in WatchConnectivity's folder for this watch (`watchDirectoryURL`), which iOS removes with the watch app. A watch that
+  has nothing that works says so (`{"lost": true}`) while the phone can be reached; the phone then hands the key over
+  once more, at once while its app is open and otherwise the next time it is opened.
 - The phone keeps its copy of the key in the app's own Keychain group (`$(AppIdentifierPrefix)app.embertide`). The
   watch keeps what it was handed in one Keychain item in the group `$(AppIdentifierPrefix)app.embertide.watch.shared`,
   which only the watch app and its widget extension are entitled to: readable after the first unlock, this watch
-  only. Nothing secret is in UserDefaults, a log or a widget's timeline entry.
+  only. Nothing secret is in UserDefaults, a log, a plain file or a widget's timeline entry.
+- After a "no" (401) the watch does not ask again with the same key until the phone hands over another one or the app
+  is opened again; the widget tries every 6 hours.
+- A change goes to the server once, on a connection of its own (`WatchTransport`). With no answer the watch says
+  "Couldn't reach it" and does not send it again: the server may have got it, and it adds steps and minutes up.
 - A server without sign-in (`ET_AUTH=off`) has no accounts and so no watch keys: the watch says "Sign in on your
   phone", as the Wear OS watch does.
 
@@ -59,16 +69,19 @@ the phone's end with a stand-in for the watch. Not checked anywhere, because it 
 phone:
 
 - the message really crossing from the phone to the watch (the runner's phone and watch simulators are not paired),
-  including while the watch app is closed;
+  including while the watch app is closed, a delivery that fails, the watch's "lost" message, and the receipt going
+  away with the watch app;
 - the widget in the real Smart Stack and the complications on a real watch face: how often watchOS lets them ask the
-  server (the timeline asks every 10 minutes while a night runs and every 30 otherwise, and counts a running flash
-  down by itself in between), and their look in each face's tint;
+  server (the timeline asks every 10 minutes while a night runs and every 30 otherwise, counts a running flash down by
+  itself in between, and says "Updated 35 min ago" once a reading is old), and their look in each face's tint;
 - the widget's buttons outside the app: watchOS runs them from watchOS 11 on; on watchOS 10 the widget shows no
   buttons and a tap opens the app;
 - the Keychain group shared between the watch app and its widget extension with a real team prefix;
 - haptics, the always-on (dimmed) display, and reaching a server on the home network through the phone when the
   watch itself is not on Wi-Fi;
-- watchOS 10: the runner's oldest watch simulator is newer.
+- watchOS 10: the runner's oldest watch simulator is newer;
+- a real change between the phone's connection and Wi-Fi in the middle of a tap (the cut connection is tested in
+  EmberKit with a small server on the Mac).
 
 ## Heart rate
 

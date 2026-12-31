@@ -57,7 +57,7 @@ enum WatchBench {
 }
 
 private final class BenchTransport: HTTPTransport, @unchecked Sendable {
-    private let real = URLSessionTransport()
+    private let real = WatchTransport()
     private let slow: Double
     private let offlineAfter: Int?
     private let lock = NSLock()

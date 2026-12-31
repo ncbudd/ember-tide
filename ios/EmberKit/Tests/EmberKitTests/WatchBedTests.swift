@@ -195,6 +195,24 @@ final class WatchBedTests: XCTestCase {
         XCTAssertEqual(bed.signedInLine, "Not signed in")
         XCTAssertEqual(bed.hostLine, "192.168.1.20")
         XCTAssertNotNil(bed.signInHint)
+        // the same key is not tried every 30 seconds
+        let so = asked.count
+        for _ in 0..<3 {
+            clock.move(30_000)
+            bed.refresh()
+            await bed.settled()
+        }
+        XCTAssertEqual(asked.count, so, "nothing is asked with a key that was refused")
+        XCTAssertEqual(bed.problem, .signedOut)
+        // only when the app is opened again
+        bed.refresh(opened: true)
+        await bed.settled()
+        XCTAssertEqual(asked.count, so + 1)
+        XCTAssertEqual(bed.problem, .signedOut)
+        clock.move(30_000)
+        bed.refresh()
+        await bed.settled()
+        XCTAssertEqual(asked.count, so + 1)
     }
 
     func testAnAccountWithoutASide() async throws {
@@ -221,7 +239,7 @@ final class WatchBedTests: XCTestCase {
         XCTAssertNil(bed.signInHint)
         // "Try again"
         script.snapshot(200, try text("snapshot-night"))
-        bed.refresh()
+        bed.refresh(opened: true)
         await bed.settled()
         XCTAssertNil(bed.problem)
         XCTAssertEqual(bed.snap?.me.name, "Left")
@@ -429,6 +447,44 @@ final class WatchBedTests: XCTestCase {
         XCTAssertEqual(bed.pending, -1)
     }
 
+    /// "Off" right after a step: the server takes a step on a side that is off for tonight as "back on".
+    func testStepsNotSentYetGoWithOff() async throws {
+        let bed = model(try text("snapshot-night"))
+        bed.refresh()
+        await bed.settled()
+        bed.nudge(1)
+        await until("the wait") { self.pauses.count(600) == 1 }
+        bed.power()
+        XCTAssertEqual(bed.pending, 0)
+        XCTAssertEqual(pauses.count(600), 0, "given up")
+        await bed.settled()
+        try? await Task.sleep(nanoseconds: 20_000_000)
+        await bed.settled()
+        XCTAssertEqual(asked, ["GET /api/snapshot", "POST /api/people/p1/tonight", "GET /api/snapshot"])
+        XCTAssertEqual(bed.toast?.text, "Off for tonight")
+    }
+
+    /// A step whose turn comes when the side has gone off meanwhile (from the phone, say).
+    func testAStepForASideThatWentOffIsNotSent() async throws {
+        let bed = model(try text("snapshot-night"))
+        bed.refresh()
+        await bed.settled()
+        bed.nudge(1)
+        await until("the wait") { self.pauses.count(600) == 1 }
+        script.snapshot(200, try changed("snapshot-night") { p in
+            var n = p["night"] as? [String: Any] ?? [:]
+            n["state"] = "skipped"
+            n["target_c"] = NSNull()
+            p["night"] = n
+        })
+        clock.move(20_000)
+        bed.refresh()
+        pauses.end(600)
+        await until("the step to be dropped") { bed.pending == 0 }
+        await bed.settled()
+        XCTAssertEqual(asked, ["GET /api/snapshot", "GET /api/snapshot"])
+    }
+
     func testWhileOffTheStepsChooseWhereItStartsAndNothingIsSent() async throws {
         let bed = model(try text("snapshot-day"))
         bed.refresh()
@@ -535,6 +591,42 @@ final class WatchBedTests: XCTestCase {
         XCTAssertEqual(bed.problem, .notSignedIn)
         XCTAssertNil(bed.snap)
         XCTAssertEqual(transport.requests.count, 1, "nothing more is asked")
+    }
+
+    /// The phone hands over the other side just after a tap: the tap was not meant for that one.
+    func testATapIsNotMadeForSomebodyElse() async throws {
+        let handed = Handed(access)
+        let script = Script(try text("snapshot-night"))
+        let transport = FakeTransport { try script.answer($0) }
+        let api = WatchApi(access: { handed.value }, transport: transport, clock: { 0 })
+        let bed = WatchBed(api: api, access: { handed.value }, clock: { 0 })
+        bed.refresh()
+        await bed.settled()
+        bed.power()
+        handed.value = WatchAccess(server: access.server, token: "et_d_other", person: "p2")
+        bed.accessChanged()
+        await bed.settled()
+        XCTAssertFalse(transport.asked.contains { $0.hasPrefix("POST") }, "nothing was changed")
+        XCTAssertEqual(bed.toast, WatchBed.Toast(text: "Couldn't reach it", ok: false))
+        XCTAssertEqual(bed.snap?.me.name, "Right")
+    }
+
+    /// A key that was refused, then another from the phone: used at once.
+    func testANewKeyAfterARefusedOne() async throws {
+        let handed = Handed(access)
+        let night = try text("snapshot-night")
+        let transport = FakeTransport { r in
+            r.value(forHTTPHeaderField: "Authorization") == "Bearer et_d_fresh" ? (200, night) : (401, #"{"detail":"Please sign in."}"#)
+        }
+        let bed = WatchBed(api: WatchApi(access: { handed.value }, transport: transport, clock: { 0 }), access: { handed.value }, clock: { 0 }, pause: { _ in })
+        bed.refresh()
+        await bed.settled()
+        XCTAssertEqual(bed.problem, .signedOut)
+        handed.value = WatchAccess(server: access.server, token: "et_d_fresh", person: "p1")
+        bed.accessChanged()
+        await bed.settled()
+        XCTAssertNil(bed.problem)
+        XCTAssertEqual(bed.snap?.me.name, "Left")
     }
 }
 
