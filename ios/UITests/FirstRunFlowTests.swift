@@ -117,10 +117,28 @@ final class FirstRunFlowTests: XCTestCase {
         field.typeText(text)
     }
 
-    private func next(_ app: XCUIApplication) {
-        let b = app.buttons["welcome-next"]
-        waitFor(b, "isEnabled == true")
+    /// To the next screen. Now and then the simulator shows a tap and then drops it (it does so in Apple's own Settings
+    /// too). That is certain when for five seconds the same screen stands there with its button ready: a tap that came
+    /// through turns the button off ("Saving…") or changes the screen or says what went wrong. Only then once more, and
+    /// never silently: it leaves a picture called "welcome-lost-tap-…".
+    private func next(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let b = app.buttons["welcome-next"], title = el(app, "welcome-title"), problem = el(app, "welcome-error")
+        waitFor(b, "isEnabled == true", file: file, line: line)
+        let from = title.label, said = b.label, failed = problem.exists
+        func dropped() -> Bool {
+            let end = Date().addingTimeInterval(5)
+            while Date() < end {
+                guard let button = try? b.snapshot(), let head = try? title.snapshot() else { return false }
+                if !button.isEnabled || button.label != said || head.label != from { return false }
+                Thread.sleep(forTimeInterval: 0.3)
+            }
+            return !failed && !problem.exists
+        }
         b.tap()
+        if !dropped() { return }
+        shot("welcome-lost-tap-\(from)", app)
+        b.tap()
+        XCTAssertFalse(dropped(), "a second tap on \(said)", file: file, line: line)
     }
 
     /// From a new phone to the first screen of the welcome.
@@ -540,8 +558,18 @@ final class FirstRunFlowTests: XCTestCase {
             shot("189-no-dark-switch", settings)
             throw XCTSkip("this simulator has no dark mode switch")
         }
-        if (look.value as? String) != (dark ? "1" : "0") { look.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap() }
-        waitFor(look, "value == '\(dark ? 1 : 0)'")
+        settle(look)
+        let there = NSPredicate(format: "value == %@", dark ? "1" : "0")
+        func flipped() -> Bool { XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: there, object: look)], timeout: 5) == .completed }
+        if !there.evaluate(with: look) {
+            let knob = look.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5))
+            knob.tap()
+            if !flipped() {                                              // the page just slid in, and the tap was lost
+                shot("189-lost-tap-dark-switch", settings)
+                knob.tap()
+            }
+        }
+        XCTAssertTrue(flipped(), "the phone is \(dark ? "dark" : "light")")
         Self.phoneIsDark = dark
         settings.terminate()
     }
