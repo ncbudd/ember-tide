@@ -655,16 +655,22 @@ final class SettingsBedTests: XCTestCase {
         XCTAssertEqual(hubActions("restart"), restarts, "Cancel restarts nothing")
 
         tap("hub-restart-open", app)
-        yes(app)
-        toast("Restarting the hub. It's back in about a minute.", app)
+        yes("Restarting the hub. It's back in about a minute.", app)
         until("the hub restarted") { hubActions("restart") == restarts + 1 }
         gone("hub-ask-title", app)
         XCTAssertLessThan(hub()["uptime_s"] as? Double ?? 9999, 120, "it has only just started")
 
         // straight away again: the server's answer is shown in the sheet, which stays
         tap("hub-restart-open", app)
-        yes(app)
-        waitFor(any("hub-ask-problem", app), "label BEGINSWITH 'The hub was restarted a moment ago. Try again in '")
+        let again = app.buttons["hub-ask-yes"]
+        let plain = !again.label.hasSuffix("anyway")
+        again.tap()
+        let problem = any("hub-ask-problem", app)
+        XCTAssertTrue(problem.waitForExistence(timeout: 15), "what the server said")
+        if plain, !problem.label.hasPrefix("The hub was restarted"), again.label.hasSuffix("anyway") {
+            again.tap()                                        // a night began meanwhile: that was said first
+        }
+        waitFor(problem, "label BEGINSWITH 'The hub was restarted a moment ago. Try again in '")
         shot("sb-17-hub-restart-refused", app)
         XCTAssertEqual(hubActions("restart"), restarts + 1)
         app.buttons["hub-ask-cancel"].tap()
@@ -694,8 +700,7 @@ final class SettingsBedTests: XCTestCase {
         XCTAssertEqual(hubActions("water_fill"), fills, "Cancel starts nothing")
 
         tap("hub-fill-open", app)
-        yes(app)
-        toast("Fill mode started.", app)
+        yes("Fill mode started.", app)
         until("fill mode started at the hub") { hubActions("water_fill") == fills + 1 && hub()["last_command"] as? String == "FILL START" }
         gone("hub-ask-title", app)
 
@@ -708,22 +713,21 @@ final class SettingsBedTests: XCTestCase {
         Bed.sim(speed: 1)
     }
 
-    /// Yes in the sheet that asks. A night that began in that very moment makes the server say no once; the sheet then
+    /// Yes in the sheet that asks, and what the app says once it is done. That line stays for under three seconds, so
+    /// it is looked for at once. A night that began in that very moment makes the server say no once; the sheet then
     /// offers "anyway", and that is pressed too.
-    private func yes(_ app: XCUIApplication) {
+    private func yes(_ said: String, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let button = app.buttons["hub-ask-yes"]
         let plain = !button.label.hasSuffix("anyway")
         button.tap()
-        guard plain else { return }
-        let end = Date().addingTimeInterval(3)
-        while Date() < end {
-            if any("hub-ask-running", app).exists {
-                if button.exists { button.tap() }
-                return
-            }
-            if !button.exists { return }                // done: the sheet has gone
-            Thread.sleep(forTimeInterval: 0.3)
+        let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", said), object: any("toast", app))
+        if XCTWaiter().wait(for: [shown], timeout: plain ? 8 : 15) == .completed { return }
+        guard plain, any("hub-ask-running", app).exists, button.exists else {
+            XCTFail("nothing said: \(said)", file: file, line: line)
+            return
         }
+        button.tap()
+        toast(said, app, file: file, line: line)
     }
 
     func testTroubleAtTheHubAndItsDetails() {
