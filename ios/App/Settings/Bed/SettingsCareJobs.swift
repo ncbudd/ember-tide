@@ -251,6 +251,7 @@ private struct CareJobSheet: View {
     @Environment(SettingsDesk.self) private var desk
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var textSize
     let job: CareJob
     let owner: Bool
     let today: String?
@@ -349,23 +350,40 @@ private struct CareJobSheet: View {
         return n
     }
 
+    @ViewBuilder private var every: some View {
+        Text("Every").font(.body)
+        CareNumber(text: $days, label: "\(job.title): days between jobs", id: "care-days")
+            .focused($typing)
+        Text("days").font(.body)
+    }
+
+    private var saveDays: some View {
+        SettingPill("Save", id: "care-days-save") {
+            typing = false                  // the number keys have no way of their own to go away
+            if let n = number { Task { await put(["interval_days": .number(Double(n))], "Interval saved.") } }
+        }
+        .disabled(number == nil || number == job.intervalDays)
+        .accessibilityLabel("Save how often")
+        .fixedSize()
+    }
+
     private var edit: some View {
         VStack(alignment: .leading, spacing: 0) {
             if job.scheduled {
-                HStack(spacing: 10) {
-                    Text("Every").font(.body)
-                    CareNumber(text: $days, label: "\(job.title): days between jobs", id: "care-days")
-                        .focused($typing)
-                    Text("days").font(.body)
-                    Spacer(minLength: 4)
-                    SettingPill("Save", id: "care-days-save") {
-                        typing = false                  // the number keys have no way of their own to go away
-                        if let n = number { Task { await put(["interval_days": .number(Double(n))], "Interval saved.") } }
+                if textSize.isAccessibilitySize {       // in large text Save has a line of its own
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 10) { every }
+                        saveDays
                     }
-                    .disabled(number == nil || number == job.intervalDays)
-                    .accessibilityLabel("Save how often")
+                    .padding(.vertical, 10)
+                } else {
+                    HStack(spacing: 10) {
+                        every
+                        Spacer(minLength: 4)
+                        saveDays
+                    }
+                    .frame(minHeight: 56)
                 }
-                .frame(minHeight: 56)
                 if let note = job.note {
                     Text(note).font(.footnote).foregroundStyle(palette.faint)
                         .fixedSize(horizontal: false, vertical: true).padding(.bottom, 8)
@@ -539,7 +557,7 @@ private struct CareAddSheet: View {
     private var ready: Bool { !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && number != nil }
 
     var body: some View {
-        BedAsk(id: "care-add", title: "Add your own job", tall: true) {
+        BedAsk(id: "care-add", title: "Add your own job", tall: true, problem: problem) {
             CareField(label: "What is it?", text: $title, prompt: "Wash the topper cover", limit: 60, id: "care-new-name")
             HStack(spacing: 10) {
                 Text("Every").font(.body)
@@ -561,11 +579,6 @@ private struct CareAddSheet: View {
             }
             CareField(label: "Why (optional)", text: $why, limit: 200, id: "care-new-why")
             CareField(label: "Steps (optional, one per line)", text: $steps, lines: 4, id: "care-new-steps")
-            if let problem {
-                Text(problem).font(.subheadline).foregroundStyle(palette.bad)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("care-add-problem")
-            }
         } buttons: {
             Button("Cancel") { dismiss() }
                 .buttonStyle(SoftButtonStyle())

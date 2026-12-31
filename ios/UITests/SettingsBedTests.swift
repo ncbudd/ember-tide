@@ -77,10 +77,10 @@ final class SettingsBedTests: XCTestCase {
             }
         }
         _ = Bed.patch("/api/people/p1/settings", ["appearance": "system"])
-        if seen("left") != true || seen("right") != true {
-            Bed.sim(left: true, right: true)
-            until("both sides in bed again", within: 40) { seen("left") == true && seen("right") == true }
-        }
+        // both in bed, as the simulated bed was told at the start. What the server makes of two people who got in at
+        // the same moment takes it some minutes to settle, so that is not what is asked here
+        let lying = (Bed.get("/api/sim") as? [String: Any])?["presence"] as? [String: Bool] ?? [:]
+        if lying["left"] != true || lying["right"] != true { Bed.sim(left: true, right: true) }
     }
 
     // MARK: The server
@@ -201,7 +201,8 @@ final class SettingsBedTests: XCTestCase {
         let bar = app.tabBars.firstMatch
         let tabs = bar.exists ? tabsTop ?? bar.frame.minY : screen
         if tabs > screen * 0.8, tabs < screen { tabsTop = tabs }
-        let keys = typed && app.keyboards.firstMatch.exists ? app.keyboards.firstMatch.frame.minY - 60 : screen      // with its bar of suggestions
+        let board = typed && app.keyboards.firstMatch.exists ? app.keyboards.firstMatch.frame.minY : screen
+        let keys = board < screen ? board - 60 : screen      // with room for its bar of suggestions
         let low = min(tabs - 70, keys)          // and of a message above the tabs
         let high: CGFloat = 110
         var last: CGRect?
@@ -209,7 +210,7 @@ final class SettingsBedTests: XCTestCase {
             let f = still(e)
             let over = f.maxY > low ? f.maxY - low + 30 : f.minY < high && f.height < low - high ? f.minY - high - 30 : 0
             if over == 0 { return }
-            if let last, abs(last.minY - f.minY) < 2, f.maxY <= min(tabs, keys), f.minY > 60 {
+            if let last, abs(last.minY - f.minY) < 2, f.maxY <= min(tabs, board - 8), f.minY > 60 {
                 // the page ends here: what is last on it stays clear of the tabs, but not of a message
                 _ = app.staticTexts["toast"].waitForNonExistence(timeout: 6)
                 return
@@ -631,7 +632,6 @@ final class SettingsBedTests: XCTestCase {
     func testRestartAndAddWaterAskFirst() {
         let app = open()
         page("hub", "Bed hub", app)
-        let anyway = running()
         let people = snapshot()["people"] as? [[String: Any]] ?? []
         let lit = people.filter { ($0["bed"] as? [String: Any])?["on"] as? Bool == true }.compactMap { $0["id"] as? String }
         let restarts = hubActions("restart"), fills = hubActions("water_fill")
@@ -639,8 +639,15 @@ final class SettingsBedTests: XCTestCase {
         tap("hub-restart-open", app)
         reads("hub-ask-title", "Restart the hub?", app)
         says("The hub restarts and is back in about a minute. Temperatures resume afterwards.", app)
-        if anyway { reads("hub-ask-running", "A night is running, so both sides pause heating and cooling for that minute.", app) }
-        XCTAssertEqual(app.buttons["hub-ask-yes"].label, anyway ? "Restart anyway" : "Restart")
+        // a night may begin or end while the sheet is open: what it offers follows the server
+        until("the sheet offers what the server would take") {
+            app.buttons["hub-ask-yes"].label == (running() ? "Restart anyway" : "Restart")
+        }
+        if app.buttons["hub-ask-yes"].label == "Restart anyway" {
+            reads("hub-ask-running", "A night is running, so both sides pause heating and cooling for that minute.", app)
+        } else {
+            XCTAssertFalse(any("hub-ask-running", app).exists)
+        }
         shot("sb-16-hub-restart", app)
         app.buttons["hub-ask-cancel"].tap()
         gone("hub-ask-title", app)
@@ -648,7 +655,7 @@ final class SettingsBedTests: XCTestCase {
         XCTAssertEqual(hubActions("restart"), restarts, "Cancel restarts nothing")
 
         tap("hub-restart-open", app)
-        app.buttons["hub-ask-yes"].tap()
+        yes(app)
         toast("Restarting the hub. It's back in about a minute.", app)
         until("the hub restarted") { hubActions("restart") == restarts + 1 }
         gone("hub-ask-title", app)
@@ -656,7 +663,7 @@ final class SettingsBedTests: XCTestCase {
 
         // straight away again: the server's answer is shown in the sheet, which stays
         tap("hub-restart-open", app)
-        app.buttons["hub-ask-yes"].tap()
+        yes(app)
         waitFor(any("hub-ask-problem", app), "label BEGINSWITH 'The hub was restarted a moment ago. Try again in '")
         shot("sb-17-hub-restart-refused", app)
         XCTAssertEqual(hubActions("restart"), restarts + 1)
@@ -674,7 +681,12 @@ final class SettingsBedTests: XCTestCase {
         ends("Start fill mode here, then add water as the maker describes.", app)
         ends("Stop when it's full, then check the status here.", app)
         if untried { reads("hub-ask-untried", "Not tried on this setup yet. Go slowly, and stop if anything looks wrong.", app) }
-        XCTAssertEqual(app.buttons["hub-ask-yes"].label, running() ? "Start anyway" : "Start fill mode")
+        until("the sheet offers what the server would take") {
+            app.buttons["hub-ask-yes"].label == (running() ? "Start anyway" : "Start fill mode")
+        }
+        if app.buttons["hub-ask-yes"].label == "Start anyway" {
+            reads("hub-ask-running", "A night is running. Filling now interrupts it.", app)
+        }
         shot("sb-18-hub-add-water", app)
         app.buttons["hub-ask-cancel"].tap()
         gone("hub-ask-title", app)
@@ -682,7 +694,7 @@ final class SettingsBedTests: XCTestCase {
         XCTAssertEqual(hubActions("water_fill"), fills, "Cancel starts nothing")
 
         tap("hub-fill-open", app)
-        app.buttons["hub-ask-yes"].tap()
+        yes(app)
         toast("Fill mode started.", app)
         until("fill mode started at the hub") { hubActions("water_fill") == fills + 1 && hub()["last_command"] as? String == "FILL START" }
         gone("hub-ask-title", app)
@@ -694,6 +706,24 @@ final class SettingsBedTests: XCTestCase {
             return lit.allSatisfy { id in (now.first { $0["id"] as? String == id }?["bed"] as? [String: Any])?["on"] as? Bool == true }
         }
         Bed.sim(speed: 1)
+    }
+
+    /// Yes in the sheet that asks. A night that began in that very moment makes the server say no once; the sheet then
+    /// offers "anyway", and that is pressed too.
+    private func yes(_ app: XCUIApplication) {
+        let button = app.buttons["hub-ask-yes"]
+        let plain = !button.label.hasSuffix("anyway")
+        button.tap()
+        guard plain else { return }
+        let end = Date().addingTimeInterval(3)
+        while Date() < end {
+            if any("hub-ask-running", app).exists {
+                if button.exists { button.tap() }
+                return
+            }
+            if !button.exists { return }                // done: the sheet has gone
+            Thread.sleep(forTimeInterval: 0.3)
+        }
     }
 
     func testTroubleAtTheHubAndItsDetails() {

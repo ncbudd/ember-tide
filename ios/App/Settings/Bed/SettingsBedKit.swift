@@ -15,6 +15,8 @@ struct BedAsk<Content: View, Buttons: View>: View {
     var tall = false
     /// With a way to close it at the top, where none of the choices at the bottom is "leave it".
     var closes = false
+    /// What went wrong when a choice was made. It stays in view above the choices, also with the keyboard up.
+    var problem: String?
     @ViewBuilder var content: Content
     @ViewBuilder var buttons: Buttons
 
@@ -52,11 +54,19 @@ struct BedAsk<Content: View, Buttons: View>: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            row { buttons }
-                .padding(.horizontal, 22).padding(.top, 10).padding(.bottom, 12)
-                .frame(maxWidth: 560)
-                .frame(maxWidth: .infinity)
-                .background(palette.bg)
+            VStack(alignment: .leading, spacing: 8) {
+                if let problem {
+                    Text(problem).font(.subheadline).foregroundStyle(palette.bad)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("\(id)-problem")
+                }
+                row { buttons }
+            }
+            .padding(.horizontal, 22).padding(.top, 10).padding(.bottom, 12)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
+            .background(palette.bg)
         }
         .foregroundStyle(palette.text)
         .tint(palette.acc)

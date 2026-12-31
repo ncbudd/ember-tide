@@ -338,7 +338,7 @@ private struct HubAsk: View {
 
     var body: some View {
         let anyway = running || refused
-        BedAsk(id: "hub-ask", title: action == .restart ? "Restart the hub?" : "Add water", tall: action == .fill) {
+        BedAsk(id: "hub-ask", title: action == .restart ? "Restart the hub?" : "Add water", tall: action == .fill, problem: problem) {
             switch action {
             case .restart:
                 BedAskText("The hub restarts and is back in about a minute. Temperatures resume afterwards.")
@@ -356,11 +356,6 @@ private struct HubAsk: View {
                         .accessibilityIdentifier("hub-ask-untried")
                 }
                 if anyway { BedAskText("A night is running. Filling now interrupts it.").accessibilityIdentifier("hub-ask-running") }
-            }
-            if let problem {
-                Text(problem).font(.subheadline).foregroundStyle(palette.bad)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("hub-ask-problem")
             }
         } buttons: {
             Button("Cancel") { dismiss() }
