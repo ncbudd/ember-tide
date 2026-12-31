@@ -310,11 +310,17 @@ private struct CareJobSheet: View {
             if owner { edit }
         } buttons: {
             if job.enabled && !desk.looksOnly {
-                Button("Remind me next week") {
+                // side by side, this one is as wide as its words and Done takes the rest: halves would cut it short on
+                // a narrow phone
+                let beside = !textSize.isAccessibilitySize
+                Button {
                     dismiss()
                     Task { await later(job) }
+                } label: {
+                    Text("Remind me next week").padding(.horizontal, beside ? 16 : 0)
                 }
                 .buttonStyle(SoftButtonStyle())
+                .fixedSize(horizontal: beside, vertical: false)
                 .accessibilityIdentifier("care-sheet-later")
                 Button("Done") {
                     dismiss()

@@ -113,10 +113,20 @@ private struct SettingsHubPage: View {
                     }
                     if can("reboot") && can("water_fill") { RowLine() }
                     if can("water_fill") {
-                        let untried = detail?.untried.contains("water_fill") == true
-                        SettingRow(id: "hub-fill", title: "Add water",
-                                   detail: "Starts the hub's fill mode." + (untried ? " Not tried on this setup yet." : "")) {
-                            SettingPill(untried ? "Add water (not tried yet)…" : "Add water…", id: "hub-fill-open") { asking = .fill }
+                        if detail?.untried.contains("water_fill") == true {
+                            // the button's longer name gets a line of its own
+                            VStack(alignment: .leading, spacing: 8) {
+                                SettingWords(title: "Add water", detail: "Starts the hub's fill mode. Not tried on this setup yet.")
+                                SettingPill("Add water (not tried yet)…", id: "hub-fill-open") { asking = .fill }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 6)
+                            .frame(minHeight: 56)
+                            .settingRow("hub-fill")
+                        } else {
+                            SettingRow(id: "hub-fill", title: "Add water", detail: "Starts the hub's fill mode.") {
+                                SettingPill("Add water…", id: "hub-fill-open") { asking = .fill }
+                            }
                         }
                     }
                 }
