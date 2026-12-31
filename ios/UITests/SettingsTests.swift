@@ -678,7 +678,7 @@ final class SettingsTests: XCTestCase {
 
     func testTonightScreen() {
         let app = open()
-        save(["simple_default": true])
+        save(["simple_default": true, "simple_at_night": true])     // as on a new server (the tests keep it off, see Support)
         page("tonight", "Tonight screen", app)
         tap("open-on-partner", app)
         until("on the partner") { self.setting("default_view") as? String == "partner" }
@@ -693,11 +693,17 @@ final class SettingsTests: XCTestCase {
         row("tonight", says: "Opens on Right", app)
         page("tonight", "Tonight screen", app)
         XCTAssertFalse(app.switches["set-night-screen-default"].exists)
-        flip("simple-app", app)
+        // the Simple app takes the place of the four tabs at once, as on the web: Settings, this page and its rows go
+        // with them, so the switch is flipped without waiting for what it says next
+        let style = app.switches["set-simple-app"].firstMatch
+        reveal(style, app)
+        style.coordinate(withNormalizedOffset: CGVector(dx: style.frame.width < 100 ? 0.5 : 0.93, dy: 0.5)).tap()
         until("simple") { self.setting("app_mode") as? String == "simple" }
         XCTAssertTrue(app.buttons["open-on-me"].waitForNonExistence(timeout: 5))
-        back(app)
-        row("tonight", says: "Simple app", app)
+        XCTAssertTrue(app.staticTexts["simple-name"].waitForExistence(timeout: 10), "the Simple app")
+        XCTAssertTrue(app.tabBars.buttons["Schedule"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Settings"].exists)
+        shot("set-44b-simple-app", app)
     }
 
     func testSetupAgainAndMovingIn() {

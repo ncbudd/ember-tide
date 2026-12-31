@@ -142,7 +142,26 @@ enum Bed {
         post("/api/sim", body, file: file, line: line)
     }
 
+    /// The night screen opens by itself once someone is in bed for the night ("simple_at_night", on for everybody on a
+    /// new server), and most tests here look at Tonight itself at night. So before the first request of a run it is
+    /// switched off for both people; SimpleTests switches it on where it looks at it, and off again.
+    private static var nightScreenOff = false
+    private static func keepTonightAtNight() {
+        guard !nightScreenOff else { return }
+        nightScreenOff = true
+        for person in ["p1", "p2"] {
+            if ask("PATCH", "/api/people/\(person)/settings", ["simple_at_night": false]).problem != nil { nightScreenOff = false }
+        }
+    }
+
     private static func send(_ method: String, _ path: String, _ body: [String: Any]?, file: StaticString, line: UInt) -> Any? {
+        keepTonightAtNight()
+        let (answer, problem) = ask(method, path, body)
+        if let problem { XCTFail("\(method) \(path): \(problem)", file: file, line: line) }
+        return answer
+    }
+
+    private static func ask(_ method: String, _ path: String, _ body: [String: Any]?) -> (answer: Any?, problem: String?) {
         var r = URLRequest(url: URL(string: "http://\(TestServer.address)\(path)")!)
         r.httpMethod = method
         r.timeoutInterval = 60                 // a busy runner can stall for many seconds while the simulator starts
@@ -166,7 +185,6 @@ enum Bed {
             done.signal()
         }.resume()
         done.wait()
-        if let problem { XCTFail("\(method) \(path): \(problem)", file: file, line: line) }
-        return answer
+        return (answer, problem)
     }
 }
