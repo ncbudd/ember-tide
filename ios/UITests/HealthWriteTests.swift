@@ -817,9 +817,7 @@ final class HealthWriteTests: XCTestCase {
         for _ in 0..<240 {
             if all.exists {
                 settle(all)
-                let parts = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Allow '")).allElementsBoundByIndex.map(\.label)
-                let offered = app.switches.allElementsBoundByIndex.map { "\($0.label)=\($0.value as? String ?? "?")" }
-                let note = XCTAttachment(string: "\(parts.joined(separator: " / ")): \(offered.joined(separator: ", "))")
+                let note = XCTAttachment(string: offered(app))
                 note.name = "hw-sheet \(name ?? "unnamed")"
                 note.lifetime = .keepAlways
                 add(note)
@@ -835,6 +833,23 @@ final class HealthWriteTests: XCTestCase {
             if calm >= 4 { return }
             Thread.sleep(forTimeInterval: 0.5)
         }
+    }
+
+    /// What is on the screen in switches, and the headings of Apple's sheet over them, in the order they stand in:
+    /// one look at the screen as it is, so a sheet that is still moving cannot fail the test.
+    private func offered(_ app: XCUIApplication) -> String {
+        guard let top = try? app.snapshot() else { return "the screen could not be looked at" }
+        var out: [String] = []
+        func walk(_ s: any XCUIElementSnapshot) {
+            if s.elementType == .switch {
+                out.append("\(s.label)=\(s.value as? String ?? "?")")
+            } else if s.elementType == .staticText, s.label.hasPrefix("Allow ") {
+                out.append("[\(s.label)]")
+            }
+            for child in s.children { walk(child) }
+        }
+        walk(top)
+        return out.joined(separator: ", ")
     }
 
     /// "Write again", until every night has been asked for once more.
