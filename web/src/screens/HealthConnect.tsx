@@ -108,7 +108,8 @@ function WritePart({ w, offers, old, unreached, blocked, busy, run, setW }: {
         </label>
         {on && all.length > 0 && (all.length > 1 || sourceGone(w, offers, k.key)) && <label className="row" style={{ padding: "0 0 10px", minHeight: 48 }}>
           <span style={{ fontSize: 13.5 }}>From</span>
-          <select aria-label={`${k.label}: from which source`} style={{ minHeight: 48, maxWidth: "70%" }} disabled={!!busy}
+          {/* takes the room that is left in the row and no more: its longest source name must not make the page wider than the screen */}
+          <select aria-label={`${k.label}: from which source`} style={{ minHeight: 48, maxWidth: "70%", width: 0, minWidth: 0, flex: "1 1 0", textOverflow: "ellipsis" }} disabled={!!busy}
             value={src?.id ?? ""} onChange={e => save("w:" + k.key, picked(w.choices, offers, k.key, e.target.value))}>
             {sourceGone(w, offers, k.key) && <option value="" disabled>Choose a source</option>}
             {all.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
