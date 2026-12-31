@@ -22,15 +22,19 @@ struct BedSidePickerView: View {
     let value: BedSide?
     let halves: [BedSide: Half]
     var label = "Your side of the bed"
+    /// The line above the drawing; nil leaves it out.
+    var caption: String? = "As you lie in bed, which side is yours? Tap it."
     let pick: (BedSide) -> Void
 
     private var orientation: BedOrientationStore { BedOrientationStore.shared }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("As you lie in bed, which side is yours? Tap it.")
-                .font(.subheadline).foregroundStyle(palette.text)
-                .fixedSize(horizontal: false, vertical: true)
+            if let caption {
+                Text(caption)
+                    .font(.subheadline).foregroundStyle(palette.text)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             VStack(spacing: 6) {
                 Text("Headboard")
                     .font(.caption2).foregroundStyle(palette.mute)

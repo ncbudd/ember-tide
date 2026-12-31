@@ -61,26 +61,18 @@ struct SettingsSectionPage: View {
             }
         case "connections": SettingsConnections()
         case "side":
-            // TODO(settings-bed): BedSidePicker
-            SettingsComingSoon()
+            if let me = desk.me { SettingsSide(me: me, partner: desk.partner) }
         case "notify-device":
             // TODO(settings-bed): PhoneNotifications
             SettingsComingSoon()
         case "pets":
-            // TODO(settings-bed): PetsEditor
-            SettingsComingSoon()
+            if let me = desk.me { SettingsPets(me: me) }
         case "layout":
-            // TODO(settings-bed): BedLayout
-            SettingsComingSoon()
+            if let me = desk.me { SettingsLayout(me: me) }
         case "guest":
-            // TODO(settings-bed): GuestCard
-            SettingsComingSoon()
-        case "hub":
-            // TODO(settings-bed): HubControls
-            SettingsComingSoon()
-        case "care":
-            // TODO(settings-bed): Care
-            SettingsComingSoon()
+            if let me = desk.me { SettingsGuest(me: me) }
+        case "hub": SettingsHub()
+        case "care": SettingsCareJobs(water: model.snapshot?.system?.hub?.waterOk)
         default:
             EmptyView()
         }

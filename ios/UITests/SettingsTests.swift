@@ -326,11 +326,9 @@ final class SettingsTests: XCTestCase {
 
     func testPagesThatAreStillBeingMadeAndStudio() {
         let app = open()
-        for (id, title) in [("side", "Side of the bed"), ("notify-device", "On this phone"), ("pets", "Pets on the bed"), ("hub", "Bed hub")] {
-            page(id, title, app)
-            XCTAssertTrue(app.staticTexts["Coming soon"].waitForExistence(timeout: 5))
-            back(app)
-        }
+        page("notify-device", "On this phone", app)
+        XCTAssertTrue(app.staticTexts["Coming soon"].waitForExistence(timeout: 5))
+        back(app)
         page("connections", "Connections", app)
         for id in ["studio-integrations", "studio-ai", "studio-mcp", "studio-data", "learn-more"] {
             XCTAssertTrue(app.descendants(matching: .any)[id].firstMatch.exists, id)
