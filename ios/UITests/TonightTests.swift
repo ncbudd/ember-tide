@@ -329,7 +329,7 @@ final class TonightTests: XCTestCase {
         until("deep sleep", within: 40) { night("p1")["phase_name"] as? String == "Deep" }
         Thread.sleep(forTimeInterval: 6)
         Bed.sim(speed: 1)
-        let app = open()
+        let app = open(["-et-curve-stay", "12"])               // usually 1.8 s: over before a slow runner has looked twice
         says(app, "tonight-state", "label BEGINSWITH 'Deep'")
         let curve = any(app, "horizon")
         XCTAssertTrue(curve.waitForExistence(timeout: 10))
@@ -339,13 +339,11 @@ final class TonightTests: XCTestCase {
         // slide back to the evening: what was planned, and what the bed measured
         let from = curve.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5))
         let tip = any(app, "horizon-tip")
-        for _ in 0..<5 where !tip.exists {                     // they stay for 1.8 s; a slow runner may look too late
-            from.press(forDuration: 0.05, thenDragTo: curve.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)),
-                       withVelocity: .slow, thenHoldForDuration: 0.1)
-        }
-        XCTAssertTrue(tip.exists, "values under the finger")
+        from.press(forDuration: 0.05, thenDragTo: curve.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)),
+                   withVelocity: .slow, thenHoldForDuration: 0.1)
+        XCTAssertTrue(tip.waitForExistence(timeout: 5), "values under the finger")
         shot("t13-curve-values", app)
-        gone(tip, "the values")
+        XCTAssertTrue(tip.waitForNonExistence(timeout: 25), "the values go again by themselves")
 
         // sliding up or down over the curve scrolls the screen as anywhere else
         let before = curve.frame.minY
@@ -551,7 +549,10 @@ final class TonightTests: XCTestCase {
         gone(app.buttons["flash-stop"], "the flash")
         says(app, "tonight-clock", "label BEGINSWITH '10:2'")
         Bed.sim(speed: 60)                                     // past the few minutes of easing back
-        until("eased back") { (night("p2")["target_c"] as? Double ?? 0) > 23 }
+        until("eased back") {                                  // warm again comes first; "Easing back after the flash" stays until it is over
+            let n = night("p2")
+            return (n["target_c"] as? Double ?? 0) > 23 && (n["flash"] is NSNull || n["flash"] == nil)
+        }
         Bed.sim(speed: 1)
 
         // the partner's own page, and what its sheet still offers

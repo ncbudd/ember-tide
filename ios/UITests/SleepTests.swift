@@ -632,15 +632,20 @@ final class SleepTests: XCTestCase {
         let e = el(app, id).exists ? el(app, id) : app.buttons[id].firstMatch
         XCTAssertTrue(e.waitForExistence(timeout: 15), "\(id) is on the page", file: file, line: line)
         let screen = app.windows.firstMatch.frame
+        let keyboard = app.keyboards.firstMatch
         for _ in 0..<25 {
             settle(e)
             let f = e.frame
+            // what is under the keyboard is not on the screen, and a finger on the keys (or the words above them) scrolls nothing
+            let low: CGFloat = keyboard.exists ? min(0.86, (keyboard.frame.minY - 50) / screen.height) : 0.86
             let middle = min(max(f.midY, f.minY + 20), f.maxY)
-            if middle > screen.height * 0.14 && min(f.maxY, f.minY + screen.height * 0.6) < screen.height * 0.86 && e.isHittable { return }
-            let up = f.midY > screen.height * 0.5
+            if middle > screen.height * 0.14 && min(f.maxY, f.minY + screen.height * 0.6) < screen.height * low && e.isHittable { return }
+            let up = f.midY > screen.height * min(0.5, low - 0.1)
             let far = abs(f.midY - screen.height * 0.5) > screen.height * 0.8
-            let a = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: up ? 0.7 : 0.35))
-            let b = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: up ? (far ? 0.2 : 0.5) : (far ? 0.85 : 0.55)))
+            let from: CGFloat = up ? min(0.7, low - 0.03) : 0.35
+            let to: CGFloat = up ? (far ? 0.2 : min(0.5, low - 0.2)) : (far ? 0.85 : 0.55)
+            let a = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: from))
+            let b = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: to))
             a.press(forDuration: 0.05, thenDragTo: b, withVelocity: far ? .fast : .default, thenHoldForDuration: far ? 0 : 0.1)
         }
         XCTFail("\(id) could not be scrolled to: \(e.frame)", file: file, line: line)

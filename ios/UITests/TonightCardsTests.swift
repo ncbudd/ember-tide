@@ -615,7 +615,9 @@ final class TonightCardsTests: XCTestCase {
         jump("13:00", left: true, speed: 300)
         until("someone on the left side") { present("p1") }
         let start = now
-        until("half an hour on the bed") { now >= start + 35 * 60 }
+        // The server asks about half an hour or more. It looks at the bed once a second, here every five minutes of the
+        // bed's own time (longer on a busy runner), and counts from the first look to the last: well over half an hour, then.
+        until("an hour on the bed") { now >= start + 60 * 60 }
         Bed.sim(left: false, right: false, speed: 300)
         until("a question about it") { question() != nil }
         Bed.sim(speed: 1)

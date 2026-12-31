@@ -486,9 +486,16 @@ final class SettingsBedTests: XCTestCase {
         says("Forget what's been learned about Biscuit?", app)
         tap("pet-keep-\(id)", app)
         XCTAssertEqual(relay.count("DELETE /api/pets/\(id)/learned"), 0)
+        // when the server won't, that is said and nothing is forgotten
+        relay.refuse("DELETE /api/pets/", "the server is busy")
+        tap("pet-forget-\(id)", app)
+        app.buttons["pet-forget-yes-\(id)"].tap()
+        toast("Couldn't forget: the server is busy", app)
+        reads("pet-learned-\(id)", "Heart rate around 92, breathing around 24 · learned from 3 visits", app)
+        relay.refuse(nil)
         tap("pet-forget-\(id)", app)
         tap("pet-forget-yes-\(id)", app)
-        until("the server told to forget") { relay.count("DELETE /api/pets/\(id)/learned") == 1 }
+        until("the server told to forget") { relay.count("DELETE /api/pets/\(id)/learned") == 2 }
         reads("pet-learned-\(id)", "Nothing learned yet. This fills in after a few visits you confirm were Biscuit.", app)
         gone("pet-forget-\(id)", app)
         back(app)
@@ -627,6 +634,33 @@ final class SettingsBedTests: XCTestCase {
         shot("sb-15-hub-light", app)
         flip("hub-quiet", app)
         until("the fan told again") { system()["quiet"] as? Bool == quiet }
+    }
+
+    /// A colour tapped while the brightness is still on its way to the hub: both arrive, nothing is said to have gone
+    /// wrong, and the page goes on showing what the bed says.
+    func testAColourWhileTheBrightnessIsOnItsWay() throws {
+        let (app, relay) = try openThroughRelay { _ in nil }
+        page("hub", "Bed hub", app)
+        let slider = app.sliders["hub-brightness"].firstMatch
+        reveal(app.buttons["hub-colour-rose"], app)
+        reveal(slider, app)
+        let dim = Int(system()["brightness"] as? Double ?? 0)
+        let value = any("hub-brightness-value", app)
+        relay.hold("PUT /api/hub/light", for: 6)
+        slider.adjust(toNormalizedSliderPosition: dim < 55 ? 0.8 : 0.2)
+        app.buttons["hub-colour-rose"].tap()
+        XCTAssertFalse(any("toast", app).waitForExistence(timeout: 3), "nothing went wrong")
+        let level = Int(value.label.replacingOccurrences(of: "%", with: "")) ?? -1
+        XCTAssertTrue(level > 0 && level != dim, "the page shows what was asked for: \(value.label)")
+        until("the brightness and the colour at the hub") {
+            Int(system()["brightness"] as? Double ?? -1) == level && system()["rgb"] as? [Int] == [235, 110, 140]
+        }
+        chosen("hub-colour-rose", app)
+        shot("sb-33-hub-light-both", app)
+        // changed somewhere else: the page follows
+        let other = level == 45 ? 55 : 45
+        Bed.put("/api/hub/light", ["brightness": other])
+        reads("hub-brightness-value", "\(other)%", app)
     }
 
     func testRestartAndAddWaterAskFirst() {
@@ -858,6 +892,27 @@ final class SettingsBedTests: XCTestCase {
         gone("care-sheet-title", app)
         back(app)
         row("care", says: "All up to date", app)
+    }
+
+    /// A phone that counts the years another way (2026 is 2569 in Thailand): the wheel shows them so, and the server
+    /// still gets the day it means.
+    func testTheDateWheelOnAPhoneWithAnotherCalendar() throws {
+        let first = try XCTUnwrap(care().first { $0["trigger"] as? String == "interval" }, "a job on a schedule")
+        let id = try XCTUnwrap(first["id"] as? String)
+        let today = try XCTUnwrap(careList()["today"] as? String), year = Int(today.prefix(4)) ?? 0
+        let app = open(["-AppleLocale", "en_US@calendar=buddhist"])
+        page("care", "Care", app)
+        tap("care-job-\(id)", app)
+        tap("care-when-pick", app)
+        let wheel = app.pickerWheels.matching(NSPredicate(format: "value BEGINSWITH %@", "\(year + 543)")).firstMatch
+        reveal(wheel, app)
+        let shown = wheel.value as? String ?? ""
+        wheel.adjust(toPickerWheelValue: shown.replacingOccurrences(of: "\(year + 543)", with: "\(year + 542)"))
+        tap("care-when-save", app)
+        reads("care-said", "Date saved.", app)
+        let ago = "\(year - 1)\(today.dropFirst(4))"
+        until("the day on the server") { job(id)["last_done"] as? String == ago }
+        shot("sb-34-care-other-calendar", app)
     }
 
     func testAJobOfYourOwn() throws {
@@ -1152,6 +1207,8 @@ private final class BedRelay: @unchecked Sendable {
     private let to: NWEndpoint.Port
     private let rule: (String) -> String?
     private var asked: [String] = []
+    private var held: (start: String, seconds: TimeInterval)?
+    private var refused: (start: String, words: String)?
 
     var port: UInt16 { listener.port?.rawValue ?? 0 }
 
@@ -1177,6 +1234,12 @@ private final class BedRelay: @unchecked Sendable {
     /// How many requests so far start like this.
     func count(_ start: String) -> Int { queue.sync { asked.filter { $0.hasPrefix(start) }.count } }
 
+    /// The next request that starts like this waits so long before it goes on.
+    func hold(_ start: String, for seconds: TimeInterval) { queue.sync { held = (start, seconds) } }
+
+    /// Requests that start like this are answered with an error in these words, until told otherwise.
+    func refuse(_ start: String?, _ words: String = "") { queue.sync { refused = start.map { ($0, words) } } }
+
     /// The first bytes of a connection, until its request line and headers are complete.
     private func read(_ c: NWConnection, _ before: Data) {
         c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, error in
@@ -1193,13 +1256,22 @@ private final class BedRelay: @unchecked Sendable {
             head = head.replacingOccurrences(of: "\r\nConnection: keep-alive", with: "\r\nConnection: close", options: .caseInsensitive)
             let request = Data(head.utf8) + bytes[end.lowerBound...]
             self.asked.append(what)
-            if let json = self.rule(what) {
-                let text = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(json.utf8.count)\r\nConnection: close\r\n\r\n\(json)"
-                c.send(content: Data(text.utf8), completion: .contentProcessed { _ in c.cancel() })
+            if let no = self.refused, what.hasPrefix(no.start) {
+                self.answer(c, "503 Service Unavailable", "{\"detail\":\"\(no.words)\"}")
+            } else if let json = self.rule(what) {
+                self.answer(c, "200 OK", json)
+            } else if let wait = self.held, what.hasPrefix(wait.start) {
+                self.held = nil
+                self.queue.asyncAfter(deadline: .now() + wait.seconds) { self.pass(c, request) }
             } else {
                 self.pass(c, request)
             }
         }
+    }
+
+    private func answer(_ c: NWConnection, _ status: String, _ json: String) {
+        let text = "HTTP/1.1 \(status)\r\nContent-Type: application/json\r\nContent-Length: \(json.utf8.count)\r\nConnection: close\r\n\r\n\(json)"
+        c.send(content: Data(text.utf8), completion: .contentProcessed { _ in c.cancel() })
     }
 
     private func pass(_ c: NWConnection, _ first: Data) {

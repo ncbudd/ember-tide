@@ -54,7 +54,7 @@ struct HorizonView: View {
             ScrubArea { x, sliding in
                 look(at: x, width: width, domain: domain)
                 if sliding { fade(after: 8) }             // should the end of the slide never be reported
-            } onEnd: { fade(after: 1.8) }
+            } onEnd: { fade(after: Self.stay) }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Tonight's temperature rhythm for \(active.map(\.name).joined(separator: " and "))")
@@ -79,6 +79,15 @@ struct HorizonView: View {
     private func look(at px: CGFloat, width: CGFloat, domain: Domain) {
         let x = min(width - pads.r, max(pads.l, px))
         scrub = Scrub(t: domain.x0 + Double((x - pads.l) / max(1, width - pads.l - pads.r)) * (domain.x1 - domain.x0), x: x)
+    }
+
+    /// How long the values stay once the finger is gone. (A test that has to look at them asks for longer: `-et-curve-stay 12`.)
+    private static var stay: Double {
+        #if DEBUG
+        let asked = UserDefaults.standard.double(forKey: "et-curve-stay")
+        if asked > 0 { return asked }
+        #endif
+        return 1.8
     }
 
     private func fade(after seconds: Double) {

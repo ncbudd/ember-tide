@@ -185,8 +185,88 @@ private enum HubColours {
 private func hubSettled(_ model: AppModel, _ there: (SystemState?) -> Bool) async {
     for _ in 0..<8 {
         await model.refresh()
-        if there(model.snapshot?.system) { return }
+        if Task.isCancelled || there(model.snapshot?.system) { return }
         try? await Task.sleep(nanoseconds: 500_000_000)
+    }
+}
+
+/// What was asked of the hub's light and is not yet the bed's own word. One request at a time and none taken back
+/// half way, so the light ends as it was last asked for: a colour tapped right after the slider moved changes nothing
+/// about the brightness on its way.
+@MainActor @Observable
+private final class HubLightAsk {
+    private(set) var level: Double?
+    private(set) var colour: [Int]?
+    @ObservationIgnored private var waiting: [String: JSONValue] = [:]
+    @ObservationIgnored private var sending = false
+    @ObservationIgnored private var pause: Task<Void, Never>?
+    @ObservationIgnored private var settling: Task<Void, Never>?
+
+    /// The slider sends where it stands a quarter of a second after it last moved.
+    func dim(_ value: Double, _ model: AppModel) {
+        level = value
+        settling?.cancel()
+        pause?.cancel()
+        pause = Task {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            if !Task.isCancelled { send(["brightness": .number(value)], model) }
+        }
+    }
+
+    func off(_ model: AppModel) {
+        level = 0
+        pause?.cancel()
+        send(["brightness": 0], model)
+    }
+
+    /// A colour, and some light to see it by when the light was off.
+    func pick(_ c: [Int], wake: Bool, _ model: AppModel) {
+        colour = c
+        var change = ["rgb": Self.json(c)]
+        if wake {
+            level = 30
+            pause?.cancel()
+            change["brightness"] = 30
+        }
+        send(change, model)
+    }
+
+    private static func json(_ c: [Int]) -> JSONValue { .array(c.map { .number(Double($0)) }) }
+
+    private func send(_ change: [String: JSONValue], _ model: AppModel) {
+        settling?.cancel()
+        waiting.merge(change) { $1 }
+        guard !sending else { return }                  // it goes with the next one
+        sending = true
+        Task {
+            while !waiting.isEmpty {
+                let change = waiting
+                waiting = [:]
+                do {
+                    _ = try await model.api.json("PUT", "/api/hub/light", body: .object(change))
+                } catch {
+                    model.say(bedProblem(error))
+                    // back to what the bed says, unless something else was asked for meanwhile
+                    if let level, change["brightness"] == .number(level) { self.level = nil }
+                    if let colour, change["rgb"] == Self.json(colour) { self.colour = nil }
+                }
+            }
+            sending = false
+            settle(model)
+        }
+    }
+
+    private func settle(_ model: AppModel) {
+        let level = self.level, colour = self.colour
+        settling?.cancel()
+        settling = Task {
+            await hubSettled(model) { bed in
+                (level == nil || bed?.brightness == level) && (colour.map { HubColours.same(bed?.rgb, $0) } ?? true)
+            }
+            guard !Task.isCancelled else { return }
+            self.level = nil
+            self.colour = nil
+        }
     }
 }
 
@@ -196,13 +276,11 @@ private struct HubLight: View {
     let brightness: Double?
     let rgb: [Int]?
     let colours: Bool
-    @State private var level: Double?                // asked for, until the bed says the same
-    @State private var picked: [Int]?
-    @State private var sending: Task<Void, Never>?
+    @State private var asked = HubLightAsk()
 
     var body: some View {
-        let shown = level ?? brightness ?? 0
-        let colour = picked ?? rgb
+        let shown = asked.level ?? brightness ?? 0
+        let colour = asked.colour ?? rgb
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Brightness").font(.body)
@@ -210,7 +288,7 @@ private struct HubLight: View {
                 Text(shown == 0 ? "Off" : "\(Fmt.fixed(shown))%").font(.body).monospacedDigit().foregroundStyle(palette.mute)
                     .accessibilityIdentifier("hub-brightness-value")
             }
-            Slider(value: Binding(get: { shown }, set: { dim($0) }), in: 0...100, step: 5)
+            Slider(value: Binding(get: { shown }, set: { if $0 != shown { asked.dim($0, model) } }), in: 0...100, step: 5)
                 .tint(palette.acc)
                 .frame(minHeight: 44)
                 .accessibilityLabel("Hub light brightness")
@@ -223,11 +301,13 @@ private struct HubLight: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Colour").font(.body)
                 FlowRow(spacing: 10, lineSpacing: 10) {
-                    swatch("Off", id: "off", on: shown == 0, fill: palette.raise, mark: palette.text, words: true) { off() }
+                    swatch("Off", id: "off", on: shown == 0, fill: palette.raise, mark: palette.text, words: true) { asked.off(model) }
                     ForEach(HubColours.all, id: \.name) { c in
                         swatch(c.name, id: c.name.lowercased().replacingOccurrences(of: " ", with: "-"),
                                on: shown != 0 && HubColours.same(colour, c.rgb), fill: HubColours.color(c.rgb),
-                               mark: HubColours.isLight(c.rgb) ? Palette.dark.bg : Palette.dark.text, words: false) { pick(c.rgb, shown) }
+                               mark: HubColours.isLight(c.rgb) ? Palette.dark.bg : Palette.dark.text, words: false) {
+                            asked.pick(c.rgb, wake: shown < 5, model)
+                        }
                     }
                 }
                 .accessibilityElement(children: .contain)
@@ -258,55 +338,6 @@ private struct HubLight: View {
         .accessibilityLabel(name)
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityIdentifier("hub-colour-\(id)")
-    }
-
-    private func say(_ error: Error) { model.say(bedProblem(error)) }
-
-    /// The slider sends where it stands a quarter of a second after it last moved.
-    private func dim(_ value: Double) {
-        guard value != (level ?? brightness ?? 0) else { return }
-        level = value
-        sending?.cancel()
-        sending = Task {
-            try? await Task.sleep(nanoseconds: 250_000_000)
-            guard !Task.isCancelled else { return }
-            do {
-                _ = try await model.api.json("PUT", "/api/hub/light", body: ["brightness": .number(value)])
-                await hubSettled(model) { $0?.brightness == value }
-            } catch { say(error) }
-            if !Task.isCancelled, level == value { level = nil }
-        }
-    }
-
-    private func off() {
-        level = 0
-        sending?.cancel()
-        sending = Task {
-            do {
-                _ = try await model.api.json("PUT", "/api/hub/light", body: ["brightness": 0])
-                await hubSettled(model) { $0?.brightness == 0 }
-            } catch { say(error) }
-            if !Task.isCancelled, level == 0 { level = nil }
-        }
-    }
-
-    /// A colour, and some light to see it by when the light was off.
-    private func pick(_ c: [Int], _ shown: Double) {
-        picked = c
-        let wake = shown < 5
-        if wake { level = 30 }
-        sending?.cancel()
-        sending = Task {
-            do {
-                var body: [String: JSONValue] = ["rgb": .array(c.map { .number(Double($0)) })]
-                if wake { body["brightness"] = 30 }
-                _ = try await model.api.json("PUT", "/api/hub/light", body: .object(body))
-                await hubSettled(model) { HubColours.same($0?.rgb, c) && (!wake || $0?.brightness == 30) }
-            } catch { say(error) }
-            guard !Task.isCancelled else { return }
-            if picked == c { picked = nil }
-            if wake, level == 30 { level = nil }
-        }
     }
 }
 

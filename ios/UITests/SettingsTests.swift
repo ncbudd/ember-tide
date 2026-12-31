@@ -196,10 +196,15 @@ final class SettingsTests: XCTestCase {
         let item = app.buttons[choice].firstMatch
         XCTAssertTrue(item.waitForExistence(timeout: 10), "\(choice) in the menu", file: file, line: line)
         settle(item)
-        let closed = NSPredicate(format: "isHittable == true")
-        press(item, app, id) {                  // while a menu is open, nothing under it can be hit
-            XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: closed, object: app.buttons["set-\(id)"].firstMatch)], timeout: 5) == .completed
+        press(item, app, id) { item.waitForNonExistence(timeout: 5) }
+        // Right after that the page under the menu is nowhere for a moment (its frames are at infinity), and only asking
+        // whether something there can be tapped would end the test.
+        let row = app.buttons["set-\(id)"].firstMatch
+        for _ in 0..<40 {
+            if row.exists, case let f = row.frame, f.width > 0, f.minX.isFinite, f.minY.isFinite { return }
+            Thread.sleep(forTimeInterval: 0.2)
         }
+        XCTFail("the page is back after the menu", file: file, line: line)
     }
     private func reads(_ id: String, _ label: String, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let e = app.descendants(matching: .any).matching(identifier: id).firstMatch
