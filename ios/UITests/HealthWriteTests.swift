@@ -165,7 +165,7 @@ final class HealthWriteTests: XCTestCase {
         }
         relay?.rule = { what, _ in what.contains("/health-export?days=") ? (200, without) : nil }
         switchOn(app, "hr")
-        says(app, "health-write-status", "Wrote heart rate for \(n - 1) nights and took back 1 night that is no longer in Ember & Tide, just now.", timeout: 120)
+        says(app, "health-write-status", "Wrote heart rate for \(n - 1) nights and took back 1 night the source you chose has nothing for, just now.", timeout: 120)
         let taken = try audit(app).written
         try same(taken, try expected(["sleep": "demo_ring", "hr": "bed"]).filter { $0.night != last })
         shot("hw-11-taken-back", app)
@@ -228,8 +228,9 @@ final class HealthWriteTests: XCTestCase {
         XCTAssertEqual(try audit(app).written.count, 0)
     }
 
-    /// The choices and the list belong to one person. When the phone becomes another person's, writing is off for
-    /// them, nothing of theirs is written, and Remove still finds what was written before.
+    /// The choices and the list belong to one person. When the phone becomes another person's, what it wrote is
+    /// someone else's: nothing of the new person's is written next to it, nothing is deleted on its own, and the
+    /// page offers Remove in place of the switches. After that the new person starts from nothing.
     func testAnotherPersonStartsFromNothing() throws {
         let n = try count("hr", "bed")
         let app = try open()
@@ -256,17 +257,35 @@ final class HealthWriteTests: XCTestCase {
         XCTAssertTrue(app.buttons["settings-you"].waitForExistence(timeout: 10))
         page(app)
         fold(app, "health.write", open: true)
-        XCTAssertEqual(app.switches["health-write-hr"].value as? String, "0")
-        says(app, "health-write-note", "Writing to Apple Health was set up for someone else, or with another server, so it is off here. Turn it on again to write your own nights.")
-        says(app, "health-write-status", "Writing is off. What this phone wrote earlier (heart rate) may still be in Apple Health.")
+        says(app, "health-write-others", "This phone wrote heart rate for another account into Apple Health. Remove it first, so two people's nights don't mix.")
+        XCTAssertFalse(app.switches["health-write-hr"].exists, "no switches next to someone else's nights")
+        XCTAssertFalse(el(app, "health-write-status").exists)
+        XCTAssertFalse(app.buttons["health-write-again"].exists)
+        XCTAssertFalse(app.buttons["health-write-open"].exists, "heart rate may still be written, so Remove can take it out")
         shot("hw-25-another-person", app)
+        fold(app, "health.write", open: false)
+        XCTAssertTrue(app.buttons["fold-health.write"].label.contains("Needs a look"), app.buttons["fold-health.write"].label)
+        fold(app, "health.write", open: true)
         Thread.sleep(forTimeInterval: 5)
         XCTAssertEqual(relay?.asked("/health-export/night").count, 0, "nothing of Left's was asked for")
         XCTAssertEqual(try audit(app).written.filter { $0.kind == "hr" }, mine, "what was written for Right is as it was")
 
-        // and Remove takes out what was written for Right as well
+        // Remove takes out what was written for Right ...
         remove(app)
+        XCTAssertFalse(el(app, "health-write-others").exists)
         XCTAssertEqual(try audit(app).written.filter { $0.kind == "hr" }.count, 0)
+        // ... and then Left turns it on: only Left's nights are in Apple Health
+        let theirs = try XCTUnwrap(try Nights.send("GET", "/api/people/p1/health-export?days=30") as? [String: Any])
+        let most = try XCTUnwrap(theirs["nights"] as? [[String: Any]]).filter { $0["over"] as? Bool == true && has($0, "hr", "bed") }.count
+        XCTAssertGreaterThan(most, 0, "the server has heart rate for Left")
+        switchOn(app, "hr")
+        let left = try audit(app).written.filter { $0.kind == "hr" }
+        let nights = Set(left.map(\.night)).count
+        XCTAssertTrue(nights > 0 && nights <= most, "\(nights) of \(most) nights")
+        XCTAssertTrue(left.allSatisfy { $0.id.hasPrefix("et:p1:") }, "only Left's nights")
+        XCTAssertEqual(Set(left.map(\.id)).count, left.count)
+        says(app, "health-write-status", wrote([("heart rate", nights)]))
+        shot("hw-26-the-next-person", app)
     }
 
     // MARK: The other direction
@@ -409,9 +428,9 @@ final class HealthWriteTests: XCTestCase {
         fold(app, "health.write", open: true)
         switchOn(app, "hr")
         saysSwitch(app, "hr", "Write to Apple Health: Heart rate. Apple Health doesn't allow this. To allow it, open the Health app, tap your picture, then Apps, then Ember & Tide.")
-        says(app, "health-write-waiting", "Not allowed yet: heart rate")
+        says(app, "health-write-waiting", "Not allowed right now: heart rate")
         says(app, "health-write-status", "Nothing is written until Apple Health allows it.")
-        says(app, "health-write-note", "Apple Health didn't allow it, so nothing is written. To allow it, open the Health app, tap your picture, then Apps, then Ember & Tide.")
+        XCTAssertFalse(el(app, "health-write-note").exists, "it is said once, under the switch")
         XCTAssertFalse(app.buttons["health-write-allow"].exists, "Apple's sheet is not shown again for what was refused")
         XCTAssertTrue(app.buttons["health-write-open"].exists)
         XCTAssertFalse(app.buttons["health-write-again"].isEnabled)
@@ -444,12 +463,25 @@ final class HealthWriteTests: XCTestCase {
         let no = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Don' AND label ENDSWITH 'Allow'")).firstMatch
         XCTAssertTrue(no.waitForExistence(timeout: 10), "Don't Allow")
         no.tap()
+        // Apple says once more where this can be changed later, and waits for an OK
+        let ok = app.descendants(matching: .button).matching(NSPredicate(format: "label == 'OK'")).firstMatch
+        let board = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["OK"].firstMatch
+        for _ in 0..<20 where !(s.exists && s.isEnabled) {
+            if ok.exists {
+                shot("hw-60-apples-later", app)
+                ok.tap()
+            } else if board.exists {
+                board.tap()
+            }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
         waitFor(s, "isEnabled == true", timeout: 60)
         XCTAssertEqual(s.value as? String, "1", "the switch stays on; Apple Health is what says no")
         saysSwitch(app, "sleep", "Write to Apple Health: Sleep. Apple Health doesn't allow this. To allow it, open the Health app, tap your picture, then Apps, then Ember & Tide.")
         says(app, "health-write-status", "Nothing is written until Apple Health allows it.")
-        says(app, "health-write-note", "Apple Health didn't allow it, so nothing is written. To allow it, open the Health app, tap your picture, then Apps, then Ember & Tide.")
+        says(app, "health-write-waiting", "Not allowed right now: sleep")
         XCTAssertFalse(app.buttons["health-write-allow"].exists)
+        XCTAssertTrue(app.buttons["health-write-open"].exists)
         shot("hw-61-said-no", app)
         let seen = try audit(app)
         XCTAssertEqual(seen.leave["sleep"], "denied")
@@ -459,7 +491,7 @@ final class HealthWriteTests: XCTestCase {
         let n = try count("hr", "bed")
         switchOn(app, "hr")
         says(app, "health-write-status", wrote([("heart rate", n)]))
-        says(app, "health-write-waiting", "Not allowed yet: sleep")
+        says(app, "health-write-waiting", "Not allowed right now: sleep")
         let both = try audit(app)
         XCTAssertEqual(both.leave["hr"], "allowed")
         try same(both.written.filter { $0.kind == "hr" }, try expected(["hr": "bed"]))
@@ -913,7 +945,9 @@ final class HealthWriteTests: XCTestCase {
 
     private func says(_ app: XCUIApplication, _ id: String, _ text: String, timeout: TimeInterval = 60, file: StaticString = #filePath, line: UInt = #line) {
         let e = el(app, id)
-        let right = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND label == %@", text), object: e)
+        // "just now" becomes "2 min ago" while a slow runner is still looking at something else
+        let later = NSRegularExpression.escapedPattern(for: text).replacingOccurrences(of: "just now", with: "(just now|[0-9] min ago)")
+        let right = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND (label == %@ OR label MATCHES %@)", text, later), object: e)
         if XCTWaiter().wait(for: [right], timeout: timeout) != .completed {
             XCTFail("\(id) should say \"\(text)\" but \(e.exists ? "says \"\(e.label)\"" : "is not there")", file: file, line: line)
         }

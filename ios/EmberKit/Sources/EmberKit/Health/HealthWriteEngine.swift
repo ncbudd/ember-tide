@@ -69,6 +69,7 @@ public struct HealthWriteEngine: Sendable {
     /// was nothing to do at all (nothing chosen, nothing allowed) or the run was cut off.
     public func run(again: Bool = false, now: Double) async -> HealthWrite.Report? {
         guard let start = await book.ledger(), !start.choices.isEmpty else { return nil }
+        guard HealthWrite.mayChoose(others: start.others, start.choices) else { return nil }     // never next to someone else's samples
         var use: [HealthKind: String] = [:]
         for kind in HealthWrite.kinds {
             if let source = start.choices[kind], await store.allowed(kind) { use[kind] = source }
@@ -98,9 +99,12 @@ public struct HealthWriteEngine: Sendable {
         public let leftover: HealthWrite.Leftover
         /// Apple Health did not let it finish: something of these kinds may still be there.
         public let failed: [HealthKind]
-        public init(leftover: HealthWrite.Leftover, failed: [HealthKind]) {
+        /// Kinds written for someone else that are still there afterwards.
+        public let others: [HealthKind]
+        public init(leftover: HealthWrite.Leftover, failed: [HealthKind], others: [HealthKind] = []) {
             self.leftover = leftover
             self.failed = failed
+            self.others = others
         }
     }
 
@@ -129,10 +133,13 @@ public struct HealthWriteEngine: Sendable {
             }
             _ = await book.change { ledger in
                 ledger.wrote.remove(kind)
+                ledger.others = HealthWrite.othersLeft(ledger.others, removed: [kind])
                 ledger.written = ledger.written.filter { HealthWrite.kind(of: $0.key) != kind }
             }
         }
-        return Removal(leftover: HealthWrite.leftover(allowed: allowed, listed: listed, everWritten: before.wrote), failed: failed)
+        let still = await book.ledger()?.others ?? before.others
+        return Removal(leftover: HealthWrite.leftover(allowed: allowed, listed: listed, everWritten: before.wrote), failed: failed,
+                       others: HealthWrite.kinds.filter(still.contains))
     }
 }
 
@@ -216,6 +223,13 @@ private struct Pass {
         for round in 0..<2 {                           // a second look: nights the first one unsettled
             let steps = HealthWrite.plan(listing, choices: use, written: written, again: again && round == 0, skip: failed)
             if steps.isEmpty { break }
+            if again && round == 0 {                   // what this run does not get to is left to the next one
+                let marked = HealthWrite.askedAgain(written, steps)
+                if marked != written {
+                    written = marked
+                    try await keep(full: true)
+                }
+            }
             var dates: [String] = []                   // newest first, each once
             for step in steps where !dates.contains(step.date) { dates.append(step.date) }
             for date in dates {
@@ -328,11 +342,18 @@ private struct Pass {
         report.have = outlook?.have
         report.late = HealthWrite.kinds.filter { outlook?.late.contains($0) == true }
         let began = chosen, allAllowed = use.count == chosen.count, ranFull = full, trouble = error, day = today, final = report
+        // a run with nothing to do, right after one that wrote, leaves that one's report as the last word
+        let idle = done.isEmpty && removed.isEmpty && failed.isEmpty && error == nil
+        let last = await engine.book.ledger()?.report
+        let stands = last.map {
+            HealthWrite.reportStands(lastTs: $0.ts, did: !$0.nights.isEmpty || $0.removed > 0, trouble: $0.error != nil, now: now, idle: idle)
+        } ?? false
         let kept = await engine.book.change { ledger in
             let same = ledger.choices == began && allAllowed
             ledger.full = HealthWrite.fullNext(flag: ledger.full, ranFull: ranFull, error: trouble, sameChoices: same, written: ledger.written, today: day)
-            ledger.report = final
+            if !stands { ledger.report = final }
         }
-        return kept ? final : nil
+        guard kept else { return nil }
+        return stands ? last : final
     }
 }

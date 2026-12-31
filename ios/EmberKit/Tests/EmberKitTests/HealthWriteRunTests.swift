@@ -605,6 +605,88 @@ final class HealthWriteRunTests: XCTestCase {
         XCTAssertEqual(kept.now.wrote, [.hr])
         XCTAssertTrue(HealthWriteWords.removedText(failed).contains("may still be there"))
     }
+
+    func testAWriteAgainThatIsCutShortIsFinishedByTheNextRun() async throws {
+        let shelf = Shelf(), book = Book([.hr: "bed"]), home = Home()
+        _ = await engine(shelf, book, home).run(now: clock)
+        // the person deleted the readings in the Health app and asks to write again; the server goes away after the first night
+        try await shelf.clear(.hr, from: nil, to: nil)
+        home.fail("/health-export/night?date=2026-11-04", APIError("can't reach your server right now", write: false))
+        let cut = try await XCTUnwrapAsync(await engine(shelf, book, home).run(again: true, now: clock + 600))
+        XCTAssertEqual(cut.error, .server)
+        XCTAssertEqual(cut.nights, [.hr: 1])
+        XCTAssertEqual(book.written["2026-11-05|hr"]?.done, true)
+        XCTAssertEqual(book.written["2026-11-04|hr"]?.started, true)     // not reached: the list no longer says it is in there
+        XCTAssertTrue(book.now.full)
+        XCTAssertEqual(shelf.of(.hr).count, 6)
+        // the next run is an ordinary one, and finishes it as the page said
+        home.fail("/health-export/night?date=2026-11-04", nil)
+        let next = try await XCTUnwrapAsync(await engine(shelf, book, home).run(now: clock + 1200))
+        XCTAssertEqual(next.nights, [.hr: 1])
+        XCTAssertNil(next.error)
+        XCTAssertEqual(shelf.of(.hr).count, 12)
+        XCTAssertTrue(book.written.values.allSatisfy(\.done))
+        XCTAssertFalse(book.now.full)
+        assertOnce(shelf)
+    }
+
+    func testARunWithNothingToDoRightAfterOneThatWroteLeavesItsWords() async throws {
+        let shelf = Shelf(), book = Book([.hr: "bed"]), home = Home()
+        let wrote = try await XCTUnwrapAsync(await engine(shelf, book, home).run(now: clock))
+        XCTAssertEqual(wrote.nights, [.hr: 2])
+        let quiet = try await XCTUnwrapAsync(await engine(shelf, book, home).run(now: clock + 2))
+        XCTAssertEqual(quiet, wrote)
+        XCTAssertEqual(book.now.report, wrote)
+        XCTAssertFalse(book.now.full)
+        // a minute later it is news again that nothing was missing
+        let later = try await XCTUnwrapAsync(await engine(shelf, book, home).run(now: clock + 61))
+        XCTAssertEqual(later.nights, [:])
+        XCTAssertEqual(book.now.report?.ts, clock + 61)
+        // and nothing stands in front of a run that has something to say
+        home.change("2026-11-04") { $0.hr = "h4-corrected" }
+        let news = try await XCTUnwrapAsync(await engine(shelf, book, home).run(now: clock + 62))
+        XCTAssertEqual(news.nights, [.hr: 1])
+        XCTAssertEqual(book.now.report, news)
+    }
+
+    func testNothingIsWrittenNextToWhatThePhoneWroteForSomeoneElse() async throws {
+        let shelf = Shelf(), book = Book(everything), home = Home()
+        _ = await engine(shelf, book, home).run(now: clock)
+        // the phone becomes another person's: the list is emptied, and what is in Apple Health is the first person's
+        book.set { $0 = $0.emptied() }
+        XCTAssertEqual(book.now.others, [.sleep, .hr, .respRate])
+        // even if choices found their way in, a run does nothing
+        book.set { ledger in
+            ledger.owner = HealthOwner(address: "http://192.168.1.20:8790", server: "id-one", person: "p2")
+            ledger.choose([.hr: "bed"])
+        }
+        shelf.forget()
+        let none = await HealthWriteEngine(store: shelf, book: book, person: "p2", ask: home.ask).run(now: clock + 600)
+        XCTAssertNil(none)
+        XCTAssertEqual(shelf.calls, [])
+        XCTAssertEqual(shelf.all.count, 28)
+        // Remove takes out what it may: heart rate is no longer allowed, and stays someone else's
+        shelf.forbid([.hr])
+        let part = await engine(shelf, book, home).removeAll()
+        XCTAssertEqual(part.others, [.hr])
+        XCTAssertEqual(book.now.others, [.hr])
+        XCTAssertEqual(book.now.choices, [:])
+        XCTAssertEqual(HealthWriteWords.removedText(part), "Ember & Tide could not remove heart rate.")
+        XCTAssertEqual(shelf.of(.hr).count, 12)
+        XCTAssertEqual(shelf.all.count, 12)
+        shelf.forbid([])
+        let whole = await engine(shelf, book, home).removeAll()
+        XCTAssertEqual(whole.others, [])
+        XCTAssertEqual(book.now.others, [])
+        XCTAssertEqual(HealthWriteWords.removedText(whole), "Removed. Writing is off.")
+        XCTAssertEqual(shelf.all, [])
+        // now the phone's own person can turn it on, and only their nights are in there
+        book.set { $0.choose([.hr: "bed"]) }
+        let mine = try await XCTUnwrapAsync(await HealthWriteEngine(store: shelf, book: book, person: "p2", ask: home.ask).run(now: clock + 1200))
+        XCTAssertEqual(mine.nights, [.hr: 2])
+        XCTAssertEqual(shelf.of(.hr).count, 12)
+        XCTAssertTrue(shelf.all.allSatisfy { $0.sample.id.hasPrefix("et:p2:") })
+    }
 }
 
 /// What a hook saw, in order.

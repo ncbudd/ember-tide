@@ -138,6 +138,9 @@ carry. The pieces are in place so the HealthKit plugin drops in exactly like Hea
   (person, night, kind, moment), a rising sync version, the night's time zone and the app's own mark; before a night is
   written, what the app itself wrote of that kind inside the night's span is deleted, so nothing is ever there twice.
   Only samples with the app's source and mark are deleted, and the reader never reads the app's own samples back.
+  Apple Health keeps one set of samples for the app, whoever they were written for: once the phone is another
+  person's, or works with another server, nothing is written next to what it wrote before and nothing is deleted on
+  its own; the page says so and offers Remove in place of the switches.
   The decisions are `EmberKit/Health/HealthWrite*.swift` (shared with the Android app's `HealthWrite.kt`, same test
   cases); the HealthKit calls are `App/Health/HealthWriter.swift`.
 - **Background delivery:** `enableBackgroundDelivery(for:frequency: .hourly)` on sleep analysis and heart rate, plus

@@ -90,7 +90,8 @@ final class HealthWriting {
     // MARK: Coming and going
 
     /// The app is in front and knows whose phone this is: are the choices and the list still this person's? For
-    /// anyone else, or on another server, they are emptied before anything can be written.
+    /// anyone else, or on another server, they are emptied before anything can be written, and what the phone wrote
+    /// so far is remembered as someone else's: nothing is written next to it until it is removed.
     func arrive() {
         open()
         check()
@@ -98,7 +99,8 @@ final class HealthWriting {
         let hand = HealthWrite.handover(from: ledger.owner, to: here)
         if !hand.keep {
             let had = !ledger.choices.isEmpty
-            if set({ $0 = $0.emptied() }), had { note = HealthWriteWords.handedOver }
+            // (with someone else's samples still in Apple Health the page says that instead, and what to do)
+            if set({ $0 = $0.emptied() }), had, ledger.others.isEmpty { note = HealthWriteWords.handedOver }
         } else if hand.owner != ledger.owner {                                   // the same server at a new address, or its id learned
             set { $0.owner = hand.owner }
         }
@@ -181,7 +183,8 @@ final class HealthWriting {
             guard await choose(next) else { return }
             if on {
                 await ask([kind])
-                note = HealthWriteWords.afterSwitchOn(status, kind)
+                // the line under the switch says what Apple Health answered; VoiceOver hears it too
+                if let said = HealthWriteWords.afterSwitchOn(status, kind) { UIAccessibility.post(notification: .announcement, argument: said) }
             } else {
                 note = HealthWriteWords.switchedOff
             }
@@ -222,7 +225,8 @@ final class HealthWriting {
                 throw APIError("nothing is asked for a removal", write: false)
             }
             let removal = await engine.removeAll()
-            note = HealthWriteWords.removedText(removal)
+            check()
+            note = HealthWriteWords.removedText(removal, listed: !status.written.isEmpty)
         }
     }
 
@@ -232,11 +236,18 @@ final class HealthWriting {
         await halt()                                                              // a run on its way goes by the old choices
         let mine = ledger.owner != nil && HealthWrite.handover(from: ledger.owner, to: here).keep
         guard next != ledger.choices || !mine else { return false }
+        var mixing = false
         let kept = set { ledger in
             if !mine { ledger = ledger.emptied() }
+            // never next to what this phone wrote for someone else: that has to be removed first
+            guard HealthWrite.mayChoose(others: ledger.others, next) else {
+                mixing = true
+                return
+            }
             ledger.owner = HealthWrite.handover(from: ledger.owner, to: here).owner
             ledger.choose(next)
         }
+        if mixing { return false }
         if !kept { note = "That couldn't be kept on this phone just now. Try again in a moment." }
         return kept
     }

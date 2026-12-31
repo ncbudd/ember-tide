@@ -38,20 +38,23 @@ public enum HealthWriteWords {
         public var refused: Int
         /// Kinds this phone has ever written.
         public var wrote: Set<HealthKind>
+        /// Kinds this phone wrote for someone else, still in Apple Health, in the page's order: to be removed first.
+        public var others: [HealthKind]
 
         public init(choices: [HealthKind: String] = [:], leave: [HealthKind: Leave] = [:], written: [HealthKind: HealthWrite.Sum] = [:],
-                    report: HealthWrite.Report? = nil, refused: Int = 0, wrote: Set<HealthKind> = []) {
+                    report: HealthWrite.Report? = nil, refused: Int = 0, wrote: Set<HealthKind> = [], others: Set<HealthKind> = []) {
             self.choices = choices.filter { HealthWrite.kinds.contains($0.key) }
             self.leave = leave
             self.written = written
             self.report = report
             self.refused = refused
             self.wrote = wrote
+            self.others = HealthWrite.kinds.filter(others.contains)
         }
 
         public init(_ ledger: HealthWriteLedger, leave: [HealthKind: Leave]) {
             self.init(choices: ledger.choices, leave: leave, written: HealthWrite.summary(ledger.written), report: ledger.report,
-                      refused: HealthWrite.refusedNights(ledger.written, kinds: Set(ledger.choices.keys)), wrote: ledger.wrote)
+                      refused: HealthWrite.refusedNights(ledger.written, kinds: Set(ledger.choices.keys)), wrote: ledger.wrote, others: ledger.others)
         }
 
         /// The kinds that are on, in the page's order.
@@ -154,6 +157,16 @@ public enum HealthWriteWords {
     /// Next to the switches when the server did not answer what can be written (away from home): they can't be changed now.
     public static let offersUnreached = "Your server couldn't be reached, so these can't be changed right now."
 
+    /// May a kind's switch be moved now? Not while the server did not say what can be written (`unreached`): the
+    /// page says they can't be changed, so they don't move. Otherwise a kind that is on can be turned off, and one
+    /// that is off can be turned on when there is a source for it.
+    public static func canSwitch(_ offers: Offers?, _ kind: HealthKind, on: Bool, unreached: Bool) -> Bool {
+        !unreached && (on || !offered(offers, kind).isEmpty)
+    }
+
+    /// The status line under the "your server needs an update" note: left out when it would only be that sentence again.
+    public static func statusUnderNote(_ line: String, old: Bool) -> String { old && line == serverOld ? "" : line }
+
     static func offered(_ offers: Offers?, _ kind: HealthKind) -> [HealthWrite.Offer] { offers?[kind] ?? [] }
 
     /// The source a kind is written from, when it is on and the server still offers that source.
@@ -220,6 +233,10 @@ public enum HealthWriteWords {
         return all.count == 1 ? "\(what(kind)) From: \(all[0].label)." : what(kind)
     }
 
+    /// Next to the Allow button: the kinds that are on and may not be written (never asked for, refused, or taken
+    /// away later in the Health app: the words fit all three).
+    public static func notAllowed(_ kinds: [HealthKind]) -> String { "Not allowed right now: \(kinds.map(name).joined(separator: ", "))" }
+
     /// What went wrong on the last run, in words. `partial`: something was written or taken back before it. Nil: nothing did.
     public static func troubleText(_ trouble: HealthWrite.Trouble?, partial: Bool = false) -> String? {
         let later = "It is tried again the next time you open the app."
@@ -276,8 +293,9 @@ public enum HealthWriteWords {
             guard let n = r.nights[kind], n > 0 else { return nil }
             return "\(name(kind)) for \(nights(n))"
         }
-        let took = r.removed > 0
-            ? "\(wrote.isEmpty ? "Took" : "took") back \(nights(r.removed)) that \(r.removed == 1 ? "is" : "are") no longer in Ember & Tide" : ""
+        // taken back: the chosen source has nothing for that night (any more): the night is gone, was a night away
+        // after all, or the source was changed to one that has no such night
+        let took = r.removed > 0 ? "\(wrote.isEmpty ? "Took" : "took") back \(nights(r.removed)) the source you chose has nothing for" : ""
         let partial = !wrote.isEmpty || r.removed > 0
         let trouble = troubleText(r.error, partial: partial)
         let did = wrote.isEmpty ? (took.isEmpty ? idle(st, r) : took) : "Wrote \(list(wrote))\(took.isEmpty ? "" : " and \(took)")"
@@ -302,8 +320,25 @@ public enum HealthWriteWords {
         return parts.isEmpty ? "" : "Written to Apple Health: \(parts.joined(separator: " · "))"
     }
 
+    /// Apple Health keeps one set of samples for this app, whoever they were written for. After the phone became
+    /// another person's (or works with another server) what it wrote before is still there and is not this
+    /// person's. Nothing is written next to it and nothing is deleted on its own: the part shows this line and
+    /// Remove in place of the switches. Someone coming back gets it too (the phone no longer knows the samples for
+    /// theirs). Empty when there is nothing of the kind.
+    public static func othersLine(_ st: Status) -> String {
+        guard !st.others.isEmpty else { return "" }
+        func names(_ kinds: [HealthKind]) -> String { list(kinds.map(name)) }
+        let locked = othersLocked(st)
+        return "This phone wrote \(names(st.others)) for another account into Apple Health. Remove \(st.others.count == 1 ? "it" : "them") first, so two people's nights don't mix."
+            + (locked.isEmpty ? "" : " Apple Health doesn't let Ember & Tide change \(names(locked)) right now: to allow it, \(inHealthApp), then remove.")
+    }
+
+    /// Of those, the kinds Remove cannot delete as things are: Apple Health lets an app delete only what it may write.
+    public static func othersLocked(_ st: Status) -> [HealthKind] { st.others.filter { !st.allowed($0) } }
+
     /// Does this part need the person's eye (the section opens itself and says so)?
     public static func needsALook(_ st: Status, _ offers: Offers?) -> Bool {
+        if !st.others.isEmpty { return true }
         let on = st.on
         guard !on.isEmpty else { return false }
         if on.contains(where: { !st.allowed($0) || sourceGone(st, offers, $0) }) { return true }
@@ -313,6 +348,7 @@ public enum HealthWriteWords {
 
     /// The fold's one-line summary.
     public static func summary(_ st: Status, _ offers: Offers?) -> String {
+        if !st.others.isEmpty { return "Needs a look" }
         let on = st.on
         if on.isEmpty { return "Off" }
         if needsALook(st, offers) { return "Needs a look" }
@@ -333,22 +369,27 @@ public enum HealthWriteWords {
     /// Remove is there whenever something of this app's may be in Apple Health: a kind is on, the list has nights,
     /// the phone remembers having written, or writing is still allowed (an install that lost its list cannot know better).
     public static func mayHaveWritten(_ st: Status) -> Bool {
-        !st.on.isEmpty || !st.written.isEmpty || !st.wrote.isEmpty || HealthWrite.kinds.contains(where: st.allowed)
+        !st.on.isEmpty || !st.written.isEmpty || !st.wrote.isEmpty || !st.others.isEmpty || HealthWrite.kinds.contains(where: st.allowed)
     }
 
     /// After "Remove what Ember & Tide wrote". Apple Health lets an app delete only what it may write. A kind that was
     /// written and may no longer be is still there, and is said first. A kind it may not write and has no note of
-    /// having written could not be looked at: said too, so "Removed" never claims more than was done.
-    public static func removedText(_ removal: HealthWriteEngine.Removal) -> String {
+    /// having written could not be looked at: said too, so "Removed" never claims more than was done. `listed`: the
+    /// list still has nights of a kind afterwards, so the status line next to this already says "Writing is off" and
+    /// what is still there.
+    public static func removedText(_ removal: HealthWriteEngine.Removal, listed: Bool = false) -> String {
         let left = removal.leftover.left
         let blind = removal.leftover.unchecked.filter { !left.contains($0) }
         func names(_ kinds: [HealthKind]) -> String { list(kinds.map(name)) }
         if !removal.failed.isEmpty {
             return "Writing is off. Apple Health didn't let Ember & Tide remove \(names(removal.failed)) just now, so that part may still be there. Tap Remove again in a moment."
         }
+        // someone else's samples that are still there: the line above stays, names them and says what to do
+        if !removal.others.isEmpty { return "Ember & Tide could not remove \(names(removal.others))." }
         if !left.isEmpty {
-            return "Writing is off. Apple Health doesn't let Ember & Tide change \(names(left)), so that part is still there. "
-                + "To allow it again, \(inHealthApp), then remove once more. Or delete it in the Health app itself."
+            let how = "To allow it again, \(inHealthApp), then remove once more. Or delete it in the Health app itself."
+            return listed ? "Apple Health doesn't let Ember & Tide change \(names(left)). \(how)"
+                : "Writing is off. Apple Health doesn't let Ember & Tide change \(names(left)), so that part is still there. \(how)"
         }
         if blind.count == HealthWrite.kinds.count {
             return "Writing is off. Ember & Tide may not write to Apple Health, so it could not look for anything to remove. If it wrote there before, delete it in the Health app itself."

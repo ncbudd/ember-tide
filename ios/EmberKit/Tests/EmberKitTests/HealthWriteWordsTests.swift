@@ -127,8 +127,8 @@ final class HealthWriteWordsTests: XCTestCase {
         }
         XCTAssertEqual(line { $0.nights = [.sleep: 2, .hr: 1] }, "Wrote sleep for 2 nights and heart rate for 1 night, 5 min ago.")
         XCTAssertEqual(line { $0.nights = [.sleep: 1, .hr: 1, .respRate: 1] }, "Wrote sleep for 1 night, heart rate for 1 night and breathing rate for 1 night, 5 min ago.")
-        XCTAssertEqual(line { r in r.nights = [.sleep: 1]; r.removed = 2 }, "Wrote sleep for 1 night and took back 2 nights that are no longer in Ember & Tide, 5 min ago.")
-        XCTAssertEqual(line { $0.removed = 1 }, "Took back 1 night that is no longer in Ember & Tide, 5 min ago.")
+        XCTAssertEqual(line { r in r.nights = [.sleep: 1]; r.removed = 2 }, "Wrote sleep for 1 night and took back 2 nights the source you chose has nothing for, 5 min ago.")
+        XCTAssertEqual(line { $0.removed = 1 }, "Took back 1 night the source you chose has nothing for, 5 min ago.")
         XCTAssertEqual(line { $0.have = [.sleep: 4, .hr: 4] }, "Your nights were already written, 5 min ago.")
         XCTAssertEqual(line { _ in }, "Your nights were already written, 5 min ago.")
         XCTAssertEqual(line { $0.have = [.sleep: 0, .hr: 0] }, "There was no finished night to write yet, 5 min ago.")
@@ -221,6 +221,59 @@ final class HealthWriteWordsTests: XCTestCase {
         XCTAssertFalse(Status(choices: [.hr: "bed"], leave: [.sleep: .allowed, .hr: .denied]).ready)
     }
 
+    func testWhileTheServerDidNotSayWhatCanBeWrittenNoSwitchCanBeMoved() {
+        // the page says "these can't be changed right now": the switches must not move then, on or off
+        XCTAssertFalse(Words.canSwitch(nil, .sleep, on: true, unreached: true))
+        XCTAssertFalse(Words.canSwitch(nil, .sleep, on: false, unreached: true))
+        XCTAssertFalse(Words.canSwitch(offers, .sleep, on: true, unreached: true))
+        // reached: a kind with a source can be turned on, one that is on can always be turned off, one with no source stays off
+        XCTAssertTrue(Words.canSwitch(offers, .sleep, on: false, unreached: false))
+        XCTAssertTrue(Words.canSwitch(offers, .respRate, on: true, unreached: false))
+        XCTAssertFalse(Words.canSwitch(offers, .respRate, on: false, unreached: false))
+        XCTAssertTrue(Words.canSwitch(nil, .sleep, on: true, unreached: false))                                 // still loading: off works
+        XCTAssertEqual(Words.offersUnreached, "Your server couldn't be reached, so these can't be changed right now.")
+        // the kinds that are on and may not be written, in words that are true however that came about
+        XCTAssertEqual(Words.notAllowed([.sleep, .respRate]), "Not allowed right now: sleep, breathing rate")
+    }
+
+    func testWithAnOlderServerThePageSaysSoOnce() {
+        var st = Status(choices: [.sleep: "orion"], leave: allowed)
+        st.report = report { $0.error = .serverOld }
+        XCTAssertEqual(Words.statusLine(st, now: now, offers: offers), Words.serverOld)
+        // the page already says it where the switches would be: the status line under it would be the same sentence again
+        XCTAssertEqual(Words.statusUnderNote(Words.statusLine(st, now: now, offers: offers), old: true), "")
+        XCTAssertEqual(Words.statusUnderNote(Words.statusLine(st, now: now, offers: offers), old: false), Words.serverOld)
+        // a line that says something else stays
+        st.report = report { $0.nights = [.sleep: 3] }
+        XCTAssertEqual(Words.statusUnderNote(Words.statusLine(st, now: now, offers: offers), old: true), "Wrote sleep for 3 nights, 5 min ago.")
+        XCTAssertEqual(Words.statusUnderNote("", old: true), "")
+    }
+
+    func testWhatThisPhoneWroteForAnotherAccountIsSaidPlainlyAndHasToBeRemovedFirst() {
+        let st = Status(leave: allowed, wrote: [.sleep, .hr], others: [.hr, .sleep])
+        XCTAssertEqual(st.others, [.sleep, .hr])
+        XCTAssertEqual(Words.othersLine(st), "This phone wrote sleep and heart rate for another account into Apple Health. Remove them first, so two people's nights don't mix.")
+        XCTAssertEqual(Words.othersLine(Status(leave: allowed, others: [.respRate])),
+                       "This phone wrote breathing rate for another account into Apple Health. Remove it first, so two people's nights don't mix.")
+        // nobody else's: nothing to say
+        XCTAssertEqual(Words.othersLine(Status(leave: allowed, wrote: [.hr])), "")
+        XCTAssertFalse(Words.needsALook(Status(leave: allowed, wrote: [.hr]), offers))
+        // it asks for the person's eye, and Remove is there
+        XCTAssertEqual(Words.summary(st, offers), "Needs a look")
+        XCTAssertTrue(Words.needsALook(st, offers))
+        XCTAssertTrue(Words.needsALook(st, nil))
+        XCTAssertTrue(Words.mayHaveWritten(Status(others: [.hr])))
+        // a kind Apple Health no longer lets the app change cannot be removed: the line says which, and what to do
+        let locked = Status(leave: [.sleep: .allowed, .hr: .denied], wrote: [.sleep, .hr], others: [.sleep, .hr])
+        XCTAssertEqual(Words.othersLocked(locked), [.hr])
+        XCTAssertEqual(Words.othersLocked(st), [])
+        XCTAssertEqual(Words.othersLine(locked), "This phone wrote sleep and heart rate for another account into Apple Health. Remove them first, so two people's nights don't mix. "
+            + "Apple Health doesn't let Ember & Tide change heart rate right now: to allow it, open the Health app, tap your picture, then Apps, then Ember & Tide, then remove.")
+        // after Remove: all gone reads as ever; what is left is named once more, without "Writing is off" (it never was on for them)
+        XCTAssertEqual(Words.removedText(.init(leftover: .init(left: [], unchecked: []), failed: [])), "Removed. Writing is off.")
+        XCTAssertEqual(Words.removedText(.init(leftover: .init(left: [.hr], unchecked: []), failed: [], others: [.hr])), "Ember & Tide could not remove heart rate.")
+    }
+
     func testWhatWasWrittenAndWhatRemoveSays() {
         let st = Status(written: [.sleep: .init(nights: 7, newest: "2026-12-28", source: "orion"), .hr: .init(nights: 1, newest: "2026-12-27", source: "bed")])
         XCTAssertEqual(Words.writtenLine(st, locale: Locale(identifier: "en_US")), "Written to Apple Health: sleep for 7 nights up to Mon, Dec 28 · heart rate for 1 night up to Sun, Dec 27")
@@ -239,6 +292,10 @@ final class HealthWriteWordsTests: XCTestCase {
         XCTAssertEqual(removed(), "Removed. Writing is off.")
         XCTAssertEqual(removed(left: [.hr]), "Writing is off. Apple Health doesn't let Ember & Tide change heart rate, so that part is still there. "
             + "To allow it again, open the Health app, tap your picture, then Apps, then Ember & Tide, then remove once more. Or delete it in the Health app itself.")
+        // the list still has that kind: the status line next to it already says "Writing is off" and what is still there
+        XCTAssertEqual(Words.removedText(.init(leftover: .init(left: [.hr], unchecked: []), failed: []), listed: true),
+                       "Apple Health doesn't let Ember & Tide change heart rate. "
+                       + "To allow it again, open the Health app, tap your picture, then Apps, then Ember & Tide, then remove once more. Or delete it in the Health app itself.")
         XCTAssertEqual(removed(unchecked: [.hr, .respRate]),
                        "Removed. Writing is off. Ember & Tide may not write heart rate and breathing rate to Apple Health, so it did not look for those.")
         XCTAssertEqual(removed(unchecked: [.respRate]), "Removed. Writing is off. Ember & Tide may not write breathing rate to Apple Health, so it did not look for that.")

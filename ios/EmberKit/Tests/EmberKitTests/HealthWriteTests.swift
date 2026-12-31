@@ -105,6 +105,23 @@ final class HealthWriteAnswersTests: XCTestCase {
         for (a, b) in zip(st, st.dropFirst()) { XCTAssertLessThanOrEqual(a.end, b.start) }
     }
 
+    /// The bed's own estimate claims no sleep where the person marked a stretch as the pet: its stages need not touch.
+    func testAGapBetweenStagesStaysAGap() throws {
+        let n = try night(nightWith(sleep: #"""
+            {"estimate":{"label":"Estimate","rev":"e1","start":2100,"end":8000,"in_bed":{"start":2000,"end":8600},"segments":[
+            {"start":2100,"end":3000,"stage":"light"},{"start":3000,"end":4000,"stage":"deep"},
+            {"start":5200,"end":6000,"stage":"rem"},{"start":6000,"end":8000,"stage":"light"}]}}
+            """#))
+        let entry = try XCTUnwrap(n.entries[.sleep]?["estimate"])
+        XCTAssertEqual(entry.stages, [HealthWrite.Piece(2100, 3000, .light), HealthWrite.Piece(3000, 4000, .deep),
+                                      HealthWrite.Piece(5200, 6000, .rem), HealthWrite.Piece(6000, 8000, .light)])
+        XCTAssertEqual(entry.inBed, HealthWrite.Stretch(2000, 8600))               // the time in bed is the server's, not the first and last stage
+        let samples = HealthWrite.samples(person: "p1", night: n, entry: entry)
+        XCTAssertEqual(samples.map(\.start), [2000, 2100, 3000, 5200, 6000])
+        XCTAssertEqual(samples.map(\.end), [8600, 3000, 4000, 6000, 8000])        // nothing from 4000 to 5200: not filled, not bridged
+        XCTAssertEqual(samples.map(\.value), [0, 3, 4, 5, 3])
+    }
+
     func testASleepOutsideItsNightIsNotWritten() throws {
         let early = #"{"bed":{"label":"Bed","rev":"r","start":900,"end":5000,"segments":[]}}"#
         let late = #"{"bed":{"label":"Bed","rev":"r","start":5000,"end":90001,"segments":[]}}"#
@@ -354,6 +371,55 @@ final class HealthWritePlanTests: XCTestCase {
         XCTAssertFalse(again.contains { $0.hasPrefix("remove") })
     }
 
+    func testWriteAgainThatIsCutShortLeavesTheRestToTheNextRun() throws {
+        let w = try afterWriting()
+        XCTAssertEqual(try steps(written: w), [])
+        let asked = HealthWrite.plan(try listing(), choices: all, written: w, again: true)
+        // every night it is about to write again goes back to "started" before the first one is touched
+        let marked = HealthWrite.askedAgain(w, asked)
+        for step in asked {
+            guard case .write(let date, let kind, _, _) = step else { return XCTFail("\(step)") }
+            XCTAssertEqual(marked[HealthWrite.key(date, kind)]?.started, true)
+        }
+        XCTAssertTrue(HealthWrite.unsettledAny(w, marked))
+        // the run gets one night done and then the server is gone: the next run has no "again" and still writes the rest
+        guard case .write(let date, let kind, _, let rev)? = asked.first else { return XCTFail("nothing asked") }
+        let after = HealthWrite.finished(marked, HealthWrite.key(date, kind), rev: rev)
+        let next = HealthWrite.plan(try listing(), choices: all, written: after)
+        XCTAssertEqual(next.count, asked.count - 1)
+        XCTAssertFalse(next.contains(HealthWrite.Step.write(date: date, kind: kind, source: "orion", rev: rev)))
+        for step in next { if case .remove = step { XCTFail("\(step)") } }
+        // and it keeps looking at 30 nights until they are done
+        XCTAssertTrue(HealthWrite.fullNext(flag: false, ranFull: false, error: nil, sameChoices: true, written: after, today: "2026-11-06"))
+        // a night Apple Health refused is asked for again too; what the plan does not name stays as it is
+        let k = "2026-11-05|sleep"
+        var refused = HealthWrite.refused(w, k, source: "orion", rev: try XCTUnwrap(w[k]).rev, version: 2)
+        refused["2026-10-01|sleep"] = Written(source: "orion", rev: "old", from: 1, to: 2, version: 1, records: 1)
+        let again = HealthWrite.askedAgain(refused, HealthWrite.plan(try listing(), choices: all, written: refused, again: true))
+        XCTAssertEqual(again[k]?.started, true)
+        XCTAssertEqual(again[k]?.refused, false)
+        XCTAssertEqual(again["2026-10-01|sleep"]?.done, true)
+        // a kind taken back in the same plan is not touched here
+        XCTAssertEqual(HealthWrite.askedAgain(w, [HealthWrite.Step.remove(date: "2026-11-05", kind: .sleep)]), w)
+    }
+
+    func testARunWithNothingToDoDoesNotTakeTheWordsOfOneThatJustWrote() {
+        let t = 1_798_000_000.0
+        // A switch is turned on, Apple Health asks, the app comes back to the front: the page's run writes the nights
+        // and a quiet run follows it within a second and finds nothing to do.
+        XCTAssertTrue(HealthWrite.reportStands(lastTs: t, did: true, trouble: false, now: t + 0.07, idle: true))
+        XCTAssertTrue(HealthWrite.reportStands(lastTs: t, did: true, trouble: false, now: t + HealthWrite.reportStandsFor - 1, idle: true))
+        // later it is news again that nothing was missing
+        XCTAssertFalse(HealthWrite.reportStands(lastTs: t, did: true, trouble: false, now: t + HealthWrite.reportStandsFor, idle: true))
+        // a run that did something, or had trouble, always speaks for itself
+        XCTAssertFalse(HealthWrite.reportStands(lastTs: t, did: true, trouble: false, now: t + 1, idle: false))
+        // the last one did nothing either, or was cut short (the page must not keep saying "the rest wasn't written"), or the clock went back
+        XCTAssertFalse(HealthWrite.reportStands(lastTs: t, did: false, trouble: false, now: t + 1, idle: true))
+        XCTAssertFalse(HealthWrite.reportStands(lastTs: t, did: true, trouble: true, now: t + 1, idle: true))
+        XCTAssertFalse(HealthWrite.reportStands(lastTs: t, did: true, trouble: false, now: t - 5, idle: true))
+        XCTAssertFalse(HealthWrite.reportStands(lastTs: 0, did: false, trouble: false, now: t, idle: true))
+    }
+
     func testANightAppleHealthRefusedIsLeftOutAndNotAskedForOnEveryRun() throws {
         let k = "2026-11-05|sleep"
         var w = try afterWriting()
@@ -551,6 +617,37 @@ final class HealthWriteOwnerTests: XCTestCase {
         XCTAssertNil(empty.report)
         XCTAssertFalse(empty.full)
         XCTAssertEqual(empty.wrote, [.sleep, .hr])
+        // ... which is someone else's from then on, also after the app restarted and for whoever comes next
+        XCTAssertEqual(empty.others, [.sleep, .hr])
+        XCTAssertEqual(kept.others, [])
+        let later = try JSONDecoder().decode(HealthWriteLedger.self, from: JSONEncoder().encode(empty))
+        XCTAssertEqual(later, empty)
+        XCTAssertEqual(later.emptied().others, [.sleep, .hr])
+        XCTAssertEqual(HealthWriteLedger().emptied().others, [])                                      // a phone that never wrote
+    }
+
+    func testWhatThisPhoneWroteForSomeoneElseIsRememberedUntilItIsRemoved() {
+        let none: Set<HealthKind> = []
+        // still the same person on the same server: nothing in Apple Health is anyone else's
+        XCTAssertEqual(HealthWrite.othersAfter(keep: true, others: none, everWritten: [.sleep, .hr]), [])
+        // another person or another server, and this phone wrote before: those samples are the last person's
+        XCTAssertEqual(HealthWrite.othersAfter(keep: false, others: none, everWritten: [.hr, .sleep]), [.sleep, .hr])
+        // it never wrote: nothing to remember
+        XCTAssertEqual(HealthWrite.othersAfter(keep: false, others: none, everWritten: none), [])
+        // it stays through every later change: back to the first person too (their list is gone), and on every app start
+        XCTAssertEqual(HealthWrite.othersAfter(keep: true, others: [.hr, .sleep], everWritten: [.sleep, .hr]), [.sleep, .hr])
+        XCTAssertEqual(HealthWrite.othersAfter(keep: false, others: [.sleep], everWritten: [.hr, .respRate]), [.sleep, .hr, .respRate])
+        XCTAssertEqual(HealthWrite.othersAfter(keep: false, others: none, everWritten: [.steps, .hr]), [.hr])      // only kinds this app writes
+        // "Remove" ends it for the kinds it could delete; one it may no longer delete stays
+        XCTAssertEqual(HealthWrite.othersLeft([.sleep, .hr], removed: [.sleep, .respRate]), [.hr])
+        XCTAssertEqual(HealthWrite.othersLeft([.sleep, .hr], removed: [.sleep, .hr, .respRate]), [])
+        // while anything of someone else's is left nothing can be chosen (switching everything off always works)
+        XCTAssertFalse(HealthWrite.mayChoose(others: [.hr], [.sleep: "orion"]))
+        XCTAssertTrue(HealthWrite.mayChoose(others: [.hr], [:]))
+        XCTAssertTrue(HealthWrite.mayChoose(others: none, [.sleep: "orion"]))
+        // as kept on the phone: nothing unknown comes back
+        let read = try? JSONDecoder().decode(HealthWriteLedger.self, from: Data(#"{"wrote":["hr"],"others":["resp_rate","steps","sleep"]}"#.utf8))
+        XCTAssertEqual(read?.others, [.sleep, .respRate])
     }
 
     func testWhatCannotBeTheListIsNotTaken() throws {

@@ -535,6 +535,54 @@ public enum HealthWrite {
         Set(written.filter { $0.value.refused && kind(of: $0.key).map(on.contains) == true }.keys.map(night(of:))).count
     }
 
+    /// "Write again" writes every night whatever the list says. A run can stop before it got to all of them (the
+    /// server gone, Apple Health saying "not now"), and the next run has no "again": so before the first night is
+    /// touched, every listed night the plan is going to write goes back to "started". What the run does not reach is
+    /// then done by the next one, as the page says ("It is tried again the next time you open the app").
+    public static func askedAgain(_ written: [String: Written], _ steps: [Step]) -> [String: Written] {
+        var out = written
+        for step in steps {
+            guard case .write(let date, let kind, _, _) = step else { continue }
+            let k = key(date, kind)
+            if let w = written[k], !w.started {
+                out[k] = Written(source: w.source, rev: "", from: w.from, to: w.to, version: w.version, records: w.records)
+            }
+        }
+        return out
+    }
+
+    /// Two runs can follow each other closely: the page writes as soon as a switch is on, and the app coming back to
+    /// the front starts its quiet run. The second finds nothing to do, and its "Your nights were already written"
+    /// would take the place of "Wrote sleep for 29 nights" a moment after that was said. So a run with nothing to do
+    /// and no trouble (`idle`) leaves the last report standing when that one wrote or took back something (`did`)
+    /// without trouble, less than `reportStandsFor` seconds ago.
+    public static func reportStands(lastTs: Double, did: Bool, trouble: Bool, now: Double, idle: Bool) -> Bool {
+        idle && did && !trouble && now >= lastTs && now - lastTs < reportStandsFor
+    }
+
+    public static let reportStandsFor: Double = 60
+
+    // MARK: What was written for someone else
+
+    /// Apple Health keeps one set of samples for this app, whoever they were written for. So when the phone becomes
+    /// another person's, or works with another server (a handover that is not `keep`), and it wrote before
+    /// (`everWritten`), those samples are someone else's: remembered here per kind, on top of what was remembered
+    /// already (`others`). While any is left nothing is written and nothing can be chosen (mayChoose), so two
+    /// people's nights never mix; nothing is deleted on its own either. The person removes them ("Remove",
+    /// othersLeft). The first person coming back gets the same: their list is gone, so the phone cannot know the
+    /// samples for theirs.
+    public static func othersAfter(keep: Bool, others: Set<HealthKind>, everWritten: Set<HealthKind>) -> Set<HealthKind> {
+        Set(kinds.filter { others.contains($0) || (!keep && everWritten.contains($0)) })
+    }
+
+    /// After "Remove" deleted the `removed` kinds: what is still someone else's (kinds it may no longer delete).
+    public static func othersLeft(_ others: Set<HealthKind>, removed: Set<HealthKind>) -> Set<HealthKind> {
+        Set(kinds.filter { others.contains($0) && !removed.contains($0) })
+    }
+
+    /// May these choices be kept? Not while samples of someone else are left; switching everything off always works.
+    public static func mayChoose(others: Set<HealthKind>, _ choices: [HealthKind: String]) -> Bool { others.isEmpty || choices.isEmpty }
+
     /// Did `after` set a written night back to "started" that `before` had as written?
     public static func unsettledAny(_ before: [String: Written], _ after: [String: Written]) -> Bool {
         before.contains { k, w in w.done && after[k]?.done == false }
@@ -670,7 +718,8 @@ public enum HealthWrite {
 }
 
 /// Everything about writing that is kept on the phone. It belongs to `owner`: for anyone else it is emptied, except
-/// `wrote`, the kinds this phone has ever written (whoever for), which "Remove" goes by when the list is gone.
+/// `wrote`, the kinds this phone has ever written (whoever for), which "Remove" goes by when the list is gone, and
+/// `others`, the kinds it wrote for someone else than the person it works for now (HealthWrite.othersAfter).
 public struct HealthWriteLedger: Codable, Equatable, Sendable {
     public var owner: HealthOwner?
     /// kind → source, for the kinds that are on.
@@ -680,10 +729,16 @@ public struct HealthWriteLedger: Codable, Equatable, Sendable {
     /// The next run looks at the last 30 nights.
     public var full = false
     public var wrote: Set<HealthKind> = []
+    /// Kinds written for another person or server, still in Apple Health: nothing is written until they are removed.
+    public var others: Set<HealthKind> = []
 
     public init() {}
 
-    enum CodingKeys: String, CodingKey { case owner, choices, written, report, full, wrote }
+    enum CodingKeys: String, CodingKey { case owner, choices, written, report, full, wrote, others }
+
+    private static func kinds(_ kept: [String]?) -> Set<HealthKind> {
+        Set((kept ?? []).compactMap { HealthKind(rawValue: $0) }.filter(HealthWrite.kinds.contains))
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -695,7 +750,8 @@ public struct HealthWriteLedger: Codable, Equatable, Sendable {
         written = HealthWrite.sound((try? c.decodeIfPresent([String: HealthWrite.Written].self, forKey: .written)) ?? [:])
         report = (try? c.decodeIfPresent(HealthWrite.Report.self, forKey: .report)) ?? nil
         full = (try? c.decodeIfPresent(Bool.self, forKey: .full)) ?? false
-        wrote = Set(((try? c.decodeIfPresent([String].self, forKey: .wrote)) ?? []).compactMap { HealthKind(rawValue: $0) }.filter(HealthWrite.kinds.contains))
+        wrote = Self.kinds((try? c.decodeIfPresent([String].self, forKey: .wrote)) ?? nil)
+        others = Self.kinds((try? c.decodeIfPresent([String].self, forKey: .others)) ?? nil)
         if owner == nil {                                                   // nobody's: nothing of it counts
             choices = [:]
             written = [:]
@@ -712,12 +768,15 @@ public struct HealthWriteLedger: Codable, Equatable, Sendable {
         try c.encodeIfPresent(report, forKey: .report)
         try c.encode(full, forKey: .full)
         try c.encode(wrote.map(\.rawValue).sorted(), forKey: .wrote)
+        try c.encode(others.map(\.rawValue).sorted(), forKey: .others)
     }
 
-    /// What is left for another person, or on another server: only the note of what this phone ever wrote.
+    /// What is left for another person, or on another server: the note of what this phone ever wrote, which is
+    /// someone else's from now on.
     public func emptied() -> HealthWriteLedger {
         var out = HealthWriteLedger()
         out.wrote = wrote
+        out.others = HealthWrite.othersAfter(keep: false, others: others, everWritten: wrote)
         return out
     }
 
