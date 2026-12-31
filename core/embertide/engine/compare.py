@@ -94,6 +94,10 @@ def apply_fix(summary: dict, fix: dict | None) -> dict:
             raw["in_bed_min"] = summary.get("in_bed_min")
             ups = summary.get("up_minutes") or 0
             summary["in_bed_min"] = max(0, round((b - a) / 60) - ups)
+            # the bed counted sleep over its own time in bed: next to a shorter, corrected one it can't be more than that
+            if (summary.get("settled_min") or 0) > summary["in_bed_min"]:
+                raw["settled_min"] = summary["settled_min"]
+                summary["settled_min"] = summary["in_bed_min"]
     if fix.get("in_bed_at") is not None or fix.get("out_at") is not None:
         # "You settled around 9:52" can't stand when they say they only got in at 10:20 (or were up by 9:30)
         a, b = summary.get("in_bed_at"), summary.get("out_at")
@@ -283,6 +287,25 @@ def chosen_times(bed: dict, wear: dict | None, fix: dict | None, trust: str, off
 LEAN_FIELDS = {"in_bed_at": "in_bed_at", "asleep_at": "fell_asleep_est", "woke_at": "woke_at", "out_at": "out_at"}
 
 
+def asleep_inside(stages: dict, a: float | None, b: float | None, in_bed_min: int | None = None) -> int:
+    """Minutes a staging has asleep (light, deep, REM) inside the time in bed the summary shows, a to b. The staging
+    can reach past it: the person corrected when they got in or up ("Fix this night"), or the in-bed time is the bed's
+    or halfway between bed and watch. Counted whole it read "In bed 10:40 PM to 6:30 AM, 7 h 50 min in all. Asleep
+    about 7 h 53 min". Never more than `in_bed_min` (which also leaves out the times up). Without both times, or
+    without the segments, the staging's own totals."""
+    segs = stages.get("segments")
+    if a and b and b > a and segs:
+        sec: dict[str, float] = {}
+        for g in segs:
+            if g["stage"] != "awake":
+                sec[g["stage"]] = sec.get(g["stage"], 0.0) + max(0.0, min(g["end"], b) - max(g["start"], a))
+        asleep = sum(round(v / 60) for v in sec.values())                   # rounded per stage, as stages.totals does
+    else:
+        tot = stages.get("totals") or {}
+        asleep = sum(tot.get(k) or 0 for k in ("light", "deep", "rem"))
+    return min(asleep, in_bed_min) if in_bed_min is not None and a and b else asleep
+
+
 def lean_on(summary: dict, cmp: dict | None, stages: dict | None, now: float) -> dict:
     """The night's story follows the person's "Which to trust more" setting: when chosen_times() took a time from the
     watch (or both), the summary shows that time, works out the time in bed and to drift off from it, and counts
@@ -318,8 +341,7 @@ def lean_on(summary: dict, cmp: dict | None, stages: dict | None, now: float) ->
     if a and fell and fell >= a:
         summary["time_to_settle_min"] = round((fell - a) / 60)
     if stages and stages.get("kind") == "wearable":
-        tot = stages.get("totals") or {}
-        asleep = sum(tot.get(k) or 0 for k in ("light", "deep", "rem"))
+        asleep = asleep_inside(stages, a, end, summary.get("in_bed_min"))  # only what lies in the time in bed shown
         if asleep:
             summary["settled_min"] = asleep
     summary["times_from"] = "watch"
@@ -357,7 +379,8 @@ def _lean_on_maker(summary: dict, stages: dict | None) -> dict:
     a, fell = summary["in_bed_at"], summary.get("fell_asleep_est")
     if fell and fell >= a:
         summary["time_to_settle_min"] = round((fell - a) / 60)
-    summary["settled_min"] = got[1]
+    # the maker's staging can reach past a time in bed the person corrected: asleep is what lies inside it
+    summary["settled_min"] = asleep_inside(stages, a, summary.get("out_at"), summary.get("in_bed_min"))
     summary["times_from"] = "orion"
     return summary
 
