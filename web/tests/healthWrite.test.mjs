@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  afterSwitchOn, chosen, disconnectedText, dueToWrite, fillWrite, inHealthConnect, kindLine, mayHaveWritten, mayWrite, picked, removedText,
+  chosen, disconnectedText, dueToWrite, fillWrite, inHealthConnect, kindLine, mayHaveWritten, mayWrite, NOT_ALLOWED, picked, removedText,
   SERVER_OLD, serverTooOld, sourceGone, statusLine, statusUnderNote, switched, troubleText, writeBlocked, writeSummary, writeTrouble,
 } from "../src/healthWrite.ts";
 
@@ -60,13 +60,12 @@ test("a source that is no longer offered is said, not silently written from some
   assert.equal(kindLine(bedGone, PLAIN, "hr"), "Your bed doesn't report heart rate. Nothing more is written.");
 });
 
-test("a kind that is on but not allowed yet says so and asks for a look", () => {
+test("a kind that is on but not allowed says so once, in words true whether it was declined or taken away later", () => {
   const s = st({ choices: { sleep: "orion" }, needs_permission: ["sleep"] });
-  assert.equal(kindLine(s, OFFERS, "sleep"), "Health Connect hasn't allowed this yet. Tap Allow below.");
+  assert.equal(kindLine(s, OFFERS, "sleep"), "Health Connect doesn't allow this right now. Tap Allow below.");
+  assert.equal(NOT_ALLOWED(["sleep", "resp_rate"]), "Not allowed right now: sleep, breathing rate");
   assert.equal(statusLine(s, NOW), "Nothing is written until Health Connect allows it.");
   assert.equal(writeTrouble(s, OFFERS), true);
-  assert.equal(afterSwitchOn(s, "sleep"), "Health Connect didn't allow it, so nothing is written. You can allow it in Health Connect.");
-  assert.equal(afterSwitchOn(st({ choices: { sleep: "orion" }, allowed: ["sleep"] }), "sleep"), null);
 });
 
 test("the summary names what is written", () => {
@@ -188,6 +187,10 @@ test("removing says what could not be removed, and what it could not even look a
   assert.doesNotMatch(none, /^Removed/);
   assert.match(none, /could not look for anything to remove/);
   assert.match(removedText(st({ not_removed: ["sleep"], not_checked: ["hr", "resp_rate"] })), /change sleep, so that part is still there/);
+  // the list still has that kind: the status line above already says "Writing is off" and what is still there
+  const listed = st({ not_removed: ["hr"], written: { hr: { nights: 29, newest: "2026-11-05", source: "bed" } } });
+  assert.equal(statusLine(listed, NOW), "Writing is off. What was written earlier (heart rate) is still in Health Connect.");
+  assert.equal(removedText(listed), "Health Connect no longer lets Ember & Tide change heart rate. Allow it again and remove once more, or delete it in Health Connect itself.");
 });
 
 test("disconnect asks first whenever something of this app's may be in Health Connect", () => {

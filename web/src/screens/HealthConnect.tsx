@@ -6,7 +6,7 @@ import Sheet from "../components/Sheet";
 import { useApp } from "../ctx";
 import { useAuth } from "../auth";
 import {
-  afterSwitchOn, chosen, disconnectedText, inHealthConnect, kindLine, mayHaveWritten, mayWrite, offersFor, OFFERS_UNREACHED, picked, removedText,
+  chosen, disconnectedText, inHealthConnect, kindLine, mayHaveWritten, mayWrite, NOT_ALLOWED, offersFor, OFFERS_UNREACHED, picked, removedText,
   SERVER_OLD, serverTooOld, sourceGone, statusLine, statusUnderNote, switched, SWITCHED_OFF, WRITE_KINDS, writeBlocked, writeSummary, writeTrouble, type WriteOffers, type WriteStatus,
 } from "../healthWrite";
 import {
@@ -71,7 +71,6 @@ function WritePart({ w, offers, old, unreached, blocked, busy, run, setW }: {
     setNote(null);
     let s = await healthSetWrites(choices);
     setW(s);
-    if (kind && on) setNote(afterSwitchOn(s, kind));
     if (kind && on === false) setNote(SWITCHED_OFF);
     if (Object.keys(s.choices).some(k => s.allowed.includes(k))) { s = await healthWriteNow(false); setW(s); }
   });
@@ -118,7 +117,7 @@ function WritePart({ w, offers, old, unreached, blocked, busy, run, setW }: {
       </div>;
     })}
     {!off && w.needs_permission.length > 0 && <div style={{ padding: "6px 0 2px" }}>
-      <span className="mute" style={{ fontSize: 13 }}>Not allowed yet: {w.needs_permission.map(k => WRITE_KINDS.find(x => x.key === k)?.label.toLowerCase() ?? k).join(", ")}</span>
+      <span className="mute" style={{ fontSize: 13 }}>{NOT_ALLOWED(w.needs_permission)}</span>
       <div className="pills" style={{ padding: "8px 0 4px", justifyContent: "flex-end" }}>
         <button className="pill" style={{ minHeight: 48 }} onClick={() => healthOpen()}>Open Health Connect</button>
         <button className="btn pri" style={{ minHeight: 48 }} disabled={!!busy} onClick={() => save("w:allow", w.choices)}>Allow</button>

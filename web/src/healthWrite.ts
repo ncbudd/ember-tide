@@ -110,11 +110,16 @@ export function kindLine(st: WriteStatus, offers: WriteOffers | null, kind: stri
   const all = offersFor(offers, kind);
   if (st.choices[kind]) {
     if (sourceGone(st, offers, kind)) return all.length ? "Its source is no longer available. Choose another one." : `${k.none} Nothing more is written.`;
-    if (st.needs_permission.includes(kind)) return "Health Connect hasn't allowed this yet. Tap Allow below.";
+    // declined just now or taken away later in Health Connect: the app cannot tell which, so the words fit both
+    if (st.needs_permission.includes(kind)) return "Health Connect doesn't allow this right now. Tap Allow below.";
   }
   if (!all.length) return k.none;
   return all.length === 1 ? `${k.what} From: ${all[0].label}.` : k.what;
 }
+
+/** Next to the Allow button: the kinds that are on and may not be written. */
+export const NOT_ALLOWED = (kinds: string[]): string =>
+  `Not allowed right now: ${kinds.map(k => WRITE_KINDS.find(x => x.key === k)?.label.toLowerCase() ?? k).join(", ")}`;
 
 /** What the page says, in place of the switches, when the server is from before it could hand out nights. */
 export const SERVER_OLD = "Your Ember & Tide server needs an update before nights can be written.";
@@ -215,8 +220,10 @@ export function removedText(st: WriteStatus): string {
   const blind = (st.not_checked ?? []).filter(k => known(k) && !left.includes(k));
   const names = (ks: string[]) => list(ks.map(k => NAME[k]));
   if (left.length) {
-    return `Writing is off. Health Connect no longer lets Ember & Tide change ${names(left)}, so that part is still there. `
-      + "Allow it again and remove once more, or delete it in Health Connect itself.";
+    const how = "Allow it again and remove once more, or delete it in Health Connect itself.";
+    // while the list still has such a kind, the status line next to this says "Writing is off" and what is still there
+    return Object.keys(st.written).some(known) ? `Health Connect no longer lets Ember & Tide change ${names(left)}. ${how}`
+      : `Writing is off. Health Connect no longer lets Ember & Tide change ${names(left)}, so that part is still there. ${how}`;
   }
   if (blind.length === WRITE_KINDS.length) return `Writing is off. Ember & Tide may not write to Health Connect, so it could not look for anything to remove. If it wrote there before, delete it in Health Connect itself.`;
   if (blind.length) return `Removed. Writing is off. Ember & Tide may not write ${names(blind)} to Health Connect, so it did not look for ${blind.length === 1 ? "that" : "those"}.`;
@@ -239,11 +246,6 @@ export function disconnectedText(asked: boolean, removed: WriteStatus | null): s
   const left = (removed.not_removed ?? []).filter(known);
   if (left.length) return `Disconnected. Ember & Tide could not remove ${list(left.map(k => NAME[k]))}: Health Connect no longer let it. You can delete that in Health Connect itself.`;
   return "Disconnected. What Ember & Tide wrote into Health Connect is removed.";
-}
-
-/** After a switch was turned on and Health Connect was asked. */
-export function afterSwitchOn(st: WriteStatus, kind: string): string | null {
-  return st.choices[kind] && !st.allowed.includes(kind) ? "Health Connect didn't allow it, so nothing is written. You can allow it in Health Connect." : null;
 }
 
 export const SWITCHED_OFF = "Ember & Tide has stopped writing it. What it already wrote stays in Health Connect until you remove it below.";
