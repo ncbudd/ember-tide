@@ -29,7 +29,6 @@ struct TonightView: View {
     var body: some View {
         if let me = model.me, let snap = model.snapshot {
             let state = derive(me, snap)
-            // TODO(tonight-cards): Simple (the night screen, instead of everything here while it is on)
             // TODO(tonight-cards): the keys of a hardware keyboard
             screen(state)
                 .modifier(TonightCardsLoader(state: state))
@@ -48,6 +47,7 @@ struct TonightView: View {
                 .task(id: me.id) { await watchPhones(me.id) }
                 .sensoryFeedback(.selection, trigger: nudges)
                 .sensoryFeedback(.impact(weight: .medium), trigger: bigTaps)
+                .modifier(NightScreen(me: me, partner: model.partner, snap: snap))    // in place of all this while it is up
         }
     }
 
@@ -181,7 +181,7 @@ struct TonightView: View {
                 .font(.subheadline).monospacedDigit().foregroundStyle(palette.mute)
                 .accessibilityIdentifier("tonight-clock")
             Spacer(minLength: 0)
-            // TODO(tonight-cards): Simple (the "Night screen" button)
+            NightScreenButton()
         }
         .frame(minHeight: 26)
     }
