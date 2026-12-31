@@ -23,7 +23,7 @@ itself, over the phone's connection or its own Wi-Fi or mobile data; it does not
 - The watch has no sign-in screen and never sees the phone's sign-in. When someone is signed in on the phone and a
   watch with the app is paired, the phone asks the server for a watch key (`POST /api/auth/me/device-tokens`, scope
   `watch`). The server lets that key read the bed and act on that person's own side, nothing else, and drops it when
-  the phone signs out. It can also be revoked on its own, in Settings on the web.
+  the phone signs out. It can also be revoked on its own (Settings → Account → Signed-in devices, in the app or on the web).
   A key revoked there stays revoked until the phone app is opened again; then the watch gets a new one.
 - The phone sends the watch the server's address, that key and whose watch it is with WatchConnectivity
   (`transferUserInfo`: it waits until the watch can take it and is gone once delivered; an older message still waiting

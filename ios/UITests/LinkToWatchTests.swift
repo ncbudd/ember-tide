@@ -9,6 +9,26 @@ final class LinkToWatchTests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
         Bed.reachable()
+        _ = Bed.get("/api/snapshot")                    // (the night screen stays closed: see Support.swift)
+    }
+
+    /// Signed in on the server as the owner, next to the app, with no watch key left from another test (a test that
+    /// fails stops where it is, so tidying up comes first and not last).
+    private func ownersDoor() throws -> String {
+        let owner = try WatchDoor.token(TestServer.username, TestServer.password)
+        for key in watchKeys(owner) { WatchDoor.call("DELETE", "/api/auth/me/device-tokens/\(key["id"] as? String ?? "")", nil, owner) }
+        XCTAssertEqual(watchKeys(owner).count, 0)
+        addTeardownBlock { WatchDoor.call("POST", "/api/auth/logout", [:], owner) }
+        return owner
+    }
+
+    /// To the Settings tab. The question about the password may still be on its way out and take the tap.
+    private func settings(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        for _ in 0..<3 {
+            app.tabBars.buttons["Settings"].tap()
+            if app.buttons["settings-you"].waitForExistence(timeout: 6) { return }
+        }
+        XCTFail("Settings never opened", file: file, line: line)
     }
 
     private func said(_ app: XCUIApplication) -> XCUIElement { app.staticTexts["watch-link-said"] }
@@ -61,12 +81,6 @@ final class LinkToWatchTests: XCTestCase {
         from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.3)
     }
 
-    /// The next test starts without a watch key, whatever this one left behind.
-    private func leave(_ owner: String) {
-        for key in watchKeys(owner) { WatchDoor.call("DELETE", "/api/auth/me/device-tokens/\(key["id"] as? String ?? "")", nil, owner) }
-        WatchDoor.call("POST", "/api/auth/logout", [:], owner)
-    }
-
     /// The watch keys the server has for this account.
     private func watchKeys(_ owner: String) -> [[String: Any]] {
         WatchDoor.list("/api/auth/me/device-tokens", owner).filter { $0["scope"] as? String == "watch" }
@@ -75,8 +89,7 @@ final class LinkToWatchTests: XCTestCase {
     /// Signing in on the phone hands the watch a key of its own; a key revoked on the server is made again when the app
     /// comes to the front; signing out on the phone signs the watch out.
     func testSignInIsHandedToTheWatch() throws {
-        let owner = try WatchDoor.token(TestServer.username, TestServer.password)
-        defer { WatchDoor.call("POST", "/api/auth/logout", [:], owner) }
+        let owner = try ownersDoor()
         let app = XCUIApplication()
         app.launchArguments += ["--et-reset", "--et-watch-link"]
         app.launch()
@@ -111,7 +124,7 @@ final class LinkToWatchTests: XCTestCase {
         XCTAssertNotEqual(keys.first?["id"] as? String, first)
 
         // signing out on the phone: the watch is told, and the server has dropped its key with the sign-in
-        app.tabBars.buttons["Settings"].tap()
+        settings(app)
         let out = app.buttons["sign-out"]
         reveal(out, app)
         out.tap()
@@ -124,8 +137,7 @@ final class LinkToWatchTests: XCTestCase {
     /// The app is put on the watch later, while the phone's app is closed: the next time that is opened the watch gets
     /// its key.
     func testTheAppPutOnTheWatchLater() throws {
-        let owner = try WatchDoor.token(TestServer.username, TestServer.password)
-        defer { leave(owner) }
+        let owner = try ownersDoor()
         let app = XCUIApplication()
         app.launchArguments += ["--et-reset", "--et-watch-link-later"]
         app.launch()
@@ -144,8 +156,7 @@ final class LinkToWatchTests: XCTestCase {
     /// The watch says that it lost what it was handed (the watch app was deleted and installed again, say): it gets the
     /// key that is there once more, and no second one is made.
     func testTheWatchLostItsKey() throws {
-        let owner = try WatchDoor.token(TestServer.username, TestServer.password)
-        defer { leave(owner) }
+        let owner = try ownersDoor()
         let app = XCUIApplication()
         app.launchArguments += ["--et-reset", "--et-watch-link-lost"]
         app.launch()
@@ -157,14 +168,13 @@ final class LinkToWatchTests: XCTestCase {
     /// Settings lists the watch's key. Revoked there, the watch gets no new one until the app is opened again, which is
     /// what the message says.
     func testRevokingTheWatchInSettings() throws {
-        let owner = try WatchDoor.token(TestServer.username, TestServer.password)
-        defer { leave(owner) }
+        let owner = try ownersDoor()
         let app = XCUIApplication()
         app.launchArguments += ["--et-reset", "--et-watch-link"]
         app.launch()
         signIn(app)
         waitFor(said(app), "label BEGINSWITH 'hand 1 '", timeout: 30)
-        app.tabBars.buttons["Settings"].tap()
+        settings(app)
         let account = app.buttons["settings-account"]
         reveal(account, app)
         account.tap()
@@ -172,7 +182,8 @@ final class LinkToWatchTests: XCTestCase {
         let devices = app.buttons["account-signed-in-devices"]
         reveal(devices, app)
         devices.tap()
-        let revoke = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'key-revoke-'")).firstMatch
+        let key = try XCTUnwrap(watchKeys(owner).first?["id"] as? String)
+        let revoke = app.buttons["key-revoke-\(key)"]             // the home-screen widget has a key of its own there
         XCTAssertTrue(revoke.waitForExistence(timeout: 15))
         reveal(revoke, app)
         XCTAssertTrue(app.staticTexts["Watch · from this phone"].exists)
@@ -194,8 +205,7 @@ final class LinkToWatchTests: XCTestCase {
 
     /// Signing out on the phone while the server is out of reach: nobody can tell the server, but the watch is told.
     func testSigningOutWhileTheServerIsOutOfReach() throws {
-        let owner = try WatchDoor.token(TestServer.username, TestServer.password)
-        defer { leave(owner) }
+        _ = try ownersDoor()
         let line = try Line(to: TestServer.signInAddress)
         defer { line.cut() }
         let app = XCUIApplication()
@@ -203,7 +213,7 @@ final class LinkToWatchTests: XCTestCase {
         app.launch()
         signIn(app, at: "http://127.0.0.1:\(line.port)")
         waitFor(said(app), "label == 'hand 1 · p1 · http://127.0.0.1:\(line.port) · watch key'", timeout: 30)
-        app.tabBars.buttons["Settings"].tap()
+        settings(app)
         let out = app.buttons["sign-out"]
         reveal(out, app)
         line.cut()
@@ -230,8 +240,7 @@ final class LinkToWatchTests: XCTestCase {
 
     /// A phone without a watch asks for no watch key.
     func testNoWatchNoKey() throws {
-        let owner = try WatchDoor.token(TestServer.username, TestServer.password)
-        defer { WatchDoor.call("POST", "/api/auth/logout", [:], owner) }
+        let owner = try ownersDoor()
         let app = XCUIApplication()
         app.launchArguments += ["--et-reset", "--et-watch-link-none"]
         app.launch()
