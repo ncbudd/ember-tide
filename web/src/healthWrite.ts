@@ -163,7 +163,9 @@ export function statusLine(st: WriteStatus, now: number, offers?: WriteOffers | 
   if (waiting.length === on.length) return "Nothing is written until Health Connect allows it.";
   if (!r) return "Your last nights are written on the next sync.";
   const wrote = Object.entries(r.nights).filter(([k, n]) => known(k) && n > 0).map(([k, n]) => `${NAME[k]} for ${nightsOf(n)}`);
-  const took = r.removed > 0 ? `${wrote.length ? "took" : "Took"} back ${nightsOf(r.removed)} that ${r.removed === 1 ? "is" : "are"} no longer in Ember & Tide` : "";
+  // taken back: the chosen source has nothing for that night (any more): the night is gone, was an away night after
+  // all, or the source was changed to one that has no such night
+  const took = r.removed > 0 ? `${wrote.length ? "took" : "Took"} back ${nightsOf(r.removed)} the source you chose has nothing for` : "";
   const partial = wrote.length > 0 || r.removed > 0;
   const trouble = troubleText(r.error, partial);
   const did = wrote.length ? `Wrote ${list(wrote)}${took ? ` and ${took}` : ""}` : took || idle(st, on);

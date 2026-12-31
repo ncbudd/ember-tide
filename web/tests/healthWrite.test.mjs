@@ -84,9 +84,9 @@ test("the status line says what the last run did, in plain words", () => {
   const ran = (report) => st({ ...on, report: { ts: NOW - 5 * 60_000, nights: {}, removed: 0, failed: 0, gone: [], ...report } });
   assert.equal(statusLine(ran({ nights: { sleep: 3, hr: 1 } }), NOW), "Wrote sleep for 3 nights and heart rate for 1 night, 5 min ago.");
   assert.equal(statusLine(ran({}), NOW), "Health Connect already had your nights, 5 min ago.");
-  assert.equal(statusLine(ran({ removed: 1 }), NOW), "Took back 1 night that is no longer in Ember & Tide, 5 min ago.");
+  assert.equal(statusLine(ran({ removed: 1 }), NOW), "Took back 1 night the source you chose has nothing for, 5 min ago.");
   assert.equal(statusLine(ran({ error: "server" }), NOW), "Your server couldn't be reached, so nothing new was written. The next sync tries again.");
-  assert.equal(statusLine(ran({ nights: { sleep: 1 }, removed: 2 }), NOW), "Wrote sleep for 1 night and took back 2 nights that are no longer in Ember & Tide, 5 min ago.");
+  assert.equal(statusLine(ran({ nights: { sleep: 1 }, removed: 2 }), NOW), "Wrote sleep for 1 night and took back 2 nights the source you chose has nothing for, 5 min ago.");
   assert.equal(statusLine(ran({ nights: { sleep: 2 }, failed: 1, error: "health" }), NOW),
     "Wrote sleep for 2 nights, 5 min ago. Health Connect didn't take everything this time. The rest is written on the next sync.");
   assert.equal(statusLine(st({ written: { sleep: { nights: 4, newest: "2026-11-05", source: "orion" }, hr: { nights: 4, newest: "2026-11-05", source: "bed" } } }), NOW),
@@ -122,7 +122,7 @@ test("after a run the server cut short, the page says the rest was not written, 
   assert.equal(statusLine(ran({ nights: { sleep: 2 }, error: "server" }), NOW),
     "Wrote sleep for 2 nights, 5 min ago. Then your server couldn't be reached, so the rest wasn't written. The next sync tries again.");
   assert.equal(statusLine(ran({ removed: 1, error: "server" }), NOW),
-    "Took back 1 night that is no longer in Ember & Tide, 5 min ago. Then your server couldn't be reached, so the rest wasn't written. The next sync tries again.");
+    "Took back 1 night the source you chose has nothing for, 5 min ago. Then your server couldn't be reached, so the rest wasn't written. The next sync tries again.");
   assert.doesNotMatch(statusLine(ran({ nights: { sleep: 2 }, error: "server" }), NOW), /nothing new was written/);
   assert.equal(statusLine(ran({ error: "server" }), NOW), "Your server couldn't be reached, so nothing new was written. The next sync tries again.");
   assert.equal(statusLine(ran({ error: "person" }), NOW), "Your server no longer has this person, so nothing is written.");
