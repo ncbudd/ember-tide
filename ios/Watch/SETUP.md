@@ -77,7 +77,8 @@ phone:
 - the widget's buttons outside the app: watchOS runs them from watchOS 11 on; on watchOS 10 the widget shows no
   buttons and a tap opens the app;
 - the Keychain group shared between the watch app and its widget extension with a real team prefix;
-- haptics, the always-on (dimmed) display, and reaching a server on the home network through the phone when the
+- how far a real crown has to be turned for one degree (about a third of a turn in the simulator), haptics, the
+  always-on (dimmed) display, and reaching a server on the home network through the phone when the
   watch itself is not on Wi-Fi;
 - watchOS 10: the runner's oldest watch simulator is newer;
 - a real change between the phone's connection and Wi-Fi in the middle of a tap (the cut connection is tested in
