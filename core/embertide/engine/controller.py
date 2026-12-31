@@ -982,6 +982,10 @@ class Controller:
             e.sleep_sign = e.awake = None                              # no sign: bedtime is still the backstop
             log.exception("sleep signs failed for %s", p.id)
         e.personal = self._personal_signals(p.zone)
+        rad = (self.__dict__.get("_radar_raw") or {}).get(p.zone) or []
+        pg = (self.fused.get(p.zone) or {}).get("pet") or {}
+        e.radar_sees = None if not rad or pg.get("suspected") or pg.get("candidate") else max(rad) >= 0.5
+        e.has_pet = bool(self.household.pets)
         # live evidence about the bed right now (the bed strip actually reporting, or their own watch or phone
         # vouching), not just the last "in bed" a radar or a broker left behind: a lie-in only runs past its first
         # stretch on this (night.py LIE_IN_FROZEN_S)
