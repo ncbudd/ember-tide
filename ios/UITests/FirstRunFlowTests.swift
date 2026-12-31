@@ -528,33 +528,6 @@ final class FirstRunFlowTests: XCTestCase {
         onTonight(app)
     }
 
-    /// Diagnosis: does a redraw under the finger drop a tap?
-    func testZTaps() {
-        continueAfterFailure = true
-        welcome(freshApp())
-        XCUIApplication().terminate()
-        let app = XCUIApplication()
-        app.launchArguments += ["-et-redraw", "YES"]
-        app.launch()
-        onStep(app, "Hi there")
-        let title = el(app, "welcome-title")
-        var lost: [String] = []
-        for n in 1...40 {
-            for (id, to) in [("welcome-next", "How do you usually sleep?"), ("welcome-back", "Hi there")] {
-                Thread.sleep(forTimeInterval: .random(in: 0...0.4))
-                app.buttons[id].tap()
-                let there = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", to), object: title)
-                if XCTWaiter().wait(for: [there], timeout: 5) != .completed {
-                    lost.append("\(n) \(id)")
-                    shot("zz-lost-\(n)-\(id)", app)
-                    app.buttons[id].tap()
-                    waitFor(title, "label == '\(to)'")
-                }
-            }
-        }
-        XCTFail("LOST \(lost.count) of 80: \(lost)")
-    }
-
     func testInTheDark() {
         welcomeAgain(more: ["appearance": "dark"])
         lookAtAll(freshApp(), 130)

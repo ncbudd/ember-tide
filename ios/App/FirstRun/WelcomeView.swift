@@ -185,10 +185,6 @@ struct WelcomeView: View {
                 .presentationDetents([.fraction(0.68), .large])
         }
         .task { await load() }
-        .task {
-            guard UserDefaults.standard.bool(forKey: "et-redraw") else { return }
-            while !Task.isCancelled { await model.refresh(); try? await Task.sleep(nanoseconds: 5_000_000) }
-        }
     }
 
     private var topBar: some View {
