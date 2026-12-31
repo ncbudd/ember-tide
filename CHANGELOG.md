@@ -5,6 +5,24 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.57
+
+Your nights can now go to Health Connect on Android, and five fixes. Update the server and the phone app. The watch app
+has no changes of its own.
+
+- **Ember & Tide can write your nights to Health Connect on Android.** Sleep with stages, heart rate and breathing
+  rate, each with its own switch and, where there is a choice, the source it is taken from. It is off until you turn
+  it on under Settings, Health Connect, and "Remove what Ember & Tide wrote" takes everything back out. A night that
+  changes is replaced, never written twice, and what the app wrote is not read back as a watch's night. The server
+  needs this version too.
+- After "Fix this night", the Sleep tab no longer says you were asleep longer than you were in bed.
+- Sleep stages from a watch, ring or the bed's maker that arrive a second time no longer overlap the first version, so
+  a night's stage totals are not counted twice.
+- After a single night, Sleep History shows that night's time in bed instead of "Last 1 nights … on average".
+- Autopilot no longer says "1 nights", and "Start over" names the number of learning nights you actually set.
+- In the app without a server, the "Tonight's plan" row in Your bed is readable on a phone again, and the practice bed
+  no longer says Orion moves it.
+
 ## 0.1.56
 
 Fixes from a full review of the app before 1.0, and one from a night a dog started. Update the server and the phone
