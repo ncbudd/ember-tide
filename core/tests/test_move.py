@@ -185,6 +185,11 @@ def test_everything_moves_and_only_the_server_moves_the_bed(phone, home, kind):
     assert not phone.phone.auth.how() and not phone.phone.ha.saved and not phone.phone.store.get("solo_bed")
     if kind == "orion":
         assert not [e for e in bed.events if str(e.get("label", "")).startswith("ember_tide")] and not bed.nights["user-a"]
+    if kind == "sleepme":
+        # The pretend Sleepme answers ten requests a minute, like the real one. Setting the phone up, asking and moving
+        # take eight of them and the server's start two: exactly ten, so one more poll in that minute (a slow machine)
+        # got a 429, the driver waited its 10 s and the 8 s below ran out. The server's start gets a minute of its own.
+        bed.minute.clear()
     s.start()                                                                            # the server's own restart
     s.st.controller.driver.status()
     t = time.time()
