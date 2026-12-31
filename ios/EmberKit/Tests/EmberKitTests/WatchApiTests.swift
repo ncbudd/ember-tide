@@ -1,0 +1,335 @@
+import XCTest
+@testable import EmberKit
+
+// The watch's requests, one by one, as the server gets them: the Wear OS app's `WearApi.call` sends the same method,
+// path, body and headers. And what the Smart Stack widget and the complications say (the tile's and the
+// complication's words on Wear OS).
+
+private let watchAccess = WatchAccess(server: "http://192.168.1.20:8790", token: "et_d_watchkey", person: "p1")
+
+private func text(_ name: String) throws -> String { String(decoding: try fixture(name), as: UTF8.self) }
+
+/// A fixture with something changed in one person's night.
+private func changed(_ name: String, person index: Int = 0, night values: [String: Any] = [:], settings: [String: Any] = [:],
+                     bed: [String: Any]? = nil) throws -> String {
+    var root = try XCTUnwrap(JSONSerialization.jsonObject(with: try fixture(name)) as? [String: Any])
+    var people = root["people"] as? [[String: Any]] ?? []
+    var n = people[index]["night"] as? [String: Any] ?? [:]
+    for (k, v) in values { n[k] = v }
+    people[index]["night"] = n
+    var s = people[index]["settings"] as? [String: Any] ?? [:]
+    for (k, v) in settings { s[k] = v }
+    people[index]["settings"] = s
+    if let bed { people[index]["bed"] = bed }
+    root["people"] = people
+    return String(decoding: try JSONSerialization.data(withJSONObject: root), as: UTF8.self)
+}
+
+/// Milliseconds a test moves forward by hand.
+final class HandClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Int64
+    init(_ start: Int64 = 1_000_000) { value = start }
+    var now: Int64 { lock.withLock { value } }
+    func move(_ ms: Int64) { lock.withLock { value += ms } }
+}
+
+final class WatchApiTests: XCTestCase {
+    private func api(_ transport: FakeTransport, access: WatchAccess = watchAccess, clock: HandClock = HandClock()) -> WatchApi {
+        WatchApi(access: { access }, transport: transport, clock: { clock.now })
+    }
+
+    private func bodyText(_ r: URLRequest) -> String? { r.httpBody.map { String(decoding: $0, as: UTF8.self) } }
+
+    /// Every header the app sets itself, as the Wear OS app does.
+    private func assertHeaders(_ r: URLRequest, body: Bool, file: StaticString = #filePath, line: UInt = #line) {
+        var want = ["Authorization": "Bearer et_d_watchkey", "X-Embertide": "1", "X-Embertide-Client": "app"]
+        if body { want["Content-Type"] = "application/json" }
+        XCTAssertEqual(r.allHTTPHeaderFields ?? [:], want, file: file, line: line)
+    }
+
+    func testTheSnapshotIsAskedForWithTheWatchKey() async throws {
+        let night = try text("snapshot-night")
+        let transport = FakeTransport { _ in (200, night) }
+        let hit = try await api(transport).snapshotWithAge()
+        XCTAssertEqual(hit.ageMs, 0)
+        XCTAssertEqual(hit.snapshot.people.map(\.id), ["p1", "p2"])
+        XCTAssertEqual(transport.asked, ["GET http://192.168.1.20:8790/api/snapshot"])
+        let r = try XCTUnwrap(transport.requests.first)
+        assertHeaders(r, body: false)
+        XCTAssertNil(r.httpBody)
+        XCTAssertEqual(r.timeoutInterval, 10)
+    }
+
+    func testEveryChangeIsTheWearAppsRequest() async throws {
+        let night = try text("snapshot-night")
+        let transport = FakeTransport { _ in (200, night) }
+        let a = api(transport)
+        try await WatchActions.flash(a, kind: "hot")
+        try await WatchActions.flash(a, kind: "cold")
+        try await WatchActions.extendFlash(a)
+        try await WatchActions.stopFlash(a)
+        try await WatchActions.adjust(a, .delta(-0.56))
+        try await WatchActions.adjust(a, .setTo(21.56))
+        try await WatchActions.turnOn(a, tempC: 20.0)
+        XCTAssertEqual(transport.asked, [
+            "POST http://192.168.1.20:8790/api/people/p1/flash",
+            "POST http://192.168.1.20:8790/api/people/p1/flash",
+            "POST http://192.168.1.20:8790/api/people/p1/flash/extend?source=watch",
+            "POST http://192.168.1.20:8790/api/people/p1/flash/stop?source=watch",
+            "POST http://192.168.1.20:8790/api/people/p1/adjust",
+            "POST http://192.168.1.20:8790/api/people/p1/adjust",
+            "POST http://192.168.1.20:8790/api/people/p1/adjust",
+        ])
+        XCTAssertEqual(transport.requests.map(bodyText), [
+            #"{"kind":"hot","source":"watch"}"#,
+            #"{"kind":"cold","source":"watch"}"#,
+            nil,
+            nil,
+            #"{"delta_c":-0.56,"until":"next_phase","source":"watch"}"#,
+            #"{"temp_c":21.56,"until":"next_phase","source":"watch"}"#,
+            #"{"temp_c":20.0,"until":"next_phase","source":"watch"}"#,
+        ])
+        for r in transport.requests { assertHeaders(r, body: r.httpBody != nil) }
+    }
+
+    /// The app's power button: one request each, and resuming a night that leaves the side off turns it on by hand.
+    func testThePowerButtonOfTheApp() async throws {
+        let night = try EmberJSON.decode(Snapshot.self, from: try fixture("snapshot-night"))
+        let nightSnap = try XCTUnwrap(WatchLogic.snap(night, personId: "p1"))
+        let nightText = try text("snapshot-night")
+        let transport = FakeTransport { _ in (200, nightText) }
+        let a = api(transport)
+        try await WatchActions.power(a, .turnOffManual, snap: nightSnap, preset: 0, person: "p1")
+        try await WatchActions.power(a, .offTonight, snap: nightSnap, preset: 0, person: "p1")
+        XCTAssertEqual(transport.asked, ["POST http://192.168.1.20:8790/api/people/p1/adjust/clear?source=watch",
+                                         "POST http://192.168.1.20:8790/api/people/p1/tonight"])
+        XCTAssertNil(transport.requests[0].httpBody)
+        XCTAssertEqual(bodyText(transport.requests[1]), #"{"action":"skip","source":"watch"}"#)
+
+        // off during the day: on by hand at the first phase's temperature, moved by the steps chosen with - and +
+        let day = try EmberJSON.decode(Snapshot.self, from: try fixture("snapshot-day"))
+        let daySnap = try XCTUnwrap(WatchLogic.snap(day, personId: "p1"))
+        let dayText = try text("snapshot-day")
+        let second = FakeTransport { _ in (200, dayText) }
+        let b = api(second)
+        try await WatchActions.power(b, .turnOnNow, snap: daySnap, preset: 0, person: "p1")
+        try await WatchActions.power(b, .turnOnNow, snap: daySnap, preset: 2, person: "p1")
+        XCTAssertEqual(second.asked, ["POST http://192.168.1.20:8790/api/people/p1/adjust", "POST http://192.168.1.20:8790/api/people/p1/adjust"])
+        XCTAssertEqual(second.requests.map(bodyText), [#"{"temp_c":20.0,"until":"next_phase","source":"watch"}"#,
+                                                        #"{"temp_c":21.11,"until":"next_phase","source":"watch"}"#])
+
+        // resume while the night runs: the server puts the plan back, and nothing more is sent
+        let third = FakeTransport { _ in (200, nightText) }
+        let c = api(third)
+        try await WatchActions.power(c, .resume, snap: nightSnap, preset: 0, person: "p1")
+        XCTAssertEqual(third.asked, ["POST http://192.168.1.20:8790/api/people/p1/tonight", "GET http://192.168.1.20:8790/api/snapshot"])
+        XCTAssertEqual(bodyText(third.requests[0]), #"{"action":"resume","source":"watch"}"#)
+
+        // resume during the day: still off afterwards, so it is turned on by hand
+        let fourth = FakeTransport { _ in (200, dayText) }
+        let d = api(fourth)
+        try await WatchActions.power(d, .resume, snap: daySnap, preset: 3, person: "p1")
+        XCTAssertEqual(fourth.asked, ["POST http://192.168.1.20:8790/api/people/p1/tonight", "GET http://192.168.1.20:8790/api/snapshot",
+                                      "POST http://192.168.1.20:8790/api/people/p1/adjust"])
+        XCTAssertEqual(bodyText(fourth.requests[2]), #"{"temp_c":20.0,"until":"next_phase","source":"watch"}"#, "the steps chosen with - and + do not count after a resume")
+    }
+
+    /// The widget's power button decides from what the server says at that moment.
+    func testThePowerButtonOfTheWidget() async throws {
+        func run(_ snapshot: String, after: String? = nil) async throws -> (said: String, asked: [String], bodies: [String?]) {
+            let gets = Counter()
+            let transport = FakeTransport { r in
+                guard r.httpMethod == "GET" else { return (200, "{}") }
+                return (200, gets.next() == 1 ? snapshot : (after ?? snapshot))
+            }
+            let said = try await WatchActions.togglePower(api(transport), person: "p1")
+            return (said, transport.asked.map { $0.replacingOccurrences(of: "http://192.168.1.20:8790", with: "") }, transport.requests.map(bodyText))
+        }
+        // on by hand: off
+        var out = try await run(try changed("snapshot-night", night: ["override": ["manual": true]]))
+        XCTAssertEqual(out.said, "Turned off")
+        XCTAssertEqual(out.asked, ["GET /api/snapshot", "POST /api/people/p1/adjust/clear?source=watch"])
+        XCTAssertEqual(out.bodies, [nil, nil])
+        // a night that is running: off for tonight
+        out = try await run(try text("snapshot-night"))
+        XCTAssertEqual(out.said, "Off for tonight")
+        XCTAssertEqual(out.asked, ["GET /api/snapshot", "POST /api/people/p1/tonight"])
+        XCTAssertEqual(out.bodies[1], #"{"action":"skip","source":"watch"}"#)
+        // off tonight, at night: back on
+        out = try await run(try changed("snapshot-night", night: ["state": "skipped", "target_c": NSNull()]), after: try text("snapshot-night"))
+        XCTAssertEqual(out.said, "Back on")
+        XCTAssertEqual(out.asked, ["GET /api/snapshot", "POST /api/people/p1/tonight", "GET /api/snapshot"])
+        XCTAssertEqual(out.bodies[1], #"{"action":"resume","source":"watch"}"#)
+        // off tonight, during the day: the plan is back, and the side is turned on by hand
+        out = try await run(try changed("snapshot-day", night: ["state": "skipped"]), after: try text("snapshot-day"))
+        XCTAssertEqual(out.said, "On")
+        XCTAssertEqual(out.asked, ["GET /api/snapshot", "POST /api/people/p1/tonight", "GET /api/snapshot", "POST /api/people/p1/adjust"])
+        XCTAssertEqual(out.bodies[3], #"{"temp_c":20.0,"until":"next_phase","source":"watch"}"#)
+        // off during the day: on by hand at the first phase's temperature
+        out = try await run(try text("snapshot-day"))
+        XCTAssertEqual(out.said, "On")
+        XCTAssertEqual(out.asked, ["GET /api/snapshot", "POST /api/people/p1/adjust"])
+        XCTAssertEqual(out.bodies[1], #"{"temp_c":20.0,"until":"next_phase","source":"watch"}"#)
+    }
+
+    func testOneSnapshotIsSharedForFifteenSeconds() async throws {
+        let night = try text("snapshot-night")
+        let transport = FakeTransport { _ in (200, night) }
+        let clock = HandClock()
+        let a = api(transport, clock: clock)
+        _ = try await a.snapshotWithAge()
+        clock.move(4_000)
+        let again = try await a.snapshotWithAge()
+        XCTAssertEqual(again.ageMs, 4_000)
+        XCTAssertEqual(transport.asked.count, 1, "asked once")
+        clock.move(11_000)                                             // 15 s old: not shared any more
+        let third = try await a.snapshotWithAge()
+        XCTAssertEqual(third.ageMs, 0)
+        XCTAssertEqual(transport.asked.count, 2)
+        // any change drops it, so what is shown after a tap is what the server said after it
+        try await WatchActions.stopFlash(a)
+        _ = try await a.snapshotWithAge()
+        XCTAssertEqual(transport.asked.count, 4)
+        // and it is never shown to somebody else
+        let other = WatchApi(access: { Switching.access }, transport: transport, clock: { clock.now })
+        Switching.access = watchAccess
+        _ = try await other.snapshotWithAge()
+        Switching.access = WatchAccess(server: watchAccess.server, token: "et_d_other", person: "p2")
+        _ = try await other.snapshotWithAge()
+        XCTAssertEqual(transport.asked.count, 6)
+        XCTAssertEqual(transport.requests.last?.value(forHTTPHeaderField: "Authorization"), "Bearer et_d_other")
+    }
+
+    func testWhatGoesWrongIsToldApart() async throws {
+        let refused = FakeTransport { _ in (401, #"{"detail":"Please sign in."}"#) }
+        do { _ = try await api(refused).snapshotWithAge(); XCTFail("401") } catch { XCTAssertEqual(error as? WatchApi.Failure, .http(401)) }
+        let forbidden = FakeTransport { _ in (403, #"{"detail":"This device key can't do that. Open the app instead."}"#) }
+        do { try await WatchActions.stopFlash(api(forbidden)); XCTFail("403") } catch { XCTAssertEqual(error as? WatchApi.Failure, .http(403)) }
+        let silent = FakeTransport { _ in throw URLError(.cannotConnectToHost) }
+        do { _ = try await api(silent).snapshotWithAge(); XCTFail("no answer") } catch { XCTAssertEqual(error as? WatchApi.Failure, .unreachable) }
+        let nonsense = FakeTransport { _ in (200, "<html>a sign-in page</html>") }
+        do { _ = try await api(nonsense).snapshotWithAge(); XCTFail("not the server") } catch { XCTAssertEqual(error as? WatchApi.Failure, .unreachable) }
+        // a redirect is not followed, and not taken for a yes
+        let elsewhere = FakeTransport { _ in (302, "") }
+        do { try await WatchActions.flash(api(elsewhere), kind: "hot"); XCTFail("redirect") } catch { XCTAssertEqual(error as? WatchApi.Failure, .unreachable) }
+        XCTAssertEqual(elsewhere.asked.count, 1)
+    }
+
+    func testAccessIsKeptAndForgotten() {
+        let store = WatchAccessStore(MemoryStore())
+        XCTAssertEqual(store.read(), .none)
+        XCTAssertFalse(store.read().ready)
+        XCTAssertTrue(store.save(watchAccess))
+        XCTAssertEqual(store.read(), watchAccess)
+        XCTAssertTrue(store.read().ready)
+        XCTAssertEqual(store.read().host, "192.168.1.20")
+        XCTAssertTrue(store.save(.none))
+        XCTAssertEqual(store.read(), .none)
+        // two of the three are not enough
+        XCTAssertFalse(WatchAccess(server: "http://192.168.1.20:8790", token: "", person: "p1").ready)
+        XCTAssertFalse(WatchAccess(server: "http://192.168.1.20:8790", token: "k", person: "").ready)
+        XCTAssertFalse(WatchAccess(server: "", token: "k", person: "p1").ready)
+        XCTAssertEqual(WatchAccess(server: "https://sleep.example.com", token: "k", person: "p1").host, "sleep.example.com")
+    }
+}
+
+/// Counts the calls of one test's transport.
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var n = 0
+    func next() -> Int { lock.withLock { n += 1; return n } }
+}
+
+/// What a test's watch has been handed, changed while the test runs.
+private enum Switching {
+    nonisolated(unsafe) static var access = WatchAccess.none
+}
+
+final class WatchFaceTests: XCTestCase {
+    private func face(_ json: String, person: String = "p1", ageMs: Int64 = 0) throws -> WatchFace {
+        WatchFace.of(try EmberJSON.decode(Snapshot.self, from: Data(json.utf8)), person: person, ageMs: ageMs)
+    }
+
+    func testARunningNight() throws {
+        let f = try face(try text("snapshot-night"))
+        XCTAssertEqual(f, WatchFace(name: "Left", temp: "66°", state: "Cooling", short: "Cooling", on: true))
+        XCTAssertEqual(f.main, "66°")
+        XCTAssertEqual(f.long, "66° · Cooling")
+        XCTAssertEqual(f.described, "Left: 66°, Cooling")
+        XCTAssertEqual(f.freshForS, 600)
+        XCTAssertEqual(try face(try text("snapshot-night"), person: "p2").temp, "75°")
+    }
+
+    func testWarmingHoldingAndABedThatDoesNotSay() throws {
+        XCTAssertEqual(try face(try changed("snapshot-night", bed: ["measured_c": 17.0])).state, "Warming")
+        XCTAssertEqual(try face(try changed("snapshot-night", bed: ["measured_c": 19.2])).state, "Holding")
+        XCTAssertEqual(try face(try changed("snapshot-night", bed: ["measured_c": 18.6])).state, "Holding")
+        XCTAssertEqual(try face(try changed("snapshot-night", bed: [:])).state, "On")
+        XCTAssertEqual(try face(try changed("snapshot-night", settings: ["units": "C"])).temp, "18.9°")
+    }
+
+    func testASideThatIsOff() throws {
+        let day = try face(try text("snapshot-day"))
+        XCTAssertEqual(day, WatchFace(name: "Left", temp: "Off", state: "Tap power to turn on", short: "Off", on: false))
+        XCTAssertEqual(day.main, "Off")
+        XCTAssertEqual(day.freshForS, 1800)
+        let skipped = try face(try text("snapshot-skip"), person: "p2")
+        XCTAssertEqual(skipped.state, "Off tonight"); XCTAssertEqual(skipped.short, "Off"); XCTAssertEqual(skipped.temp, "Off")
+        let paused = try face(try changed("snapshot-day", night: ["state": "paused"]))
+        XCTAssertEqual(paused.state, "Paused"); XCTAssertEqual(paused.short, "Paused")
+    }
+
+    func testAFlashCountsDownOnTheServersClock() throws {
+        let f = try face(try text("snapshot-flash"))
+        XCTAssertEqual(f.name, "Left")
+        XCTAssertEqual(f.temp, "55°")
+        XCTAssertEqual(f.state, "Hot flash · 15 min")
+        XCTAssertEqual(f.short, "Hot 15m")
+        XCTAssertEqual(f.main, "Hot 15m")
+        XCTAssertEqual(f.flashKind, "hot")
+        XCTAssertEqual(f.extendMin, 5)
+        XCTAssertEqual(Double(f.flashLeftMs), 899_998, accuracy: 2)
+        XCTAssertEqual(f.freshForS, 600, "not later than ten minutes from now")
+        // four seconds old: four seconds less
+        XCTAssertEqual(Double(try face(try text("snapshot-flash"), ageMs: 4_000).flashLeftMs), 895_998, accuracy: 2)
+        // a cold one, about to end
+        let cold = try face(try changed("snapshot-flash", night: ["flash": ["kind": "cold", "end": 1798601770.2393231 + 20] as [String: Any]]))
+        XCTAssertEqual(cold.state, "Cold flash · 1 min"); XCTAssertEqual(cold.short, "Cold 1m")
+        XCTAssertEqual(cold.extendMin, 5, "from the cold flash's own setting")
+        XCTAssertNil(try face(try changed("snapshot-flash", settings: ["hot_flash": [String: Any]()])).extendMin, "the server didn't say")
+        XCTAssertEqual(cold.freshForS, 30, "not sooner than half a minute")
+        // over: no flash any more
+        let over = try face(try text("snapshot-flash"), ageMs: 900_000)
+        XCTAssertNil(over.flashKind); XCTAssertEqual(over.flashLeftMs, 0); XCTAssertEqual(over.state, "Cooling")
+    }
+
+    func testTheCountdownCanBeDrawnAheadOfTime() throws {
+        let f = try face(try text("snapshot-flash"))
+        XCTAssertEqual(f.later(byMs: 60_000)?.state, "Hot flash · 14 min")
+        XCTAssertEqual(f.later(byMs: 60_000)?.short, "Hot 14m")
+        XCTAssertEqual(f.later(byMs: 840_000)?.state, "Hot flash · 1 min")
+        XCTAssertNil(f.later(byMs: 900_000), "over by then")
+        XCTAssertNil(try face(try text("snapshot-night")).later(byMs: 60_000), "nothing to count down")
+    }
+
+    func testWhatStandsInForTheBed() async throws {
+        let night = try text("snapshot-night")
+        let ok = FakeTransport { _ in (200, night) }
+        func api(_ t: FakeTransport, _ a: WatchAccess) -> WatchApi { WatchApi(access: { a }, transport: t, clock: { 0 }) }
+        let none = await WatchFace.load(api(ok, .none), access: .none)
+        XCTAssertEqual(none, WatchFace(name: "Ember & Tide", temp: "–", state: "Open the app on your phone to sign in", short: "Sign in", on: false, ok: false))
+        XCTAssertTrue(ok.asked.isEmpty, "nothing is asked without a key")
+        let fine = await WatchFace.load(api(ok, watchAccess), access: watchAccess)
+        XCTAssertEqual(fine.temp, "66°"); XCTAssertTrue(fine.ok)
+        let stranger = WatchAccess(server: watchAccess.server, token: watchAccess.token, person: "p9")
+        let nobody = await WatchFace.load(api(ok, stranger), access: stranger)
+        XCTAssertEqual(nobody, WatchFace(name: "Ember & Tide", temp: "–", state: "This account has no side", short: "–", on: false, ok: false))
+        let refused = FakeTransport { _ in (401, "{}") }
+        let out = await WatchFace.load(api(refused, watchAccess), access: watchAccess)
+        XCTAssertEqual(out, WatchFace(name: "Ember & Tide", temp: "–", state: "Open the app on your phone to sign in again", short: "Sign in", on: false, ok: false))
+        let silent = FakeTransport { _ in throw URLError(.timedOut) }
+        let away = await WatchFace.load(api(silent, watchAccess), access: watchAccess)
+        XCTAssertEqual(away, WatchFace(name: "Ember & Tide", temp: "–", state: "Can't reach your server", short: "–", on: false, ok: false))
+    }
+}

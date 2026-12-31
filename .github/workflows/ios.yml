@@ -10,6 +10,11 @@ name: iOS
 # The UI tests run in three parts, each with its own servers (one job would take several hours): part 1 the classes
 # named in FIRST below, part 2 those in SECOND, part 3 every other class. Screenshots and logs: `ios-simulator` for
 # part 1, `ios-simulator-2` and `ios-simulator-3` for the others.
+#
+# The Apple Watch app (ios/Watch) has its own job, so the three parts are not slowed by it: `watch` below. Names in
+# [only:...] that start with "Watch" belong to it: [only:Watch] runs the whole watch job and nothing else,
+# [only:WatchPagesTests] only that class of its UI tests. A marker without such a name skips the watch job. To run
+# some of both, name the iPhone's tests first: [only:TonightTests,WatchPagesTests].
 
 on:
   push:
@@ -18,6 +23,11 @@ on:
 
 permissions: {}
 
+env:
+  HEAD_MESSAGE: ${{ github.event.head_commit.message }}
+  XCODEGEN_VERSION: "2.49.1"
+  XCODEGEN_SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+
 concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
@@ -25,6 +35,8 @@ concurrency:
 jobs:
   ios:
     name: Build and test (simulator, part ${{ matrix.part }})
+    # a marker that starts with a watch name is for the watch job alone
+    if: ${{ !contains(github.event.head_commit.message, '[only:Watch') }}
     runs-on: macos-15
     permissions:
       contents: read
@@ -37,9 +49,6 @@ jobs:
       PART: ${{ matrix.part }}
       FIRST: FirstRunTests FirstRunFlowTests RhythmTests SettingsTests
       SECOND: TonightTests TonightCardsTests
-      HEAD_MESSAGE: ${{ github.event.head_commit.message }}
-      XCODEGEN_VERSION: "2.49.1"
-      XCODEGEN_SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -140,7 +149,7 @@ jobs:
           ONLY=()
           if [[ "$HEAD_MESSAGE" =~ \[only:([A-Za-z0-9_/,]+)\] ]]; then
             IFS=',' read -ra PICKED <<< "${BASH_REMATCH[1]}"
-            for t in "${PICKED[@]}"; do ONLY+=("-only-testing:EmberTideUITests/$t"); done
+            for t in "${PICKED[@]}"; do [[ "$t" == Watch* ]] || ONLY+=("-only-testing:EmberTideUITests/$t"); done
           elif [[ "$PART" == 1 ]]; then
             for t in $FIRST; do ONLY+=("-only-testing:EmberTideUITests/$t"); done
           elif [[ "$PART" == 2 ]]; then
@@ -172,6 +181,57 @@ jobs:
         if: always() && env.RUN != 'no'
         with:
           name: ios-simulator${{ matrix.part != 1 && format('-{0}', matrix.part) || '' }}
+          path: ios/build/out
+          retention-days: 7
+
+      - name: EmberKit tests must have passed too
+        if: steps.kit.outcome == 'failure'
+        run: |
+          grep -E "error|failed" "$RUNNER_TEMP/kit.log" | head -80
+          exit 1
+
+  watch:
+    name: Apple Watch (build and test, simulator)
+    # no marker: always. With a marker: only when it names something of the watch's
+    if: ${{ !contains(github.event.head_commit.message, '[only:') || contains(github.event.head_commit.message, '[only:Watch') || contains(github.event.head_commit.message, ',Watch') }}
+    runs-on: macos-15
+    permissions:
+      contents: read
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Use the newest Xcode on this runner
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          echo "Using $XC"
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+          swift --version
+          xcrun simctl list runtimes | grep -i watch || true
+          xcrun simctl list devices available | grep -iE "^-- watchOS|Apple Watch" || true
+
+      # the watch's rules, requests and words live in EmberKit (Sources/EmberKit/Watch): every test of the package runs
+      - name: EmberKit tests
+        id: kit
+        continue-on-error: true
+        working-directory: ios/EmberKit
+        run: |
+          set -o pipefail
+          swift test 2>&1 | tee "$RUNNER_TEMP/kit.log" | grep -vE "^\\[[0-9]+/[0-9]+\\]|Test Case .* (started|passed)" | tail -250
+
+      - name: Logs
+        if: always()
+        run: |
+          mkdir -p ios/build/out
+          cp "$RUNNER_TEMP/kit.log" ios/build/out/ || true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ios-watch
           path: ios/build/out
           retention-days: 7
 
