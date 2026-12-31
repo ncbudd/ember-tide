@@ -24,6 +24,7 @@ export interface WriteStatus {
   report?: WriteReport;
   wrote?: string[];                           // kinds this phone has ever written (app builds that keep track)
   refused?: number;                           // nights Health Connect did not accept: left out, and not tried again as they are
+  others: string[];                           // kinds this phone wrote for another account, still in Health Connect: remove first
   not_removed?: string[];                     // after "Remove": kinds that were written but could not be deleted (no permission)
   not_checked?: string[];                     // after "Remove": other kinds it may not write, so it could not look
 }
@@ -39,6 +40,7 @@ const known = (kind: string) => kind in NAME;
 /** An app build that doesn't know a field yet answers without it. */
 export const fillWrite = (s: WriteStatus): WriteStatus => ({
   ...s, choices: s.choices ?? {}, allowed: s.allowed ?? [], needs_permission: s.needs_permission ?? [], written: s.written ?? {},
+  others: s.others ?? [],
 });
 
 /**
@@ -196,8 +198,27 @@ export function inHealthConnect(st: WriteStatus): { kind: string; label: string;
   return WRITE_KINDS.filter(k => st.written[k.key]?.nights > 0).map(k => ({ kind: k.key, label: k.label, nights: st.written[k.key].nights, newest: st.written[k.key].newest }));
 }
 
+/**
+ * Health Connect keeps one set of records for this app, whoever they were written for. After the phone was signed in
+ * for another account (or on another server) what it wrote before is still there and is not this account's. Nothing
+ * is written next to it and nothing is deleted on its own: the part shows this line and Remove in place of the
+ * switches. Someone signing back in gets it too (the phone no longer knows the records for theirs). "" when there is
+ * nothing of the kind.
+ */
+export function othersLine(st: WriteStatus): string {
+  const kinds = st.others.filter(known);
+  if (!kinds.length) return "";
+  const names = (ks: string[]) => list(ks.map(k => NAME[k]));
+  const locked = othersLocked(st);
+  return `This phone wrote ${names(kinds)} for another account into Health Connect. Remove ${kinds.length === 1 ? "it" : "them"} first, so two people's nights don't mix.`
+    + (locked.length ? ` Health Connect doesn't let Ember & Tide change ${names(locked)} right now: allow that in Health Connect, then remove.` : "");
+}
+/** Of those, the kinds Remove cannot delete as things are: Health Connect lets an app delete only what it may write. */
+export const othersLocked = (st: WriteStatus): string[] => st.others.filter(k => known(k) && !st.allowed.includes(k));
+
 /** Does this part need the person's eye (the section opens itself and says so)? */
 export function writeTrouble(st: WriteStatus, offers: WriteOffers | null): boolean {
+  if (st.others.some(known)) return true;
   const on = Object.keys(st.choices).filter(known);
   if (!on.length) return false;
   return on.some(k => st.needs_permission.includes(k) || sourceGone(st, offers, k)) || ["signin", "server_old", "permission"].includes(st.report?.error ?? "");
@@ -205,6 +226,7 @@ export function writeTrouble(st: WriteStatus, offers: WriteOffers | null): boole
 
 /** The fold's one-line summary. */
 export function writeSummary(st: WriteStatus, offers: WriteOffers | null): string {
+  if (st.others.some(known)) return "Needs a look";
   const on = WRITE_KINDS.filter(k => st.choices[k.key]);
   if (!on.length) return "Off";
   if (writeTrouble(st, offers)) return "Needs a look";
@@ -227,6 +249,9 @@ export function removedText(st: WriteStatus): string {
   const left = (st.not_removed ?? []).filter(known);
   const blind = (st.not_checked ?? []).filter(k => known(k) && !left.includes(k));
   const names = (ks: string[]) => list(ks.map(k => NAME[k]));
+  // another account's records that are still there: the line above stays, names them and says what to do
+  const others = st.others.filter(known);
+  if (others.length) return `Ember & Tide could not remove ${names(others)}.`;
   if (left.length) {
     const how = "Allow it again and remove once more, or delete it in Health Connect itself.";
     // while the list still has such a kind, the status line next to this says "Writing is off" and what is still there
@@ -245,7 +270,8 @@ export function removedText(st: WriteStatus): string {
  * its list cannot know better).
  */
 export const mayHaveWritten = (st: WriteStatus | null): boolean =>
-  !!st && (Object.keys(st.choices).some(known) || Object.keys(st.written).some(known) || (st.wrote ?? []).some(known) || st.allowed.some(known));
+  !!st && (Object.keys(st.choices).some(known) || Object.keys(st.written).some(known) || (st.wrote ?? []).some(known) || st.allowed.some(known)
+    || st.others.some(known));
 
 /** What the page says after Disconnect. `asked`: the sheet was shown. `removed`: the status after removing first, else null. */
 export function disconnectedText(asked: boolean, removed: WriteStatus | null): string | null {

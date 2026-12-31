@@ -347,6 +347,30 @@ class HealthWriteTest {
     }
 
     @Test
+    fun whatThisPhoneWroteForSomeoneElseIsRememberedUntilItIsRemoved() {
+        val none = emptySet<String>()
+        // still the same person on the same server: nothing in Health Connect is anyone else's
+        assertTrue(HealthWrite.othersAfter(true, none, setOf("sleep", "hr")).isEmpty())
+        // another person or another server, and this phone wrote before: those records are the last person's
+        assertEquals(listOf("sleep", "hr"), HealthWrite.othersAfter(false, none, setOf("hr", "sleep")))
+        // it never wrote: nothing to remember
+        assertTrue(HealthWrite.othersAfter(false, none, none).isEmpty())
+        // it stays through every later change: back to the first person too (their list is gone), and on every app start
+        assertEquals(listOf("sleep", "hr"), HealthWrite.othersAfter(true, setOf("hr", "sleep"), setOf("sleep", "hr")))
+        assertEquals(listOf("sleep", "hr", "resp_rate"), HealthWrite.othersAfter(false, setOf("sleep"), setOf("hr", "resp_rate")))
+        // "Remove" ends it for the kinds it could delete; one it may no longer delete stays
+        assertEquals(listOf("hr"), HealthWrite.othersLeft(setOf("sleep", "hr"), setOf("sleep", "resp_rate")))
+        assertTrue(HealthWrite.othersLeft(setOf("sleep", "hr"), setOf("sleep", "hr", "resp_rate")).isEmpty())
+        // while anything of someone else's is left nothing can be chosen (switching everything off always works)
+        assertFalse(HealthWrite.mayChoose(setOf("hr"), mapOf("sleep" to "orion")))
+        assertTrue(HealthWrite.mayChoose(setOf("hr"), emptyMap()))
+        assertTrue(HealthWrite.mayChoose(none, mapOf("sleep" to "orion")))
+        // as kept on the phone: kinds with commas between, in the usual order, nothing unknown
+        assertEquals(listOf("sleep", "resp_rate"), HealthWrite.kinds("resp_rate,,steps,sleep"))
+        assertTrue(HealthWrite.kinds(null).isEmpty() && HealthWrite.kinds("").isEmpty())
+    }
+
+    @Test
     fun whenTheServersIdIsLearnedTheChoicesAndTheListGoAlong() {
         val a = "http://192.168.1.20:8790"
         val h = HealthWrite.handover(a, "", "p1", a, "id-one", "p1")

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  canSwitch, chosen, disconnectedText, dueToWrite, fillWrite, inHealthConnect, kindLine, mayHaveWritten, mayWrite, NOT_ALLOWED, picked, removedText,
+  canSwitch, chosen, disconnectedText, dueToWrite, fillWrite, inHealthConnect, kindLine, mayHaveWritten, mayWrite, NOT_ALLOWED, othersLine, othersLocked, picked, removedText,
   SERVER_OLD, serverTooOld, sourceGone, statusLine, statusUnderNote, switched, troubleText, writeBlocked, writeSummary, writeTrouble,
 } from "../src/healthWrite.ts";
 
@@ -78,6 +78,31 @@ test("while the server did not say what can be written, no switch can be moved",
   assert.equal(canSwitch(PLAIN, "hr", true, false), true);
   assert.equal(canSwitch(PLAIN, "hr", false, false), false);
   assert.equal(canSwitch(null, "sleep", true, false), true, "still loading: off works");
+});
+
+test("what this phone wrote for another account is said plainly and has to be removed first", () => {
+  const s = st({ others: ["sleep", "hr"], wrote: ["sleep", "hr"], allowed: ["sleep", "hr", "resp_rate"] });
+  assert.equal(othersLine(s), "This phone wrote sleep and heart rate for another account into Health Connect. Remove them first, so two people's nights don't mix.");
+  assert.equal(othersLine(st({ others: ["resp_rate"], allowed: ["resp_rate"] })),
+    "This phone wrote breathing rate for another account into Health Connect. Remove it first, so two people's nights don't mix.");
+  // nobody else's, or an app build from before it kept track: nothing to say
+  assert.equal(othersLine(st()), "");
+  assert.equal(othersLine(fillWrite({ sdk: "available" })), "");
+  assert.deepEqual(fillWrite({ sdk: "available" }).others, []);
+  // it asks for the person's eye, and Remove is there
+  assert.equal(writeSummary(s, OFFERS), "Needs a look");
+  assert.equal(writeTrouble(s, OFFERS), true);
+  assert.equal(mayHaveWritten(st({ others: ["hr"] })), true);
+  assert.equal(writeTrouble(st(), OFFERS), false);
+  // a kind Health Connect no longer lets the app change cannot be removed: the line says which, and what to do
+  const locked = st({ others: ["sleep", "hr"], wrote: ["sleep", "hr"], allowed: ["sleep"] });
+  assert.deepEqual(othersLocked(locked), ["hr"]);
+  assert.deepEqual(othersLocked(s), []);
+  assert.equal(othersLine(locked), "This phone wrote sleep and heart rate for another account into Health Connect. Remove them first, so two people's nights don't mix. "
+    + "Health Connect doesn't let Ember & Tide change heart rate right now: allow that in Health Connect, then remove.");
+  // after Remove: all gone reads as ever; what is left is named once more, without "Writing is off" (it never was on for them)
+  assert.equal(removedText(st({ allowed: ["sleep", "hr", "resp_rate"] })), "Removed. Writing is off.");
+  assert.equal(removedText(st({ others: ["hr"], wrote: ["hr"], not_removed: ["hr"], allowed: ["sleep"] })), "Ember & Tide could not remove heart rate.");
 });
 
 test("the summary names what is written", () => {

@@ -69,6 +69,26 @@ object HealthWrite {
             who(serverKey(oldId, oldAddress), oldPerson), who(serverKey(id, newAddress), newPerson))
     }
 
+    /** Kinds as kept on the phone (commas between), in the usual order; anything unknown is left out. */
+    fun kinds(text: String?): List<String> = (text ?: "").split(",").let { got -> KINDS.filter { it in got } }
+
+    /**
+     * Health Connect keeps one set of records for this app, whoever they were written for. So when the app is told it
+     * now works for another person or another server (a handover that is not `keep`) and this phone wrote before
+     * (`everWritten`), those records are someone else's: remembered here per kind, on top of what was remembered
+     * already (`others`). While any is left nothing is written and nothing can be chosen (mayChoose), so two people's
+     * nights never mix; nothing is deleted on its own either. The person removes them ("Remove", othersLeft).
+     * The first person coming back gets the same: their list is gone, so the phone cannot know the records for theirs.
+     */
+    fun othersAfter(keep: Boolean, others: Set<String>, everWritten: Set<String>): List<String> =
+        KINDS.filter { it in others || (!keep && it in everWritten) }
+
+    /** After "Remove" deleted the `removed` kinds: what is still someone else's (kinds it may no longer delete). */
+    fun othersLeft(others: Set<String>, removed: Set<String>): List<String> = KINDS.filter { it in others && it !in removed }
+
+    /** May these choices be saved? Not while records of someone else are left; switching everything off always works. */
+    fun mayChoose(others: Set<String>, choices: Map<String, String>): Boolean = others.isEmpty() || choices.isEmpty()
+
     /** A kept text (choices, list or report) stamped `from` comes back stamped `to`; anything else comes back as it is. */
     fun restamp(saved: String?, from: String, to: String): String? {
         if (saved.isNullOrEmpty() || from == to) return saved

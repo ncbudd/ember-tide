@@ -6,7 +6,7 @@ import Sheet from "../components/Sheet";
 import { useApp } from "../ctx";
 import { useAuth } from "../auth";
 import {
-  canSwitch, chosen, disconnectedText, inHealthConnect, kindLine, mayHaveWritten, mayWrite, NOT_ALLOWED, offersFor, OFFERS_UNREACHED, picked, removedText,
+  canSwitch, chosen, disconnectedText, inHealthConnect, kindLine, mayHaveWritten, mayWrite, NOT_ALLOWED, offersFor, othersLine, othersLocked, OFFERS_UNREACHED, picked, removedText,
   SERVER_OLD, serverTooOld, sourceGone, statusLine, statusUnderNote, switched, SWITCHED_OFF, WRITE_KINDS, writeBlocked, writeSummary, writeTrouble, type WriteOffers, type WriteStatus,
 } from "../healthWrite";
 import {
@@ -83,14 +83,17 @@ function WritePart({ w, offers, old, unreached, blocked, busy, run, setW }: {
   });
 
   const inside = inHealthConnect(w);
-  const line = blocked ? "" : statusUnderNote(statusLine(w, Date.now(), offers), old);
-  const off = old || !!blocked;                       // no switches: they could not work
-  return <Fold id="health.write" title="Write to Health Connect" summary={blocked ? "Needs sign-in" : writeSummary(w, offers)} attention={!blocked && writeTrouble(w, offers)}>
+  const others = othersLine(w);                       // another account's records are still in Health Connect: remove first
+  const line = blocked || others ? "" : statusUnderNote(statusLine(w, Date.now(), offers), old);
+  const off = old || !!blocked || !!others;           // no switches: they could not work
+  return <Fold id="health.write" title="Write to Health Connect" summary={blocked && !others ? "Needs sign-in" : writeSummary(w, offers)}
+    attention={!!others || (!blocked && writeTrouble(w, offers))}>
     <p className="mute" style={{ fontSize: 13, padding: "6px 0 2px" }}>
       Ember & Tide can put your nights into Health Connect, so other health apps on this phone can use them. Nothing is written until you turn a switch on.
     </p>
     {blocked && <p style={{ fontSize: 13, padding: "6px 0" }} role="status">{blocked}</p>}
-    {!blocked && old && <p style={{ fontSize: 13, padding: "6px 0" }} role="status">{SERVER_OLD}</p>}
+    {!blocked && old && !others && <p style={{ fontSize: 13, padding: "6px 0" }} role="status">{SERVER_OLD}</p>}
+    {others && <p style={{ fontSize: 13, padding: "6px 0" }} role="status">{others}</p>}
     {!off && unreached && <p style={{ fontSize: 13, padding: "6px 0" }} role="status">{OFFERS_UNREACHED}</p>}
     {!off && WRITE_KINDS.map(k => {
       const all = offersFor(offers, k.key);
@@ -131,6 +134,7 @@ function WritePart({ w, offers, old, unreached, blocked, busy, run, setW }: {
     {/* Remove is there whenever something may be in Health Connect: a kind is on, the list has nights, the phone remembers writing, or writing is still allowed */}
     {mayHaveWritten(w) && <div className="pills" style={{ padding: "4px 0 10px", justifyContent: "flex-end" }}>
       {anyOn && !off && <button className="pill" style={{ minHeight: 48 }} disabled={!!busy || !Object.keys(w.choices).some(k => w.allowed.includes(k))} onClick={again}>Write again</button>}
+      {others && othersLocked(w).length > 0 && <button className="pill" style={{ minHeight: 48 }} onClick={() => healthOpen()}>Open Health Connect</button>}
       <button className="pill" style={{ minHeight: 48 }} disabled={!!busy} onClick={() => setAsking(true)}>Remove what Ember & Tide wrote</button>
     </div>}
     {asking && <Sheet onClose={() => setAsking(false)} role="alertdialog" aria-labelledby="hw-remove-title" aria-describedby="hw-remove-desc">

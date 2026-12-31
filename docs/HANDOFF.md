@@ -374,7 +374,11 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
   as empty for anyone else. The web app hands the id over with `configure` (`api.serverIdNow`).
   `HealthWrite.handover` decides in `Ember.configure`: same id (or, without ids, same address) and same person keep
   them, so moving to the https address changes nothing; anything else clears them. `hc_wrote`: kinds this phone ever
-  wrote, whoever for.
+  wrote, whoever for. `hc_others`: the kinds of `hc_wrote` at such a clearing handover, so records of another account
+  that are still in Health Connect (`HealthWrite.othersAfter`). While any is left the status has `others: [kinds]`,
+  the page shows one line and Remove in place of the switches (`othersLine`), `setWrites` refuses and no run writes
+  (`mayChoose`); Remove takes out each kind it could delete (`othersLeft`). Two people's nights never mix and nothing
+  is deleted on its own. The first person signing back in gets the line too (their list is gone).
 - A run (after the read sync: 6-hour job, app open, Sync now, which answers only after the writer ran): last 7 nights,
   30 while `hc_write_full` is set (a choice changed, a night was set back to "started") or with "Write again" (which
   ignores the list). Per night and kind: mark started (and set back neighbours the delete can reach,

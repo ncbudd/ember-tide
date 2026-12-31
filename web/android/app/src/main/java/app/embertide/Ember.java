@@ -52,7 +52,8 @@ public final class Ember {
 
     /** After sign-in (and on every app start). A different server, account or side drops the old device keys: they're
      *  made again for the new one on first use (and the watch's by EmberWear.sync). A different server or person also
-     *  ends writing into Health Connect (HealthWriter): the choices and its list belong to one person on one server.
+     *  ends writing into Health Connect (HealthWriter): the choices and its list belong to one person on one server,
+     *  and what the phone wrote there before is from then on someone else's (`hc_others`) until it is removed.
      *  The server is known by its own id (`serverId`, "" when the web app could not learn it), so the same server at
      *  another address (its https address instead of the home one) keeps them: HealthWrite.handover decides. */
     static synchronized void configure(Context c, String server, String token, String person, String serverId) {
@@ -66,6 +67,11 @@ public final class Ember {
             // Another person or another server: what was chosen to write into Health Connect, and the list of what was
             // written, were the last person's. Nothing is written for the new one until they choose it themselves.
             e.remove("hc_write").remove("hc_written").remove("hc_write_report").remove("hc_write_full");
+            // What this phone wrote into Health Connect before is still there, and is not the new person's: remembered
+            // (`hc_others`), so nothing is written next to it until it is removed (HealthWrite.othersAfter).
+            java.util.Set<String> others = new java.util.HashSet<>(HealthWrite.INSTANCE.kinds(p.getString("hc_others", "")));
+            java.util.Set<String> wrote = new java.util.HashSet<>(HealthWrite.INSTANCE.kinds(p.getString("hc_wrote", "")));
+            e.putString("hc_others", String.join(",", HealthWrite.INSTANCE.othersAfter(false, others, wrote)));
         } else if (!h.getFrom().equals(h.getTo())) {
             // the same person on the same server, now known by its id: their choices and list go along
             for (String k : new String[]{"hc_write", "hc_written", "hc_write_report"}) {
