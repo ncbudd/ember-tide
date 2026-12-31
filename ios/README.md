@@ -32,8 +32,8 @@ the tests use that one day throughout (`TestServer.day`), so a run gives the sam
 
 The watch app has a job of its own in the same workflow (`watch`, artifact `ios-watch`): `swift test`, then the
 watch's UI tests in the smallest and the largest watch simulator of the newest watchOS on the runner and in one of
-the oldest. `[only:Watch]` at the end of a commit message runs that job alone, `[only:WatchSideTests]` one of its
-classes; a marker that names only iPhone tests skips it.
+the oldest, about 50 minutes in all. `[only:Watch]` at the end of a commit message runs that job alone,
+`[only:WatchSideTests]` one of its classes; a marker that names only iPhone tests skips it.
 
 On a Mac: `brew install xcodegen`, then in `ios/`: `xcodegen generate && open EmberTide.xcodeproj`. For the UI tests,
 start a server first: `cd core && ET_AUTH=off python -m embertide`. All but `FirstRunFlowTests` expect both people to
