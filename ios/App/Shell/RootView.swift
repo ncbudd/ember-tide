@@ -27,6 +27,7 @@ struct RootView: View {
             if let toast = model.toast { ToastView(text: toast) }
         }
         .followsOutside()                       // widgets, Control Center, the Lock Screen card (App/Shortcuts)
+        .followsWatch()                         // the Apple Watch app is signed in and out with the phone (App/Core/WatchLink.swift)
         .environment(\.palette, palette)
         .foregroundStyle(palette.text)
         .tint(palette.acc)
