@@ -286,6 +286,9 @@ final class HealthWriteTests: XCTestCase {
         XCTAssertEqual(Set(now.map(\.id)).count, now.count)
         says(app, "health-write-status", wrote([("heart rate", many)]))
         shot("hw-26-the-next-person", app)
+        // the simulator's Apple Health is every test's: Left's nights go out again
+        remove(app)
+        XCTAssertEqual(try audit(app).written.filter { $0.kind == "hr" }.count, 0)
     }
 
     // MARK: The other direction
@@ -497,6 +500,71 @@ final class HealthWriteTests: XCTestCase {
         try same(both.written.filter { $0.kind == "hr" }, try expected(["hr": "bed"]))
         XCTAssertEqual(both.written.filter { $0.kind == "sleep" }, seen.written.filter { $0.kind == "sleep" })
         shot("hw-62-one-allowed", app)
+    }
+
+    /// The way most people get here: Apple Health is connected for reading, and writing comes before or after that.
+    /// Apple's sheet for reading says nothing about writing, and Apple Health answers "denied" for writing a kind the
+    /// person was only asked to let the app read. So the page must not take that for a no: turning a switch on opens
+    /// Apple's sheet for writing, and a kind that was written before the sheet for reading came is still written
+    /// after it, at most after one tap on Allow.
+    func testWritingNextToReading() throws {
+        XCUIApplication().resetAuthorizationStatus(for: .health)
+        let n = try count("hr", "bed"), nights = try count("sleep", "demo_ring")
+        let app = try open()
+        record("1 nothing asked", try audit(app))
+
+        // writing first
+        fold(app, "health.write", open: true)
+        switchOn(app, "hr")
+        says(app, "health-write-status", wrote([("heart rate", n)]))
+        let first = try audit(app)
+        record("2 heart rate allowed", first)
+        XCTAssertEqual(first.leave["hr"], "allowed")
+
+        // then Apple's sheet for reading, heart rate and sleep among what it lists
+        reveal(app, "health-connect", up: true)
+        let connect = app.buttons["health-connect"]
+        connect.tap()
+        allowIfAsked(app, shot: "hw-66-reading-sheet", until: { self.el(app, "health-summary").exists })
+        XCTAssertTrue(el(app, "health-summary").waitForExistence(timeout: 120), "connected for reading")
+        fold(app, "health.write", open: true)
+        let read = try audit(app)
+        record("3 after the sheet for reading", read)
+        XCTAssertNotEqual(read.leave["hr"], "denied", "the person never said no to writing heart rate: \(read.raw)")
+        XCTAssertNotEqual(read.leave["sleep"], "denied", "nor to sleep, which was never asked for: \(read.raw)")
+        if read.leave["hr"] != "allowed" {
+            // Apple Health took the permission back with its sheet for reading: the page says so, and Allow brings it back
+            says(app, "health-write-waiting", "Not allowed right now: heart rate")
+            shot("hw-67-after-reading", app)
+            reveal(app, "health-write-allow")
+            let allow = app.buttons["health-write-allow"]
+            allow.tap()
+            allowIfAsked(app, until: { !allow.exists })
+            waitFor(app.switches["health-write-hr"], "isEnabled == true", timeout: 120)
+        }
+        let back = try audit(app)
+        record("4 heart rate after reading", back)
+        XCTAssertEqual(back.leave["hr"], "allowed", "\(back.raw)")
+        try same(back.written.filter { $0.kind == "hr" }, try expected(["hr": "bed"]))
+
+        // and a kind whose writing was never asked for, after reading it was allowed: its switch opens Apple's sheet
+        switchOn(app, "sleep")
+        let both = try audit(app)
+        record("5 sleep switched on", both)
+        XCTAssertEqual(both.leave["sleep"], "allowed", "\(both.raw)")
+        says(app, "health-write-status", wrote([("sleep", nights)]))
+        try same(both.written, try expected(["sleep": "demo_ring", "hr": "bed"]))
+        shot("hw-68-reading-and-writing", app)
+    }
+
+    /// What Apple Health answered, kept with the run.
+    private func record(_ name: String, _ audit: Audit) {
+        let text = "leave " + audit.leave.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
+            + " | Apple Health: " + audit.raw.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
+        let note = XCTAttachment(string: text)
+        note.name = "hw-auth \(name)"
+        note.lifetime = .keepAlways
+        add(note)
     }
 
     // MARK: Whose nights
@@ -1028,12 +1096,15 @@ private struct Audit {
     let own: String
     let notes: [String]
     let leave: [String: String]
+    /// What Apple Health itself answers for each kind: its status, and whether its sheet would be shown.
+    let raw: [String: String]
     let rows: [Row]
 
     init(_ body: [String: Any]) throws {
         own = try XCTUnwrap(body["own"] as? String)
         notes = body["notes"] as? [String] ?? []
         leave = body["leave"] as? [String: String] ?? [:]
+        raw = body["raw"] as? [String: String] ?? [:]
         rows = try XCTUnwrap(body["samples"] as? [[Any]]).map { r -> Row in
             _ = try XCTUnwrap(r.count == 11 ? r : nil, "a row of eleven")
             return Row(kind: r[0] as? String ?? "", start: r[1] as? Double ?? -1, end: r[2] as? Double ?? -1, value: r[3] as? Double ?? -1,

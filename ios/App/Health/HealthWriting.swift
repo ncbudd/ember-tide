@@ -109,6 +109,7 @@ final class HealthWriting {
     /// Write quietly when it is time: `afterRead`, Apple Health was just read (a new night may have arrived with it).
     func catchUp(afterRead: Bool = false) async {
         open()
+        await phone.learn()
         check()
         guard doing == nil, !quiet, runner != nil else { return }
         let now = HealthClock.now, st = status
@@ -253,10 +254,12 @@ final class HealthWriting {
     }
 
     private func ask(_ kinds: [HealthKind]) async {
+        await phone.learn()
         check()
         let need = kinds.filter { (leave[$0] ?? .notAsked) == .notAsked }
         guard !need.isEmpty else { return }
         do { try await phone.ask(for: need) } catch { note = "Apple Health couldn't be asked: \(error.localizedDescription)" }
+        await phone.learn()
         check()
     }
 
@@ -265,6 +268,7 @@ final class HealthWriting {
     /// The page is shown: what Apple Health allows, and what the server offers to write.
     func look() async {
         open()
+        await phone.learn()
         check()
         guard available, case .mine(let person) = standing else {
             offers = nil

@@ -8,6 +8,8 @@ protocol HealthWritePhone: HealthWriteStore {
     var available: Bool { get }
     /// What Apple Health says about writing this kind right now.
     func leave(_ kind: HealthKind) -> HealthWriteWords.Leave
+    /// Ask Apple Health which kinds its sheet would still be shown for; `leave` goes by the last answer.
+    func learn() async
     /// Apple's sheet for writing these kinds. It shows only the kinds it was never shown for.
     func ask(for kinds: [HealthKind]) async throws
 }
@@ -19,6 +21,9 @@ protocol HealthWritePhone: HealthWriteStore {
 /// another app or the person put in is ever touched (Apple Health would not let it either).
 final class AppleHealthWriter: HealthWritePhone, @unchecked Sendable {
     private let store = HKHealthStore()
+    private let lock = NSLock()
+    /// Kinds Apple's sheet would be shown for if writing them were asked for now.
+    private var unasked: Set<HealthKind> = []
 
     var available: Bool { HKHealthStore.isHealthDataAvailable() }
 
@@ -37,11 +42,46 @@ final class AppleHealthWriter: HealthWritePhone, @unchecked Sendable {
         guard available, let type = Self.type(kind) else { return .denied }
         switch store.authorizationStatus(for: type) {
         case .sharingAuthorized: return .allowed
-        case .sharingDenied: return .denied
+        // Apple Health also says "denied" for a kind whose writing the person was never asked about, once its sheet
+        // was shown for reading that kind. Only a kind the sheet would not be shown for again was really refused.
+        case .sharingDenied: return lock.withLock({ unasked.contains(kind) }) ? .notAsked : .denied
         case .notDetermined: return .notAsked
         @unknown default: return .notAsked
         }
     }
+
+    func learn() async {
+        guard available else { return }
+        var found: Set<HealthKind> = []
+        for kind in HealthWrite.kinds {
+            guard let type = Self.type(kind) else { continue }
+            let asked = try? await store.statusForAuthorizationRequest(toShare: [type], read: [])
+            if asked == .shouldRequest { found.insert(kind) }
+        }
+        let now = found
+        lock.withLock { unasked = now }
+    }
+
+    #if DEBUG
+    /// For the tests: what Apple Health itself answers for each kind, before this app reads anything into it.
+    func raw() async -> [String: String] {
+        var out: [String: String] = [:]
+        for kind in HealthWrite.kinds {
+            guard let type = Self.type(kind) else { continue }
+            let status: String
+            switch store.authorizationStatus(for: type) {
+            case .sharingAuthorized: status = "authorized"
+            case .sharingDenied: status = "denied"
+            case .notDetermined: status = "notDetermined"
+            @unknown default: status = "unknown"
+            }
+            let asked = try? await store.statusForAuthorizationRequest(toShare: [type], read: [])
+            let sheet = asked == .shouldRequest ? "sheet" : asked == .unnecessary ? "no sheet" : "unknown"
+            out[kind.rawValue] = "\(status), \(sheet)"
+        }
+        return out
+    }
+    #endif
 
     func allowed(_ kind: HealthKind) async -> Bool { leave(kind) == .allowed }
 
@@ -156,6 +196,7 @@ final class FakeHealthWriter: HealthWritePhone, @unchecked Sendable {
     var available: Bool { true }
     func leave(_ kind: HealthKind) -> HealthWriteWords.Leave { mode == "denied" ? .denied : .allowed }
     func allowed(_ kind: HealthKind) async -> Bool { leave(kind) == .allowed }
+    func learn() async {}
     func ask(for kinds: [HealthKind]) async throws {}
 
     func clear(_ kind: HealthKind, from: Int64?, to: Int64?) async throws {

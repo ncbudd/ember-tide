@@ -50,8 +50,10 @@ enum HealthAudit {
             }
         }
         let writer = AppleHealthWriter()
+        await writer.learn()
         let leave = Dictionary(uniqueKeysWithValues: HealthWrite.kinds.map { ($0.rawValue, writer.leave($0).rawValue) })
-        let body: [String: Any] = ["probe": probe, "notes": notes, "leave": leave, "own": HKSource.default().bundleIdentifier, "samples": rows]
+        let raw = await writer.raw()
+        let body: [String: Any] = ["probe": probe, "notes": notes, "leave": leave, "raw": raw, "own": HKSource.default().bundleIdentifier, "samples": rows]
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
