@@ -400,7 +400,8 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
   starts and ends within a minute of an own one (`copiesOfOwn`), and readings in the same second with the same value
   as own ones (`dropCopiesOfOwn`; the value must match because one own reading a minute is "near" everything). The
   readings rule is decided per other app and per night this app wrote: only when at least 10 of that app's readings
-  repeat own ones and these are at least 80 % of its readings inside that night are they dropped; a watch whose
+  repeat own ones, and these are at least 80 % of its readings inside that night or repeat at least 80 % of the
+  readings this app wrote for it (an app that carries a watch's readings and a copy), are they dropped; a watch whose
   reading now and then falls on the bed's second and value keeps every reading. A debug build lets its pretend watch
   (HealthTestData) through.
 - The page asks for both statuses again whenever what it shows may be stale: the plugin's `runEnded` event (sent at
