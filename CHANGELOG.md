@@ -12,9 +12,9 @@ has no changes of its own.
 
 - **Ember & Tide can write your nights to Health Connect on Android.** Sleep with stages, heart rate and breathing
   rate, each with its own switch and, where there is a choice, the source it is taken from. It is off until you turn
-  it on under Settings, Health Connect, and "Remove what Ember & Tide wrote" takes everything back out. A night that
-  changes is replaced, never written twice, and what the app wrote is not read back as a watch's night. The server
-  needs this version too.
+  it on under Settings, Watch or ring, "Write to Health Connect", and "Remove what Ember & Tide wrote" takes
+  everything back out. A night that changes is replaced, never written twice, and what the app wrote is not read back
+  as a watch's night. The server needs this version too.
 - After "Fix this night", the Sleep tab no longer says you were asleep longer than you were in bed.
 - Sleep stages from a watch, ring or the bed's maker that arrive a second time no longer overlap the first version, so
   a night's stage totals are not counted twice.
