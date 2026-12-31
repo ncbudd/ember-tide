@@ -131,7 +131,7 @@ struct StandIn: View {
             // on a small watch with large text the words are longer than the screen
             ViewThatFits(in: .vertical) {
                 words
-                ScrollView { words.padding(.bottom, 8) }
+                ScrollView { words.padding(.bottom, 8) }.padding(.top, 1)      // (not under the clock: see SettingsPage)
             }
         }
     }

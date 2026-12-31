@@ -92,12 +92,12 @@ struct InBedPage: View {
                         bed.power()
                     }
                 } label: {
-                    Text(label).font(.title3.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(label).font(.title3.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 8)
                 }
                 .buttonStyle(PillStyle(fill: WatchInk.bedButton, ink: ink))
                 .disabled(bed.busy)
                 .frame(height: h * 0.30)
-                .padding(.horizontal, 28)
+                .padding(.horizontal, 20)
                 .accessibilityIdentifier("watch-bed-power")
             }
         }

@@ -52,5 +52,6 @@ struct SettingsPage: View {
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 6)
         }
+        .padding(.top, 1)                        // not touching the top edge, it does not scroll on under the clock
     }
 }
