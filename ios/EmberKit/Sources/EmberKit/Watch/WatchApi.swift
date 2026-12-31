@@ -226,16 +226,15 @@ public struct WatchFace: Codable, Equatable, Sendable {
     /// What the complication shows in a small slot: the temperature, or "Hot 12m" during a flash. There is no room there
     /// to say how old a reading is, so an old one is not shown.
     public var main: String { old ? "–" : flashLeftMs > 0 ? short : temp }
-    /// "64° · Cooling", for a wide slot.
-    public var long: String { "\(temp) · \(state)" }
+    /// "64° · Cooling", for a wide slot; only the words when there is no temperature to go with them.
+    public var long: String { temp == "–" ? state : "\(temp) · \(state)" }
     /// What VoiceOver says for it.
     public var described: String { "\(name): \(temp), \(state)" }
 
     /// The same as `long` in as few words as there are, for a line that is too short for it: "55° · Hot 12m", "Off",
-    /// "Sign in", "Updated 35 min ago".
+    /// "Sign in", "35 min ago".
     public var brief: String {
-        if old { return state }
-        return !ok || temp == short ? short : "\(temp) · \(short)"
+        !ok || old || temp == short || temp == "–" ? short : "\(temp) · \(short)"
     }
 
     /// One person's side out of a snapshot that is `ageMs` old.
@@ -323,7 +322,7 @@ public struct WatchFace: Codable, Equatable, Sendable {
         copy.old = true
         copy.on = false
         copy.state = "Updated \(Fmt.ago(ageS))"
-        copy.short = "–"
+        copy.short = Fmt.ago(ageS)
         if flashLeftMs > 0 || ageS >= 7200 || ageS >= (changesInS ?? .infinity) { copy.temp = "–" }
         copy.flashKind = nil
         copy.flashLeftMs = 0

@@ -140,6 +140,13 @@ struct CrownSteps: ViewModifier {
                     asked += 1
                 }
             }
+            #if DEBUG
+            .overlay(alignment: .top) {
+                if ProcessInfo.processInfo.arguments.contains("--et-watch-crown-look") {
+                    Text("on \(on ? 1 : 0) f \(focused ? 1 : 0) t \(turned)").font(.system(size: 9)).accessibilityIdentifier("crown-state")
+                }
+            }
+            #endif
     }
 }
 

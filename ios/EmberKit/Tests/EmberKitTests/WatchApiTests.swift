@@ -552,7 +552,7 @@ final class WatchFaceTests: XCTestCase {
         XCTAssertEqual(old.temp, "66°"); XCTAssertEqual(old.state, "Updated 30 min ago")
         XCTAssertEqual(old.described, "Left: 66°, Updated 30 min ago")
         XCTAssertEqual(old.main, "–", "no room to say how old it is, so nothing is said")
-        XCTAssertEqual(old.short, "–")
+        XCTAssertEqual(old.short, "30 min ago")
         XCTAssertFalse(old.on, "not in the colour of a side that is on")
         // Deep began after 33 minutes: the temperature is surely another one now
         XCTAssertEqual(at(2_004, night).temp, "66°")
@@ -594,7 +594,10 @@ final class WatchFaceTests: XCTestCase {
         XCTAssertEqual(try face(try text("snapshot-flash")).brief, "55° · Hot 15m")
         XCTAssertEqual(try face(try text("snapshot-day")).brief, "Off")
         XCTAssertEqual(try face(try changed("snapshot-day", night: ["state": "paused"])).brief, "Off · Paused")
-        XCTAssertEqual(try face(try text("snapshot-night")).aged(2_100).brief, "Updated 35 min ago")
+        XCTAssertEqual(try face(try text("snapshot-night")).aged(2_100).brief, "35 min ago")
+        XCTAssertEqual(try face(try text("snapshot-night")).aged(3 * 3_600).long, "Updated 3 h ago", "no dash in front of it")
+        XCTAssertEqual(try face(try text("snapshot-flash")).flashOver().long, try face(try text("snapshot-flash")).flashOver().state)
+        XCTAssertEqual(try face(try text("snapshot-flash")).flashOver().brief, try face(try text("snapshot-flash")).flashOver().state)
         XCTAssertEqual(WatchFace.signIn.brief, "Sign in")
         XCTAssertEqual(WatchFace.unreachable.brief, "–")
     }

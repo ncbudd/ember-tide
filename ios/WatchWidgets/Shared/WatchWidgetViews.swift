@@ -112,7 +112,7 @@ struct BedCornerView: View {
 
     /// Along the edge: what it is doing in a word ("Cooling", "Off"); the temperature while the corner counts a flash.
     /// An old reading says how old it is.
-    static func edge(_ face: WatchFace) -> String { face.old ? face.state : face.flashLeftMs > 0 ? face.temp : face.short }
+    static func edge(_ face: WatchFace) -> String { face.flashLeftMs > 0 ? face.temp : face.short }
 
     var body: some View {
         Text(face.main)

@@ -36,7 +36,7 @@ struct WatchPages: View {
                 .tag(0)
                 FlashPage(bed: bed, since: since, flashOn: flashOn).tag(1)
                 if snap?.partner != nil { PartnerPage(bed: bed).tag(2) }
-                SettingsPage(bed: bed).tag(3)
+                if ProcessInfo.processInfo.environment["ET_WATCH_NO_SETTINGS"] == nil { SettingsPage(bed: bed).tag(3) }
             }
             .tabViewStyle(.page)
         }
