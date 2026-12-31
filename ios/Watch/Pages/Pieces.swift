@@ -127,16 +127,17 @@ struct CrownSteps: ViewModifier {
                 if steps != 0 { for _ in 0..<abs(steps) { step(steps > 0 ? 1 : -1) } }
             }
             // the crown belongs to what has the focus. Asked for in the moment a view appears or becomes able to take
-            // it, the focus is not given: so ask a little later, and again until it is there
+            // it, the focus is not given: so ask a little later and until it is there, and again should it get lost
             .task(id: Wants(on: on, front: phase == .active)) {
                 guard on else {
                     focused = false
                     return
                 }
-                for _ in 0..<20 {
-                    try? await Task.sleep(nanoseconds: 100_000_000)
-                    if Task.isCancelled || focused { return }
-                    focused = true
+                var asked = 0
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: asked < 20 ? 100_000_000 : 1_000_000_000)
+                    if !Task.isCancelled && !focused { focused = true }
+                    asked += 1
                 }
             }
     }
