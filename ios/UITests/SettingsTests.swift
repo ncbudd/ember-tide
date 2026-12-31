@@ -1218,10 +1218,3 @@ private final class SettingsRelay: @unchecked Sendable {
         }
     }
 }
-
-// For one run only: the same test again and again.
-extension SettingsTests {
-    func testZAboutYou2() { testAboutYou() }
-    func testZAboutYou3() { testAboutYou() }
-    func testZAboutYou4() { testAboutYou() }
-}

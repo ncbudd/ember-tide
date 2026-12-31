@@ -1075,10 +1075,3 @@ private final class CardsRelay: @unchecked Sendable {
         }
     }
 }
-
-// For one run only: the same test again and again.
-extension TonightCardsTests {
-    func testZAPetQuestion2() { testAPetQuestion() }
-    func testZAPetQuestion3() { testAPetQuestion() }
-    func testZAPetQuestion4() { testAPetQuestion() }
-}
