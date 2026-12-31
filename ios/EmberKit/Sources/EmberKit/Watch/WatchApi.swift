@@ -334,3 +334,67 @@ public enum WatchActions {
         return WatchLogic.powerDoneText(.turnOnNow)
     }
 }
+
+/// A button on the Smart Stack widget: the Wear OS tile's four.
+public enum WatchPress: String, Sendable, CaseIterable {
+    case hot, extend, stop, power
+}
+
+public extension WatchActions {
+    /// One press on the widget: what the Wear OS tile does for the same button, and the few words it shows after
+    /// (`ok` false: it didn't get through). nil while the watch is not signed in: nothing is sent.
+    static func press(_ button: WatchPress, api: WatchApi, access: WatchAccess) async -> (note: String, ok: Bool)? {
+        guard access.ready else { return nil }
+        do {
+            switch button {
+            case .hot:
+                try await flash(api, kind: "hot")
+                return ("Hot flash started", true)
+            case .extend:
+                try await extendFlash(api)
+                // what it added, from the reading the widget is drawn from next
+                let face = await WatchFace.load(api, access: access)
+                return (WatchLogic.moreTime(face.extendMin), true)
+            case .stop:
+                try await stopFlash(api)
+                return ("Flash stopped", true)
+            case .power:
+                return (try await togglePower(api, person: access.person), true)
+            }
+        } catch {
+            return ("Couldn't reach it", false)
+        }
+    }
+}
+
+public extension WatchFace {
+    /// What a widget shows from some seconds after a reading on: the countdown moves by itself between two readings.
+    struct Frame: Equatable, Sendable {
+        public let afterS: Double
+        public let face: WatchFace
+        public let note: String?
+    }
+
+    /// How long the words after a press stay ("Hot flash started").
+    static let noteForMs: Int64 = 8_000
+
+    /// This reading as the frames of a timeline: now (with the words after a press, if any), the moment those words
+    /// go, and each moment a running flash has one minute less.
+    func frames(note: String? = nil) -> [Frame] {
+        var marks: Set<Int64> = []                               // milliseconds from now
+        if note != nil { marks.insert(WatchFace.noteForMs) }
+        if flashLeftMs > 0 {
+            let minutes = Int64((Double(flashLeftMs) / 60000.0).rounded(.up))
+            var t = flashLeftMs - (minutes - 1) * 60_000
+            while t < flashLeftMs && marks.count < 240 {
+                marks.insert(t)
+                t += 60_000
+            }
+        }
+        var out = [Frame(afterS: 0, face: self, note: note)]
+        for ms in marks.sorted() {
+            out.append(Frame(afterS: Double(ms) / 1000, face: later(byMs: ms) ?? self, note: ms < WatchFace.noteForMs ? note : nil))
+        }
+        return out
+    }
+}

@@ -5,6 +5,7 @@ options:
   bundleIdPrefix: app.embertide
   deploymentTarget:
     iOS: "17.0"
+    watchOS: "10.0"
   createIntermediateGroups: true
   developmentLanguage: en
   generateEmptyDirectories: true
@@ -31,6 +32,8 @@ targets:
     dependencies:
       - package: EmberKit
       - target: EmberTideWidgets
+      # the Apple Watch app travels inside the iPhone app (Watch/SETUP.md)
+      - target: EmberTideWatch
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.embertide
@@ -134,6 +137,87 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.embertide.uitests
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: EmberTide
+  # The Apple Watch app: your side of the bed on your wrist (Watch/SETUP.md). The phone app signs it in.
+  EmberTideWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - path: Watch
+        excludes: ["*.md"]
+      # the widgets' views and buttons: the app's test builds show them on a page of their own
+      - path: WatchWidgets/Shared
+    dependencies:
+      - package: EmberKit
+      - target: EmberTideWatchWidgets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.embertide.watchkitapp
+        PRODUCT_NAME: EmberTideWatch
+        GENERATE_INFOPLIST_FILE: YES
+    info:
+      path: Watch/Info.plist
+      properties:
+        CFBundleDisplayName: Ember & Tide
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: app.embertide
+        # the server is the person's own, usually on the home network over plain http
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+        # the Keychain group the watch app shares with its own widgets: the watch key lives there
+        ETSharedKeychainGroup: $(AppIdentifierPrefix)app.embertide.watch.shared
+    entitlements:
+      path: Watch/EmberTideWatch.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)app.embertide.watchkitapp
+          - $(AppIdentifierPrefix)app.embertide.watch.shared
+  # The Smart Stack widget and the watch-face complications
+  EmberTideWatchWidgets:
+    type: app-extension
+    platform: watchOS
+    sources:
+      - path: WatchWidgets
+      - path: Watch/Shared
+    dependencies:
+      - package: EmberKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.embertide.watchkitapp.widgets
+        PRODUCT_NAME: EmberTideWatchWidgets
+        GENERATE_INFOPLIST_FILE: YES
+    info:
+      path: WatchWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Ember & Tide
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+        ETSharedKeychainGroup: $(AppIdentifierPrefix)app.embertide.watch.shared
+    entitlements:
+      path: WatchWidgets/EmberTideWatchWidgets.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)app.embertide.watch.shared
+  EmberTideWatchUITests:
+    type: bundle.ui-testing
+    platform: watchOS
+    sources:
+      - path: WatchUITests
+    dependencies:
+      - target: EmberTideWatch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.embertide.watchkitapp.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: EmberTideWatch
 schemes:
   EmberTide:
     build:
@@ -146,3 +230,15 @@ schemes:
       config: Debug
       targets:
         - EmberTideUITests
+  # the Apple Watch app with its own UI tests, in a watch simulator (the `watch` job of .github/workflows/ios.yml)
+  EmberTideWatch:
+    build:
+      targets:
+        EmberTideWatch: all
+        EmberTideWatchUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - EmberTideWatchUITests

@@ -173,6 +173,47 @@ final class WatchApiTests: XCTestCase {
         XCTAssertEqual(out.bodies[1], #"{"temp_c":20.0,"until":"next_phase","source":"watch"}"#)
     }
 
+    /// The widget's four buttons: the tile's requests and the tile's words.
+    func testAPressOnTheWidget() async throws {
+        let flashing = try text("snapshot-flash")
+        let transport = FakeTransport { r in (200, r.httpMethod == "GET" ? flashing : "{}") }
+        let a = api(transport)
+        func asked() -> [String] { transport.asked.map { $0.replacingOccurrences(of: "http://192.168.1.20:8790", with: "") } }
+        var out = await WatchActions.press(.hot, api: a, access: watchAccess)
+        XCTAssertEqual(out?.note, "Hot flash started"); XCTAssertEqual(out?.ok, true)
+        XCTAssertEqual(asked(), ["POST /api/people/p1/flash"])
+        XCTAssertEqual(bodyText(transport.requests[0]), #"{"kind":"hot","source":"watch"}"#)
+        out = await WatchActions.press(.extend, api: a, access: watchAccess)
+        XCTAssertEqual(out?.note, "5 more minutes", "what it added, from the person's settings")
+        XCTAssertEqual(Array(asked()[1...]), ["POST /api/people/p1/flash/extend?source=watch", "GET /api/snapshot"])
+        out = await WatchActions.press(.stop, api: a, access: watchAccess)
+        XCTAssertEqual(out?.note, "Flash stopped")
+        XCTAssertEqual(asked().last, "POST /api/people/p1/flash/stop?source=watch")
+        out = await WatchActions.press(.power, api: a, access: watchAccess)
+        XCTAssertEqual(out?.note, "Off for tonight")
+        XCTAssertEqual(Array(asked().suffix(2)), ["GET /api/snapshot", "POST /api/people/p1/tonight"])
+        for r in transport.requests { assertHeaders(r, body: r.httpBody != nil) }
+
+        // it didn't get through
+        let silent = FakeTransport { _ in throw URLError(.cannotConnectToHost) }
+        for button in WatchPress.allCases {
+            let failed = await WatchActions.press(button, api: api(silent), access: watchAccess)
+            XCTAssertEqual(failed?.note, "Couldn't reach it", button.rawValue); XCTAssertEqual(failed?.ok, false)
+        }
+        // more time, but the reading after it failed: just "More time"
+        let once = FakeTransport { r in
+            if r.httpMethod == "GET" { throw URLError(.timedOut) }
+            return (200, "{}")
+        }
+        let more = await WatchActions.press(.extend, api: api(once), access: watchAccess)
+        XCTAssertEqual(more?.note, "More time"); XCTAssertEqual(more?.ok, true)
+        // not signed in: nothing is sent
+        let nobody = FakeTransport { _ in (200, "{}") }
+        let nothing = await WatchActions.press(.hot, api: api(nobody, access: .none), access: .none)
+        XCTAssertNil(nothing)
+        XCTAssertTrue(nobody.asked.isEmpty)
+    }
+
     func testOneSnapshotIsSharedForFifteenSeconds() async throws {
         let night = try text("snapshot-night")
         let transport = FakeTransport { _ in (200, night) }
@@ -311,6 +352,34 @@ final class WatchFaceTests: XCTestCase {
         XCTAssertEqual(f.later(byMs: 840_000)?.state, "Hot flash · 1 min")
         XCTAssertNil(f.later(byMs: 900_000), "over by then")
         XCTAssertNil(try face(try text("snapshot-night")).later(byMs: 60_000), "nothing to count down")
+    }
+
+    func testTheFramesOfATimeline() throws {
+        // nothing running: one frame
+        let night = try face(try text("snapshot-night"))
+        XCTAssertEqual(night.frames(), [WatchFace.Frame(afterS: 0, face: night, note: nil)])
+        // the words after a press stay for a few seconds
+        let said = night.frames(note: "Off for tonight")
+        XCTAssertEqual(said, [WatchFace.Frame(afterS: 0, face: night, note: "Off for tonight"), WatchFace.Frame(afterS: 8, face: night, note: nil)])
+        // a flash counts down by itself: one frame for each minute less
+        let flash = try face(try text("snapshot-flash"))
+        let frames = flash.frames()
+        XCTAssertEqual(frames.count, 15)
+        XCTAssertEqual(frames.map(\.face.short), (1...15).reversed().map { "Hot \($0)m" })
+        XCTAssertEqual(frames[0].afterS, 0)
+        XCTAssertEqual(frames[1].afterS, 59.997, accuracy: 0.002, "when 14 minutes are left")
+        XCTAssertEqual(frames[14].afterS, 839.997, accuracy: 0.002, "when one minute is left")
+        XCTAssertTrue(frames.allSatisfy { $0.note == nil })
+        // both at once: the words go first
+        let both = flash.frames(note: "Hot flash started")
+        XCTAssertEqual(both.count, 16)
+        XCTAssertEqual(both[0].note, "Hot flash started"); XCTAssertEqual(both[1].afterS, 8); XCTAssertNil(both[1].note)
+        XCTAssertEqual(both[1].face.short, "Hot 15m")
+        XCTAssertEqual(both[2].face.short, "Hot 14m")
+        // the last seconds of a flash: nothing more to count
+        let ending = try face(try text("snapshot-flash"), ageMs: 880_000)
+        XCTAssertEqual(ending.short, "Hot 1m")
+        XCTAssertEqual(ending.frames().count, 1)
     }
 
     func testWhatStandsInForTheBed() async throws {
