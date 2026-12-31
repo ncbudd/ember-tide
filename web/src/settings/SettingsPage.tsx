@@ -32,6 +32,7 @@ import SearchBox from "./SearchBox";
 import Suggested from "./Suggested";
 import { useSettingJump, useSettingsFilter } from "./jump";
 import { sectionHidden, settingsReadable } from "./lock";
+import { ofNights, watchesAgain } from "../learnWords";
 // the Studio pages the owner sets up once, shown inside Settings in Studio
 import NotifyWhere from "../studio/Notifications";
 import Access from "../studio/Access";
@@ -432,7 +433,7 @@ function AutopilotRows({ s, save, learning, setLearning, person, partner, studio
       <div className="seg" role="group" aria-label="Autopilot">{(["off", "suggest", "act"] as const).filter(m => !(blind && m === "act")).map(m => <button key={m} type="button" aria-pressed={ap.mode === m} onClick={() => set({ mode: m })}>{m === "off" ? "Off" : m === "suggest" ? "Suggest" : "Act"}</button>)}</div>
       <p className="mute" style={{ fontSize: 12.5, padding: "6px 0" }}>{ap.mode === "off" ? "Never changes or suggests anything." : blind ? "Your bed can't tell how you sleep, so ideas come from what you press at night and how you say it felt. Nothing changes by itself." : ap.mode === "suggest" ? "Recommended. Ideas show up each morning; nothing changes overnight." : "Makes small changes overnight within the limits below, and tells you about them in the morning."}</p>
       {ap.mode !== "off" && learning && !learning.done && <div className="row">
-        <span>Learning your nights<Tip label="What are learning nights?" text="For the first nights Autopilot only watches, to learn what a normal night looks like for you. It changes and suggests nothing until then." /><br /><span className="mute" style={{ fontSize: 12 }}>{learning.have} of {learning.need} nights so far. Start now to skip the wait.</span></span>
+        <span>Learning your nights<Tip label="What are learning nights?" text="For the first nights Autopilot only watches, to learn what a normal night looks like for you. It changes and suggests nothing until then." /><br /><span className="mute" style={{ fontSize: 12 }}>{ofNights(learning.have, learning.need)} so far. Start now to skip the wait.</span></span>
         <button className="pill" onClick={() => set({ learn_skip: true })}>Start now</button></div>}
       {ap.mode !== "off" && learning && !learning.done && <LeftOutNights learning={learning} />}
       {ap.mode !== "off" && <>
@@ -466,11 +467,11 @@ function AutopilotRows({ s, save, learning, setLearning, person, partner, studio
           </div>
         </Fold>}
         {blind ? null : !recal
-          ? <div className="row"><span>Learn again from scratch<Tip label="What does this do?" text="Autopilot forgets what it has learned about your nights, and its past suggestions and changes, then watches for a week again. Your sleep history, rhythm and settings stay." /></span>
+          ? <div className="row"><span>Learn again from scratch<Tip label="What does this do?" text={`Autopilot forgets what it has learned about your nights, and its past suggestions and changes, ${watchesAgain(ap.learn_nights)}. Your sleep history, rhythm and settings stay.`} /></span>
             <button type="button" className="pill" onClick={() => setRecal(true)}>Start over</button></div>
           : <div role="alertdialog" aria-label="Start over" style={{ display: "grid", gap: 8, padding: "11px 0" }}>
             <span style={{ fontSize: 14 }}>Start Autopilot over for {person.name}?</span>
-            <span className="mute" style={{ fontSize: 12.5 }}>It forgets what it has learned about these nights and its past suggestions and changes, then watches for {ap.learn_nights || 7} nights before suggesting anything. Sleep history, rhythm and other settings stay{solo ? "" : `, and so does everything of ${partner?.name ?? "the partner"}'s`}.</span>
+            <span className="mute" style={{ fontSize: 12.5 }}>It forgets what it has learned about these nights and its past suggestions and changes, {watchesAgain(ap.learn_nights)}. Sleep history, rhythm and other settings stay{solo ? "" : `, and so does everything of ${partner?.name ?? "the partner"}'s`}.</span>
             <div className="row" style={{ justifyContent: "flex-end", gap: 8, border: 0, padding: 0 }}>
               <button type="button" className="btn" onClick={() => setRecal(false)}>Cancel</button>
               <button type="button" className="btn pri" onClick={async () => {
