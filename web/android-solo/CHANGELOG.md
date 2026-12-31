@@ -3,6 +3,18 @@
 Versions of the phone app that works without a server (tags `solo-v…`). The server and the normal app have their own
 [CHANGELOG](../../CHANGELOG.md).
 
+## 0.1.8
+
+Still **experimental**: tested on simulated beds only so far. Keep your bed's own app or remote at hand. Coming from 0.1.7? The update
+comes in the app. This version brings Solo level with version 0.1.58 of the server and the normal app: small fixes.
+
+- **The "Tonight's plan" row in Your bed is readable on a phone again**, and the practice bed no longer says Orion moves it.
+- After "Fix this night", the Sleep tab no longer says you were asleep longer than you were in bed.
+- After a single night, Sleep History shows that night's time in bed instead of "Last 1 nights … on average".
+- Autopilot no longer says "1 nights", and "Start over" names the number of learning nights you actually set.
+- With an Orion: sleep stages that arrive a second time no longer overlap the first version, so a night's stage totals are not
+  counted twice.
+
 ## 0.1.7
 
 Still **experimental**: tested on simulated beds only so far. Keep your bed's own app or remote at hand. Coming from 0.1.6? The update
