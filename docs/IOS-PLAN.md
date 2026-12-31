@@ -141,6 +141,11 @@ carry. The pieces are in place so the HealthKit plugin drops in exactly like Hea
   Apple Health keeps one set of samples for the app, whoever they were written for: once the phone is another
   person's, or works with another server, nothing is written next to what it wrote before and nothing is deleted on
   its own; the page says so and offers Remove in place of the switches.
+  Apple's sheet settles reading and writing of a kind together, and in the simulator Apple Health forgot the half a
+  sheet did not name (a sheet for reading heart rate took back the permission to write it). So every request names
+  both: what the app reads, and the kinds switched on for writing (`HealthAsk`). And because Apple Health answers
+  "denied" for writing a kind it only ever asked about reading, a kind counts as refused only when Apple's sheet would
+  not be shown for it again (`statusForAuthorizationRequest`).
   The decisions are `EmberKit/Health/HealthWrite*.swift` (shared with the Android app's `HealthWrite.kt`, same test
   cases); the HealthKit calls are `App/Health/HealthWriter.swift`.
 - **Background delivery:** `enableBackgroundDelivery(for:frequency: .hourly)` on sleep analysis and heart rate, plus

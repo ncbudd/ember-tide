@@ -783,7 +783,11 @@ final class HealthWriteTests: XCTestCase {
 
     private func page(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         reveal(app, "settings-watch", file: file, line: line)
-        app.buttons["settings-watch"].tap()
+        let row = app.buttons["settings-watch"]
+        settle(row)
+        row.tap()
+        // (a tap that meets the list while it is still coming to rest is lost: once more then)
+        if !app.buttons["fold-health.write"].waitForExistence(timeout: 6), row.exists, row.isHittable { row.tap() }
         XCTAssertTrue(app.buttons["fold-health.write"].waitForExistence(timeout: 20), "the page", file: file, line: line)
         settle(app.buttons["fold-health.write"])
     }
@@ -804,7 +808,18 @@ final class HealthWriteTests: XCTestCase {
         let s = app.switches[id]
         waitFor(s, "isEnabled == true", timeout: 40, file: file, line: line)
         XCTAssertEqual(s.value as? String, "0", id, file: file, line: line)
-        s.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        // (a tap that meets the page while it is drawn again is lost: the switch then stays as it was, and is tapped once more)
+        let sheet = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Turn On All'")).firstMatch
+        for _ in 0..<3 {
+            settle(s)
+            s.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+            var moved = false
+            for _ in 0..<8 where !moved {
+                Thread.sleep(forTimeInterval: 0.5)
+                moved = sheet.exists || !(s.exists && s.isEnabled && s.value as? String == "0")
+            }
+            if moved { break }
+        }
         allowIfAsked(app, shot: name, until: { s.exists && s.isEnabled && s.value as? String == "1" }, file: file, line: line)
         waitFor(s, "value == '1' AND isEnabled == true", timeout: 240, file: file, line: line)
     }
