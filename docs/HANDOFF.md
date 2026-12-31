@@ -352,7 +352,10 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
 - Sources: sleep = the maker's staging (`orion`, when `compare.maker_sleep` lets it stand for the night), every stored
   stage source that did not come out of a phone's health store, `estimate` (only while `bed_stage_estimate` is on and
   the bed reports heart rate), `bed` (no stages). Heart rate and breathing: `bed` only, one mean a minute while in
-  bed, without stretches marked as the pet's.
+  bed, without stretches marked as the pet's. The `estimate` entry is the bed's sensors too: cut to `in_bed` (also a
+  corrected one; `start`/`end` follow) with a gap for each stretch marked as the pet's (`cut_segments`), so its
+  segments need not touch each other. Stage sources that are not the bed stay whole under "Fix this night", as the
+  Sleep tab shows them.
 - Never written back (`health_export.from_a_health_store`): `health-connect` (Android app), `apple-health` (native
   iPhone app) and every `healthkit-…` id (the older iPhone app). Such a source is not offered, has no entry, and lends
   no time to anything: the `bed` entry and every entry's `in_bed` are the bed's own measurements with "Fix this

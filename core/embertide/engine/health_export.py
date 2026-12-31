@@ -24,6 +24,12 @@ offered, has no entry, and lends none of its times to anything here. "Which to t
 watch's times for a night; the `bed` source and every entry's `in_bed` do not follow it. They are the bed's own
 measurements with the person's own corrections ("Fix this night") laid over them, and nothing else.
 
+The estimate is made from the bed's sensors too, so its entry lies inside that same time in bed (segments are cut at
+its edges, what lies outside is dropped, `start` and `end` follow), and it has a gap wherever the person marked a
+stretch as "that was the pet": no sleep is claimed there. A stage source that is not the bed (the maker's staging, a
+ring's or watch's cloud account, posted stages) is left whole under a correction: the Sleep tab shows that source's
+timeline whole for such a night as well, and its times are that source's own, not the bed's.
+
 Each source has a `label` (a sentence for the page) and a `name` (a few words, for the health store's "device" line).
 
 A rev is the first 12 hex characters of the sha256 of that entry's canonical JSON (without `rev`, `label` and `name`). Every
@@ -173,6 +179,22 @@ def clean_segments(segs: list[dict], lo: int, hi: int) -> list[dict]:
     return out
 
 
+def cut_segments(segs: list[dict], lo: int, hi: int, holes: list[tuple[float, float]] = ()) -> list[dict]:
+    """Clean segments (clean_segments) kept inside [lo, hi] and outside every stretch in `holes`: a segment across an
+    edge is cut there, one that lies wholly outside or inside a hole is dropped."""
+    out = [{"start": max(lo, g["start"]), "end": min(hi, g["end"]), "stage": g["stage"]} for g in segs]
+    for a, b in sorted((int(round(a)), int(round(b))) for a, b in holes):
+        cut: list[dict] = []
+        for g in out:
+            if g["end"] <= a or g["start"] >= b:
+                cut.append(g)
+                continue
+            cut.append({**g, "end": min(g["end"], a)})
+            cut.append({**g, "start": max(g["start"], b)})
+        out = cut
+    return [g for g in out if g["end"] > g["start"]]
+
+
 def minute_means(rows: list[dict], key: str, lo: float, hi: float, limits: tuple[float, float],
                  skip: list[tuple[float, float]] = (), digits: int = 0) -> list[list]:
     """One mean a minute of the bed's readings while the person was in bed (`rows`: the night's rows with pet stretches
@@ -273,6 +295,9 @@ def _night(store: Store, person: Person, d: date, tz: ZoneInfo, now: float, bed:
     in_bed_json = {"start": in_bed[0], "end": in_bed[1]} if in_bed else None
 
     estimate_on = getattr(person.settings, "bed_stage_estimate", True)
+    # stretches they marked as "that was the pet" ("Fix this night"): nothing of the bed's is theirs there
+    pets = [(float(x["start"]), float(x["end"])) for x in ((compare.get_fix(store, person.id, d.isoformat()) or {}).get("stretches") or [])
+            if x.get("who") == "pet"]
     for x in found:
         src = x["id"]
         if x["kind"] == "summary" or from_a_health_store(src) or src == BED or (src == ESTIMATE and x["kind"] != "estimate"):
@@ -281,10 +306,12 @@ def _night(store: Store, person: Person, d: date, tz: ZoneInfo, now: float, bed:
             continue
         if x["kind"] == "orion" and not compare.maker_sleep((ctx or {}).get("bed") or {}, {**x, "totals": totals(x["segments"])}):
             continue                               # a few minutes so far: the maker is still scoring this night
+        est = x["kind"] == "estimate"
         segs = clean_segments(x["segments"], lo, hi)
+        if est:                                    # the bed's sensors: inside the time in bed, and never the pet
+            segs = cut_segments(segs, in_bed[0], in_bed[1], pets) if in_bed else []
         if not any(g["stage"] != "awake" for g in segs):
             continue
-        est = x["kind"] == "estimate"
         out["sleep"][src] = _entry(ESTIMATE_LABEL if est else stage_label(src, x.get("label")),
                                    ESTIMATE_NAME if est else _name(x.get("label"), src),
                                    {"start": segs[0]["start"], "end": segs[-1]["end"], "in_bed": in_bed_json, "segments": segs})
@@ -301,8 +328,6 @@ def _night(store: Store, person: Person, d: date, tz: ZoneInfo, now: float, bed:
         # the bed's readings: only while the bed itself had them in bed, and inside the in-bed time they corrected it to
         raw = ctx["bed"]
         seen = _clip(raw.get("in_bed_at"), raw.get("out_at"), in_bed[0], in_bed[1]) if not raw.get("slept_away") else None
-        pets = [(float(x["start"]), float(x["end"])) for x in ((ctx.get("fix") or {}).get("stretches") or [])
-                if x.get("who") == "pet"]
         if seen:
             for kind, on, key, limits, digits in (("hr", bed.hr, "hr", HR_LIMITS, 0), ("resp_rate", bed.br, "br", BR_LIMITS, 1)):
                 pts = minute_means(ctx["rows"], key, seen[0], seen[1], limits, pets, digits) if on else []
