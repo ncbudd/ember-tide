@@ -32,8 +32,11 @@ struct WearableBrand: Identifiable, Hashable {
     let id: String
     let name: String
     let symbol: String
-    /// What its app writes to Apple Health: sleep stages, heart rate, heart rate variability, skin temperature,
-    /// breathing rate. Nil when it doesn't share with an iPhone.
+    /// What of it reaches Ember & Tide through Apple Health: sleep stages, heart rate, heart rate variability, skin
+    /// temperature, breathing rate. Only what the app really reads and sends counts (HealthKind): heart rate
+    /// variability is not sent at all (Apple Health's is another measure than the one the server works with), and
+    /// the only skin temperature Apple Health has is the Apple Watch's wrist temperature. Nil when the brand
+    /// doesn't share with an iPhone.
     var health: [Level]?
     /// Where to switch that on in the brand's own app.
     var how = ""
@@ -51,9 +54,9 @@ struct WearableBrand: Identifiable, Hashable {
     static func find(_ id: String) -> WearableBrand? { all.first { $0.id == id } }
 
     static let all: [WearableBrand] = [
-        WearableBrand(id: "oura", name: "Oura ring", symbol: "circle", health: [.yes, .yes, .yes, .some, .yes],
+        WearableBrand(id: "oura", name: "Oura ring", symbol: "circle", health: [.yes, .yes, .no, .no, .yes],
                       how: "In the Oura app: Settings → Apple Health → turn it on and allow everything.", cloud: "oura"),
-        WearableBrand(id: "apple", name: "Apple Watch", symbol: "applewatch", health: [.yes, .yes, .yes, .yes, .yes],
+        WearableBrand(id: "apple", name: "Apple Watch", symbol: "applewatch", health: [.yes, .yes, .no, .some, .yes],
                       how: "Nothing to do in another app: the watch saves to Apple Health. Turn on Sleep tracking in the Watch app (wrist temperature needs Series 8 or later)."),
         WearableBrand(id: "pixel", name: "Pixel Watch / Fitbit", symbol: "circle.lefthalf.filled"),
         WearableBrand(id: "samsung", name: "Galaxy Watch", symbol: "circle.righthalf.filled"),
@@ -61,7 +64,7 @@ struct WearableBrand: Identifiable, Hashable {
                       how: "In Garmin Connect: More → Settings → Connected Apps → Apple Health → turn it on.", cloud: "garmin"),
         WearableBrand(id: "whoop", name: "Whoop", symbol: "rectangle", health: [.some, .yes, .no, .no, .some],
                       how: "In the Whoop app: Profile → Settings → Integrations → Apple Health.", cloud: "whoop"),
-        WearableBrand(id: "withings", name: "Withings", symbol: "diamond", health: [.some, .yes, .no, .some, .some],
+        WearableBrand(id: "withings", name: "Withings", symbol: "diamond", health: [.some, .yes, .no, .no, .some],
                       how: "In Withings Health Mate: Profile → Apple Health → turn it on.", cloud: "withings"),
         WearableBrand(id: "polar", name: "Polar", symbol: "circle.circle", health: [.some, .yes, .no, .no, .no],
                       how: "In Polar Flow: Settings → General settings → Apple Health → turn it on.", cloud: "polar"),
@@ -144,9 +147,9 @@ struct WearablePickerView: View {
                 Text("\(brand.name) doesn't share with iPhone. The bed's own sensors still work well.")
                     .accessibilityIdentifier("wearable-how")
             } else {
-                Text(brand.how).accessibilityIdentifier("wearable-how")
-                // TODO(health): number the line above 1, then "2 Then let Ember & Tide read Apple Health:" and the
-                // "Connect Apple Health" button
+                step(1) { Text(brand.how).accessibilityIdentifier("wearable-how") }
+                step(2) { Text("Then let Ember & Tide read Apple Health:").accessibilityIdentifier("wearable-then") }
+                WearableConnect(person: person)
                 gives(brand)
                 if let cloud = brand.cloud { CloudFold(provider: cloud, brand: brand, person: person).id(cloud) }
             }
@@ -156,12 +159,54 @@ struct WearablePickerView: View {
         .card(palette)
     }
 
+    /// One numbered step of the how-to.
+    private func step<Words: View>(_ number: Int, @ViewBuilder words: () -> Words) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("\(number)").font(.footnote.weight(.semibold)).foregroundStyle(palette.acc)
+                .frame(minWidth: 22, minHeight: 22)
+                .overlay(Circle().strokeBorder(palette.line2, lineWidth: 1))
+                .accessibilityLabel("Step \(number)")
+            words().frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
     private func gives(_ brand: WearableBrand) -> some View {
         let sure = brand.gives(.yes), maybe = brand.gives(.some)
         let first = Text("Usually gives \(Text(sure).fontWeight(.medium).foregroundStyle(palette.text)).")
         return (maybe.isEmpty ? first : Text("\(first) Sometimes \(maybe), depending on the model."))
             .font(.footnote).foregroundStyle(palette.mute)
             .accessibilityIdentifier("wearable-gives")
+    }
+}
+
+/// "Connect Apple Health", here where the person has just read how their watch or ring gets its data there: the same
+/// connecting as on the Watch or ring page of Settings (HealthSync.connect), with Apple's own sheet.
+private struct WearableConnect: View {
+    @Environment(HealthSync.self) private var health
+    @Environment(AppModel.self) private var model
+    @Environment(\.palette) private var palette
+    let person: String
+
+    var body: some View {
+        if !health.available {
+            Text("Apple Health isn't available on this device.").foregroundStyle(palette.mute)
+                .accessibilityIdentifier("wearable-connect-none")
+        } else if model.meId == person {                     // Apple Health on this phone is this person's
+            let done = health.choices.connected
+            Button(done ? "Connected ✓" : health.doing == .connecting ? "Opening…" : "Connect Apple Health") { Task { await health.connect() } }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(done || health.doing != nil)
+                .accessibilityLabel(done ? "Apple Health is connected" : health.doing == .connecting ? "Opening" : "Connect Apple Health")
+                .accessibilityIdentifier("wearable-connect")
+            if done {
+                Text("What arrives shows in Settings → Watch or ring. You choose there what is shared.")
+                    .font(.footnote).foregroundStyle(palette.mute)
+                    .accessibilityIdentifier("wearable-connected")
+            } else if let message = health.message {
+                Text("\(message) You can try again, or later in Settings → Watch or ring.")
+                    .accessibilityIdentifier("wearable-connect-said")
+            }
+        }
     }
 }
 

@@ -16,7 +16,7 @@ private func listing() throws -> HealthWrite.Listing { try HealthWrite.parseList
 private func night(_ text: String = nightText) throws -> HealthWrite.Night { try HealthWrite.parseNight(Data(text.utf8)) }
 
 private func steps(_ choices: [HealthKind: String] = all, written: [String: Written] = [:], again: Bool = false) throws -> [String] {
-    HealthWrite.plan(try listing(), choices: choices, written: written, again: again).map { step in
+    HealthWrite.plan(try listing(), choices: choices, written: written, again: again).map { step -> String in
         switch step {
         case .write(let date, let kind, _, _): return "write \(date) \(kind.rawValue)"
         case .remove(let date, let kind): return "remove \(date) \(kind.rawValue)"

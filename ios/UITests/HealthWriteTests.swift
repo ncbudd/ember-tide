@@ -523,6 +523,78 @@ final class HealthWriteTests: XCTestCase {
         shot("hw-65-other-side", app)
     }
 
+    // MARK: The welcome
+
+    /// "Do you wear a watch or ring to bed?": what a brand is said to give through Apple Health is what the app
+    /// really sends on, and "Connect Apple Health" does the same connecting as the button in Settings.
+    func testConnectAppleHealthInTheWelcome() throws {
+        let people = try XCTUnwrap((try Nights.send("GET", "/api/household") as? [String: Any])?["people"] as? [[String: Any]])
+        var before = try XCTUnwrap(people.first { $0["id"] as? String == "p2" }?["settings"] as? [String: Any])
+        before["welcomed"] = true
+        let asItWas = before
+        addTeardownBlock { _ = try? Nights.send("PATCH", "/api/people/p2/settings", asItWas) }
+        _ = try Nights.send("PATCH", "/api/people/p2/settings",
+                            ["welcomed": false, "setup_steps": ["persona", "you", "bedlayout", "staysover", "style", "times", "autopilot", "notify"]])
+        let r = try WriteRelay(to: Nights.address)
+        relay = r
+        let app = XCUIApplication()
+        app.launchArguments += ["--et-reset"]
+        app.launch()
+        typeServer(app, "127.0.0.1:\(r.port)")
+        let who = app.buttons["who-p2"]
+        XCTAssertTrue(who.waitForExistence(timeout: 25), "who is using this phone")
+        if !who.isHittable { app.swipeUp() }
+        who.tap()
+        says(app, "welcome-title", "Hi there")
+        waitFor(app.buttons["welcome-next"], "isEnabled == true")
+        app.buttons["welcome-next"].tap()
+        says(app, "welcome-title", "Do you wear a watch or ring to bed?")
+
+        inWelcome(app, "wearable-apple").tap()
+        says(app, "wearable-how", "Nothing to do in another app: the watch saves to Apple Health. Turn on Sleep tracking in the Watch app (wrist temperature needs Series 8 or later).")
+        says(app, "wearable-then", "Then let Ember & Tide read Apple Health:")
+        says(app, "wearable-gives", "Usually gives sleep stages, heart rate and breathing rate. Sometimes skin temperature, depending on the model.")
+        let connect = inWelcome(app, "wearable-connect")
+        XCTAssertEqual(connect.label, "Connect Apple Health")
+        shot("hw-90-welcome-connect", app)
+        connect.tap()
+        allowIfAsked(app, shot: "hw-91-welcome-sheet", until: { connect.exists && connect.label == "Apple Health is connected" })
+        waitFor(connect, "label == 'Apple Health is connected'", timeout: 120)
+        XCTAssertFalse(connect.isEnabled)
+        inWelcome(app, "wearable-connected")
+        says(app, "wearable-connected", "What arrives shows in Settings → Watch or ring. You choose there what is shared.")
+        shot("hw-92-welcome-connected", app)
+
+        // no brand is said to give heart rate variability, and only the Apple Watch a skin temperature
+        inWelcome(app, "wearable-change").tap()
+        inWelcome(app, "wearable-oura").tap()
+        says(app, "wearable-gives", "Usually gives sleep stages, heart rate and breathing rate.")
+        XCTAssertEqual(inWelcome(app, "wearable-connect").label, "Apple Health is connected")
+        inWelcome(app, "wearable-change").tap()
+        inWelcome(app, "wearable-withings").tap()
+        says(app, "wearable-gives", "Usually gives heart rate. Sometimes sleep stages and breathing rate, depending on the model.")
+        shot("hw-93-welcome-withings", app)
+    }
+
+    /// Bring something of the welcome between its title and its buttons.
+    @discardableResult
+    private func inWelcome(_ app: XCUIApplication, _ id: String, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let e = el(app, id)
+        XCTAssertTrue(e.waitForExistence(timeout: 15), "\(id) on the screen", file: file, line: line)
+        let next = app.buttons["welcome-next"]
+        for _ in 0..<14 {
+            settle(e)
+            let low = next.exists ? next.frame.minY - 8 : app.frame.maxY - 20
+            let by: CGFloat = e.frame.maxY > low ? -0.22 : e.frame.minY < 100 ? 0.22 : 0
+            if by == 0 { return e }
+            let a = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.55))
+            let b = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.55 + by))
+            a.press(forDuration: 0.05, thenDragTo: b, withVelocity: .default, thenHoldForDuration: 0.1)
+        }
+        XCTFail("could not scroll to \(id)", file: file, line: line)
+        return e
+    }
+
     // MARK: How it looks
 
     func testDark() throws {
