@@ -211,6 +211,50 @@ async def test_summary_follows_which_to_trust(tmp_path):
     assert b["in_bed_at"] == bed["in_bed_at"] and b["in_bed_min"] == bed["in_bed_min"] and "bed_times" not in b
 
 
+async def test_asleep_is_never_longer_than_the_time_in_bed_they_corrected(tmp_path):
+    """Seen under "Fix this night" with a watch: "In bed 10:40 PM to 6:30 AM, 7 h 50 min in all. Asleep about 7 h 53
+    min". The watch's whole sleep was counted next to an in-bed time that no longer covered it. Asleep is counted
+    inside the time in bed the summary shows."""
+    from embertide.engine.stages import collect
+    n = await _night(tmp_path)
+    segs = [{"start": ts("2026-11-05T22:40"), "end": ts("2026-11-05T22:55"), "stage": "awake"},
+            {"start": ts("2026-11-05T22:55"), "end": ts("2026-11-06T02:00"), "stage": "light"},
+            {"start": ts("2026-11-06T02:00"), "end": ts("2026-11-06T02:10"), "stage": "awake"},
+            {"start": ts("2026-11-06T02:10"), "end": ts("2026-11-06T06:20"), "stage": "deep"},
+            {"start": ts("2026-11-06T06:20"), "end": ts("2026-11-06T06:35"), "stage": "awake"}]
+    n.store.put_stages("p1", "hc", "Galaxy Watch · Health Connect", segs, segs[0]["start"], segs[-1]["end"])
+    w = (ts("2026-11-05T20:00"), ts("2026-11-06T09:00"))
+    stages = collect(n.store, n.p1, *w)[0]
+    whole = C.lean_on(_sum(n), C.compare_night(n.c, n.p1, D), stages, n.clock.now_ts())
+    assert whole["settled_min"] == 185 + 250 <= whole["in_bed_min"]         # nothing corrected: the watch's whole sleep
+    # they say they only got in at 11:30 PM and were up at 5:30 AM
+    fix = C.clean_fix({"in_bed_at": ts("2026-11-05T23:30"), "out_at": ts("2026-11-06T05:30")}, *w, [])
+    n.store.put(f"night_fix:p1:{D}", fix)
+    s = C.lean_on(_sum(n), C.compare_night(n.c, n.p1, D), stages, n.clock.now_ts())
+    assert s["in_bed_at"] == ts("2026-11-05T23:30") and s["out_at"] == ts("2026-11-06T05:30")
+    assert s["in_bed_min"] == 360 - (s.get("up_minutes") or 0)
+    assert s["settled_min"] == 150 + 200                                    # light from 11:30 PM, deep until 5:30 AM
+    assert s["settled_min"] <= s["in_bed_min"]
+    assert stages["totals"]["light"] == 185 and len(stages["segments"]) == 5   # the watch's own timeline is left whole
+
+
+async def test_the_beds_own_asleep_fits_the_time_in_bed_they_corrected(tmp_path):
+    """No watch: the bed counted sleep over its own, longer time in bed. Next to a corrected, shorter one it is never
+    more than that; the bed's own count stays in raw."""
+    n = await _night(tmp_path)
+    bed = _sum(n)
+    assert bed["settled_min"] > 360
+    w = (ts("2026-11-05T20:00"), ts("2026-11-06T09:00"))
+    n.store.put(f"night_fix:p1:{D}", C.clean_fix({"in_bed_at": ts("2026-11-05T23:30"), "out_at": ts("2026-11-06T05:30")}, *w, []))
+    s = _sum(n)
+    assert s["in_bed_min"] == 360 - (s.get("up_minutes") or 0)
+    assert s["settled_min"] == s["in_bed_min"] and s["raw"]["settled_min"] == bed["settled_min"]
+    # a correction that makes the time in bed longer leaves the bed's count alone
+    n.store.put(f"night_fix:p1:{D}", C.clean_fix({"in_bed_at": ts("2026-11-05T22:00")}, *w, []))
+    longer = _sum(n)
+    assert longer["settled_min"] == bed["settled_min"] and "settled_min" not in longer["raw"]
+
+
 def test_watch_that_starts_asleep_doesnt_set_the_in_bed_time():
     """A watch night that begins with sleep (no awake stretch) can't know when you got in, and one that ends at waking
     can't know when you got up: the bed's earlier in / later out is used, so "to drift off" isn't a false 0 min."""

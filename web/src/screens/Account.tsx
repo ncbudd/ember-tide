@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { api } from "../api";
-import Fold from "../components/Fold";
+import Fold, { FoldLock } from "../components/Fold";
+import { sectionLocked } from "../settings/lock";
 import { canShare, publicOrigin, shareText } from "../native";
 import { useAuth } from "../auth";
 import { useApp } from "../ctx";
@@ -24,6 +25,7 @@ const ago = (ts: number) => {
 
 export default function Account() {
   const auth = useAuth();
+  const locked = sectionLocked("account", useContext(FoldLock));     // a view-only account can still sign out
   const [open, setOpen] = useState<"pw" | "devices" | null>(null);
   const [cur, setCur] = useState(""), [nw, setNw] = useState(""), [nw2, setNw2] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
@@ -63,7 +65,7 @@ export default function Account() {
     } catch (e) { setMsg((e as Error).message); }
   };
   const roleText = me.role === "owner" ? "Owner · can set up devices and invite people" : me.role === "viewer" ? "Can look, can't change anything" : "Your side, plus whatever your partner shares";
-  return <Fold id="settings.account" title="Account" summary={`Signed in as ${me.name}`}>
+  return <FoldLock.Provider value={locked}><Fold id="settings.account" title="Account" summary={`Signed in as ${me.name}`}>
     <div className="card list">
       <div className="row"><span>Signed in as <b style={{ fontWeight: 500 }}>{me.name}</b><br /><small className="mute">{roleText}</small></span>
         <button className="pill" onClick={() => auth.signOut()}>Sign out</button></div>
@@ -103,5 +105,5 @@ export default function Account() {
       </>}
       {msg && <p className="mute" role="status" style={{ fontSize: 13, padding: "8px 0" }}>{msg}</p>}
     </div>
-  </Fold>;
+  </Fold></FoldLock.Provider>;
 }

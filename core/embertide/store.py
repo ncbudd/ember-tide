@@ -236,8 +236,18 @@ class Store:
             return self._db.execute("SELECT ts,value FROM samples WHERE source=? AND ts>=? AND ts<=? ORDER BY ts", (source, since, until)).fetchall()
 
     def put_stages(self, person: str, source: str, label: str, segs: list[dict], replace_from: float, replace_to: float) -> None:
+        """This source's stages for a stretch of time, in place of what it said before: every stage of it that began in
+        [replace_from, replace_to) goes, and so does every one lying over the time the new segments cover (a night that
+        comes again a little later or shorter: the first version's stage that began before it and reached into it would
+        stay under the new ones, two stages at once and that time counted twice). Callers put a margin around the
+        range for a start that moved; a stage that only reaches into the margin belongs to a separate sleep next to
+        this one and stays, whole. So does what an earlier version had wholly outside both: nothing here says whether
+        that was the same sleep or another one."""
         with self._lock, self._db:
             self._db.execute("DELETE FROM stages WHERE person=? AND source=? AND start>=? AND start<?", (person, source, replace_from, replace_to))
+            if segs:
+                self._db.execute("DELETE FROM stages WHERE person=? AND source=? AND start<? AND end_>?",
+                                 (person, source, max(g["end"] for g in segs), min(g["start"] for g in segs)))
             self._db.executemany("INSERT INTO stages VALUES(?,?,?,?,?,?)", [(person, source, label, g["start"], g["end"], g["stage"]) for g in segs])
 
     def append_stage(self, person: str, source: str, label: str, start: float, end: float, stage: str) -> None:
@@ -255,6 +265,13 @@ class Store:
         for src, label, a, b, st in rows:
             out.setdefault(src, {"source": src, "label": label, "segments": []})["segments"].append({"start": a, "end": b, "stage": st})
         return out
+
+    def stage_sources(self, person: str, since: float) -> dict[str, str]:
+        """Every source that stored sleep stages for this person since `since`, with the label it last used."""
+        with self._lock:
+            rows = self._db.execute("SELECT source,label,MAX(start) FROM stages WHERE person=? AND start>=? GROUP BY source ORDER BY source",
+                                    (person, since)).fetchall()
+        return {src: label or src for src, label, _ in rows}
 
     def _mine(self) -> dict[str, str]:
         """Every kv row about people and nights: no credentials, and nothing about which bed the phone app looks after."""

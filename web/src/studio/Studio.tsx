@@ -157,7 +157,7 @@ function Overview() {
           </div>
         </div>
       )}
-      {!auth.state.demo && needsWelcome(me, auth.state.enabled, auth.me?.person) && (
+      {!auth.state.demo && needsWelcome(me, auth.state.enabled, auth.me?.person, auth.me?.role) && (
         <div className="box setup-banner" role="status" style={{ borderColor: "color-mix(in srgb, var(--acc) 55%, var(--line))", background: "color-mix(in srgb, var(--acc) 8%, var(--surf))", padding: "10px 16px" }}>
           <div className="row" style={{ flexWrap: "wrap", gap: 10 }}>
             <span><b style={{ fontWeight: 500 }}>Finish setting up your side</b> · a few quick questions, about two minutes: your name, your side, bedtimes and how warm you like it.</span>

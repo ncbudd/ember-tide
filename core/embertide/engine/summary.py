@@ -308,6 +308,30 @@ def summarize(store: Store, person: Person, d: date, tz: ZoneInfo, now: float, s
     return out
 
 
+def _finished_key(store: Store, person: Person, d: date, tz: ZoneInfo, start: float, end: float) -> tuple:
+    """A finished night only changes if something is recorded inside it (an import, a late check-in) or its rhythm
+    changes: a fingerprint of exactly that."""
+    rh = pick_rhythm(person.rhythms, d)
+    in_bed_min = getattr(person.settings, "in_bed_after_min", None)
+    return (_store_token(store), person.id, person.zone, d.isoformat(), str(tz), rh.model_dump_json() if rh else None,
+            json.dumps(store.get(f"feedback:{person.id}:{d.isoformat()}"), sort_keys=True),
+            store.window_version(person.zone, person.id, start, end),
+            json.dumps(household_pets(store), sort_keys=True), getattr(person.settings, "up_after_min", None),
+            clock_style(person.settings), tuple(person.settings.work_days), in_bed_min,
+            tuple(_pet_spans(store, person, start, end)), _wear_version(store, person, start, end))
+
+
+def night_version(store: Store, person: Person, d: date, tz: ZoneInfo, now: float) -> tuple | None:
+    """The fingerprint a finished night's summary is kept on, for whoever keeps something worked out from that summary
+    (engine/health_export.py). None while the night's window is still open, or with no rhythm: nothing to keep yet."""
+    win = night_window(person, d, tz, now)
+    if not win:
+        return None
+    start, end = win
+    end = _with_lie_in(store, person, start, end, now)
+    return _finished_key(store, person, d, tz, start, end) if end < now else None
+
+
 def _summarize_cached(store: Store, person: Person, d: date, tz: ZoneInfo, now: float, series: bool) -> dict | None:
     win = night_window(person, d, tz, now)
     if not win:
@@ -316,16 +340,7 @@ def _summarize_cached(store: Store, person: Person, d: date, tz: ZoneInfo, now: 
     end = _with_lie_in(store, person, start, end, now)
     key = None
     if not series and end < now:
-        # a finished night only changes if something is recorded inside it (an import, a late check-in) or its rhythm
-        # changes: cache on a fingerprint of exactly that
-        rh = pick_rhythm(person.rhythms, d)
-        in_bed_min = getattr(person.settings, "in_bed_after_min", None)
-        key = (_store_token(store), person.id, person.zone, d.isoformat(), str(tz), rh.model_dump_json() if rh else None,
-               json.dumps(store.get(f"feedback:{person.id}:{d.isoformat()}"), sort_keys=True),
-               store.window_version(person.zone, person.id, start, end),
-               json.dumps(household_pets(store), sort_keys=True), getattr(person.settings, "up_after_min", None),
-               clock_style(person.settings), tuple(person.settings.work_days), in_bed_min,
-               tuple(_pet_spans(store, person, start, end)), _wear_version(store, person, start, end))
+        key = _finished_key(store, person, d, tz, start, end)
         hit = _CACHE.get(key)
         if hit is not None:
             return copy.deepcopy(hit)

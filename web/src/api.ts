@@ -33,6 +33,19 @@ const store = {
 };
 export function rememberServerId(id: unknown) { if (typeof id === "string" && id) store.set(SERVER_ID, id); }
 
+/** The server's own id, for the app's native side: what it keeps per person and server (the nights it writes into
+ *  Health Connect) belongs to the server, whatever address it is reached at. The kept id when there is one; else the
+ *  current address is asked, and the answer is not kept (the home-address fallback only trusts an id that came over
+ *  https). "" when it can't be learned right now. */
+export async function serverIdNow(): Promise<string> {
+  if (!isApp()) return "";
+  const kept = store.get(SERVER_ID);
+  if (kept) return kept;
+  const base = appServer();
+  if (!base) return "";
+  try { const j = await (await fetchQuick(base + "/healthz")).json(); return j?.ok === true && typeof j.id === "string" ? j.id : ""; } catch { return ""; }
+}
+
 /** Picking a different server: forget everything tied to the old one. */
 export function forgetAppServer() {
   setAppSession("", null);

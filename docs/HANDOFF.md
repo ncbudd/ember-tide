@@ -95,6 +95,7 @@ web/                      React + Vite + TypeScript (one bundle: phone app + Stu
       FlashNotifier.java  ongoing flash notification + action receiver (also NOTIF_ACT for pushes)
       FlashTileService    Quick Settings "Hot flash" tile
       HealthSync.kt / EmberHealthPlugin.kt   Health Connect reads → /wearable, /stages; WorkManager 6 h
+      HealthWrite.kt / HealthWriter.kt       nights written into Health Connect when the person turns it on
       EmberPush.kt / EmberPushPlugin.kt / EmberFcmService.kt / EmberCrypto.kt   app notifications (FCM + UnifiedPush)
       EmberWear.kt        pushes sign-in to the watch over the Wear Data Layer
     app/src/debug/        HealthTestData receiver (fake night into Health Connect; adb only)
@@ -332,6 +333,81 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
   shifts older versions applied on weak evidence by forgetting those readings; lists by default, `{"apply": true}`
   carries it out once (kv `wear_repair:*`); then tap Re-import last 7 days on the phone.
 - Phone log: `adb logcat -s EmberHealth` shows each sync's window and per kind/app counts and time ranges (no values).
+
+### Writing nights into Health Connect (engine/health_export.py, HealthWrite.kt, HealthWriter.kt, web healthWrite.ts)
+- Off until the person turns a switch on (Settings → Watch or ring → Write to Health Connect, Android app only, not
+  for a view-only account). Kinds: `sleep`, `hr`, `resp_rate`; one source per kind. On a server with sign-in off the
+  part has no switches and says why: the app's background work (read sync and writer alike) needs the account's
+  session (`Ember.ready`), and `setWrites` refuses with "Sign in first" before any permission is asked.
+- Server, read-only, same access as `GET /night` (the person or the owner; no device keys), never asks the maker's
+  cloud: `GET /api/people/{pid}/health-export?days=7` (1 to 30) → `{kinds: {kind: [{id, label, name}]}, nights:
+  [{date, over, revs: {kind: {source: rev}}}]}`; `GET /api/people/{pid}/health-export/night?date=` → `{date, over,
+  tz, utc_offset_s, span: {start, end}, sleep: {source: {label, name, rev, start, end, in_bed, segments}}, hr /
+  resp_rate: {bed: {label, name, rev, unit, points}}}`. `label` is a sentence for the page, `name` a few words for
+  the health store's device line ("Orion", "Orion bed", "Ember & Tide"). `rev` = first 12 hex of the SHA-256 of the
+  entry without `rev`, `label` and `name`; the same from both routes and across restarts. Times are whole seconds
+  (UTC). `tz` leads (the phone works out each record's offset from it); `utc_offset_s` is the zone's offset at the
+  middle of the span, for a phone that does not know the zone. Nothing while a night is going on (`over: false`) and
+  nothing for an away night.
+- Sources: sleep = the maker's staging (`orion`, when `compare.maker_sleep` lets it stand for the night), every stored
+  stage source that did not come out of a phone's health store, `estimate` (only while `bed_stage_estimate` is on and
+  the bed reports heart rate), `bed` (no stages). Heart rate and breathing: `bed` only, one mean a minute while in
+  bed, without stretches marked as the pet's. The `estimate` entry is the bed's sensors too: cut to `in_bed` (also a
+  corrected one; `start`/`end` follow) with a gap for each stretch marked as the pet's (`cut_segments`), so its
+  segments need not touch each other. Stage sources that are not the bed stay whole under "Fix this night", as the
+  Sleep tab shows them.
+- Never written back (`health_export.from_a_health_store`): `health-connect` (Android app), `apple-health` (native
+  iPhone app) and every `healthkit-…` id (the older iPhone app). Such a source is not offered, has no entry, and lends
+  no time to anything: the `bed` entry and every entry's `in_bed` are the bed's own measurements with "Fix this
+  night" laid over them (`summarize()`), whatever "Which to trust more" says. Sleep itself leans on the watch then
+  (`compare.lean_on`); the export does not, or a watch's times read from Health Connect would go back as "Your bed".
+- `span`: night D runs from its own evening start to the next night's, so nights never share a second and everything
+  of a night lies inside its span. The phone deletes its own records of a kind inside the span before it writes the
+  night (a time-range delete only touches the calling app's records), then inserts with `clientRecordId`
+  `et:<person>:<date>:…` and a rising `clientRecordVersion`.
+- Finished nights are kept in memory per person and night (`health_export._KEPT`), keyed on `summary.night_version`
+  plus what else the answer depends on (stages in the window, "Fix this night", offsets, away log, the two settings,
+  the next night's rhythm).
+- Phone: prefs `hc_write` (choices), `hc_written` (`date|kind` → source, rev, range, version; `rev` empty = started,
+  not finished; `x` = Health Connect refused it; pruned to 60 days) and `hc_write_report`, stamped with the person and
+  the server's own id (`id:<id from /healthz>|person`; the address stands in only while the id is unknown) and read
+  as empty for anyone else. The web app hands the id over with `configure` (`api.serverIdNow`).
+  `HealthWrite.handover` decides in `Ember.configure`: same id (or, without ids, same address) and same person keep
+  them, so moving to the https address changes nothing; anything else clears them. `hc_wrote`: kinds this phone ever
+  wrote, whoever for. `hc_others`: the kinds of `hc_wrote` at such a clearing handover, so records of another account
+  that are still in Health Connect (`HealthWrite.othersAfter`). While any is left the status has `others: [kinds]`,
+  the page shows one line and Remove in place of the switches (`othersLine`), `setWrites` refuses and no run writes
+  (`mayChoose`); Remove takes out each kind it could delete (`othersLeft`). Two people's nights never mix and nothing
+  is deleted on its own. The first person signing back in gets the line too (their list is gone).
+- A run (after the read sync: 6-hour job, app open, Sync now, which answers only after the writer ran): last 7 nights,
+  30 while `hc_write_full` is set (a choice changed, a night was set back to "started") or with "Write again" (which
+  ignores the list, and first sets every listed night it is going to write back to "started", `HealthWrite.askedAgain`,
+  so a run that is cut short leaves the rest to the next sync). Per night and kind: mark started (and set back neighbours the delete can reach,
+  `HealthWrite.unsettled`, also for a take-back) → delete span → insert in chunks of 400 → mark written. A night that
+  fails waits for the next run (not retried in the same run; two failed nights end the run). Records Health Connect
+  refuses as invalid (`IllegalArgumentException` when built or inserted): the night is taken out, marked refused and
+  left alone until its rev or source changes or "Write again". `hc_write_full` is cleared only by a full run without
+  trouble for unchanged choices (`HealthWrite.fullNext`). The account is checked before every Health Connect call and
+  every change to the list. A run with nothing to do and no trouble, less than a minute after one that wrote
+  or took back something, leaves that one's report standing (`HealthWrite.reportStands`: the page's run and the
+  app-open run follow each other when the app comes back from Health Connect's sheet). Report: `{ts, nights, removed, failed, gone, full, have, late, error?}`; errors `signin`,
+  `server_old` (only the list route unknown), `person`, `server`, `permission`, `health`.
+- Remove deletes per kind it may still write and answers `not_removed` (known to be written, no permission) and
+  `not_checked` (no permission, nothing known). Disconnect revokes the write permissions too, so the page asks first
+  when anything may have been written (`mayHaveWritten`) and `disconnect({remove: true})` deletes before revoking.
+- The reader never reads this app's own records back (`HealthMerge.ownRecord`: by `dataOrigin.packageName`, for
+  sessions and every series, also while writing is off), nor another app's copies of them: a sleep session that
+  starts and ends within a minute of an own one (`copiesOfOwn`), and readings in the same second with the same value
+  as own ones (`dropCopiesOfOwn`; the value must match because one own reading a minute is "near" everything). The
+  readings rule is decided per other app and per night this app wrote: only when at least 10 of that app's readings
+  repeat own ones, and these are at least 80 % of its readings inside that night or repeat at least 80 % of the
+  readings this app wrote for it (an app that carries a watch's readings and a copy), are they dropped; a watch whose
+  reading now and then falls on the bed's second and value keeps every reading. A debug build lets its pretend watch
+  (HealthTestData) through.
+- The page asks for both statuses again whenever what it shows may be stale: the plugin's `runEnded` event (sent at
+  the end of every `HealthWriter.run`, whoever started it), `et-native-configured` on `window` (after
+  `Native.configure` told the app who it works for), and when the page becomes visible again.
+- Not written yet: HRV, blood oxygen and skin temperature from cloud wearables; nothing in the app without a server.
 
 ### Assistant (assistant.py, assistant_api.py, ai.py; web studio/Insights.tsx Ask panel)
 - `/api/assistant/ask` → answer + change cards. Tools (assistant.ACTIONS, JSON schema + strict pydantic): adjust_tonight,

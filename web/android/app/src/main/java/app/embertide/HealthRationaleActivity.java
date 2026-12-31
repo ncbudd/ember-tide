@@ -20,9 +20,12 @@ public class HealthRationaleActivity extends Activity {
         t.setLineSpacing(0, 1.3f);
         t.setText("How Ember & Tide uses your health data\n\n"
                 + "Ember & Tide reads skin temperature, heart rate, heart rate variability, breathing rate, blood oxygen and sleep stages "
-                + "from Health Connect. It never writes to Health Connect.\n\n"
+                + "from Health Connect, and only the kinds you choose.\n\n"
                 + "The readings go only to the Ember & Tide server you signed in to (your own, at home). It lines them up with your bed's "
                 + "sensors so Autopilot can see how warm you ran each night and suggest better temperatures.\n\n"
+                + "Ember & Tide writes to Health Connect only if you turn that on in the app's Settings. Then it writes your nights "
+                + "from your own server: sleep with its stages, heart rate and breathing rate, each from the source you pick. "
+                + "It never reads back what it wrote, and Remove in Settings deletes it again.\n\n"
                 + "Nothing is sent to any other company or service. You can turn access off at any time in Health Connect, "
                 + "or with Disconnect in the app's Settings.");
         ScrollView s = new ScrollView(this);
