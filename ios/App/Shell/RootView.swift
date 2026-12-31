@@ -9,7 +9,9 @@ struct RootView: View {
 
     var body: some View {
         let chosen = Appearance.chosen(settings: model.me?.settings ?? model.snapshot?.people.first?.settings)
-        let palette = (chosen ?? system) == .light ? Palette.light : Palette.dark
+        // the night screen is black whatever the look, with everything around it (the banner, a toast, the clock)
+        let night = model.nightScreen && model.stage == .main
+        let palette = night ? Palette.night(model.me?.settings) : (chosen ?? system) == .light ? Palette.light : Palette.dark
         ZStack(alignment: .bottom) {
             palette.bg.ignoresSafeArea()
             Group {
@@ -28,7 +30,7 @@ struct RootView: View {
         .environment(\.palette, palette)
         .foregroundStyle(palette.text)
         .tint(palette.acc)
-        .preferredColorScheme(chosen)                // nil follows the phone: asking for a look here would hide the phone's own
+        .preferredColorScheme(night ? .dark : chosen)     // nil follows the phone: asking for a look here would hide the phone's own
         .animation(.easeOut(duration: 0.2), value: model.toast)
         .sheet(item: Binding(get: { model.secureOffer.map(SecureAddress.init) }, set: { if $0 == nil { model.secureOffer = nil } })) { offer in
             SecureOfferView(address: offer.id).environment(\.palette, palette)
