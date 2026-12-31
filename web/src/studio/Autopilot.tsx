@@ -10,6 +10,7 @@ import { useApp } from "../ctx";
 import { useAuth, useOwnPerson } from "../auth";
 import { clock, cToF, h12, inUnits, limitPhaseNote } from "../format";
 import type { AutopilotPolicy, Band, Baseline, Learning, Suggestions } from "../types";
+import { firstNights, learnsAgain, nightsOf, ofNights } from "../learnWords";
 
 interface Reason { signal: string; label: string; value: string; detail: string; push: number }
 interface Decision { ts: number; phase: string | null; score: number; threshold: number; direction: "cooler" | "warmer" | "none"; delta_c: number;
@@ -255,13 +256,13 @@ function PersonAutopilot({ pid, setPid }: { pid: string; setPid: (id: string) =>
 
           {lr && <div className="box">
             <div className="row"><span className="k">Learning your nights<Tip label="What are learning nights?" text={TIPS.learning} /></span>
-              <span className="chip" style={{ cursor: "default", color: lr.done ? "var(--good)" : "var(--mute)" }}>{lr.done ? (lr.skipped ? "started early" : "done") : `${lr.have} of ${lr.need} nights${lr.paused ? " · paused, away" : ""}`}</span></div>
+              <span className="chip" style={{ cursor: "default", color: lr.done ? "var(--good)" : "var(--mute)" }}>{lr.done ? (lr.skipped ? "started early" : "done") : `${ofNights(lr.have, lr.need)}${lr.paused ? " · paused, away" : ""}`}</span></div>
             {lr.need > 0 && <div className="gl-bar" aria-hidden><i style={{ width: `${Math.min(100, (lr.have / Math.max(1, lr.need)) * 100)}%` }} /></div>}
             <span className="mute" style={{ fontSize: 13 }}>{lr.done
               ? "It knows what a normal night looks like for you, so it can tell an unusual one."
-              : `Only watching for the first ${lr.need} nights: nothing is changed or suggested yet.`}</span>
+              : `Only watching for ${firstNights(lr.need)}: nothing is changed or suggested yet.`}</span>
             <LeftOutNights learning={lr} max={7} />
-            <Num label="Nights to learn first" v={pol.learn_nights} min={0} max={14} step={1} fmt={v => v === 0 ? "none" : `${v} night${v === 1 ? "" : "s"}`} set={v => upd({ learn_nights: v })} />
+            <Num label="Nights to learn first" v={pol.learn_nights} min={0} max={14} step={1} fmt={v => v === 0 ? "none" : nightsOf(v)} set={v => upd({ learn_nights: v })} />
             {!lr.done && <div className="row" style={{ justifyContent: "flex-start" }}><button className="btn" onClick={() => upd({ learn_skip: true }, 0)}>Start suggesting now</button></div>}
             {pol.learn_skip && lr.skipped && <div className="row" style={{ justifyContent: "flex-start" }}><button className="pill" onClick={() => upd({ learn_skip: false }, 0)}>Go back to learning</button></div>}
             {st?.baseline?.band && <NormalRange band={st.baseline.band} cur={st.current} deg={deg} u={u} quiet={!!live && !(live.signals?.outside_band as unknown as string[] | undefined)?.length} />}
@@ -275,7 +276,7 @@ function PersonAutopilot({ pid, setPid }: { pid: string; setPid: (id: string) =>
                   <li>how much each source counts (trust goes back to normal)</li>
                   <li>Autopilot's past decisions and suggestions, and what you dismissed</li>
                   <li>re-check results</li>
-                  <li>the learning-night count: it learns for {pol.learn_nights || 7} nights again before suggesting anything</li>
+                  <li>the learning-night count: {learnsAgain(pol.learn_nights)}</li>
                 </ul>
                 <span className="mute" style={{ fontSize: 12.5 }}>Kept: sleep history, rhythms, all other settings, and {snap.people.filter(x => x.id !== person.id).map(x => x.name).join(" and ") || "other people"}.</span>
                 <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
@@ -283,7 +284,7 @@ function PersonAutopilot({ pid, setPid }: { pid: string; setPid: (id: string) =>
                   <button className="btn pri" disabled={recal === "busy"} onClick={doRecal}>{recal === "busy" ? "Starting over…" : "Yes, start over"}</button></div>
               </div>)}
             {st?.baseline && <div style={{ borderTop: "1px solid var(--line)", paddingTop: 2 }}>
-              <Fold id="studio.ap.baseline" className="fold-sub" title={`Your normal · ${st.baseline.nights} nights`}
+              <Fold id="studio.ap.baseline" className="fold-sub" title={`Your normal · ${nightsOf(st.baseline.nights)}`}
                 summary={`restless ${Math.round(st.baseline.restless_median * 100)}%${st.baseline.hr != null ? ` · ${Math.round(st.baseline.hr)} bpm` : ""}`}>
               <div className="gl-grid" style={{ padding: 0 }}>
                 <div className="gl-stat"><span className="k">Restless</span><span className="v num">{Math.round(st.baseline.restless_median * 100)}%</span><small className="mute">of the time, usually</small></div>
@@ -368,7 +369,7 @@ function PersonAutopilot({ pid, setPid }: { pid: string; setPid: (id: string) =>
         <div style={{ display: "grid", gap: 12, alignContent: "start" }}>
           <div className="box">
             <div className="row"><span className="k">Suggestions</span><span className="mute" style={{ fontSize: 12 }}>{cadenceText}</span></div>
-            {lr && !lr.done && <span style={{ fontSize: 12.5, color: "var(--warm)" }}>Still learning ({lr.have} of {lr.need} nights): the phone shows none of these yet.</span>}
+            {lr && !lr.done && <span style={{ fontSize: 12.5, color: "var(--warm)" }}>Still learning ({ofNights(lr.have, lr.need)}): the phone shows none of these yet.</span>}
             {!sugs || sugs.items.length === 0 ? <span className="mute" style={{ fontSize: 13 }}>Nothing waiting. Suggestions come from changes you made yourself during the night, and from nights where Autopilot and your taps agree.</span>
               : sugs.items.map(s => <div key={s.id} style={{ display: "grid", gap: 4, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
                 <b style={{ fontWeight: 500, fontSize: 14 }}>{s.title}</b><span className="mute" style={{ fontSize: 13 }}>{s.detail}</span>
