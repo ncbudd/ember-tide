@@ -6,7 +6,7 @@ import Sheet from "../components/Sheet";
 import { useApp } from "../ctx";
 import { useAuth } from "../auth";
 import {
-  chosen, disconnectedText, inHealthConnect, kindLine, mayHaveWritten, mayWrite, NOT_ALLOWED, offersFor, OFFERS_UNREACHED, picked, removedText,
+  canSwitch, chosen, disconnectedText, inHealthConnect, kindLine, mayHaveWritten, mayWrite, NOT_ALLOWED, offersFor, OFFERS_UNREACHED, picked, removedText,
   SERVER_OLD, serverTooOld, sourceGone, statusLine, statusUnderNote, switched, SWITCHED_OFF, WRITE_KINDS, writeBlocked, writeSummary, writeTrouble, type WriteOffers, type WriteStatus,
 } from "../healthWrite";
 import {
@@ -95,7 +95,7 @@ function WritePart({ w, offers, old, unreached, blocked, busy, run, setW }: {
     {!off && WRITE_KINDS.map(k => {
       const all = offersFor(offers, k.key);
       const on = !!w.choices[k.key];
-      const can = all.length > 0 || on;
+      const can = canSwitch(offers, k.key, on, unreached);
       const src = chosen(w, offers, k.key);
       return <div key={k.key}>
         <label className="row" style={{ padding: "10px 0", minHeight: 52, cursor: can ? "pointer" : "default" }}>
@@ -108,7 +108,7 @@ function WritePart({ w, offers, old, unreached, blocked, busy, run, setW }: {
         {on && all.length > 0 && (all.length > 1 || sourceGone(w, offers, k.key)) && <label className="row" style={{ padding: "0 0 10px", minHeight: 48 }}>
           <span style={{ fontSize: 13.5 }}>From</span>
           {/* takes the room that is left in the row and no more: its longest source name must not make the page wider than the screen */}
-          <select aria-label={`${k.label}: from which source`} style={{ minHeight: 48, maxWidth: "70%", width: 0, minWidth: 0, flex: "1 1 0", textOverflow: "ellipsis" }} disabled={!!busy}
+          <select aria-label={`${k.label}: from which source`} style={{ minHeight: 48, maxWidth: "70%", width: 0, minWidth: 0, flex: "1 1 0", textOverflow: "ellipsis" }} disabled={!!busy || unreached}
             value={src?.id ?? ""} onChange={e => save("w:" + k.key, picked(w.choices, offers, k.key, e.target.value))}>
             {sourceGone(w, offers, k.key) && <option value="" disabled>Choose a source</option>}
             {all.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}

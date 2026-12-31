@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  chosen, disconnectedText, dueToWrite, fillWrite, inHealthConnect, kindLine, mayHaveWritten, mayWrite, NOT_ALLOWED, picked, removedText,
+  canSwitch, chosen, disconnectedText, dueToWrite, fillWrite, inHealthConnect, kindLine, mayHaveWritten, mayWrite, NOT_ALLOWED, picked, removedText,
   SERVER_OLD, serverTooOld, sourceGone, statusLine, statusUnderNote, switched, troubleText, writeBlocked, writeSummary, writeTrouble,
 } from "../src/healthWrite.ts";
 
@@ -66,6 +66,18 @@ test("a kind that is on but not allowed says so once, in words true whether it w
   assert.equal(NOT_ALLOWED(["sleep", "resp_rate"]), "Not allowed right now: sleep, breathing rate");
   assert.equal(statusLine(s, NOW), "Nothing is written until Health Connect allows it.");
   assert.equal(writeTrouble(s, OFFERS), true);
+});
+
+test("while the server did not say what can be written, no switch can be moved", () => {
+  // the page says "these can't be changed right now": the switches must not move then, on or off
+  assert.equal(canSwitch(null, "sleep", true, true), false);
+  assert.equal(canSwitch(null, "sleep", false, true), false);
+  assert.equal(canSwitch(OFFERS, "sleep", true, true), false);
+  // reached: a kind with a source can be turned on, one that is on can always be turned off, one with no source stays off
+  assert.equal(canSwitch(OFFERS, "sleep", false, false), true);
+  assert.equal(canSwitch(PLAIN, "hr", true, false), true);
+  assert.equal(canSwitch(PLAIN, "hr", false, false), false);
+  assert.equal(canSwitch(null, "sleep", true, false), true, "still loading: off works");
 });
 
 test("the summary names what is written", () => {

@@ -67,6 +67,14 @@ export const serverTooOld = (status: number, message: string): boolean =>
 /** Next to the switches when the server did not answer what can be written (away from home): they can't be changed now. */
 export const OFFERS_UNREACHED = "Your server couldn't be reached, so these can't be changed right now.";
 
+/**
+ * May a kind's switch be moved now? Not while the server did not say what can be written (`unreached`): the page says
+ * they can't be changed, so they don't move. Otherwise a kind that is on can be turned off, and one that is off can be
+ * turned on when there is a source for it.
+ */
+export const canSwitch = (offers: WriteOffers | null, kind: string, on: boolean, unreached: boolean): boolean =>
+  !unreached && (on || (offers?.[kind] ?? []).length > 0);
+
 export const offersFor = (offers: WriteOffers | null, kind: string): WriteOffer[] => offers?.[kind] ?? [];
 
 /** The source a kind is written from, when it is on and the server still offers that source. */
