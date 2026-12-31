@@ -827,3 +827,12 @@ final class FirstRunFlowTests: XCTestCase {
         onTonight(phone)
     }
 }
+
+// For one run only: the same test again and again.
+extension FirstRunFlowTests {
+    func testZInTheDark2() { testInTheDark() }
+    func testZInTheDark3() { testInTheDark() }
+    func testZInTheDark4() { testInTheDark() }
+    func testZSigningInInTheDarkAndVeryLarge2() throws { try testSigningInInTheDarkAndVeryLarge() }
+    func testZANewServerAForgottenPasswordAndAnInvite2() throws { try testANewServerAForgottenPasswordAndAnInvite() }
+}

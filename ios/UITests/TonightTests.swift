@@ -714,3 +714,13 @@ final class TonightTests: XCTestCase {
         shot("t47-larger-text", app)
     }
 }
+
+// For one run only: the same test again and again.
+extension TonightTests {
+    func testZTheCurveReadsOutAnyMoment2() { testTheCurveReadsOutAnyMoment() }
+    func testZTheCurveReadsOutAnyMoment3() { testTheCurveReadsOutAnyMoment() }
+    func testZTheCurveReadsOutAnyMoment4() { testTheCurveReadsOutAnyMoment() }
+    func testZBothSidesAndThePartner2() { testBothSidesAndThePartner() }
+    func testZBothSidesAndThePartner3() { testBothSidesAndThePartner() }
+    func testZBothSidesAndThePartner4() { testBothSidesAndThePartner() }
+}

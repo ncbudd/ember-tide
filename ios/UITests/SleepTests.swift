@@ -817,3 +817,10 @@ private final class SleepRelay: @unchecked Sendable {
         }
     }
 }
+
+// For one run only: the same test again and again.
+extension SleepTests {
+    func testZCheckIn2() { testCheckIn() }
+    func testZCheckIn3() { testCheckIn() }
+    func testZCheckIn4() { testCheckIn() }
+}
