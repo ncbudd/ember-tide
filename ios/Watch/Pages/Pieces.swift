@@ -11,11 +11,12 @@ struct FixedPage<Content: View>: View {
 
     var body: some View {
         GeometryReader { space in
-            // the page dots sit at the bottom edge
-            let room = CGSize(width: max(60, space.size.width), height: max(60, space.size.height - 8))
+            // all the way down to the page dots at the bottom edge (the system keeps twice that free)
+            let room = CGSize(width: max(60, space.size.width), height: max(60, space.size.height - 13))
             content(room)
                 .frame(width: room.width, height: room.height, alignment: .center)
         }
+        .ignoresSafeArea(.container, edges: .bottom)
         .padding(.horizontal, 6)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
@@ -106,10 +107,16 @@ struct CrownSteps: ViewModifier {
     var step: (Int) -> Void
     @State private var turned = 0.0
     @FocusState private var focused: Bool
+    @Environment(\.scenePhase) private var phase
+
+    private struct Wants: Equatable {
+        let on: Bool
+        let front: Bool
+    }
 
     func body(content: Content) -> some View {
         content
-            .focusable(on)
+            .focusable(on, interactions: .edit)
             .focused($focused)
             .focusEffectDisabled()
             .digitalCrownRotation($turned, from: -1_000_000, through: 1_000_000, by: 1, sensitivity: .low,
@@ -119,7 +126,19 @@ struct CrownSteps: ViewModifier {
                 let steps = Int(new.rounded()) - Int(old.rounded())
                 if steps != 0 { for _ in 0..<abs(steps) { step(steps > 0 ? 1 : -1) } }
             }
-            .onChange(of: on, initial: true) { _, now in focused = now }
+            // the crown belongs to what has the focus. Asked for in the moment a view appears or becomes able to take
+            // it, the focus is not given: so ask a little later, and again until it is there
+            .task(id: Wants(on: on, front: phase == .active)) {
+                guard on else {
+                    focused = false
+                    return
+                }
+                for _ in 0..<20 {
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                    if Task.isCancelled || focused { return }
+                    focused = true
+                }
+            }
     }
 }
 

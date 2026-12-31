@@ -588,6 +588,17 @@ final class WatchFaceTests: XCTestCase {
         XCTAssertEqual(WatchFace.unreachable.freshForS, 1800)
     }
 
+    /// The line above the time has room for about twenty letters.
+    func testTheShortestLine() throws {
+        XCTAssertEqual(try face(try text("snapshot-night")).brief, "66° · Cooling")
+        XCTAssertEqual(try face(try text("snapshot-flash")).brief, "55° · Hot 15m")
+        XCTAssertEqual(try face(try text("snapshot-day")).brief, "Off")
+        XCTAssertEqual(try face(try changed("snapshot-day", night: ["state": "paused"])).brief, "Off · Paused")
+        XCTAssertEqual(try face(try text("snapshot-night")).aged(2_100).brief, "Updated 35 min ago")
+        XCTAssertEqual(WatchFace.signIn.brief, "Sign in")
+        XCTAssertEqual(WatchFace.unreachable.brief, "–")
+    }
+
     func testWhatStandsInForTheBed() async throws {
         let night = try text("snapshot-night")
         let ok = FakeTransport { _ in (200, night) }

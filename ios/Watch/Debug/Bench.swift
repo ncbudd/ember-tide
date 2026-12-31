@@ -92,7 +92,7 @@ struct WidgetGallery: View {
                     .accessibilityIdentifier("gallery-name")
                 BedStackView(face: face, note: note)
                     .padding(.horizontal, 6)
-                    .frame(width: room.size.width, height: room.size.width * 0.38)
+                    .frame(width: room.size.width, height: room.size.width * 0.43)
                     .background(WatchInk.night, in: RoundedRectangle(cornerRadius: 14))
                     // only the first page's buttons press; the others are pictures
                     .allowsHitTesting(name == "live")
@@ -103,7 +103,7 @@ struct WidgetGallery: View {
                         .background(WatchInk.card, in: Circle())
                     VStack(alignment: .leading, spacing: 1) {
                         Text(BedCornerView.edge(face)).font(.caption2).foregroundStyle(WatchInk.mute).lineLimit(1)
-                        Text(face.long).font(.caption2).lineLimit(1).minimumScaleFactor(0.6)
+                        BedInlineView(face: face).font(.caption2).lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }

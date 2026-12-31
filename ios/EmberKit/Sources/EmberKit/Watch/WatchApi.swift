@@ -231,6 +231,13 @@ public struct WatchFace: Codable, Equatable, Sendable {
     /// What VoiceOver says for it.
     public var described: String { "\(name): \(temp), \(state)" }
 
+    /// The same as `long` in as few words as there are, for a line that is too short for it: "55° · Hot 12m", "Off",
+    /// "Sign in", "Updated 35 min ago".
+    public var brief: String {
+        if old { return state }
+        return !ok || temp == short ? short : "\(temp) · \(short)"
+    }
+
     /// One person's side out of a snapshot that is `ageMs` old.
     public static func of(_ snap: Snapshot, person: String, ageMs: Int64 = 0) -> WatchFace {
         guard let me = snap.people.first(where: { $0.id == person }) else { return .noSide }

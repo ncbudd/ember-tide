@@ -318,12 +318,14 @@ public final class WatchBed {
         }
     }
 
-    /// The main page's one line for whatever matters most: a result, a problem, or the times (as two short lines).
-    public func infoLine(since: Int64) -> Line? {
+    /// The main page's one line for whatever matters most: a result, a problem, what to do now (`crown`: the number was
+    /// tapped and the crown changes it), or the times (as two short lines).
+    public func infoLine(since: Int64, crown: Bool = false) -> Line? {
         guard let snap else { return nil }
         if let toast { return Line(text: toast.text, tone: toast.ok ? .accent : .problem) }
         if problem == .unreachable { return Line(text: "Can't reach your bed right now · \(WatchLogic.ageText(since).lowercased())", tone: .problem) }
         if problem != nil { return Line(text: WatchLogic.ageText(since), tone: .problem) }
+        if crown { return Line(text: "Turn the crown", tone: .quiet) }
         if WatchLogic.isStale(since) { return Line(text: WatchLogic.ageText(since), tone: .quiet) }
         return WatchLogic.timesLine(snap.me, snap).map { Line(text: $0.replacingOccurrences(of: " · ", with: "\n"), tone: .quiet) }
     }

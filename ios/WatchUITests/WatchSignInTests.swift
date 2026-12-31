@@ -31,7 +31,7 @@ final class WatchSignInTests: XCTestCase {
 
     func testLoading() {
         Bed.jump("12:30", left: false, right: false)
-        let app = watch([], ["ET_WATCH_SLOW": "10"])
+        let app = watch([], ["ET_WATCH_SLOW": "6"])
         says(app, "watch-standin-title", "label == 'Ember & Tide'", timeout: 120)
         says(app, "watch-standin-body", "label == 'Loading…'")
         shot("w04-loading")
@@ -95,6 +95,18 @@ final class WatchSignInTests: XCTestCase {
         says(app, "watch-host", "label == '127.0.0.1'")
         XCTAssertFalse(any(app, "watch-sign-in-hint").exists)
         shot("w12-out-of-reach-settings")
+    }
+
+    /// The longest of these pages with the largest text: the button is there, further down if need be.
+    func testOutOfReachInLargeText() {
+        let app = watch(handed: ("http://127.0.0.1:9", WatchServer.key, WatchServer.me), [], ["ET_WATCH_TEXT": "accessibility3"])
+        says(app, "watch-standin-title", "label == \"Can't reach your bed right now\"", timeout: 120)
+        shot("w16-out-of-reach-large-text")
+        let again = any(app, "watch-try-again")
+        if !again.isHittable { app.swipeUp() }
+        shot("w17-out-of-reach-large-text-below")
+        tap(app, "watch-try-again")
+        says(app, "watch-standin-title", "label == \"Can't reach your bed right now\"")
     }
 
     /// The server goes away while the bed is on the screen: what was shown stays, with a line that says so.

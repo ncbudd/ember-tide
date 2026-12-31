@@ -31,11 +31,12 @@ struct MainPage: View {
         let canUp = !bed.busy && (on ? WatchLogic.canStep(me, snap, pendingSteps: bed.pending, dir: 1)
                                      : WatchLogic.canPresetStep(me, snap, presetSteps: bed.preset, dir: 1))
         let plan = WatchLogic.powerAction(me)
-        let info = bed.infoLine(since: since)
+        // the crown's hint is there too: under the number there is no room for it on a small watch
+        let info = bed.infoLine(since: since, crown: on && crown)
         let shown = WatchLogic.shownTemp(me, pendingSteps: bed.pending, presetSteps: bed.preset, snap)
         return FixedPage { room in
             let h = room.height
-            let round = min(h * 0.32, room.width * 0.27)
+            let round = min(h * 0.30, room.width * 0.28)
             VStack(spacing: 0) {
                 Text(me.name)
                     .font(.caption.weight(.medium))
@@ -63,7 +64,7 @@ struct MainPage: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: h * 0.20)
+                .frame(height: h * 0.23)
                 // the temperature: a big number, − and +; tap the number to use the crown (only while the side is on)
                 HStack(spacing: 2) {
                     StepButton(sign: "−", spoken: BedAction.cooler.title, side: round) { bed.nudge(-1) }
@@ -78,12 +79,7 @@ struct MainPage: View {
                                 .foregroundStyle(on ? accent : WatchInk.mute.opacity(0.8))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.6)
-                            if !on {
-                                Text("Off").font(.caption).foregroundStyle(WatchInk.mute).lineLimit(1)
-                            } else if crown {
-                                Text("Turn the crown").font(.caption).foregroundStyle(WatchInk.mute).lineLimit(1)
-                                    .fixedSize()
-                            }
+                            if !on { Text("Off").font(.caption).foregroundStyle(WatchInk.mute).lineLimit(1) }
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .contentShape(Rectangle())
@@ -100,7 +96,7 @@ struct MainPage: View {
                         .disabled(!canUp)
                         .accessibilityIdentifier("watch-warmer")
                 }
-                .frame(height: h * 0.32)
+                .frame(height: h * 0.30)
                 Spacer(minLength: 0)
                 Group {
                     if confirmOff {
@@ -139,31 +135,38 @@ struct StandIn: View {
     let bed: WatchBed
 
     var body: some View {
-        let words = bed.standIn
         FixedPage { _ in
-            VStack(spacing: 4) {
-                Text(words.title)
-                    .font(.headline)
-                    .foregroundStyle(WatchInk.text)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
-                    .accessibilityIdentifier("watch-standin-title")
-                Text(words.body)
-                    .font(.caption)
-                    .foregroundStyle(WatchInk.mute)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(4)
-                    .minimumScaleFactor(0.8)
-                    .accessibilityIdentifier("watch-standin-body")
-                if words.retry {
-                    WideButton(title: "Try again") { bed.refresh(opened: true) }
-                        .frame(height: 40)
-                        .padding(.horizontal, 16)
-                        .padding(.top, 2)
-                        .accessibilityIdentifier("watch-try-again")
-                }
+            // on a small watch with large text the words are longer than the screen
+            ViewThatFits(in: .vertical) {
+                words
+                ScrollView { words.padding(.bottom, 8) }
             }
         }
+    }
+
+    private var words: some View {
+        let words = bed.standIn
+        return VStack(spacing: 3) {
+            Text(words.title)
+                .font(.headline)
+                .foregroundStyle(WatchInk.text)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("watch-standin-title")
+            Text(words.body)
+                .font(.caption)
+                .foregroundStyle(WatchInk.mute)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("watch-standin-body")
+            if words.retry {
+                WideButton(title: "Try again") { bed.refresh(opened: true) }
+                    .frame(height: 38)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 2)
+                    .accessibilityIdentifier("watch-try-again")
+            }
+        }
+        .frame(maxWidth: .infinity)
     }
 }

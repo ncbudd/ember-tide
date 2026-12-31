@@ -134,6 +134,7 @@ final class WatchBedTests: XCTestCase {
         XCTAssertNil(bed.signInHint)
         XCTAssertEqual(bed.infoLine(since: 0), WatchBed.Line(text: "Deep at 11:09 PM", tone: .quiet))
         XCTAssertNil(bed.bedLine(since: 0))
+        XCTAssertEqual(bed.infoLine(since: 0, crown: true), WatchBed.Line(text: "Turn the crown", tone: .quiet))
         // a snapshot that is a few seconds old counts from when it was fetched
         clock.move(6_000)
         XCTAssertEqual(bed.sinceFetch(), 6_000)
@@ -328,6 +329,7 @@ final class WatchBedTests: XCTestCase {
         XCTAssertEqual(bed.toast, WatchBed.Toast(text: "Couldn't reach it", ok: false))
         XCTAssertEqual(buzzes, [false])
         XCTAssertEqual(bed.infoLine(since: 0), WatchBed.Line(text: "Couldn't reach it", tone: .problem))
+        XCTAssertEqual(bed.infoLine(since: 0, crown: true)?.text, "Couldn't reach it", "that comes first")
         XCTAssertEqual(bed.bedLine(since: 0), WatchBed.Line(text: "Couldn't reach it", tone: .problem))
         XCTAssertFalse(bed.busy)
         // the server said no (a view-only account's watch): the same words
