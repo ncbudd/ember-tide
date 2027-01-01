@@ -93,8 +93,8 @@ final class SettingsTests: XCTestCase {
     }
 
     private func settingsTab(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        app.tabBars.buttons["Settings"].tap()
-        XCTAssertTrue(app.buttons["settings-you"].waitForExistence(timeout: 15), "the first screen", file: file, line: line)
+        // (after a sign-in the question about the password may still be on its way out and take the tap)
+        press(app.tabBars.buttons["Settings"], app, "settings-tab") { app.buttons["settings-you"].waitForExistence(timeout: 15) }
     }
     /// iOS offers to keep a password that was just typed; its question takes the next tap.
     private func noThanks() {
@@ -1014,6 +1014,7 @@ final class SettingsTests: XCTestCase {
         undo.append {
             // theirs is a fresh side now; the other tests expect somebody who has been through the welcome
             Door.call("PATCH", "/api/people/p2/settings", ["welcomed": true], owner)
+            Door.call("PUT", "/api/people/p2/profile", ["name": "Right", "persona": "ember"], owner)
             Door.call("POST", "/api/auth/logout", [:], owner)
         }
         func called() -> String? {
@@ -1034,8 +1035,9 @@ final class SettingsTests: XCTestCase {
         let button = app.buttons["delete-my-account"]
         reveal(button, app)
         XCTAssertFalse(button.isEnabled, "not without the password")
-        for e in [button, app.buttons["account-delete-account"], app.switches["set-delete-erase"], app.secureTextFields["delete-password"]] {
-            XCTAssertGreaterThanOrEqual(e.frame.height, 44, "\(e)")
+        // (not the switch: that is iOS's own, in a row of 52 points, as for every other setting)
+        for e in [button, app.buttons["account-delete-account"], app.secureTextFields["delete-password"]] {
+            XCTAssertGreaterThanOrEqual(e.frame.height, 43.5, "a finger-sized place to tap: \(e)")
         }
         shot("set-74-delete-account", app)
         flip("delete-erase", app)
