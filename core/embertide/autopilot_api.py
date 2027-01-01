@@ -857,7 +857,7 @@ def _trends(c, p, days: int) -> list[dict]:
     nights = [n for n in recent(c.store, p, c.clock.tz, now, days) if n.get("has_data") and not n.get("in_progress")]
     out: list[dict] = []
     if len(nights) < 4:
-        return [{"id": "trend-few", "title": "Not enough nights yet", "detail": f"{len(nights)} finished night(s) so far. Trends start after about a week.", "evidence": []}]
+        return [{"id": "trend-few", "title": "Not enough nights yet", "detail": f"{len(nights)} finished night{'s' if len(nights) != 1 else ''} so far. Trends start after about a week.", "evidence": []}]
     warm = [n for n in nights if (n.get("feedback") or {}).get("temp") == "warm"]
     cold = [n for n in nights if (n.get("feedback") or {}).get("temp") == "cold"]
     rated = [n for n in nights if (n.get("feedback") or {}).get("temp")]
@@ -887,7 +887,7 @@ def _trends(c, p, days: int) -> list[dict]:
         avg = sum(s for _, s in settles) / len(settles)
         slow = [d for d, s in settles if s >= avg + 15]
         if slow:
-            out.append({"id": "trend-settle", "title": f"Usually settled in {round(avg)} min; slower on {len(slow)} night(s)",
+            out.append({"id": "trend-settle", "title": f"Usually settled in {round(avg)} min; slower on {len(slow)} night{'s' if len(slow) != 1 else ''}",
                         "detail": "Compare those nights in the explorer: room temperature and the Fall asleep phase are the usual suspects.", "evidence": slow})
     fl = [(n["date"], n.get("hot_flashes") or 0) for n in nights]
     many = [d for d, k in fl if k >= 2]
