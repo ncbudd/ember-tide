@@ -14,6 +14,7 @@ import Tip from "../components/Tip";
 import { useApp } from "../ctx";
 import { clock, cToF, deltaText, sourceText, tempNum, h12 } from "../format";
 import { refusal } from "../refused";
+import { timesUp } from "../nightWords";
 import SettingLink from "../settings/SettingLink";
 import { useSolo } from "../solo";
 
@@ -350,7 +351,7 @@ export default function SleepScreen() {
         {!blind && <div className="stats">
           {measured && <div className="stat"><span className="v">{hm(n.settled_min)}</span><span className="l">asleep, about<Tip label="How this is worked out" text={n.times_from === "orion" ? "From Orion's own sleep stages for this night, not a medical measurement." : n.times_from === "watch" && n.stages?.kind === "wearable" && (n.stages.totals.light ?? 0) + (n.stages.totals.deep ?? 0) + (n.stages.totals.rem ?? 0) > 0 ? "From your watch or ring's sleep stages, not a medical measurement." : "An estimate from the bed's sensors (how still you were and your heart rate), not a medical measurement."} /></span></div>}
           {n.time_to_settle_min != null && <div className="stat"><span className="v">{hm(n.time_to_settle_min)}</span><span className="l">to drift off</span></div>}
-          <div className="stat"><span className="v">{n.times_up ?? 0}</span><span className="l">{n.slept_away ? "times awake" : "times up"}{n.up_minutes ? ` · ${n.up_minutes} min in all` : ""}</span></div>
+          <div className="stat"><span className="v">{n.times_up ?? 0}</span><span className="l">{timesUp(n.times_up ?? 0, !!n.slept_away)}{n.up_minutes ? ` · ${n.up_minutes} min in all` : ""}</span></div>
           {n.hr_avg != null && <div className="stat"><span className="v">{n.hr_avg}</span><span className="l">heart rate, average{n.hr_low != null ? ` · lowest ${n.hr_low}` : ""}</span></div>}
           {n.br_avg != null && <div className="stat"><span className="v">{n.br_avg}</span><span className="l">breaths a minute</span></div>}
           <div className="stat"><span className="v">{n.tracking_c != null ? `±${(u === "F" ? n.tracking_c * 1.8 : n.tracking_c).toFixed(1)}°` : "—"}</span><span className="l">bed vs plan, average gap</span></div>

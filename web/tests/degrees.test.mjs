@@ -1,7 +1,7 @@
 // How temperatures are shown, and what one tap on − or + makes of a saved one. Run with `npm test` in web/.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fToC, stepTemp, temp, tempLimit, tempNum } from "../src/degrees.ts";
+import { degDiff, fToC, shownTemp, stepTemp, temp, tempNum } from "../src/degrees.ts";
 
 test("°C keeps its half degrees and tenths, so a phase reads the same as the plan on the chart", () => {
   for (const [c, shown] of [[34.7, "34.7°"], [20.5, "20.5°"], [21.11, "21.1°"], [24.9, "24.9°"]]) assert.equal(temp(c, "C"), shown);
@@ -22,9 +22,22 @@ test("a fixed number of digits is still there for who asks", () => {
   assert.equal(temp(21.11, "F", 1), "70.0°");
 });
 
-test("a limit reads as its setting does: half °C, whole °F", () => {
-  assert.equal(tempLimit(15.56, "C"), 15.5);
-  assert.equal(tempLimit(15.56, "F"), 60);
+test("two settings are compared by what they say", () => {
+  assert.equal(shownTemp(15.56, "C"), 15.6);
+  assert.equal(shownTemp(15.56, "F"), 60);
+});
+
+test("a flash set in °F reads the same in Settings as on Tonight while it runs, and one tap gives a half degree", () => {
+  const hot = fToC(55);
+  assert.equal(temp(hot, "C"), "12.8°");                 // Settings said 13.0°
+  assert.equal(stepTemp(hot, 1, "C"), 13);
+  assert.equal(stepTemp(hot, -1, "C"), 12.5);
+});
+
+test("a difference: whole °F, °C with the tenth that is there", () => {
+  assert.equal(degDiff(2, "C"), "2");
+  assert.equal(degDiff(1.5, "C"), "1.5");
+  assert.equal(degDiff(1.5, "F"), "3");
 });
 
 test("°C: every tap changes what is shown, and lands on a half degree", () => {

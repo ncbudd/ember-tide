@@ -8,7 +8,7 @@ import LeftOutNights from "../components/LeftOutNights";
 import { HelpLink } from "./Help";
 import { useApp } from "../ctx";
 import { useAuth, useOwnPerson } from "../auth";
-import { clock, cToF, h12, inUnits, limitPhaseNote, temp, tempLimit } from "../format";
+import { clock, cToF, degDiff, h12, inUnits, limitPhaseNote, temp } from "../format";
 import type { AutopilotPolicy, Band, Baseline, Learning, Suggestions } from "../types";
 import { firstNights, learnsAgain, nightsOf, ofNights } from "../learnWords";
 
@@ -407,7 +407,7 @@ function PersonAutopilot({ pid, setPid }: { pid: string; setPid: (id: string) =>
           <div className="box">
             <div className="row"><span className="k">Limits<Tip label="When limits apply" text={TIPS.limits} /></span>
               <SettingLink id="max-change" style={{ fontSize: 13 }}>Change in Settings →</SettingLink></div>
-            <span className="mute" style={{ fontSize: 13 }}>Up to ±{u === "F" ? Math.round(pol.max_delta_c * 9 / 5) : pol.max_delta_c.toFixed(1)}° a night, at most {pol.max_actions} changes, {pol.min_gap_min} min apart; never below {tempLimit(pol.floor_c, u)}° or above {tempLimit(pol.ceiling_c, u)}°.</span>
+            <span className="mute" style={{ fontSize: 13 }}>Up to ±{degDiff(pol.max_delta_c, u)}° a night, at most {pol.max_actions} changes, {pol.min_gap_min} min apart; never below {temp(pol.floor_c, u)} or above {temp(pol.ceiling_c, u)}.</span>
             {floorNote && <span className="faint" style={{ fontSize: 12 }}>{floorNote}</span>}
             {ceilingNote && <span className="faint" style={{ fontSize: 12 }}>{ceilingNote}</span>}
           </div>
