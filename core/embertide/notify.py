@@ -124,13 +124,26 @@ def summary_line(s: dict) -> str:
     return " · ".join(bits)
 
 
-def save_feel(c, pid: str, temp: str, now: float, source: str = "app", night: str | None = None) -> str:
-    """Store "how was the temperature" for the night that just ended (the morning check-in). Returns the night's date."""
+ASKED_S = 24 * 3600           # the last morning message is what an answer without a date is about, for a day
+
+
+def asked_night(c, pid: str, now: float) -> str:
+    """The night an answer without a date is about: the one the last morning message asked about (its buttons name no
+    night, and pressed after midnight "the night that just ended" would be the one that has only begun). Without such a
+    message in the last day, the night that just ended."""
     from datetime import datetime, timedelta
     from .engine.rhythm import night_date
+    sent = c.store.get(f"morning_sent:{pid}") or {}
+    if sent.get("night") and 0 <= now - float(sent.get("ts") or 0) <= ASKED_S:
+        return sent["night"]
+    return night_date(datetime.fromtimestamp(now, c.clock.tz) - timedelta(hours=12)).isoformat()
+
+
+def save_feel(c, pid: str, temp: str, now: float, source: str = "app", night: str | None = None) -> str:
+    """Store "how was the temperature" for the night asked about (the morning check-in). Returns the night's date."""
     if temp not in ("cold", "right", "warm"):
         raise ValueError("temp is cold, right or warm")
-    d = night or night_date(datetime.fromtimestamp(now, c.clock.tz) - timedelta(hours=12)).isoformat()
+    d = night or asked_night(c, pid, now)
     prev = c.store.get(f"feedback:{pid}:{d}", {}) or {}
     c.store.put(f"feedback:{pid}:{d}", {**prev, "temp": temp, "ts": now})
     c.store.event(now, "feedback", pid, source, night=d, temp=temp)
