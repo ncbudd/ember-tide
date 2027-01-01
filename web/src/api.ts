@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Snapshot } from "./types";
 import { noteBedRange } from "./bedRange";
+import { fetchQuick, forgetHome, forgetServer, homeMayHave, keptServerId, knowsServer, learnServer, store } from "./homeAddress";
 
 /** Running inside the Android app (Capacitor) rather than a browser tab. */
 export const isApp = (): boolean => !!(window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.();
@@ -15,23 +16,7 @@ export function setAppSession(server: string | null, token: string | null) {
   window.dispatchEvent(new Event("et-app-session"));
 }
 
-/** fetch that gives up after `ms`, so a Wi-Fi that isn't home can't leave the app waiting. Never sends credentials. */
-function fetchQuick(url: string, ms = 4000): Promise<Response> {
-  const ctl = new AbortController();
-  const timer = window.setTimeout(() => ctl.abort(), ms);
-  return fetch(url, { credentials: "omit", signal: ctl.signal }).finally(() => window.clearTimeout(timer));
-}
-
-/** The server's id (from /healthz) as it was when the person signed in or moved to the https address: the home
- *  address is only used as a fallback when it answers with this same id. */
-const SERVER_ID = "et-server-id";
 const DECLINED = "et-secure-declined";        // the https address the person said no to, so it isn't asked every launch
-const store = {
-  get: (k: string): string | null => { try { return localStorage.getItem(k); } catch { return null; } },
-  set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
-  del: (k: string) => { try { localStorage.removeItem(k); } catch { /* private mode */ } },
-};
-export function rememberServerId(id: unknown) { if (typeof id === "string" && id) store.set(SERVER_ID, id); }
 
 /** The server's own id, for the app's native side: what it keeps per person and server (the nights it writes into
  *  Health Connect) belongs to the server, whatever address it is reached at. The kept id when there is one; else the
@@ -39,7 +24,7 @@ export function rememberServerId(id: unknown) { if (typeof id === "string" && id
  *  https). "" when it can't be learned right now. */
 export async function serverIdNow(): Promise<string> {
   if (!isApp()) return "";
-  const kept = store.get(SERVER_ID);
+  const kept = keptServerId();
   if (kept) return kept;
   const base = appServer();
   if (!base) return "";
@@ -49,15 +34,16 @@ export async function serverIdNow(): Promise<string> {
 /** Picking a different server: forget everything tied to the old one. */
 export function forgetAppServer() {
   setAppSession("", null);
-  for (const k of ["et-server", "et-lan", SERVER_ID, DECLINED]) store.del(k);
+  for (const k of ["et-server", "et-lan", DECLINED]) store.del(k);
+  forgetServer();
   forgetLan();
 }
 
-/** Already on the https address but signed in before the server id was kept: learn it from the https address (TLS
- *  proves who answered), so the home-address fallback can work. */
+/** Already on the https address but signed in before the server id was kept, or before the server could prove itself:
+ *  learn it from the https address (TLS proves who answered), for the home-address fallback. */
 export async function learnServerId(): Promise<void> {
-  if (!isApp() || store.get(SERVER_ID) || !appServer().startsWith("https://")) return;
-  try { const j = await (await fetchQuick(appServer() + "/healthz")).json(); if (j?.ok === true) rememberServerId(j.id); } catch { /* next launch */ }
+  if (!isApp() || knowsServer() || !appServer().startsWith("https://")) return;
+  try { await learnServer(appServer()); } catch { /* next launch */ }
 }
 
 /** Reached over plain http at home: does the server offer an encrypted (https) address that answers as this same
@@ -81,11 +67,7 @@ export async function secureAddressOffer(): Promise<string | null> {
  *  answer) for when the internet is down. */
 export async function switchToSecureAddress(sec: string): Promise<boolean> {
   const cur = appServer();
-  try {
-    const b = await (await fetchQuick(sec + "/healthz")).json();     // checked again over TLS: this id is the real one
-    if (b?.ok !== true || typeof b.id !== "string") return false;
-    rememberServerId(b.id);
-  } catch { return false; }
+  try { if (!(await learnServer(sec))) return false; } catch { return false; }     // checked again over TLS: this id is the real one
   if (cur.startsWith("http://")) store.set("et-lan", cur);
   store.del(DECLINED);
   forgetLan();
@@ -95,34 +77,15 @@ export async function switchToSecureAddress(sec: string): Promise<boolean> {
 export function declineSecureAddress(sec: string) { store.set(DECLINED, sec); }
 
 // ---- the home address as a fallback ----
-// Only after the home address has answered /healthz (no credentials) with the saved server id; that answer is kept
-// for a minute and checked again after a network change or a failure, so a session never goes in the clear to
-// whatever happens to sit at that address on another Wi-Fi.
-const LAN_TTL_MS = 60_000;
-let lanVerdict: { lan: string; ok: boolean; at: number } | null = null;
-let lanCheck: Promise<boolean> | null = null;
-let lanGen = 0;
+// Only after the home address has shown that it is this same server (homeAddress.ts). That is kept for a minute and
+// checked again after a network change or a failure, so a session never goes in the clear to whatever happens to sit at
+// that address on another Wi-Fi.
 let activeBase = "";
-function forgetLan() { lanVerdict = null; lanCheck = null; lanGen++; activeBase = ""; }
+function forgetLan() { forgetHome(); activeBase = ""; }
 if (typeof window !== "undefined") {
   window.addEventListener("online", forgetLan);
   window.addEventListener("offline", forgetLan);
   (navigator as unknown as { connection?: EventTarget }).connection?.addEventListener?.("change", forgetLan);
-}
-function lanIsOurs(lan: string): Promise<boolean> {
-  const id = store.get(SERVER_ID);
-  if (!id) return Promise.resolve(false);                            // nothing to check it against: never fall back
-  if (lanVerdict && lanVerdict.lan === lan && Date.now() - lanVerdict.at < LAN_TTL_MS) return Promise.resolve(lanVerdict.ok);
-  if (lanCheck) return lanCheck;
-  const gen = lanGen;
-  const check = (async () => {
-    let ok = false;
-    try { const j = await (await fetchQuick(lan + "/healthz", 2500)).json(); ok = j?.ok === true && j.id === id; } catch { ok = false; }
-    if (gen === lanGen) { lanVerdict = { lan, ok, at: Date.now() }; lanCheck = null; }    // a network change meanwhile: don't keep it
-    return ok;
-  })();
-  lanCheck = check;
-  return check;
 }
 
 /** A request that didn't work. `write` = it was meant to change something, so the person must hear about it. */
@@ -135,9 +98,10 @@ export const SLOW_MS = 270_000;
 async function req<T>(method: string, path: string, body?: unknown, text = false, limitMs = 12_000, keepalive = false): Promise<T> {
   const headers: Record<string, string> = { "X-Embertide": "1" };     // proves the request came from this app, not another site
   if (body) headers["content-type"] = "application/json";
+  const token = appToken();
   if (isApp()) {
     headers["X-Embertide-Client"] = "app";
-    if (appToken()) headers["Authorization"] = `Bearer ${appToken()}`;
+    if (token) headers["Authorization"] = `Bearer ${token}`;
   }
   // never leave a tap hanging: after 12 s it fails with a clear message instead of doing nothing
   const ctl = new AbortController();
@@ -151,9 +115,9 @@ async function req<T>(method: string, path: string, body?: unknown, text = false
       activeBase = primary;
     } catch (e) {
       // the encrypted address is out of reach (internet down): the home address still works on the home Wi-Fi, once
-      // it has proved it's this same server (see lanIsOurs); otherwise the session never leaves for it
+      // it has proved it's this same server (homeMayHave); otherwise the session never leaves for it
       const lan = isApp() && appServer().startsWith("https://") ? store.get("et-lan") : null;
-      if (!lan || ctl.signal.aborted || !(await lanIsOurs(lan)) || ctl.signal.aborted) throw e;
+      if (!lan || ctl.signal.aborted || !(await homeMayHave(lan, token, method, path)) || ctl.signal.aborted) throw e;
       try { r = await fetch(lan + path, init); activeBase = lan; } catch (e2) { forgetLan(); throw e2; }
     }
   } catch {

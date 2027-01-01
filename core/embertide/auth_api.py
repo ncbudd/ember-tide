@@ -46,6 +46,11 @@ class ForgotConfirmBody(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
+class ProofBody(BaseModel):
+    nonce: str = Field(pattern="^[0-9a-f]{32,64}$")     # made up by the phone for this one question
+    key: str = Field(pattern="^[0-9a-f]{16}$")          # how the hash of its sign-in starts
+
+
 class InviteCheckBody(BaseModel):
     code: str = Field(min_length=1, max_length=200)
 
@@ -261,6 +266,7 @@ SETUP_BAD_CODE = "That setup code isn't right. It is in the server log."       #
 SETUP_CODE_COMMAND = "Or run: docker compose exec embertide python -m embertide setup-code"
 FORGOT_OUTSIDE = ("Ask for a reset code from your home network: open the server's local address "
                   "(like http://192.168.1.20:8790) on a phone or computer at home.")
+PROOF_OUTSIDE = "Only a device on your home network can ask this."
 
 
 def _log_setup_code(a: Auth) -> None:
@@ -449,6 +455,27 @@ def build_auth_router(state) -> APIRouter:
             auth().end_session(p.session)
         response.delete_cookie(COOKIE, path="/")
         return {"ok": True}
+
+    @r.post("/proof")
+    async def proof(b: ProofBody, request: Request):
+        """Is this the server a phone signed in to? The app asks at the plain home address before it sends its sign-in
+        there. The id in /healthz doesn't say so: anyone can read it at the public address and repeat it. The answer takes
+        the stored hash of the sign-in to work out, and is only given straight to the home network: otherwise a fake home
+        address on another Wi-Fi could pass the question on to the public address and hand back what it says."""
+        a = auth()
+        if state.cfg.demo or not a.enabled:
+            raise HTTPException(404, "Sign-in isn't on.")
+        if not home(request):
+            raise HTTPException(403, PROOF_OUTSIDE)
+        now = time.time()
+        ip_key = f"proof:{ip(request)}"                     # its own count: a signed-out phone can't block the sign-in page
+        if a.throttled(ip_key, now, 60, 600):
+            raise HTTPException(429, "Too many tries. Wait a few minutes and try again.")
+        got = a.home_proof(b.key, b.nonce)
+        if got is None:
+            a.failed(ip_key, now)
+            raise HTTPException(404, "This server doesn't know that sign-in.")
+        return {"proof": got}
 
     def _invite_info(code: str) -> dict:
         inv = auth().invite(code)

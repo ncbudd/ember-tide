@@ -14,6 +14,7 @@
 - MCP keys (`et_m_…`): for AI apps that speak the Model Context Protocol (docs/mcp.md). A signed-in person makes them for
   themselves; each acts as exactly that person, with the scope `read` or `change`. They only work on /mcp (never the
   /api routes) and each call is done through a short-lived internal key (`et_i_…`, memory only) of that person.
+- Home proof: before the app sends a sign-in to the plain home address, that address shows it knows it (home_proof).
 - Live tickets: the app opens the live WebSocket with a single-use ticket (30 s, memory only) instead of putting the
   session in the URL.
 - Changes made with a cookie must carry the `X-Embertide: 1` header (the web app always sends it), which a page
@@ -520,16 +521,18 @@ class Auth:
     def session_principal(self, tok: str) -> Principal | None:
         return self._session_by_hash(_h(tok))
 
-    def _session_by_hash(self, h: str) -> Principal | None:
+    def _session_by_hash(self, h: str, touch: bool = True) -> Principal | None:
+        """`touch=False` only looks: nothing is tidied away and the expiry doesn't move."""
         r = self._q("SELECT s.user_id,s.expires,s.seen,u.username,u.role,u.person FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.hash=?", (h,))
         if not r:
             return None
         uid, expires, seen, username, role, person = r[0]
         now = time.time()
         if now > expires:
-            self._x("DELETE FROM sessions WHERE hash=?", (h,))
+            if touch:
+                self._x("DELETE FROM sessions WHERE hash=?", (h,))
             return None
-        if now - seen > 3600:          # slide the expiry at most once an hour
+        if touch and now - seen > 3600:          # slide the expiry at most once an hour
             self._x("UPDATE sessions SET seen=?, expires=? WHERE hash=?", (now, now + SESSION_DAYS * 86400, h))
         return Principal("user", uid, username, role, person, session=h)
 
@@ -681,7 +684,8 @@ class Auth:
     def token_principal(self, tok: str) -> Principal | None:
         return self._token_by_hash(_h(tok))
 
-    def _token_by_hash(self, h: str) -> Principal | None:
+    def _token_by_hash(self, h: str, touch: bool = True) -> Principal | None:
+        """`touch=False` only looks: nothing is tidied away and the last use isn't noted."""
         r = self._q("SELECT id,name,role,person,last_used,kind,user_id,session,scope FROM tokens WHERE hash=?", (h,))
         if not r:
             return None
@@ -695,14 +699,29 @@ class Auth:
             u = self._q("SELECT u.role,u.person,s.expires FROM users u JOIN sessions s ON s.user_id=u.id "
                         "WHERE u.id=? AND s.hash=?", (uid, session or ""))
             if not u or now > u[0][2] or not person or u[0][1] != person or scope not in DEVICE_SCOPES:
-                self._x("DELETE FROM tokens WHERE id=?", (tid,))
+                if touch:
+                    self._x("DELETE FROM tokens WHERE id=?", (tid,))
                 return None
             role = u[0][0]
-        if not last or now - last > 300:
+        if touch and (not last or now - last > 300):
             self._x("UPDATE tokens SET last_used=? WHERE id=?", (now, tid))
         if kind == "device":
             return Principal("device", tid, name, role, person, session=session, scope=scope, user_id=uid)
         return Principal("token", tid, name, role, person)
+
+    # ---------- home proof ----------
+    def home_proof(self, key: str, nonce: str) -> str | None:
+        """Proof for a phone that this server knows its sign-in, without the phone sending it: a keyed hash of the number
+        the phone made up, with the stored hash of its session or device key as the key. `key` is the first 16 characters
+        of that hash. None when no live one starts like that. Changes nothing."""
+        hit = (self._q("SELECT hash FROM sessions WHERE substr(hash,1,16)=?", (key,))
+               or self._q("SELECT hash FROM tokens WHERE kind='device' AND substr(hash,1,16)=?", (key,)))
+        if not hit:
+            return None
+        h = hit[0][0]
+        if not (self._session_by_hash(h, touch=False) or self._token_by_hash(h, touch=False)):
+            return None                      # expired, or its account is gone
+        return hmac.new(h.encode(), b"ember-tide home " + nonce.encode(), hashlib.sha256).hexdigest()
 
     # ---------- device keys (widget, tile, watch) ----------
     def new_device_token(self, uid: str, session: str, person: str, label: str, scope: str) -> tuple[str, dict]:
@@ -868,6 +887,7 @@ class Auth:
 PUBLIC = {("GET", "/api/auth/state"), ("POST", "/api/auth/login"), ("POST", "/api/auth/setup"),
           ("POST", "/api/auth/logout"), ("GET", "/api/auth/invite"), ("POST", "/api/auth/invite"), ("POST", "/api/auth/accept"),
           ("POST", "/api/auth/forgot"), ("POST", "/api/auth/forgot/confirm"),
+          ("POST", "/api/auth/proof"),         # asked before a sign-in is sent: home network only
           ("POST", "/api/client-error"),
           ("POST", "/api/move/in"),            # a phone moving in: opened by a code (move_api.py), home network only
           ("GET", "/api/oura/callback")}        # Oura's OAuth redirect: the single-use state names the person        # app crash reports: small, rate-limited, must work before sign-in
