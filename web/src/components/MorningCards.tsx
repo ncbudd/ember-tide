@@ -159,7 +159,7 @@ function ReviewBody({ c, person, units, phases }: { c: Card; person: string; uni
     <h2 className="mc-h">Your night, reviewed</h2>
     <p className="revtext">{c.answer}</p>
     {c.proposal?.phase_id && typeof c.proposal.to === "number" && <div className="row">
-      <span style={{ fontSize: 13 }}>Suggested: {phaseLabel(c.proposal.phase_id, phases)} at {temp(c.proposal.to, units, units === "C" ? 1 : 0)}</span>
+      <span style={{ fontSize: 13 }}>Suggested: {phaseLabel(c.proposal.phase_id, phases)} at {temp(c.proposal.to, units)}</span>
       <button className="btn pri" style={{ minHeight: 44 }} onClick={apply}>Apply</button></div>}
     <Link className="mc-more" to="/sleep#review">Read the review and why ›</Link>
   </>;
