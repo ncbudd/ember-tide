@@ -298,7 +298,7 @@ export default function SleepScreen() {
           <div className="daynav">
             <button aria-label="Previous night" data-key="arrowleft" disabled={!older} onClick={() => older && setDate(older.date)}>‹</button>
             <div style={{ textAlign: "center" }}><h1 style={{ fontSize: 24 }}>{n?.in_progress ? "Tonight" : n?.label ?? "…"}</h1>
-              <span className="mute" style={{ fontSize: 12.5 }}>{n?.in_progress ? "so far" : "night of"}</span></div>
+              <span className="mute" style={{ fontSize: 12.5 }}>{n?.in_progress ? "so far" : n ? "night of" : "\u00a0"}</span></div>
             <button aria-label="Next night" data-key="arrowright" disabled={!newer} onClick={() => newer && setDate(newer.date)}>›</button>
           </div>
           {week.length > 1 && !blind && <div className="week" role="tablist" aria-label="Last 7 nights">

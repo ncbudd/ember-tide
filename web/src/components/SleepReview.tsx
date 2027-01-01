@@ -82,7 +82,7 @@ export default function SleepReview({ pid, date, label, older, newer, onDate, un
     <div className="srev">
       <div className="daynav">
         <button aria-label="Previous night" disabled={!older} onClick={() => older && onDate(older)}>‹</button>
-        <div style={{ textAlign: "center" }}><h1 style={{ fontSize: 22 }}>{label}</h1><span className="mute" style={{ fontSize: 12.5 }}>night of</span></div>
+        <div style={{ textAlign: "center" }}><h1 style={{ fontSize: 22 }}>{label}</h1><span className="mute" style={{ fontSize: 12.5 }}>{date ? "night of" : "\u00a0"}</span></div>
         <button aria-label="Next night" disabled={!newer} onClick={() => newer && onDate(newer)}>›</button>
       </div>
 
