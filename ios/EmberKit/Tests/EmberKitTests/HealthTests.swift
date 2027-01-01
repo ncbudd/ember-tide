@@ -291,6 +291,58 @@ final class HealthTests: XCTestCase {
         XCTAssertEqual(kept.progress.trouble, "Your server didn't take it: no.")
     }
 
+    /// What the server says about who is there is heard before the first reading leaves the phone.
+    func testNothingLeavesThePhoneWhenSignedOutOrInTheDemo() async {
+        samples.add(.hr, [at(bedtime, nil, 58)])
+        let closed: [(String, HealthEngine.End)] = [
+            (#"{"enabled":true,"me":null}"#, .signedOut),
+            (#"{"enabled":false,"demo":true,"me":{"role":"viewer","person":null}}"#, .refused("this is the demo")),
+        ]
+        for (state, wanted) in closed {
+            let there = FakeTransport { r in (200, r.httpMethod == "POST" ? #"{"stored":1}"# : state) }
+            let engine = HealthEngine(reader: samples, send: HealthEngine.sender(APIClient(session: makeSession(), transport: there)))
+            let (after, end) = await engine.sync([.hr, .sleep], for: "p1", from: HealthProgress(), now: morning) { _ in }
+            XCTAssertEqual(end, wanted)
+            XCTAssertEqual(there.asked, ["GET https://sleep.example.com/api/auth/state"], state)
+            XCTAssertNil(after.cursors[.hr]?.anchor, "it all still has to go")
+            XCTAssertNil(after.synced)
+        }
+        for state in [#"{"enabled":true,"me":{"role":"owner","person":"p1"}}"#, #"{"enabled":false,"demo":false,"me":{"role":"owner","person":null}}"#] {
+            let there = FakeTransport { r in (200, r.httpMethod == "POST" ? #"{"stored":1}"# : state) }
+            let engine = HealthEngine(reader: samples, send: HealthEngine.sender(APIClient(session: makeSession(), transport: there)))
+            let (_, end) = await engine.sync([.hr], for: "p1", from: HealthProgress(), now: morning) { _ in }
+            XCTAssertEqual(end, .done)
+            XCTAssertTrue(there.asked.contains("POST https://sleep.example.com/api/people/p1/wearable"), state)
+        }
+    }
+
+    /// Signed out, or off to another server, while a sync is on its way: the rest of it stays on the phone.
+    func testASyncEndsWithTheSignInItBeganWith() async throws {
+        func sent(_ meanwhile: @escaping (Session) -> Void) async throws -> [String] {
+            let session = makeSession()
+            session.serverId = "one"
+            let there = FakeTransport { r in
+                if r.httpMethod == "POST" { meanwhile(session) }
+                return (200, "{}")
+            }
+            let send = HealthEngine.sender(APIClient(session: session, transport: there))
+            _ = try await send("/first", [:])
+            do { _ = try await send("/second", [:]) } catch is CancellationError {}
+            return there.asked.filter { $0.hasPrefix("POST ") }
+        }
+        let first = "POST https://sleep.example.com/first"
+        var posts = try await sent { _ in }
+        XCTAssertEqual(posts, [first, "POST https://sleep.example.com/second"])
+        posts = try await sent { $0.token = "" }
+        XCTAssertEqual(posts, [first], "signed out")
+        posts = try await sent { $0.token = "someone-else" }
+        XCTAssertEqual(posts, [first], "signed in as somebody else")
+        posts = try await sent { $0.server = "https://demo.example.com"; $0.serverId = "two" }
+        XCTAssertEqual(posts, [first], "another server")
+        posts = try await sent { $0.server = "https://bed.example.com" }
+        XCTAssertEqual(posts, [first, "POST https://bed.example.com/second"], "the same server at another address")
+    }
+
     func testALockedPhoneIsNoTrouble() async {
         samples.add(.hr, [at(bedtime, nil, 58)])
         samples.fail(HealthReadProblem.locked)
