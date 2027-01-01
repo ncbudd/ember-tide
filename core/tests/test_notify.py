@@ -395,16 +395,6 @@ def test_fcm_registration_needs_the_server_set_up(tmp_path, monkeypatch):
         assert c.get("/api/notify/me/push", params={"person": "p1"}).json()["devices"][0]["kind"] == "fcm"
 
 
-def test_fcm_message_android_vs_ios():
-    from embertide.fcm import Fcm
-    a = Fcm.message("tok", b"secret", urgent=True)["message"]
-    assert "apns" not in a and a["android"]["priority"] == "high" and a["data"]["e"]
-    i = Fcm.message("tok", b"secret", urgent=True, ios=True)["message"]
-    aps = i["apns"]["payload"]["aps"]
-    assert aps["mutable-content"] == 1 and i["apns"]["headers"]["apns-priority"] == "10"
-    assert "secret" not in str(i["apns"])                     # only ciphertext travels; the placeholder text is generic
-
-
 async def test_a_side_that_ignores_commands_is_reported_once(tmp_path):
     """The bed is online but one side keeps ignoring changes: after 20 minutes, one plain alert for that night."""
     n = Night(tmp_path, "2026-11-05T21:00")

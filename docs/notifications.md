@@ -61,6 +61,14 @@ forwards pushes, the same idea Home Assistant, Nextcloud and Bitwarden use.
 - **Host your own.** Deploy `relay/` (see `relay/README.md`) with your own Firebase service-account key, then set
   `ET_PUSH_RELAY_URL` to its address. The app build must use the same Firebase project's `google-services.json`.
 
+### iPhones
+
+For the native iPhone app (in development, not released yet). Its pushes always go through the relay, straight to Apple
+and never through Google: only whoever signs the iPhone app can hold Apple's sending key, so a Firebase key of your own
+makes no difference here. What Apple carries is the encrypted message and the neutral words "Ember & Tide: New message";
+the app decrypts it on the phone before anything is shown. An update of a message that is already there comes without a
+sound. With `ET_PUSH_RELAY=off` the iPhone app gets no pushes; the Home Screen web app's Web Push works without the relay.
+
 ## Inventory
 
 Pushes (from the server):
