@@ -16,7 +16,7 @@ from .autopilot_api import IMPORT_LOCK, _day
 from .engine.guide import apply_schedule, tuning_guide
 from .engine.insights import apply_proposal, insights
 from .engine.rhythm import night_date, pick_rhythm, resolve
-from .engine.summary import _moments, household_pets, night_window, recent
+from .engine.summary import _moments, household_pets, night_bounds, recent
 from typing import Literal
 
 from .sources import DEVICE_TYPES, ROLE_INFO, TYPES, WEARABLE_ROLES, Calibration, SourceConfig, votes
@@ -525,7 +525,7 @@ def build_studio_router(state) -> APIRouter:
         points = max(50, min(points, 5000))
         tz, now = c.clock.tz, c.clock.now_ts()
         d = _day(date) if date else night_date(c.clock.now())
-        win = night_window(p, d, tz, now)
+        win = night_bounds(c.store, p, d, tz, now)
         if not win:
             raise HTTPException(404, "no rhythm that night")
         start, end = win
@@ -580,7 +580,7 @@ def build_studio_router(state) -> APIRouter:
         c = ctl()
         p = person(pid)
         d = _day(date) if date else night_date(c.clock.now())
-        win = night_window(p, d, c.clock.tz, c.clock.now_ts())
+        win = night_bounds(c.store, p, d, c.clock.tz, c.clock.now_ts())
         if not win:
             return []
         await _maybe_fetch_orion(p, d, win)
@@ -661,7 +661,7 @@ def build_studio_router(state) -> APIRouter:
         if who is not None and who.role != "owner" and who.kind != "open" and who.person != p.id:
             raise HTTPException(403, "That's their own sleep data.")          # (auth.PRIVATE_READS, as a query)
         d = _day(date) if date else night_date(c.clock.now())
-        win = night_window(p, d, c.clock.tz, c.clock.now_ts())
+        win = night_bounds(c.store, p, d, c.clock.tz, c.clock.now_ts())
         if not win:
             return []
         rows = [x for x in c.store.history(p.zone, *win, person=p.id) if x["occupied"] is not None]
