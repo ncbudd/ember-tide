@@ -522,6 +522,35 @@ final class HealthTests: XCTestCase {
         XCTAssertFalse(home.isSame(as: HealthOwner(address: "http://192.168.1.20:8790", server: "abc", person: "p2")))
     }
 
+    /// Another app that copies what this one wrote is no watch.
+    func testCopiesOfWhatThisAppWrote() {
+        let us = HealthSource(id: "app.embertide", name: "Ember & Tide")
+        func by(_ source: HealthSource, _ all: [HealthSample], later: Double = 0) -> [HealthSample] {
+            all.map { at($0.start + later, $0.end + later, $0.value, source) }
+        }
+        func left(_ kind: HealthKind, _ all: [HealthSample], _ own: [HealthSample]) -> [HealthSample] { HealthMark.withoutCopies(kind, all, of: own) }
+
+        let night = [slept(0, 480, .inBed, us), slept(0, 90, .core, us), slept(90, 150, .deep, us), slept(150, 480, .core, us)]
+        let watched = [slept(4, 80, .core), slept(80, 150, .deep), slept(150, 470, .core)]
+        XCTAssertEqual(left(.sleep, by(pillow, night) + watched, night), watched, "the watch's night stays")
+        XCTAssertEqual(left(.sleep, by(pillow, night), []).count, 4, "nothing was written: nothing is a copy")
+        XCTAssertEqual(left(.sleep, by(pillow, night) + [slept(200, 210, .awake, pillow)], night), [], "no night with holes is left")
+        XCTAssertEqual(left(.sleep, by(pillow, night, later: 120), night).count, 4, "other times: its own")
+        XCTAssertEqual(left(.sleep, by(pillow, night, later: day), night).count, 4, "another night")
+
+        let beats = (0..<60).map { at(bedtime + Double($0) * 60, bedtime + Double($0 + 1) * 60, 52 + Double(($0 * 7) % 9), us) }
+        let measured = (0..<12).map { at(bedtime + Double($0) * 300, nil, 52 + Double(($0 * 35) % 9)) }
+        XCTAssertEqual(left(.hr, by(pillow, beats) + measured, beats), measured)
+        let itsOwn = (0..<5).map { at(bedtime + 30 + Double($0) * 600, nil, 61, pillow) }
+        XCTAssertEqual(left(.hr, by(pillow, beats) + itsOwn, beats), itsOwn, "what it measured itself stays")
+        XCTAssertEqual(left(.hr, by(pillow, Array(beats.prefix(9))), beats).count, 9, "a few the same can be chance")
+        let mixed = by(ring, Array(beats.prefix(20))) + (0..<20).map { at(bedtime + 30 + Double($0) * 60, nil, 70, ring) }
+        XCTAssertEqual(left(.hr, mixed, beats).count, 40, "so can half of them")
+        // night by night: one it copied does not touch what it measured in another
+        let before = (0..<40).map { at(bedtime - day + Double($0) * 60, nil, 66, pillow) }
+        XCTAssertEqual(left(.hr, before + by(pillow, beats), beats + by(us, beats, later: -day)), before)
+    }
+
     func testEverythingIsKept() async throws {
         samples.add(.hr, [at(bedtime, nil, 58)])
         samples.add(.sleep, [slept(0, 400, .core)])
