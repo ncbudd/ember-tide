@@ -92,7 +92,7 @@ of a made-up household. App Store Connect takes the largest size of each and mak
 | --- | --- | --- |
 | iPhone 6.9" | 1320 × 2868 | tonight, flash, rhythm, sleep, history, tonight-dark |
 | iPad 13" | 2064 × 2752 | tonight, rhythm, sleep, settings |
-| Apple Watch | 422 × 514 | in-bed, evening, flashes, other-side |
+| Apple Watch | 422 × 514 | in-bed, evening, hot-flash, other-side |
 
 ## Review notes
 
