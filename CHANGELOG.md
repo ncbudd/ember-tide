@@ -20,6 +20,8 @@ Temperatures in °C, and clearer words on the watch and the tablet. Update the s
 - Studio's Bed hub page lets you restart the hub or add water while only a guest's side is running, after asking.
 - On narrow phone screens, the + buttons of an open phase in Rhythm stay inside their card.
 - After a failed load, Studio's care list tries again every minute, as it says.
+- A phone that somebody else signs in on no longer gets the first person's notifications, even if signing out happened
+  without a connection.
 - Very long notifications are shortened instead of not arriving. The server and the push relay are also ready for an
   iPhone app that is still being built; nothing changes for the phones you use now.
 
