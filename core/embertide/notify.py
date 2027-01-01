@@ -1264,6 +1264,9 @@ class Notifier:
         s = shown_night(self.store, person, date.fromisoformat(night), self.c.clock.tz, now)
         if not s or not s.get("has_data") or not s.get("in_bed_min") or s.get("slept_away"):
             return None                                   # no night in bed: nothing to sum up
+        from .engine.morning import barely_in_bed
+        if barely_in_bed(s):
+            return None                                   # a few minutes and then somewhere else: no night either
         t, body = self._say("morning", {"name": person.name, "summary": summary_line(s)}, person, now)
         extra = []
         # (a held "your side is empty" is moot once there's a night in bed to sum up: dropped, not told)
@@ -1313,6 +1316,10 @@ class Notifier:
             return None                                   # (no model = only the built-in summary, not worth a ping)
         if is_away(self.store, person.id, now) or night_verdict(self.c, person, date.fromisoformat(night))[0] == "away":
             return None                                   # not their night: nothing to review
+        from .engine.compare import shown_night
+        from .engine.morning import barely_in_bed
+        if barely_in_bed(shown_night(self.store, person, date.fromisoformat(night), self.c.clock.tz, now)):
+            return None                                   # a few minutes in bed: no night to review
         if not self._once(f"review:{person.id}:{night}"):
             return None
         excerpt = review_excerpt(answer)
