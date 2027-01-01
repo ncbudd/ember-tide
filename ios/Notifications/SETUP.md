@@ -47,4 +47,14 @@ iPhone needs the owner of the Apple developer account (below).
    the Lock Screen, one message while a Focus is on, and one from TestFlight (that build uses Apple's production
    service, one from Xcode the sandbox; the app tells the server which by itself).
 
+## What the simulator can't show
+
+`simctl push` puts a push straight on the screen: it does not start the extension (Xcode 26.3, iOS 26.2; the
+simulator's log shows the push being added as it is, and the installed extension never running), and a simulator on a
+hosted runner gets no address from Apple. So in the UI tests the app, in debug builds only, runs the extension's own class
+on each push and lets iOS show the result (`--et-push-stand-in`), and brings an address (`--et-push-token`). Everything
+after that is real: the notification, its buttons, and what they do to the bed. What only a real iPhone shows is iOS starting the
+extension and the extension reading the keys while the phone is locked. `testWhatASimulatorDoesItself` tells when a later
+Xcode changes this.
+
 Nothing here uses Firebase, and the app asks for no background mode: every message is a visible notification.

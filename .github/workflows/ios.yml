@@ -48,7 +48,7 @@ jobs:
     env:
       PART: ${{ matrix.part }}
       FIRST: FirstRunTests FirstRunFlowTests RhythmTests SettingsTests
-      SECOND: TonightTests TonightCardsTests SettingsBedTests
+      SECOND: TonightTests TonightCardsTests SettingsBedTests NotificationsTests
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -162,10 +162,6 @@ jobs:
           fi
           echo "This part: ${ONLY[*]}"
           mkdir -p build
-          xcrun simctl boot "$UDID" || true
-          xcrun simctl bootstatus "$UDID" -b | tail -1
-          nohup xcrun simctl spawn "$UDID" log stream --level debug --style compact --predicate 'process == "EmberTideNotifications" OR eventMessage CONTAINS[c] "embertide.notifications" OR subsystem == "app.embertide" OR (eventMessage CONTAINS[c] "app.embertide" AND (subsystem BEGINSWITH[c] "com.apple.usernotif" OR process == "apsd" OR process == "usernotificationsd" OR eventMessage CONTAINS[c] "extension" OR eventMessage CONTAINS[c] "push"))' > "$RUNNER_TEMP/server-simlog.log" 2>&1 &
-          nohup bash -c "sleep 480; xcrun simctl spawn $UDID pluginkit -m -v -p com.apple.usernotifications.service; xcrun simctl get_app_container $UDID app.embertide" > "$RUNNER_TEMP/server-plugins.log" 2>&1 &
           set -o pipefail
           xcodebuild test -project EmberTide.xcodeproj -scheme EmberTide \
             -destination "platform=iOS Simulator,id=$UDID" \

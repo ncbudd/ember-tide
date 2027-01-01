@@ -61,7 +61,8 @@ public struct PushAnswer: Sendable {
         guard let e = error as? APIError, let status = e.status else { return Said("Couldn't reach Ember & Tide", "Try again from the app", failed: true) }
         if status == 401 { return Said("You're signed out", "Open the app to sign in, then try again there.", failed: true) }
         // a bare number is not the server's own sentence
-        return Said("Couldn't do that", e.message == "\(status)" ? "Try again from the app" : e.message, failed: true)
+        let words = e.message == "\(status)" ? "Try again from the app" : e.message
+        return Said("Couldn't do that", words.prefix(1).uppercased() + words.dropFirst(), failed: true)
     }
 }
 

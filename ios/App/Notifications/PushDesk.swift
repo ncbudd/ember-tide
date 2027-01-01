@@ -137,8 +137,12 @@ final class PushDesk {
         return answered ?? nil
     }
 
-    /// From the app delegate: an address, or nil when Apple has none for this phone.
-    func apple(_ token: Data?) { answered = .some(token.map { $0.map { String(format: "%02x", $0) }.joined() }) }
+    /// From the app delegate: an address, or nil when Apple has none for this phone. A phone that was offline gets it
+    /// once it is online again, long after the screen has said that there was none.
+    func apple(_ token: Data?) {
+        answered = .some(token.map { $0.map { String(format: "%02x", $0) }.joined() })
+        if token != nil, stand == .noAddress, busy == nil { Task { await sync() } }
+    }
 
     // MARK: What the person does
 

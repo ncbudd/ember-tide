@@ -25,6 +25,8 @@ final class NotificationsTests: XCTestCase {
     }
 
     override func tearDown() {
+        // no notification of a later test's bed comes to this simulator
+        for person in ["p1", "p2"] { for d in devices(person) { remove(d["id"] as? String ?? "", person) } }
         wire?.stop()
         wire = nil
         super.tearDown()
@@ -46,10 +48,11 @@ final class NotificationsTests: XCTestCase {
         XCTAssertEqual(sent, [true], "handed to the simulator", file: file, line: line)
     }
 
-    private func night(_ person: String = "p1") -> [String: Any] {
+    private func person(_ id: String = "p1") -> [String: Any] {
         let people = (Bed.get("/api/snapshot") as? [String: Any])?["people"] as? [[String: Any]] ?? []
-        return people.first { $0["id"] as? String == person }?["night"] as? [String: Any] ?? [:]
+        return people.first { $0["id"] as? String == id } ?? [:]
     }
+    private func night() -> [String: Any] { person()["night"] as? [String: Any] ?? [:] }
 
     private func until(_ what: String, within: TimeInterval = 20, file: StaticString = #filePath, line: UInt = #line, _ there: () -> Bool) {
         let end = Date().addingTimeInterval(within)
@@ -226,8 +229,13 @@ final class NotificationsTests: XCTestCase {
         shot("push-04-test-arrived", app)
         came += 1
 
+        // the simulated radar and scale go on saying "in bed" when the clock is put back: only the bed itself is asked
+        let sensors = ((Bed.get("/api/sources") as? [String: Any])?["sources"] as? [[String: Any]] ?? [])
+            .filter { $0["zone"] as? String == "left" && $0["votes"] as? Bool == true && $0["enabled"] as? Bool == true }
+        for s in sensors { Bed.put("/api/sources/\(s["id"] as? String ?? "")", s.merging(["enabled": false]) { $1 }) }
+        addTeardownBlock { for s in sensors { Bed.put("/api/sources/\(s["id"] as? String ?? "")", s) } }
         Bed.sim(time: "18:00", left: false, right: false)
-        Thread.sleep(forTimeInterval: 2)
+        until("nobody in bed") { (self.person()["presence"] as? [String: Any])?["present"] as? Bool == false }
         Bed.post("/api/people/p1/adjust", ["temp_c": 30, "until": "night"])
         XCTAssertNotNil(night()["target_c"] as? Double)
         Bed.sim(speed: 300)
@@ -340,18 +348,29 @@ final class NotificationsTests: XCTestCase {
         turnOn(app)
         let phone = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         func flip(_ to: String) {
+            let open = app.buttons["push-settings"]
+            reveal(open, app)
+            open.tap()
+            XCTAssertTrue(phone.wait(for: .runningForeground, timeout: 20), "the iPhone's Settings")
             let allow = phone.switches["Allow Notifications"].firstMatch
-            for i in 0..<4 {
-                if i == 2 { phone.terminate() }
-                let open = app.buttons["push-settings"]
-                reveal(open, app)
-                open.tap()
-                XCTAssertTrue(phone.wait(for: .runningForeground, timeout: 20), "the iPhone's Settings")
-                if allow.waitForExistence(timeout: 8) { break }
-                shot("push-98-settings-\(to)-\(i)", phone)           // a fresh simulator opens its Settings on the first page at first
-                back(app)
+            if !allow.waitForExistence(timeout: 6) {
+                // a simulator opens its Settings on the first page, not on this app's: the rest of the way by hand
+                shot("push-15-phones-settings-first-page", phone)
+                for name in ["Apps", "Ember & Tide", "Notifications"] {
+                    let row = phone.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", name, name + ",")).firstMatch
+                    for _ in 0..<8 where !(row.waitForExistence(timeout: 1) && row.isHittable) { phone.swipeUp() }
+                    if !row.exists {
+                        let a = XCTAttachment(string: phone.debugDescription)
+                        a.name = "push-98-settings.txt"
+                        a.lifetime = .keepAlways
+                        add(a)
+                        shot("push-98-settings-no-\(name)", phone)
+                    }
+                    settle(row)
+                    row.tap()
+                }
             }
-            XCTAssertTrue(allow.exists, "this app's page there")
+            XCTAssertTrue(allow.waitForExistence(timeout: 10), "this app's page there")
             shot("push-15-phones-settings-\(to)", phone)
             settle(allow)
             if allow.value as? String != to { allow.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap() }

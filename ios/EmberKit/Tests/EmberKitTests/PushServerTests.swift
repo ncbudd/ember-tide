@@ -70,6 +70,9 @@ final class PushServerTests: XCTestCase {
         let no = FakeTransport { _ in (409, #"{"detail": "That side is lent to a guest."}"#) }
         let b = await press("0.manual_off", left(), no)
         XCTAssertEqual(said(b), PushAnswer.Said("Couldn't do that", "That side is lent to a guest.", failed: true))
+        let gone = FakeTransport { _ in (404, #"{"detail": "that question is gone"}"#) }
+        let g = await press("0.manual_off", left(), gone)
+        XCTAssertEqual(said(g), PushAnswer.Said("Couldn't do that", "That question is gone", failed: true))
         let out = FakeTransport { _ in (401, #"{"detail": "Please sign in."}"#) }
         let c = await press("0.manual_off", left(), out)
         XCTAssertEqual(said(c), PushAnswer.Said("You're signed out", "Open the app to sign in, then try again there.", failed: true))

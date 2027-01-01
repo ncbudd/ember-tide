@@ -112,7 +112,10 @@ struct PushCard: View {
     }
 
     private func openSettings() {
-        if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) }
+        guard let here = URL(string: UIApplication.openNotificationSettingsURLString) else { return }
+        UIApplication.shared.open(here) { opened in
+            if !opened, let app = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(app) }
+        }
     }
 }
 
