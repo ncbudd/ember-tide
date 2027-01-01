@@ -11,6 +11,7 @@ import type { PersonSettings, PersonView, Rhythm, Snapshot } from "../types";
 import AwayNote from "../components/AwayNote";
 import LeakBanner from "../components/LeakBanner";
 import { SoloNote, useSolo } from "../solo";
+import DeleteAccount from "./DeleteAccount";
 import PhoneNotifications from "./PhoneNotifications";
 import PhoneSources from "./PhoneSources";
 import { clampBed } from "../bedRange";
@@ -245,6 +246,7 @@ function Schedule() {
 function Me() {
   const { me, snap, put, say } = useApp();
   const auth = useAuth(), solo = !!useSolo();
+  const [leaving, setLeaving] = useState(false);               // "Delete account" is open
   const [name, setName] = useState(me?.name ?? "");
   useEffect(() => setName(me?.name ?? ""), [me?.id]);
   if (!me || !snap) return null;
@@ -284,6 +286,8 @@ function Me() {
           : "Charts, sleep details and fine-tuning are in Studio, set up by the person who installed Ember & Tide. Ask them if something needs changing."}</span>
         <button className="btn" onClick={() => set({ app_mode: "full" })}>Switch to the full app</button>
         {auth.state.enabled && <button className="link" style={{ justifySelf: "start" }} onClick={() => void auth.signOut()}>Sign out</button>}
+        {auth.state.enabled && <button className="link" style={{ justifySelf: "start" }} aria-expanded={leaving} onClick={() => setLeaving(!leaving)}>Delete account</button>}
+        {auth.state.enabled && leaving && <DeleteAccount />}
       </div>
     </div>
   );

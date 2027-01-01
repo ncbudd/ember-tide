@@ -1555,8 +1555,8 @@ class Notifier:
         return None
 
     def add_device(self, pid: str, endpoint: str, p256dh: str, auth: str, device: str | None, kind: str = "up",
-                   platform: str = "android", sandbox: bool = False) -> dict:
-        """kind "up": endpoint is a UnifiedPush URL on the owner's ntfy; "fcm": the Android phone's FCM token; "apns": the iPhone's
+                   platform: str = "android", sandbox: bool = False, user: str | None = None) -> dict:
+        """`user`: the account signed in on it, so that it goes when that account does (Auth.remove). kind "up": endpoint is a UnifiedPush URL on the owner's ntfy; "fcm": the Android phone's FCM token; "apns": the iPhone's
         device token (sandbox: of a development build, which Apple serves from another address)."""
         # one phone (or browser), one person: whoever it was before gets nothing here any more. The app takes itself off
         # their list when they sign out, but not when this server was out of reach just then.
@@ -1565,7 +1565,8 @@ class Notifier:
                 self.remove_device(other.id, endpoint=endpoint)
         items = [d for d in self.devices(pid) if d["endpoint"] != endpoint]
         d = {"id": secrets.token_hex(6), "kind": kind, "endpoint": endpoint, "p256dh": p256dh, "auth": auth,
-             "device": (device or "Phone")[:60], "ts": time.time(), "platform": platform, **({"sandbox": True} if sandbox else {})}
+             "device": (device or "Phone")[:60], "ts": time.time(), "platform": platform, **({"sandbox": True} if sandbox else {}),
+             **({"user": user} if user else {})}
         items.append(d)
         self.store.put(f"push:{pid}", items[-MAX_DEVICES:])
         fails = dict(self.store.get("notify_reach", {}) or {})

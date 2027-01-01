@@ -43,6 +43,9 @@ class Controller:
         self.refresh_bed_range()
         self.home: dict[str, bool | None] = {p.id: None for p in household.people}      # manual switch (wins)
         self._person_errors: dict[str, int] = {}
+        # person id → how often everything about them was deleted (erase.py). Work that reads something of a person, waits
+        # (a cloud, an AI answer) and then writes compares this, so nothing comes back after they left
+        self.erased: dict[str, int] = {}
         self.context: dict[str, dict] = {}                                                # from context devices
         self._ctx_home: dict[str, bool | None] = {}
         self._last_cmd: dict[str, float] = {}
@@ -841,7 +844,8 @@ class Controller:
         guest_zones = set(self.household.guest)
         self._active_tick(now, guest_zones)
         if self.sources is not None:
-            self.sources.paused_zones = guest_zones          # nothing from a guest's side is stored
+            # nothing from a guest's side is stored, nor from one whose person deleted themselves
+            self.sources.paused_zones = guest_zones | {p.zone for p in self.household.people if self._let_go(p.id)}
         try:
             self._settle_sample(now)
         except Exception:  # noqa: BLE001
@@ -880,6 +884,8 @@ class Controller:
             for p in self.household.people:
                 if p.zone in self.household.guest:
                     continue                                  # a guest's night is not recorded
+                if self._let_go(p.id):
+                    continue                                  # nor whoever lies where someone deleted themselves
                 zone = p.zone
                 if whole is not None:
                     if p.id == whole[1].id:
@@ -929,9 +935,18 @@ class Controller:
                 forced = bool((force and p.id in force) or (self.leak_hold and z and z.on))
                 await self._apply(p, target, frame, forced=forced)
             return
-        if mirror is None and self._left_alone(p, now, present):
+        # (one person with the whole bed: their night runs even if nobody set that side up, unless they deleted themselves)
+        if (mirror is None or self._let_go(p.id)) and self._left_alone(p, now, present):
+            zones = [q for q in (p, mirror) if q is not None]
             if self.leak_hold and frame:                     # water in the bed: off, whoever's side it is
-                await self._apply(p, None, frame, forced=True)
+                for q in zones:
+                    await self._apply(q, None, frame, forced=True)
+            elif frame and self._let_go(p.id) == "on":       # its person deleted themselves: off once, then it's nobody's
+                on = [q for q in zones if (z := frame.zones.get(q.zone)) is not None and z.on]
+                for q in on:
+                    await self._apply(q, None, frame, forced=False)
+                if not on:
+                    self._set_let_go(p.id, "off")
             return
         # the extras (phone/calendar context, alarm, room) are optional: if one breaks, the night still runs on
         # what is left instead of the side being stuck at its last setting
@@ -1303,8 +1318,24 @@ class Controller:
     def leave_alone(self, pid: str) -> None:
         self.store.put("not_set_up", sorted({*(self.store.get("not_set_up") or []), pid}))
 
+    # kv `side_let_go` = {person id: "on" | "off"}: a side whose person deleted everything about themselves (erase.py),
+    # still to be switched off ("on") or switched off and waiting for someone ("off"). Nothing is recorded about it.
+    def let_go(self, pid: str) -> None:
+        """Nobody's side from now on: switched off once, then left alone until someone sets it up or uses it."""
+        self.leave_alone(pid)
+        self._set_let_go(pid, "on")
+
+    def _let_go(self, pid: str) -> str | None:
+        return (self.store.get("side_let_go") or {}).get(pid)
+
+    def _set_let_go(self, pid: str, how: str | None) -> None:
+        kept = {k: v for k, v in (self.store.get("side_let_go") or {}).items() if k != pid}
+        self.store.put("side_let_go", {**kept, pid: how} if how else kept)
+
     def take_on(self, pid: str) -> None:
         """This side is in use from now on: its rhythm runs like anyone's."""
+        if self._let_go(pid):
+            self._set_let_go(pid, None)
         if self.hands_off(pid):
             self.store.put("not_set_up", [x for x in self.store.get("not_set_up") if x != pid])
             self.store.event(self.clock.now_ts(), "side_taken_on", pid, None)

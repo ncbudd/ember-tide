@@ -87,8 +87,11 @@ def build_assistant_router(state) -> APIRouter:
         intent = A.wants_change(b.question)
         made: list[dict] = []
         ignored: list[str] = []
+        was = c.erased.get(p.id)
 
         async def on_call(name: str, args: dict) -> str:
+            if c.erased.get(p.id) != was:                # they deleted everything about themselves meanwhile (erase.py)
+                return "Not done: this person is gone."
             if len(made) + len(ignored) >= 4:
                 return "Not done: at most four changes per question."
             try:
@@ -151,7 +154,7 @@ def build_assistant_router(state) -> APIRouter:
         text = reply.text or (voice.say("assistant_proposed", person=p, store=c.store) if made else "I don't have an answer for that.")
         for e in made:
             e["reason"] = A.clean(text, 300)
-        if made:
+        if made and c.erased.get(p.id) == was:
             items = A.log(c.store, p.id)
             ids = {e["id"]: e for e in made}
             A.save_log(c.store, p.id, [ids.get(x["id"], x) for x in items])

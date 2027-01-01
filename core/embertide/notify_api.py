@@ -261,6 +261,10 @@ def build_notify_router(state) -> APIRouter:
             raise HTTPException(403, "This account isn't linked to a side of the bed.")
         return pid
 
+    def _account(request: Request) -> str | None:
+        p = request.scope.get("state", {}).get("principal")
+        return p.id if p is not None and p.kind == "user" else None
+
     @r.get("/me/push")
     async def my_push(request: Request, person: str | None = None):
         pid = _me(request, person)
@@ -289,7 +293,7 @@ def build_notify_router(state) -> APIRouter:
         if not valid_keys(b.p256dh, b.auth):
             raise HTTPException(422, "The app's push keys aren't valid.")
         d = n().add_device(pid, b.endpoint.strip(), b.p256dh.strip(), b.auth.strip(), b.device, kind=b.kind, platform=b.platform,
-                           sandbox=b.kind == "apns" and b.sandbox)
+                           sandbox=b.kind == "apns" and b.sandbox, user=_account(request))
         return {"ok": True, "id": d["id"]}
 
     # ---------- this person's browsers (Web Push) ----------
@@ -315,7 +319,7 @@ def build_notify_router(state) -> APIRouter:
         if not valid_keys(b.p256dh, b.auth):
             raise HTTPException(422, "The browser's push keys aren't valid.")
         name = b.device or {"ios": "iPhone", "android": "Android browser", "desktop": "Browser"}[b.platform]
-        d = n().add_device(pid, b.endpoint.strip(), b.p256dh.strip(), b.auth.strip(), name, kind="web", platform=b.platform)
+        d = n().add_device(pid, b.endpoint.strip(), b.p256dh.strip(), b.auth.strip(), name, kind="web", platform=b.platform, user=_account(request))
         return {"ok": True, "id": d["id"]}
 
     @r.post("/me/push/remove")

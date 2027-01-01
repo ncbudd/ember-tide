@@ -8,9 +8,10 @@ import os
 import re
 import sqlite3
 import threading
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
-from collections.abc import Iterable
 
 log = logging.getLogger("embertide.store")
 
@@ -57,6 +58,30 @@ SELF_SEALED = ("garmin_",)          # already seal their secret part themselves 
 
 def is_sealed_key(key: str) -> bool:
     return key in SEALED_KEYS or (bool(SEALED_PATTERN.match(key)) and not key.startswith(SELF_SEALED))
+
+
+class Batch:
+    """Reads and writes inside one transaction (Store.batch). Everything in it goes through here: the store's own methods
+    take the same lock and would wait for it forever."""
+
+    def __init__(self, store: Store) -> None:
+        self._store, self.db = store, store._db
+
+    def keys(self) -> list[str]:
+        return [r[0] for r in self.db.execute("SELECT key FROM kv").fetchall()]
+
+    def get(self, key: str, default: Any = None) -> Any:
+        row = self.db.execute("SELECT value FROM kv WHERE key=?", (key,)).fetchone()
+        return self._store._value(key, row, default)
+
+    def put(self, key: str, value: Any) -> None:
+        self.db.execute(PUT, (key, self._store._raw(key, value)))
+
+    def drop(self, *keys: str) -> None:
+        self.db.executemany("DELETE FROM kv WHERE key=?", [(k,) for k in keys])
+
+
+PUT = "INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value"
 
 
 class Store:
@@ -125,10 +150,16 @@ class Store:
     def get(self, key: str, default: Any = None) -> Any:
         with self._lock:
             row = self._db.execute("SELECT value FROM kv WHERE key=?", (key,)).fetchone()
+        return self._value(key, row, default)
+
+    def _value(self, key: str, row: tuple | None, default: Any) -> Any:
         if not row:
             return default
         value = json.loads(row[0])
         return self._unseal(key, value, default) if is_sealed_key(key) else value
+
+    def _raw(self, key: str, value: Any) -> str:
+        return self._seal(key, value) if is_sealed_key(key) else json.dumps(value)
 
     def has(self, key: str) -> bool:
         """Whether something is stored here, even a sealed row that can no longer be opened (get() treats that as unset)."""
@@ -137,9 +168,26 @@ class Store:
         return row is not None and json.loads(row[0]) is not None
 
     def put(self, key: str, value: Any) -> None:
-        raw = self._seal(key, value) if is_sealed_key(key) else json.dumps(value)
+        raw = self._raw(key, value)
         with self._lock, self._db:
-            self._db.execute("INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, raw))
+            self._db.execute(PUT, (key, raw))
+
+    @contextmanager
+    def batch(self, wipe: bool = False) -> Iterator[Batch]:
+        """Several changes that belong together: all of them are kept, or (when anything in it fails) none. `wipe`: what is
+        deleted leaves the file too, instead of staying in it as free space until something else needs the room."""
+        with self._lock:
+            try:
+                with self._db:
+                    yield Batch(self)
+            finally:
+                self._sources = None
+            if wipe:
+                try:
+                    self._db.execute("VACUUM")
+                    self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+                except sqlite3.Error as e:                # a full disk, say. The rows are gone; only their old pages aren't yet
+                    log.warning("the database file could not be tidied after deleting: %s", e)
 
     # ---- events ----
     def event(self, ts: float, kind: str, person: str | None = None, source: str | None = None, **data: Any) -> dict:
