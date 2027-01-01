@@ -165,8 +165,8 @@ private struct PasswordForm: View {
 
 // MARK: Deleting the account
 
-/// What it means here, the choice about the nights, and the password.
-private struct DeleteAccountForm: View {
+/// What it means here, the choice about the nights, and the password. Also in the Simple app, on Me.
+struct DeleteAccountForm: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var palette
     @State private var info: Loaded<DeleteAccountInfo> = .waiting

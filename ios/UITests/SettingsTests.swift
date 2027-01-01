@@ -1090,6 +1090,34 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(called(), "Right", "their side is a fresh one")
     }
 
+    /// The Simple app has it too, on Me: Apple asks for a way that is easy to find.
+    func testDeleteAccountInTheSimpleApp() throws {
+        let (app, _, password) = try signIn(role: "sleeper")
+        let owner = try Door.token(TestServer.username, TestServer.password)
+        undo.append {
+            Door.call("PATCH", "/api/people/p2/settings", ["app_mode": "full"], owner)
+            Door.call("POST", "/api/auth/logout", [:], owner)
+        }
+        Door.call("PATCH", "/api/people/p2/settings", ["app_mode": "simple"], owner)
+        let me = app.tabBars.buttons["Me"]
+        XCTAssertTrue(me.waitForExistence(timeout: 30), "the Simple app")
+        press(me, app, "me-tab") { app.buttons["simple-full-app"].waitForExistence(timeout: 15) }
+        reveal(app.buttons["simple-delete-account"], app)
+        XCTAssertTrue(app.buttons["simple-sign-out"].exists)
+        app.buttons["simple-delete-account"].tap()
+        let words = app.descendants(matching: .any).matching(identifier: "delete-words").firstMatch
+        waitFor(words, "label CONTAINS 'Your nights and your plan stay on the server'")
+        reveal(app.buttons["delete-my-account"], app)
+        XCTAssertFalse(app.buttons["delete-my-account"].isEnabled, "not without the password")
+        fits(app)
+        shot("set-79-delete-simple", app)
+        fill(password + "\n", into: "delete-password", app)
+        tap("delete-my-account", app)
+        XCTAssertTrue(app.textFields["username"].waitForExistence(timeout: 40), "signed out")
+        noThanks()
+        XCTAssertEqual(Door.status("POST", "/api/auth/login", ["username": "visitor", "password": password]), 401)
+    }
+
     func testSomeoneWhoCanOnlyLook() throws {
         let (app, _, _) = try signIn(role: "viewer")
         reads("looks-only", "This account can look but not change anything.", app)

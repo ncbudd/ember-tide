@@ -7,6 +7,8 @@ struct SimpleMeView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var palette
     @State private var taps = 0
+    /// "Delete account" is open.
+    @State private var leaving = false
 
     var body: some View {
         if let me = model.me {
@@ -114,6 +116,11 @@ struct SimpleMeView: View {
                 Button("Sign out") { Task { await model.signOut() } }
                     .buttonStyle(SimpleLinkStyle())
                     .accessibilityIdentifier("simple-sign-out")
+                Button("Delete account") { leaving.toggle() }
+                    .buttonStyle(SimpleLinkStyle())
+                    .accessibilityValue(leaving ? "open" : "closed")
+                    .accessibilityIdentifier("simple-delete-account")
+                if leaving { DeleteAccountForm() }
             }
         }
         .card(palette)
