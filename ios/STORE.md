@@ -101,6 +101,8 @@ We host nothing for them and there is no account with us.
 
 WITHOUT AN ACCOUNT: on the first screen tap "Look around in the demo". It opens a public demo with a made-up bed. Tap a
 name, then try Tonight (Warmer, Cooler, Hot flash), Rhythm, Sleep and Settings. It starts over every hour.
+(The demo follows New York time. Late in the evening and at night it opens on the plain night screen: "Exit night screen"
+leads to the rest.)
 
 WITH THE REVIEW ACCOUNT (needed for the Apple Watch app, Apple Health, notifications and account deletion, which the
 public demo leaves out): type the address below on the first screen, then sign in with the name and password given under

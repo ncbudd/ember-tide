@@ -36,7 +36,14 @@ final class FirstRunTests: XCTestCase {
         XCTAssertTrue(who.waitForExistence(timeout: 25), "no sign-in: who is looking")
         shot("05-demo-who", app)
         who.tap()
-        XCTAssertTrue(app.staticTexts["tonight-state"].waitForExistence(timeout: 20), "straight to Tonight")
+        // the demo keeps the real time of day: at night its people are in bed, and the night screen comes up by itself
+        let tonight = app.staticTexts["tonight-state"], leave = app.buttons["night-exit"]
+        for _ in 0..<60 where !tonight.exists && !leave.exists { Thread.sleep(forTimeInterval: 0.5) }
+        if leave.exists {
+            shot("05-demo-night-screen", app)
+            leave.tap()
+        }
+        XCTAssertTrue(tonight.waitForExistence(timeout: 20), "straight to Tonight")
         waitFor(app.staticTexts["banner"], "label BEGINSWITH 'Demo: '")
         shot("06-demo-tonight", app)
         for name in ["Rhythm", "Sleep", "Settings"] {
