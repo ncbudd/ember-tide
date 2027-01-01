@@ -112,7 +112,8 @@ Address: (the review server's address)
 Apple Watch: open the iPhone app once while signed in. The watch app then signs itself in within a few seconds.
 Apple Health: Settings, Watch or ring. Everything is off until the person turns it on, for each kind of data separately.
 Writing nights to Apple Health is a separate switch further down on that page.
-Deleting an account: Settings, Account, Delete account.
+Deleting an account: Settings, Account, Delete account. It works with the review account. To go on afterwards, sign in
+with the second one: (name and password of the second account)
 
 Plain http: the server usually runs on the home network, where it has no certificate. The app accepts plain http only
 for addresses inside a home network, and insists on https for any other (NSAllowsArbitraryLoads is there for the former).

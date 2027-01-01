@@ -81,8 +81,11 @@ docker exec et-review python -m embertide setup-code
 
 Put an https address in front of it ([remote access](../docs/remote-access.md)) and fill that in for
 `review.example.com`. Open the server **on the home network** with the setup code, make the account `review` for Alex,
-with a password you use nowhere else, and a second account for Sam, so that deleting one can be tried. The address, the
-name and the password go into App Store Connect, under "Sign-in information" and in the review notes, and nowhere else.
+with a password you use nowhere else. Then make a second one, `review2`, for Sam, and give it the role **Owner** as well
+(Studio → Settings → People and access). Apple tries the account deletion, and a server's only owner can't delete
+their account while others have one. With two owners it works with either, and the other one is there to go on with. The
+address, both names and both passwords go into App Store Connect, under "Sign-in information" and in the review notes,
+and nowhere else. If a reviewer has deleted one of them, make the server again.
 
 Never point this server at a real bed or a real household's data. Take it down when the review is over and make it again
 for the next one (the nights get old).
