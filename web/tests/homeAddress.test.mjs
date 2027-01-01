@@ -4,8 +4,10 @@ import assert from "node:assert/strict";
 import { createHash, createHmac } from "node:crypto";
 import { beforeEach, test } from "node:test";
 
-const kept = new Map();
-globalThis.localStorage = { getItem: k => kept.get(k) ?? null, setItem: (k, v) => void kept.set(k, String(v)), removeItem: k => void kept.delete(k) };
+let kept = {};                                                // this test's own storage: one value per key, as in a browser
+Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+  getItem: k => (Object.hasOwn(kept, k) ? kept[k] : null), setItem: (k, v) => { kept[k] = String(v); }, removeItem: k => { delete kept[k]; },
+} });
 const { forgetHome, forgetServer, homeMayHave, homeProof, knowsServer, learnServer, rememberServer } = await import("../src/homeAddress.ts");
 
 const LAN = "http://192.168.1.20:8790", HTTPS = "https://sleep.example.com", TOKEN = "the phone's sign-in";
@@ -28,7 +30,7 @@ const real = { proves: true, proof: ({ nonce, key }) => (key === sha(TOKEN).slic
 const proofs = () => asked.filter(a => a.url.endsWith("/proof"));
 const snapshot = (token = TOKEN) => homeMayHave(LAN, token, "GET", "/api/snapshot");
 
-beforeEach(() => { kept.clear(); forgetHome(); asked = []; });
+beforeEach(() => { kept = {}; forgetHome(); asked = []; });
 
 test("the fixed example every app and the server come to (core/tests/test_home_proof.py)", async () => {
   assert.deepEqual(await homeProof("example-sign-in", "00112233445566778899aabbccddeeff"),
@@ -149,7 +151,7 @@ test("a page without crypto.subtle can't check a proof: no home address", async 
 });
 
 test("people who already have the id learn the rest from the https address", async () => {
-  kept.set("et-server-id", "abc");                                        // as the app kept it until now
+  localStorage.setItem("et-server-id", "abc");                                        // as the app kept it until now
   assert.equal(knowsServer(), false);
   answers(real);
   assert.equal(await learnServer(HTTPS), true);
@@ -161,13 +163,13 @@ test("an answer that isn't an Ember & Tide server's is not remembered", async ()
   assert.equal(await learnServer(HTTPS), false);
   globalThis.fetch = async () => json({ ok: true, proves: true });
   assert.equal(await learnServer(HTTPS), false);
-  assert.equal(kept.size, 0);
+  assert.deepEqual(kept, {});
 });
 
 test("another server: everything about the old one is forgotten, and without an id nothing falls back", async () => {
   rememberServer(HTTPS, { id: "abc", proves: true });
   forgetServer();
-  assert.equal(kept.size, 0);
+  assert.deepEqual(kept, {});
   answers(real);
   assert.equal(await snapshot(), false);
   assert.equal(asked.length, 0);
