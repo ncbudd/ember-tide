@@ -3,6 +3,19 @@
 Versions of the phone app that works without a server (tags `solo-v…`). The server and the normal app have their own
 [CHANGELOG](../../CHANGELOG.md).
 
+## 0.1.10
+
+Still **experimental**: tested on simulated beds only so far. Keep your bed's own app or remote at hand. Coming from 0.1.9? The update
+comes in the app. This version brings Solo level with version 0.1.60 of the server and the normal app.
+
+- **A night that starts long before your bedtime is reported from its real start.** Until now its first minutes were missing, and
+  "settled in" could say 0 minutes.
+- A night during which the bed or the phone was off no longer counts up to 10 minutes too much in bed.
+- Tonight's chart: the bed's line stays inside the chart, and "in bed" is no longer crossed by the line of right now.
+- In °C, Settings shows a flash's temperature and Autopilot's limits exactly as they are used, and each tap moves them to the next
+  half degree.
+- Clearer words in Rhythm for when a phase starts, and in Sleep for times up and for which night is shown.
+
 ## 0.1.9
 
 Still **experimental**: tested on simulated beds only so far. Keep your bed's own app or remote at hand. Coming from 0.1.8? The update
