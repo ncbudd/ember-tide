@@ -10,7 +10,9 @@ import Observation
 /// - an answer from the server never replaces a newer edit, and is only trusted when no save was on its way meanwhile;
 /// - nothing is saved on top of a copy that is being read again, or could not be: it waits for the answer, so it cannot
 ///   undo what was changed elsewhere (the web app shows nothing until the answer is there, this one shows its copy);
-/// - an edit that could not be saved is kept and tried again; one the server refused is kept on screen to be put right.
+/// - an edit that could not be saved is kept and tried again; one the server refused is kept on screen to be put right;
+/// - a save that got no answer may have arrived all the same: found on the server later, it does not count as changed
+///   elsewhere, and the newest edit goes on top of it.
 @MainActor @Observable
 public final class RhythmEdits {
     /// What this needs from outside: the server, a timer, and what to do when a save has ended.
@@ -55,7 +57,7 @@ public final class RhythmEdits {
         var latest: Rhythm                   // what the person sees
         var edits = 0                        // how many edits went into `latest`
         var kept = 0                         // ... and how many of those `stored` has
-        var unsure = false                   // a save failed on the way: it may or may not have arrived
+        var sent: [Rhythm] = []              // what was in saves that failed on the way: any of them may have arrived
         var refused = false
         var why: String?                     // what went wrong with the last save
         var open: Bool { edits != kept && !refused }
@@ -133,7 +135,7 @@ public final class RhythmEdits {
             return
         }
         e.why = nil
-        if !e.unsure && e.latest == e.stored {                              // changed and changed back
+        if e.sent.isEmpty && e.latest == e.stored {                         // changed and changed back
             e.kept = e.edits
             entries[key] = e
             link.saved()
@@ -159,7 +161,7 @@ public final class RhythmEdits {
         guard var e = entries[key] else { return }
         if let problem {
             let no = link.refused(problem)
-            if !no { e.unsure = true }
+            if !no && !e.sent.contains(rhythm) { e.sent.append(rhythm) }
             e.refused = no && e.edits == edits
             e.why = problem.localizedDescription
             entries[key] = e                                                // the edit stays in `latest`: the next save has it too
@@ -167,7 +169,7 @@ public final class RhythmEdits {
         } else {
             e.stored = rhythm
             e.kept = edits
-            e.unsure = false
+            e.sent = []
             entries[key] = e
             if e.edits == edits { link.saved() }                            // with newer edits waiting, their save says it
         }
@@ -239,9 +241,9 @@ public final class RhythmEdits {
                 entries[key] = Entry(stored: r, latest: r)
                 continue
             }
-            e.latest = Rhythm.merged(from: e.stored, mine: e.latest, onto: r)
+            e.latest = Rhythm.merged(from: e.stored, mine: e.latest, onto: r, sent: e.sent)
             e.stored = r
-            e.unsure = false
+            e.sent = []
             if e.latest == r {
                 e.kept = e.edits
                 e.refused = false
