@@ -11,7 +11,8 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from . import config as conf
-from .auth import COOKIE, PUBLIC, PUBLIC_PATTERNS, SESSION_DAYS, Auth, Principal, authorize
+from . import erase
+from .auth import COOKIE, ONLY_OWNER, PUBLIC, PUBLIC_PATTERNS, SESSION_DAYS, Auth, OnlyOwner, Principal, authorize
 from .config import DEFAULT_LOG_HINT
 
 log = logging.getLogger("embertide.auth")
@@ -52,6 +53,11 @@ class InviteCheckBody(BaseModel):
 class PasswordBody(BaseModel):
     current: str = Field(max_length=200)
     new: str = Field(min_length=1, max_length=200)
+
+
+class DeleteMeBody(BaseModel):
+    password: str = Field(max_length=200)
+    erase: bool = False                                 # also everything stored about this person (erase.py)
 
 
 class InviteBody(BaseModel):
@@ -559,6 +565,65 @@ def build_auth_router(state) -> APIRouter:
             a.end_try(pw_key)
         n = auth().end_other_sessions(p.id, p.session)
         return {"ok": True, "signed_out_elsewhere": n}
+
+    @r.get("/me/delete")
+    async def about_deleting_me(request: Request):
+        """What deleting your own account would mean here, for the page that offers it."""
+        p = own_account(request)
+        a = auth()
+        return {"only_account": len(a.users()) == 1, "blocked": ONLY_OWNER if a.only_owner_of_others(p.id) else None,
+                "own_side": p.person in people_ids(), "shared_side": a.side_shared(p.id)}
+
+    def own_account(request: Request) -> Principal:
+        p = principal_of(request)
+        if p.kind != "user":
+            raise HTTPException(400, "Only an account can be deleted. Sign in with it first.")
+        return p
+
+    @r.post("/me/delete")
+    async def delete_me(b: DeleteMeBody, request: Request, response: Response):
+        """Delete the signed-in account; with `erase`, also everything stored about its person. Anyone may, except the only
+        owner while there are other accounts. The only account of all may: the server is then back at its first-time
+        setup, which asks for the setup code in the server's log like a new one."""
+        p = own_account(request)
+        a, now = auth(), time.time()
+        pw_key = f"pw:{p.id}"                               # the password change counts the same tries
+        if a.throttled(pw_key, now, 5, 300):
+            raise HTTPException(429, "Too many tries. Wait a few minutes and try again.")
+        a.begin_try(pw_key)
+        try:
+            right = await _hashing(a.password_is, p.id, b.password)
+            if not right:
+                a.failed(pw_key, now)
+        finally:
+            a.end_try(pw_key)
+        if not right:
+            raise HTTPException(422, "That password isn't right.")
+        try:
+            gone, erased = await erase.leave(state, p.id, b.erase)
+        except OnlyOwner as e:
+            raise HTTPException(409, str(e))
+        except PermissionError as e:
+            raise HTTPException(409, str(e))
+        except LookupError:
+            raise HTTPException(401, "Please sign in.")       # deleted on another device in the same moment
+        except erase.Busy:
+            raise HTTPException(503, erase.BUSY)
+        except Exception:  # noqa: BLE001
+            log.exception("deleting an account failed; nothing was changed")
+            raise HTTPException(500, erase.FAILED)
+        if (m := state.move) is not None and (gone.last or erased and m.person == p.person or m.by in gone.keys | {p.id}):
+            state.move = None                               # a phone moving in with a code this account made
+        log.info("an account was deleted by its owner%s", ", with everything stored about them" if erased else "")
+        try:
+            if not erased:
+                state.controller.store.event(now, "account_deleted", p.person, "auth", role=gone.role)
+            if gone.last:
+                _log_setup_code(a)
+        except Exception:  # noqa: BLE001  (the account is gone by now: never answer that with an error)
+            log.exception("noting the deleted account failed")
+        response.delete_cookie(COOKIE, path="/")
+        return {"ok": True, "erased": erased, "setup_needed": gone.last}
 
     @r.get("/me/sessions")
     async def my_sessions(request: Request):

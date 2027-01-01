@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .models import Anchor, Household, Person, Phase, Rhythm, Schedule, clamp_phase_temp
+from .models import Anchor, Household, Person, Phase, Rhythm, Schedule, clamp_phase_temp, person_color
 from .units import f_to_c
 
 
@@ -48,6 +48,15 @@ def apply_persona_temps(person, household: Household | None = None) -> None:
         for ph in rh.phases:
             if ph.id in t:
                 ph.temp_c = clamp_phase_temp(f_to_c(t[ph.id]), household)
+
+
+def fresh_side(pid: str, zone: str, other: Person | None = None) -> Person:
+    """A side nobody has made their own yet, as on a new install: default plan and settings, named after its place."""
+    persona = "ember" if pid == "p2" else "tide"
+    p = Person(id=pid, name="Left" if zone == "left" else "Right", persona=persona, zone=zone, rhythms=default_rhythms(persona))
+    if other is not None and person_color(other) == person_color(p):        # after a change of sides colours are the person's
+        p.settings.color = "orange" if person_color(p) == "teal" else "teal"
+    return p
 
 
 def default_household() -> Household:

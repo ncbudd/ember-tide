@@ -364,9 +364,12 @@ IMPORT_LOCK = threading.Lock()          # imports read-modify-write the same key
 
 
 def _import_and_recheck(c, p, b, lock: bool = True) -> dict:
+    was = c.erased.get(p.id)
     if lock:
         IMPORT_LOCK.acquire()
     try:
+        if c.erased.get(p.id) != was:             # they deleted everything about themselves while this one waited
+            return {"ok": False, "stored": 0, "rechecked": []}
         report = _import_wearable(c, p, b)
         rechecked = []
         if report["stored"] and b.metric in ("skin_temp", "hr"):
@@ -1178,12 +1181,15 @@ async def _review(state, p, d: str | None, question: str | None) -> dict:
         body_q = question or ("Review this night for temperature and tell me what you would change." if ctx["evidence_tonight"] else
                               "Review this night for temperature. There was no sign of discomfort (no taps, flashes, changes, "
                               "check-in or Autopilot notices), so don't recommend a rhythm change.")
+        was = c.erased.get(p.id)
         try:
             text = await ai.complete(eff, REVIEW_SYSTEM,
                                      "Context:\n```json\n" + json.dumps(ctx, default=str)[:14000] + "\n```\n\n" + body_q
                                      + "\n" + language_line(p.settings.language))
         except Exception as e:  # noqa: BLE001
             raise HTTPException(502, f"The AI model didn't answer ({type(e).__name__}).")
+        if c.erased.get(p.id) != was:             # they deleted everything about themselves meanwhile
+            raise HTTPException(404, "unknown person")
         answer, proposal = ai.split_proposal(text)
         evidence = ctx["evidence_tonight"]
         # only a real phase of this night's rhythm, within ±1.5 °C, and only with evidence that night (a non-number,
