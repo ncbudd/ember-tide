@@ -34,6 +34,11 @@ Open the app, type your server's address (`192.168.1.20:8790` at home, or `https
 `http://`: for a home address the app tries `https://`, then plain `http://`, then the usual port 8790 if you left the port out. It
 accepts plain `http://` only for addresses on your home network; anything else must be `https://`.
 
+**When the internet is down.** If you started with the home address and then said yes to the `https://` one, the app keeps the home
+address as a backup and uses it on your home Wi-Fi when the other can't be reached. The server first has to prove that it is
+yours, so your sign-in isn't sent to something else that has the same address on another Wi-Fi. This needs the server to be
+reached directly there, not through a reverse proxy. If you are signed out, signing in waits until the `https://` address is back.
+
 **Updates.** When your server sees a new release, the app offers it in Settings, App version (see [Updating the app](#updating-the-app)). Or
 download the newer APK and install it over the old one: your
 sign-in and settings stay. Android only accepts an update with a higher version number signed with the same key, which every release is.

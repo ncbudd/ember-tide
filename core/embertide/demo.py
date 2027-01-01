@@ -72,7 +72,7 @@ DEMO_BLOCKED_PREFIXES = (
 )
 
 DEMO_BLOCKED_ROUTES: list[tuple[str | None, re.Pattern[str]]] = [
-    (None, re.compile(r"^/api/auth/(?!state$).+")),        # logins, users, invites, tokens, MCP keys, passwords
+    (None, re.compile(r"^/api/auth/(?!(state|proof)$).+")),  # logins, users, invites, tokens, MCP keys, passwords
     ("GET", re.compile(r"^/api/export$")),                 # data export
     ("POST", re.compile(r"^/api/console$")),               # raw bed console
     ("POST", re.compile(r"^/api/sim$")),                   # clock jumping / fault injection
@@ -98,6 +98,7 @@ DEMO_BLOCKED_ROUTES: list[tuple[str | None, re.Pattern[str]]] = [
 
 DEMO_ALLOWED_MUTATIONS: list[tuple[str, re.Pattern[str]]] = [
     ("POST", re.compile(r"^/api/live/ticket$")),
+    ("POST", re.compile(r"^/api/auth/proof$")),            # answers 404 itself: there is no sign-in to prove
     ("POST", re.compile(r"^/api/people/[^/]+/adjust(/clear)?$")),
     ("POST", re.compile(r"^/api/people/[^/]+/flash(/extend|/stop)?$")),
     ("POST", re.compile(r"^/api/people/[^/]+/tonight$")),

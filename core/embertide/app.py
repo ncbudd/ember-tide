@@ -475,7 +475,9 @@ def create_app(cfg: Config | None = None) -> FastAPI:
 
     @app.get("/healthz")
     async def healthz():
-        out = {"ok": True, "version": __version__}
+        # proves: the home address can show that it is this server (POST /api/auth/proof), so an app that read this over
+        # https insists on it before it sends its sign-in there
+        out = {"ok": True, "version": __version__, "proves": True}
         # the app reached over plain http at home moves to the encrypted address (so the session isn't sent in the
         # clear on the home network), after checking that address answers with this same server's id
         try:
