@@ -46,6 +46,7 @@ class BedModel(app: Application) : AndroidViewModel(app) {
 
     private var nudgeJob: Job? = null
     private var sending = false
+    private var inFlight = 0                                 // the steps on their way to the server right now (part of `pending`)
     private var toastJob: Job? = null
     private var updateCheckedAtMs: Long? = null
     private var checkingUpdate = false
@@ -177,8 +178,10 @@ class BedModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- power (same rules as the tile; see WatchLogic.powerAction) ----------
     fun power() {
+        if (busy) return
         val me = snap?.me ?: return
         val plan = WatchLogic.powerAction(me)
+        dropSteps()
         act({ WatchLogic.powerDoneText(plan) }) {
             when (plan) {
                 WatchLogic.Power.TurnOffManual -> WearApi.call(c, "POST", path("adjust/clear?source=watch"))
@@ -194,6 +197,12 @@ class BedModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Steps that were not sent yet are not sent any more: after "Off" they would turn the side on again. */
+    private fun dropSteps() {
+        if (!sending) { nudgeJob?.cancel(); nudgeJob = null }
+        pending = inFlight
+    }
+
     private fun turnOn(s: Side, steps: Int = 0) {
         val sn = snap
         val t = if (sn != null) WatchLogic.startTemp(s, sn, steps) else WatchLogic.turnOnTemp(s)
@@ -203,7 +212,7 @@ class BedModel(app: Application) : AndroidViewModel(app) {
     // ---------- temperature: taps and crown turns are gathered for a moment, then sent once ----------
     fun nudge(steps: Int) {
         val s = snap ?: return
-        if (steps == 0 || problem == Problem.NotSignedIn) return
+        if (steps == 0 || busy || problem == Problem.NotSignedIn) return        // busy: the crown waits like the buttons
         val dir = if (steps > 0) 1 else -1
         if (WatchLogic.canPreset(s.me)) {                 // off: choose the starting temperature, send nothing
             if (WatchLogic.canPresetStep(s.me, s, preset, dir)) preset += dir
@@ -220,16 +229,16 @@ class BedModel(app: Application) : AndroidViewModel(app) {
     private suspend fun flushNudge() {
         sending = true
         val steps = pending
-        val s = snap
-        val plan = if (s == null) null else WatchLogic.adjustPlan(s.me, s, steps)
-        if (plan == null) { pending -= steps; sending = false; return }
+        inFlight = steps
         lock.withLock {
+            val plan = WatchLogic.sendPlan(snap, steps) ?: return@withLock
             val r = withContext(Dispatchers.IO) { runCatching { WearApi.call(c, "POST", path("adjust"), WatchLogic.adjustBody(plan)) } }
             if (r.isSuccess) say("Set", true) else say("Couldn't reach it", false)
             fetch()
             withContext(Dispatchers.IO) { refreshOthers() }
         }
         pending -= steps
+        inFlight = 0
         sending = false
         if (pending != 0) nudgeJob = viewModelScope.launch { delay(300); flushNudge() }
     }

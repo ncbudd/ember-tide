@@ -247,6 +247,11 @@ object WatchLogic {
         return Adjust.SetTo(round2(clampC(base + step, snap)))
     }
 
+    /** What gathered steps send when their turn comes, worked out from the side as it is then. Nothing for a side that
+     *  has gone off meanwhile: the server would take a late degree as "I want my side back" and turn it on again. */
+    fun sendPlan(snap: Snap?, steps: Int): Adjust? =
+        if (snap?.me?.targetC == null) null else adjustPlan(snap.me, snap, steps)
+
     fun adjustBody(a: Adjust): String = when (a) {
         is Adjust.Delta -> "{\"delta_c\":${a.deltaC},\"until\":\"next_phase\",\"source\":\"watch\"}"
         is Adjust.SetTo -> "{\"temp_c\":${a.tempC},\"until\":\"next_phase\",\"source\":\"watch\"}"
