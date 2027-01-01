@@ -336,11 +336,10 @@ struct TonightSheet: View {
         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(palette.line, lineWidth: 1))
     }
 
-    /// Close the sheet and tell the server; a refusal replaces what was said.
+    /// Close the sheet and tell the server; what came of it is said once the server has taken it.
     private func run(_ path: String, _ body: JSONValue = [:], saying: String? = nil) {
         dismiss()
-        if let saying { model.say(saying) }
         let full = "\(state.basePath)/\(path)"
-        Task { await model.act(full, body) }
+        Task { if await model.act(full, body), let saying { model.say(saying) } }
     }
 }

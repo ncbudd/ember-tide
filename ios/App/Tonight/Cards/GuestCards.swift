@@ -12,7 +12,7 @@ struct GuestCard: View {
     let guest: GuestSide
 
     /// Quick taps add up: each one steps from the last temperature asked for, not from the one that lags behind.
-    @State private var asked: (c: Double, tap: Int)?
+    @State private var asked = AskedTemp()
     @State private var nudges = 0
     @State private var taps = 0
     @ScaledMetric(relativeTo: .caption) private var stepWidth: CGFloat = 96
@@ -29,7 +29,7 @@ struct GuestCard: View {
         VStack(alignment: .leading, spacing: 14) {
             CardKicker("\(side) · guest").accessibilityIdentifier("guest-title")
             VStack(alignment: .leading, spacing: 6) {
-                BigTempView(tempC: on ? asked?.c ?? guest.tempC : nil, fahrenheit: state.fahrenheit,
+                BigTempView(tempC: on ? asked.c ?? guest.tempC : nil, fahrenheit: state.fahrenheit,
                             tint: palette.text, stale: !state.connected)
                     .accessibilityIdentifier("guest-temp")
                 Text(on ? "Turns off \(Fmt.fixed(guest.morningOffMin ?? 40)) min after they get up in the morning"
@@ -75,20 +75,20 @@ struct GuestCard: View {
         .accessibilityLabel("\(side) guest controls")
         .sensoryFeedback(.selection, trigger: nudges)
         .sensoryFeedback(.impact(weight: .medium), trigger: taps)
-        .task(id: asked?.tap) {
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
-            if !Task.isCancelled { asked = nil }
-        }
     }
 
     private func step(_ symbol: String, _ name: String, _ sign: Double) -> some View {
         Button {
             nudges += 1
-            let next = BedCommand.hold(Fmt.stepTemp(asked?.c ?? guest.tempC ?? 21, warmer: sign > 0, fahrenheit: state.fahrenheit), to: state.snap.bedLimits)
-            asked = (next, nudges)
+            let next = BedCommand.hold(Fmt.stepTemp(asked.c ?? guest.tempC ?? 21, warmer: sign > 0, fahrenheit: state.fahrenheit), to: state.snap.bedLimits)
+            let tap = asked.ask(next)
             var body: [String: JSONValue] = ["temp_c": .number(next)]
             if !on { body["on"] = .bool(true) }
-            Task { await model.act("\(path)/set", .object(body)) }
+            let all = JSONValue.object(body)
+            Task {
+                await model.act("\(path)/set", all)
+                asked.ended(tap)
+            }
         } label: {
             VStack(spacing: 4) {
                 Image(systemName: symbol).font(.title3)

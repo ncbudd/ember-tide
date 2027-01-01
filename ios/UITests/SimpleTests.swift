@@ -11,6 +11,7 @@ final class SimpleTests: XCTestCase {
     private static var rhythms: [[String: Any]] = []
 
     private static let me = "/api/people/p1"
+    private var relay: NetRelay?
     private static let large = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
 
     override func setUp() {
@@ -22,6 +23,8 @@ final class SimpleTests: XCTestCase {
     }
 
     override func tearDown() {
+        relay?.stop()
+        relay = nil
         clean()
         if (testRun?.failureCount ?? 0) > 0 { Self.connected = false }     // the next one starts from the first screen
         super.tearDown()
@@ -202,6 +205,21 @@ final class SimpleTests: XCTestCase {
         let app = launch(arguments)
         XCTAssertTrue(app.buttons["night-exit"].waitForExistence(timeout: 30), "the night screen", file: file, line: line)
         return app
+    }
+
+    /// The Simple app with this test between it and the server.
+    private func simpleThroughRelay(file: StaticString = #filePath, line: UInt = #line) throws -> (XCUIApplication, NetRelay) {
+        let relay = try NetRelay(to: TestServer.address)
+        self.relay = relay
+        Self.connected = false
+        save(["app_mode": "simple"])
+        let app = freshApp()
+        typeServer(app, "http://127.0.0.1:\(relay.port)", file: file, line: line)
+        let who = app.buttons["who-p1"]
+        XCTAssertTrue(who.waitForExistence(timeout: 25), "who is using this phone", file: file, line: line)
+        who.tap()
+        XCTAssertTrue(app.tabBars.buttons["Schedule"].waitForExistence(timeout: 30), "the Simple app", file: file, line: line)
+        return (app, relay)
     }
 
     private func any(_ app: XCUIApplication, _ id: String) -> XCUIElement {
@@ -823,6 +841,140 @@ final class SimpleTests: XCTestCase {
         XCTAssertTrue(exit.exists, "opened by hand, closed by hand")
         exit.tap()
         XCTAssertTrue(app.staticTexts["tonight-clock"].waitForExistence(timeout: 10), "Tonight")
+    }
+
+    // MARK: When the network is bad
+
+    func testAwayIsSaidOnceTheServerHasTakenIt() throws {
+        jump("21:45", left: false, right: false)
+        let (app, relay) = try simpleThroughRelay()
+        says(app, "simple-temp", "label == '68°'")
+        let away = "POST \(Self.me)/away"
+        relay.rule = { $0 == away ? .hold : .pass }
+        tap(app.buttons["simple-away"], in: app)
+        until("it is on its way") { relay.count(away) == 1 }
+        XCTAssertFalse(any(app, "toast").waitForExistence(timeout: 2), "nobody knows yet whether it arrives")
+        relay.rule = { $0 == away ? .drop : .pass }
+        relay.release(cut: true)
+        toast(app, "label == \"Couldn't do that: can't reach your server right now\"")
+        XCTAssertNotEqual(night("p1")["state"] as? String, "away")
+        says(app, "simple-temp", "label == '68°'")
+        relay.rule = { _ in .pass }
+        tap(app.buttons["simple-away"], in: app)
+        toast(app, "label == \"You're marked away. Your side stays off until you're back.\"")
+        says(app, "simple-temp", "label == 'Away'")
+    }
+
+    func testQuickTapsOnASideThatIsOffAllCount() throws {
+        jump("14:00", left: false, right: false)
+        Bed.post("\(Self.me)/adjust", ["temp_c": 20.0, "until": "next_phase"])
+        until("20 °C") { abs((self.leftAt() ?? 0) - 20) < 0.05 }
+        Bed.post("\(Self.me)/adjust/clear")
+        until("off again") { (self.side("p1")["bed"] as? [String: Any])?["on"] as? Bool == false }
+        let step = 5.0 / 9, adjust = "POST \(Self.me)/adjust"
+        let (app, relay) = try simpleThroughRelay()
+        says(app, "simple-temp", "label == 'Off'")
+
+        /// Two taps, the second while the first is still on its way, and what the bed made of them.
+        func twice(_ id: String, _ what: String) throws {
+            Thread.sleep(forTimeInterval: 2)                               // the app has heard where the bed was left
+            let from = try XCTUnwrap(leftAt()), before = relay.count(adjust)
+            relay.rule = { $0 == adjust ? .hold : .pass }
+            app.buttons[id].tap()
+            until("the first is on its way") { relay.count(adjust) > before }
+            app.buttons[id].tap()
+            relay.rule = { _ in .pass }
+            relay.release()
+            until("two steps up, \(what)", within: 15) { abs((self.asked() ?? 0) - from - 2 * step) < 0.05 }
+            until("the bed there too") { abs((self.leftAt() ?? 0) - from - 2 * step) < 0.05 }
+        }
+        /// A tap that gets no answer, then another one: only the second counts.
+        func lostThenOne(_ id: String, _ what: String) throws {
+            Thread.sleep(forTimeInterval: 2)
+            let from = try XCTUnwrap(leftAt())
+            relay.rule = { $0 == adjust ? .drop : .pass }
+            app.buttons[id].tap()
+            toast(app, "label == \"Couldn't do that: can't reach your server right now\"")
+            XCTAssertNil(asked())
+            relay.rule = { _ in .pass }
+            app.buttons[id].tap()
+            until("on", within: 15) { self.asked() != nil }
+            XCTAssertEqual(asked() ?? 0, from + step, accuracy: 0.05, "one step, \(what)")
+            until("the bed there too") { abs((self.leftAt() ?? 0) - from - step) < 0.05 }
+        }
+        try twice("simple-warmer", "on Home")
+        waitFor(app.buttons["simple-power"], "label == 'Turn off'")
+        app.buttons["simple-power"].tap()
+        says(app, "simple-temp", "label == 'Off'")
+        try lostThenOne("simple-warmer", "on Home")
+
+        // the night screen has the same two buttons
+        save(["app_mode": "full", "simple_default": true])
+        XCTAssertTrue(app.buttons["night-exit"].waitForExistence(timeout: 20), "the night screen")
+        Bed.post("\(Self.me)/adjust/clear")
+        says(app, "night-temp", "label == 'Off'")
+        try twice("night-warmer", "on the night screen")
+        says(app, "night-temp", "label != 'Off'")
+        Bed.post("\(Self.me)/adjust/clear")
+        says(app, "night-temp", "label == 'Off'")
+        try lostThenOne("night-warmer", "on the night screen")
+    }
+
+    /// Where the left side was last set to, on or off, in °C.
+    private func leftAt() -> Double? { (side("p1")["bed"] as? [String: Any])?["setpoint_c"] as? Double }
+    /// The temperature the left side was turned on at by hand.
+    private func asked() -> Double? { (night("p1")["override"] as? [String: Any])?["temp_c"] as? Double }
+
+    func testTheControlsWaitWhileTheConnectionIsLost() throws {
+        jump("14:00", left: false, right: false)
+        let (app, relay) = try simpleThroughRelay()
+        let warmer = app.buttons["simple-warmer"]
+        XCTAssertTrue(warmer.waitForExistence(timeout: 10))
+        XCTAssertTrue(warmer.isEnabled, "not off while the app starts")
+        says(app, "simple-line", "label == 'Starts at 9:30 PM'")
+        until("the live connection") { relay.count("GET /api/live") > 0 }
+        Thread.sleep(forTimeInterval: 2)
+
+        // a short break: back before anyone needs to know
+        let before = relay.count("GET /api/live"), broken = Date()
+        relay.cut()
+        while Date().timeIntervalSince(broken) < 4 {
+            let on = warmer.isEnabled
+            if Date().timeIntervalSince(broken) < 4.5 { XCTAssertTrue(on, "a short break changes nothing") }
+        }
+        until("connected again") { relay.count("GET /api/live") > before }
+        Thread.sleep(forTimeInterval: 2)
+
+        // gone for longer
+        func lost() {
+            relay.rule = { _ in .drop }
+            relay.cut()
+            says(app, "banner", "label BEGINSWITH 'Lost the connection.'")
+        }
+        lost()
+        let home = ["simple-hot-flash", "simple-cold-flash", "simple-warmer", "simple-cooler", "simple-power"]
+        for id in home { waitFor(app.buttons[id], "isEnabled == false") }
+        says(app, "simple-line", "label BEGINSWITH 'Last updated 2:0'")
+        shot("s54-home-lost", app)
+        relay.rule = { _ in .pass }
+        for id in home { waitFor(app.buttons[id], "isEnabled == true", timeout: 60) }
+        says(app, "simple-line", "label == 'Starts at 9:30 PM'")
+        gone(any(app, "banner"), "the banner")
+
+        // the night screen
+        save(["app_mode": "full", "simple_default": true])
+        XCTAssertTrue(app.buttons["night-exit"].waitForExistence(timeout: 20), "the night screen")
+        XCTAssertTrue(app.buttons["night-warmer"].isEnabled)
+        lost()
+        let night = ["night-hot-flash", "night-cold-flash", "night-warmer", "night-cooler"]
+        for id in night { waitFor(app.buttons[id], "isEnabled == false") }
+        says(app, "night-status", "label BEGINSWITH 'Last updated 2:0'")
+        XCTAssertFalse(any(app, "night-hint").exists, "+ and − turn nothing on now")
+        XCTAssertTrue(app.buttons["night-exit"].isEnabled)
+        shot("s55-night-lost", app)
+        relay.rule = { _ in .pass }
+        for id in night { waitFor(app.buttons[id], "isEnabled == true", timeout: 60) }
+        says(app, "night-status", "label == 'Your side is off'")
     }
 
     // MARK: How it looks

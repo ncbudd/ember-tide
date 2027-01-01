@@ -16,6 +16,8 @@ struct TonightView: View {
     @State private var until = AdjustUntil.nextPhase
     /// What "Turn on" will use; nil is the first phase's temperature.
     @State private var onC: Double?
+    /// The side whose "Turn on" is on its way: from then on Cooler and Warmer are steps from what it asked for.
+    @State private var starting: String?
     @State private var onMinutes: Int? = 60
     @State private var menu = false
     @State private var askingEnd = false
@@ -42,7 +44,7 @@ struct TonightView: View {
                 .onChange(of: menu) { askingEnd = false }
                 .onChange(of: chosen) { askingEnd = false }
                 .onChange(of: acting) { askingEnd = false }
-                .onChange(of: state.target.id) { onC = nil }       // a temperature picked for one side stays with it
+                .onChange(of: state.target.id) { onC = nil; starting = nil }       // a temperature picked for one side stays with it
                 .task(id: model.connected) { await watchConnection() }
                 .task(id: me.id) { await watchPhones(me.id) }
                 .sensoryFeedback(.selection, trigger: nudges)
@@ -254,10 +256,10 @@ struct TonightView: View {
 
     private func nudge(_ state: TonightState, _ sign: Double) {
         nudges += 1
-        if state.showTurnOn {
+        if state.showTurnOn && starting == nil {
             onC = BedCommand.hold((onC ?? state.firstPhaseC) + sign * state.stepC, to: state.snap.bedLimits)
         } else {
-            let lasts = state.manualOn ? AdjustUntil.nextPhase : until
+            let lasts = state.manualOn || starting != nil ? AdjustUntil.nextPhase : until
             act(state, "adjust", ["delta_c": .number(sign * state.stepC), "until": .string(lasts.rawValue)])
         }
     }
@@ -266,16 +268,26 @@ struct TonightView: View {
         bigTaps += 1
         var body: [String: JSONValue] = ["temp_c": .number(onC ?? state.firstPhaseC), "until": "next_phase"]
         if let onMinutes { body["minutes"] = .number(Double(onMinutes)) }
-        onC = nil
-        act(state, "adjust", .object(body))
+        let side = state.target.id, full = "\(state.basePath)/adjust", asked = JSONValue.object(body)
+        starting = side
+        Task {
+            let on = await model.act(full, asked)
+            guard starting == side else { return }
+            starting = nil
+            if on { onC = nil }                                // not taken: what was picked is still there
+        }
     }
 
     private func endNight(_ state: TonightState) {
         askingEnd = false
         menu = false
-        bigTaps += 1
-        model.say(state.others ? "Night ended. \(state.target.name)'s side is off." : "Night ended. Your side is off.")
-        act(state, "tonight", ["action": "end"])
+        let full = "\(state.basePath)/tonight"
+        let done = state.others ? "Night ended. \(state.target.name)'s side is off." : "Night ended. Your side is off."
+        Task {
+            guard await model.act(full, ["action": "end"]) else { return }
+            bigTaps += 1                                       // felt when it is said: once it is so
+            model.say(done)
+        }
     }
 
     // MARK: Watching

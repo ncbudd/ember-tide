@@ -845,6 +845,26 @@ final class SettingsTests: XCTestCase {
         until("saved this time") { self.setting("partner_can_adjust") as? Bool == true }
     }
 
+    func testANameThatCouldNotBeSavedStaysWithWhoeverTypedIt() throws {
+        let (app, relay) = try openThroughRelay()
+        page("you", "About you", app)
+        relay.rule = { $0.hasSuffix("/profile") ? .drop : .pass }
+        let name = app.textFields["set-name"]
+        name.tap()
+        typed = true
+        name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + "Robin\n")
+        toast("Couldn't save: can't reach your server right now", app)
+        Thread.sleep(forTimeInterval: 2)                                   // past its own tries
+        XCTAssertEqual(person()["name"] as? String, "Left")
+
+        // the phone becomes the other person's, and the field saves once more as it goes
+        relay.rule = { _ in .pass }
+        pick("phone-owner", "Right", app)
+        waitFor(app.textFields["set-name"], "value == 'Right'")
+        until("the name where it belongs") { self.person()["name"] as? String == "Robin" }
+        XCTAssertEqual(person("p2")["name"] as? String, "Right", "and not on the other person")
+    }
+
     func testQuickStepsAreSavedTogetherAndNoneIsLost() throws {
         let (app, relay) = try openThroughRelay()
         page("flash", "Hot and cold flashes", app)

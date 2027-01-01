@@ -26,6 +26,7 @@ struct MainTabs: View {
                 }
             }
         }
+        .environment(\.connectionLost, lostLong)
         // into the Simple app and out of it always lands on the first screen: Home, or Tonight
         .onChange(of: simple) { model.tab = .tonight }
         .task(id: [model.connected, phase == .active]) {
@@ -58,6 +59,16 @@ struct MainTabs: View {
             return hub.line == "Check the water" ? "The bed hub's water needs a look." : "Bed hub: \(hub.line ?? "something needs a look")."
         }
         return nil
+    }
+}
+
+private struct ConnectionLostKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    /// The banner says "Lost the connection": gone for 5 s, so not while the app starts and not for the blink of a
+    /// reconnect.
+    var connectionLost: Bool {
+        get { self[ConnectionLostKey.self] }
+        set { self[ConnectionLostKey.self] = newValue }
     }
 }
 

@@ -92,6 +92,9 @@ struct SimpleNightView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dynamicTypeSize) private var textSize
+    /// What starts or changes something waits for the connection, as on Tonight; what turns something off can always be
+    /// tried.
+    @Environment(\.connectionLost) private var lost
 
     let person: PersonView
     let partner: PersonView?
@@ -100,6 +103,8 @@ struct SimpleNightView: View {
     let night: Bool
     let onExit: () -> Void
 
+    /// Quick taps on a side that is off add up.
+    @State private var asked = AskedTemp()
     @State private var nudges = 0
     @State private var bigTaps = 0
 
@@ -138,6 +143,7 @@ struct SimpleNightView: View {
         .foregroundStyle(palette.text)
         .tint(palette.acc)
         .asGroup("night-screen")
+        .onChange(of: person.id) { asked = AskedTemp() }
         .sensoryFeedback(.selection, trigger: nudges)
         .sensoryFeedback(.impact(weight: .medium), trigger: bigTaps)
     }
@@ -277,6 +283,7 @@ struct SimpleNightView: View {
 
     /// One short line about what the side is doing.
     private var status: String {
+        if lost { return "Last updated \(Fmt.clock(snap.now, tz: snap.tz, style: Fmt.Clock(setting: person.settings.clock)))" }
         if let f = flash, let end = f.end {
             return "\(f.kind == "hot" ? "Hot" : "Cold") flash · \(Fmt.mmss(end - snap.now)) left"
         }
@@ -298,7 +305,7 @@ struct SimpleNightView: View {
 
     /// A quieter line under it, when + or − would do something one might not expect.
     private var hint: String? {
-        guard flash == nil else { return nil }
+        guard flash == nil, !lost else { return nil }
         if n.state == "paused" || (off && n.skip == true) { return "+ or − turns it back on" }
         return off ? "+ or − turns it on" : nil
     }
@@ -309,7 +316,7 @@ struct SimpleNightView: View {
         let extra = (flash?.kind == "cold" ? person.settings.coldFlash : person.settings.hotFlash)?.extendMin ?? 5
         return SimpleBigControls(
             flash: flash, moreLabel: "+\(Fmt.fixed(extra)) min", stopLabel: "Stop",
-            stepsOff: flash != nil, stepNames: false, stepWidth: 88, prefix: "night-",
+            flashesOff: lost, stepsOff: flash != nil || lost, stepNames: false, stepWidth: 88, prefix: "night-",
             onFlash: { kind in
                 bigTaps += 1
                 Task { await model.act("\(base)/flash", ["kind": .string(kind)]) }
@@ -331,8 +338,12 @@ struct SimpleNightView: View {
         let resumable = n.state == "paused" || n.state == "skipped"
         if off && !resumable {
             // nothing is running: on by hand, from where the bed was left
-            let next = BedCommand.hold((person.bed?.setpointC ?? Fmt.fToC(70)) + sign * step, to: snap.bedLimits)
-            Task { await model.act("\(base)/adjust", ["temp_c": .number(next), "until": "next_phase"]) }
+            let next = BedCommand.hold((asked.c ?? person.bed?.setpointC ?? Fmt.fToC(70)) + sign * step, to: snap.bedLimits)
+            let tap = asked.ask(next)
+            Task {
+                await model.act("\(base)/adjust", ["temp_c": .number(next), "until": "next_phase"])
+                asked.ended(tap)
+            }
         } else {
             Task { await model.act("\(base)/adjust", ["delta_c": .number(sign * step), "until": "next_phase"]) }
         }
@@ -341,9 +352,9 @@ struct SimpleNightView: View {
     private var foot: some View {
         FlowRow(spacing: 20, lineSpacing: 0) {
             if n.state == "paused" {
-                link("Resume now", "night-power") { await model.act("\(base)/tonight", ["action": "resume"]) }
+                link("Resume now", "night-power", off: lost) { await model.act("\(base)/tonight", ["action": "resume"]) }
             } else if n.skip == true {
-                link("Turn my side back on", "night-power") { await model.act("\(base)/tonight", ["action": "resume"]) }
+                link("Turn my side back on", "night-power", off: lost) { await model.act("\(base)/tonight", ["action": "resume"]) }
             } else {
                 link("Off tonight", "night-power") { await model.act("\(base)/tonight", ["action": "skip"]) }
             }
@@ -357,12 +368,13 @@ struct SimpleNightView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func link(_ title: String, _ id: String, _ action: @escaping @MainActor () async -> Void) -> some View {
+    private func link(_ title: String, _ id: String, off: Bool = false, _ action: @escaping @MainActor () async -> Void) -> some View {
         Button(title) {
             bigTaps += 1
             Task { await action() }
         }
         .buttonStyle(NightLinkStyle())
+        .disabled(off)
         .accessibilityIdentifier(id)
     }
 }
@@ -370,6 +382,7 @@ struct SimpleNightView: View {
 /// The quiet underlined choices at the foot of the night screen.
 private struct NightLinkStyle: ButtonStyle {
     @Environment(\.palette) private var palette
+    @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.subheadline)
@@ -378,5 +391,6 @@ private struct NightLinkStyle: ButtonStyle {
             .padding(.horizontal, 6)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .opacity(enabled ? 1 : 0.35)
     }
 }

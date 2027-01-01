@@ -131,10 +131,10 @@ final class SettingsDesk {
         if workDays, model.rhythmEdits.rhythms(person) != nil { try? await model.rhythmEdits.load(person) }
     }
 
-    /// Name, and Ember or Tide: they belong to the person, not to their settings.
+    /// Name, and Ember or Tide: they belong to the person, not to their settings. `person` is whose page it was typed
+    /// on: by now this phone may be showing the app as somebody else.
     @discardableResult
-    func profile(_ body: JSONValue) async -> Bool {
-        guard let person = model.me?.id else { return false }
+    func profile(_ body: JSONValue, for person: String) async -> Bool {
         do {
             model.show(try await model.api.put("/api/people/\(person)/profile", body, as: Snapshot.self))
             model.say("Saved")

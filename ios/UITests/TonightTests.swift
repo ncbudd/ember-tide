@@ -6,6 +6,7 @@ import XCTest
 final class TonightTests: XCTestCase {
     /// The app on this simulator has already been pointed at the test server by an earlier test here.
     private static var connected = false
+    private var relay: NetRelay?
 
     override func setUp() {
         super.setUp()
@@ -14,6 +15,8 @@ final class TonightTests: XCTestCase {
     }
 
     override func tearDown() {
+        relay?.stop()
+        relay = nil
         clean()
         super.tearDown()
     }
@@ -127,6 +130,20 @@ final class TonightTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts["tonight-clock"].waitForExistence(timeout: 30), "Tonight", file: file, line: line)
         return app
+    }
+
+    /// The app on Tonight, with this test between it and the server.
+    private func openThroughRelay(file: StaticString = #filePath, line: UInt = #line) throws -> (XCUIApplication, NetRelay) {
+        let relay = try NetRelay(to: TestServer.address)
+        self.relay = relay
+        Self.connected = false
+        let app = freshApp()
+        typeServer(app, "http://127.0.0.1:\(relay.port)", file: file, line: line)
+        let who = app.buttons["who-p1"]
+        XCTAssertTrue(who.waitForExistence(timeout: 25), "who is using this phone", file: file, line: line)
+        who.tap()
+        XCTAssertTrue(app.staticTexts["tonight-state"].waitForExistence(timeout: 20), "Tonight", file: file, line: line)
+        return (app, relay)
     }
 
     private func any(_ app: XCUIApplication, _ id: String) -> XCUIElement {
@@ -519,6 +536,73 @@ final class TonightTests: XCTestCase {
         tap(app.buttons["on-hold-resume"], in: app)             // the morning's cards can be above it
         gone(app.buttons["on-hold-resume"], "the hold")
         says(app, "tonight-temp", "label != 'Off'")
+    }
+
+    // MARK: When the network is bad
+
+    func testNothingIsCalledDoneBeforeTheServerHasTakenIt() throws {
+        asleep(from: "22:20")
+        let (app, relay) = try openThroughRelay()
+        says(app, "tonight-state", "label BEGINSWITH 'Fall asleep'")
+        let tonight = "POST /api/people/p1/tonight"
+
+        // off tonight, and it does not arrive
+        openMenu(app)
+        relay.rule = { $0 == tonight ? .hold : .pass }
+        tap(app.buttons["tonight-skip"], in: app)
+        until("it is on its way") { relay.count(tonight) == 1 }
+        XCTAssertFalse(any(app, "toast").waitForExistence(timeout: 2), "nobody knows yet whether it arrives")
+        relay.rule = { $0 == tonight ? .drop : .pass }
+        relay.release(cut: true)
+        toast(app, "label == \"Couldn't do that: can't reach your server right now\"")
+        says(app, "tonight-state", "label BEGINSWITH 'Fall asleep'")
+        XCTAssertNotEqual(night("p1")["skip"] as? Bool, true)
+
+        // the night ended, and it arrives after a while
+        openMenu(app)
+        app.buttons["sheet-end"].tap()
+        let before = relay.count(tonight)
+        relay.rule = { $0 == tonight ? .hold : .pass }
+        tap(app.buttons["end-confirm"], in: app)
+        until("it is on its way") { relay.count(tonight) == before + 1 }
+        XCTAssertFalse(any(app, "toast").waitForExistence(timeout: 2), "not ended yet")
+        relay.rule = { _ in .pass }
+        relay.release()
+        toast(app, "label == 'Night ended. Your side is off.'")
+        says(app, "tonight-state", "label == 'Done for the night'")
+    }
+
+    func testAQuickTapAfterTurnOnCountsAndARefusedOneKeepsWhatWasPicked() throws {
+        jump("14:00", left: false, right: false)
+        let (app, relay) = try openThroughRelay()
+        let adjust = "POST /api/people/p1/adjust"
+        says(app, "turnon-temp", "label == '68°'")
+        waitFor(app.buttons["warmer"], "isEnabled == true")
+
+        // warmer, while "Turn on" is still on its way
+        relay.rule = { $0 == adjust ? .hold : .pass }
+        tap(app.buttons["turnon-start"], in: app)
+        until("it is on its way") { relay.count(adjust) == 1 }
+        app.buttons["warmer"].tap()
+        relay.rule = { _ in .pass }
+        relay.release()
+        says(app, "tonight-temp", "label == '69°'")
+        tap(app.buttons["manual-off"], in: app)
+        says(app, "turnon-temp", "label == '68°'")
+
+        // a temperature picked, and "Turn on" gets no answer
+        app.buttons["warmer"].tap()
+        app.buttons["warmer"].tap()
+        says(app, "turnon-temp", "label == '70°'")
+        relay.rule = { $0 == adjust ? .drop : .pass }
+        tap(app.buttons["turnon-start"], in: app)
+        toast(app, "label == \"Couldn't do that: can't reach your server right now\"")
+        says(app, "turnon-temp", "label == '70°'")
+        relay.rule = { _ in .pass }
+        app.buttons["warmer"].tap()                                        // it is a pick again, not a step sent to the bed
+        says(app, "turnon-temp", "label == '71°'")
+        tap(app.buttons["turnon-start"], in: app)
+        says(app, "tonight-temp", "label == '71°'")
     }
 
     // MARK: Two people

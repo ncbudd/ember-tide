@@ -8,10 +8,15 @@ struct SimpleHomeView: View {
     @Environment(\.palette) private var palette
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dynamicTypeSize) private var textSize
+    /// What starts or changes something waits for the connection, as on Tonight; what turns something off can always be
+    /// tried.
+    @Environment(\.connectionLost) private var lost
 
     /// The newest night once it is over, and what was said about its temperature.
     @State private var lastNight: (date: String, temp: String?)?
     @State private var thanks = false
+    /// Quick taps on a side that is off add up.
+    @State private var asked = AskedTemp()
     @State private var nudges = 0
     @State private var bigTaps = 0
 
@@ -39,6 +44,7 @@ struct SimpleHomeView: View {
             .onChange(of: me.id) {
                 lastNight = nil
                 thanks = false
+                asked = AskedTemp()
             }
             .sensoryFeedback(.selection, trigger: nudges)
             .sensoryFeedback(.impact(weight: .medium), trigger: bigTaps)
@@ -131,7 +137,7 @@ struct SimpleHomeView: View {
                 }
             }
             .accessibilityIdentifier("simple-temp")
-            Text(d.line).font(.title3).foregroundStyle(palette.mute)
+            Text(lost ? "Last updated \(state.clock(state.snap.now))" : d.line).font(.title3).foregroundStyle(palette.mute)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 320)
@@ -193,7 +199,7 @@ struct SimpleHomeView: View {
         let more = (flash?.kind == "hot" ? me.settings.hotFlash : me.settings.coldFlash)?.extendMin ?? 5
         return SimpleBigControls(
             flash: flash, moreLabel: "\(Fmt.fixed(more)) more minutes", stopLabel: "That's enough",
-            flashesOff: leak, stepsOff: flash != nil || leak, prefix: "simple-",
+            flashesOff: leak || lost, stepsOff: flash != nil || leak || lost, prefix: "simple-",
             onFlash: { kind in
                 bigTaps += 1
                 Task { await model.act("\(base)/flash", ["kind": .string(kind)]) }
@@ -221,10 +227,17 @@ struct SimpleHomeView: View {
         nudges += 1
         let base = state.basePath, step = state.stepC
         if idle(state) {
-            let next = BedCommand.hold((state.me.bed?.setpointC ?? first(state)) + sign * step, to: state.snap.bedLimits)
-            Task { await model.act("\(base)/adjust", ["temp_c": .number(next), "until": "next_phase"]) }
+            turnOn(at: BedCommand.hold((asked.c ?? state.me.bed?.setpointC ?? first(state)) + sign * step, to: state.snap.bedLimits), state)
         } else {
             Task { await model.act("\(base)/adjust", ["delta_c": .number(sign * step), "until": "next_phase"]) }
+        }
+    }
+
+    private func turnOn(at c: Double, _ state: TonightState) {
+        let path = "\(state.basePath)/adjust", tap = asked.ask(c)
+        Task {
+            await model.act(path, ["temp_c": .number(c), "until": "next_phase"])
+            asked.ended(tap)
         }
     }
 
@@ -239,28 +252,28 @@ struct SimpleHomeView: View {
                 calm("Back to my usual", "simple-usual", off: leak) { await model.act("\(base)/adjust/clear") }
             }
             if n.away == nil {
-                calm("Away for a few days", "simple-away") {
+                calm("Away for a few days", "simple-away", click: false) {
+                    guard await model.act("\(base)/away", ["away": true]) else { return }
+                    bigTaps += 1                                  // felt when it is said: once it is so
                     model.say("You're marked away. Your side stays off until you're back.")
-                    await model.act("\(base)/away", ["away": true])
                 }
             }
             if resumable {
-                calm("Turn back on", "simple-power", off: leak) { await model.act("\(base)/tonight", ["action": "resume"]) }
+                calm("Turn back on", "simple-power", off: leak || lost) { await model.act("\(base)/tonight", ["action": "resume"]) }
             } else if n.override?.manual == true {
                 calm("Turn off", "simple-power") { await model.act("\(base)/adjust/clear") }
             } else if idle(state) {
-                calm("Turn on now", "simple-power", off: leak) {
-                    await model.act("\(base)/adjust", ["temp_c": .number(start), "until": "next_phase"])
-                }
+                calm("Turn on now", "simple-power", off: leak || lost) { turnOn(at: start, state) }
             } else {
                 calm("Off tonight", "simple-power") { await model.act("\(base)/tonight", ["action": "skip"]) }
             }
         }
     }
 
-    private func calm(_ title: String, _ id: String, off: Bool = false, _ action: @escaping @MainActor () async -> Void) -> some View {
+    private func calm(_ title: String, _ id: String, off: Bool = false, click: Bool = true,
+                      _ action: @escaping @MainActor () async -> Void) -> some View {
         Button {
-            bigTaps += 1
+            if click { bigTaps += 1 }
             Task { await action() }
         } label: {
             Text(title).multilineTextAlignment(.center)

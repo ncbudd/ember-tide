@@ -114,18 +114,22 @@ extension JSONValue {
 extension Rhythm {
     /// What the person changed (`from` → `mine`), put on a newer copy from the server. What was changed there since
     /// stays as it is there. (The Rhythm tab changes only the schedule and the phases.)
-    static func merged(from: Rhythm, mine: Rhythm, onto newer: Rhythm) -> Rhythm {
-        func pick(_ a: JSONValue, _ b: JSONValue, _ c: JSONValue) -> JSONValue {
+    ///
+    /// `sent`: older copies of `mine` whose saves got no answer. Each of them may have arrived all the same, so a value
+    /// from one of them is no change made elsewhere: the person's newest one goes on top of it, also when that is how it
+    /// was in the beginning.
+    static func merged(from: Rhythm, mine: Rhythm, onto newer: Rhythm, sent: [Rhythm] = []) -> Rhythm {
+        func pick(_ known: [JSONValue], _ b: JSONValue, _ c: JSONValue) -> JSONValue {
             var out = c.object ?? [:]
-            for (key, value) in b.object ?? [:] where value != a[key] && a[key] == c[key] { out[key] = value }
+            for (key, value) in b.object ?? [:] where value != c[key] && known.contains(where: { $0[key] == c[key] }) { out[key] = value }
             return .object(out)
         }
+        let known = [from] + sent
         var out = newer
-        out.schedule.json = pick(from.schedule.json, mine.schedule.json, newer.schedule.json)
+        out.schedule.json = pick(known.map(\.schedule.json), mine.schedule.json, newer.schedule.json)
         out.phases = newer.phases.map { p in
-            guard let a = from.phases.first(where: { $0.id == p.id }),
-                  let b = mine.phases.first(where: { $0.id == p.id }) else { return p }
-            return Phase(json: pick(a.json, b.json, p.json))
+            guard let b = mine.phases.first(where: { $0.id == p.id }) else { return p }
+            return Phase(json: pick(known.compactMap { r in r.phases.first { $0.id == p.id }?.json }, b.json, p.json))
         }
         return out
     }

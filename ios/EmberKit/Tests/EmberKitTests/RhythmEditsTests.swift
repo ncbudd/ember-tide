@@ -148,6 +148,102 @@ final class RhythmEditsTests: XCTestCase {
         }
     }
 
+    func testANewerEditOutlivesASaveThatArrivedWithoutAnAnswer() async throws {
+        let w = World()
+        try await w.open()
+        w.answerLost = true
+        w.change(wake("06:15"))
+        w.change(warmer)
+        await w.pass(1)
+        XCTAssertEqual(w.stored()?.schedule.wake, "06:15", "it did arrive, only nobody knows")
+        XCTAssertTrue(w.edits.unsaved("p1"))
+        w.answerLost = false
+        w.answer = offline
+        w.change(wake("06:30"))
+        w.change(warmer)
+        await w.pass(1)
+        w.change(wake("06:45"))                                             // and once more, still out of reach
+        await w.pass(1)
+        XCTAssertEqual(w.stored()?.schedule.wake, "06:15")
+        w.answer = nil
+        try await w.edits.load("p1", keepRefused: true)                     // in touch again
+        XCTAssertEqual(w.shows()?.schedule.wake, "06:45", "the 06:15 there is their own, not somebody else's")
+        await w.rest()
+        for r in [w.shows(), w.stored()] {
+            XCTAssertEqual(r?.schedule.wake, "06:45")
+            XCTAssertEqual(r?.phases.map(\.tempC), [22, 26])
+        }
+        XCTAssertEqual(w.said.last, "Saved")
+        XCTAssertFalse(w.edits.unsaved("p1"))
+    }
+
+    func testGoingBackToHowItWasAlsoOutlivesASaveThatArrivedWithoutAnAnswer() async throws {
+        let w = World()
+        try await w.open()
+        w.answerLost = true
+        w.change(wake("06:15"))
+        w.change(warmer)
+        await w.pass(1)
+        w.answerLost = false
+        w.answer = offline
+        w.change(wake("06:00"))
+        w.change { $0.phases[0].tempC -= 1 }
+        await w.pass(1)
+        w.answer = nil
+        try await w.open()
+        await w.rest()
+        for r in [w.shows(), w.stored()] {
+            XCTAssertEqual(r?.schedule.wake, "06:00")
+            XCTAssertEqual(r?.phases[0].tempC, 20)
+        }
+        XCTAssertFalse(w.edits.unsaved("p1"))
+    }
+
+    func testAChangeMadeElsewhereStillWinsOverAnEditWhoseSaveGotNoAnswer() async throws {
+        let w = World()
+        try await w.open()
+        w.answerLost = true
+        w.change(wake("06:15"))
+        w.change(warmer)
+        await w.pass(1)
+        w.db["p1"]?[0].schedule.wake = "07:00"                             // in Studio, after it had arrived
+        w.db["p1"]?[0].phases[1].tempC = 24
+        w.answerLost = false
+        w.answer = offline
+        w.change(wake("06:30"))
+        w.change(warmer)
+        await w.pass(1)
+        w.answer = nil
+        try await w.open()
+        await w.rest()
+        for r in [w.shows(), w.stored()] {
+            XCTAssertEqual(r?.schedule.wake, "07:00")
+            XCTAssertEqual(r?.phases.map(\.tempC), [22, 24], "and what only was changed here is kept")
+        }
+    }
+
+    func testWhatWasSentIsForgottenOnceASaveHasWorked() async throws {
+        let w = World()
+        try await w.open()
+        w.answerLost = true
+        w.change(wake("06:15"))
+        await w.pass(1)
+        w.answerLost = false
+        w.change(wake("06:30"))
+        await w.pass(1)
+        XCTAssertEqual(w.stored()?.schedule.wake, "06:30")
+        XCTAssertFalse(w.edits.unsaved("p1"))
+        w.answer = offline
+        w.change(wake("06:45"))
+        await w.pass(1)
+        w.db["p1"]?[0].schedule.wake = "06:15"                             // somebody else likes that one
+        w.answer = nil
+        try await w.open()
+        await w.rest()
+        XCTAssertEqual(w.shows()?.schedule.wake, "06:15")
+        XCTAssertEqual(w.stored()?.schedule.wake, "06:15")
+    }
+
     func testARhythmTheServerRefusesStaysToBePutRightAndIsGoneWhenTheTabIsOpenedAgain() async throws {
         let w = World()
         try await w.open()
@@ -464,6 +560,7 @@ private func offline(_ r: Rhythm) async throws { throw Fault("can't reach your s
     var reads = 0
     var most = 0
     var answer: ((Rhythm) async throws -> Void)?
+    var answerLost = false                                                  // saves arrive, and nobody hears of it
     var readGate: Gate?
     var readFault: Fault?
     private(set) var edits: RhythmEdits!
@@ -490,6 +587,7 @@ private func offline(_ r: Rhythm) async throws { throw Fault("can't reach your s
                 var all = db[person] ?? []
                 if let i = all.firstIndex(where: { $0.id == r.id }) { all[i] = r } else { all.append(r) }
                 db[person] = all
+                if answerLost { try await offline(r) }
             },
             refused: { ($0 as? Fault)?.refused == true },
             saved: { [unowned self] in said.append("Saved") },
