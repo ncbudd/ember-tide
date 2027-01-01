@@ -16,6 +16,7 @@ from .rhythm import pick_rhythm, resolve
 from ..units import clock_style, fmt_clock
 
 ROW_S = 15.0
+HOLE_S = 600.0                  # no row for longer than this: nothing was seen in between
 LATE_S = 2 * 3600          # in bed this long after the usual bedtime: a late night
 PET_SPAN_SLACK_S = 60.0    # slack around confirmed pet / held away-pet spans when clearing history rows
 START_KINDS = ("rhythm_started", "rhythm_restarted", "tonight_start_now")
@@ -29,6 +30,27 @@ def night_window(person: Person, d: date, tz: ZoneInfo, now: float) -> tuple[flo
     start = n.precool - 3600
     end = max(n.end, n.wake + 3 * 3600)      # allow lie-ins
     return start, min(end, now)
+
+
+EARLY_REACH_S = 6 * 3600      # how far before the window a night can have begun (the earliest start is set in the evening)
+
+
+def night_bounds(store: Store, person: Person, d: date, tz: ZoneInfo, now: float) -> tuple[float, float] | None:
+    """night_window(), begun where the night did. Getting in starts a night from the earliest start on (21:00 unless
+    changed), and with a late bedtime that is before the window opens: the first part was cut off, "settled in" counted
+    from the window's edge, and the event of the start, which "got up" and the night's end hang on, was never seen.
+    Only for someone who was still in bed when the window opened; up again before it, nothing changes."""
+    win = night_window(person, d, tz, now)
+    if not win:
+        return None
+    start, end = win
+    ev = without_taken_back(store.events_between(start - EARLY_REACH_S, start + EARLY_REACH_S, person=person.id))
+    began = max((e["in_bed"] for e in ev if e["kind"] in ("rhythm_started", "rhythm_restarted") and e.get("person") == person.id
+                 and e.get("in_bed") and start - EARLY_REACH_S <= e["in_bed"] < start), default=None)
+    if began is None or any(e["kind"] == "night_done" and e.get("person") == person.id and began < e["ts"] <= start for e in ev):
+        return win
+    seen = [r["occupied"] for r in store.history(person.zone, start - 600, start + 60, person=person.id) if r["occupied"] is not None]
+    return (float(began), end) if seen and sum(seen) >= 0.5 * len(seen) else win
 
 
 LIE_IN_REACH_S = 4.5 * 3600   # how far past the window a lie-in can still run (its 4 h limit counts from the night's end)
@@ -325,7 +347,7 @@ def _finished_key(store: Store, person: Person, d: date, tz: ZoneInfo, start: fl
 def night_version(store: Store, person: Person, d: date, tz: ZoneInfo, now: float) -> tuple | None:
     """The fingerprint a finished night's summary is kept on, for whoever keeps something worked out from that summary
     (engine/health_export.py). None while the night's window is still open, or with no rhythm: nothing to keep yet."""
-    win = night_window(person, d, tz, now)
+    win = night_bounds(store, person, d, tz, now)
     if not win:
         return None
     start, end = win
@@ -334,7 +356,7 @@ def night_version(store: Store, person: Person, d: date, tz: ZoneInfo, now: floa
 
 
 def _summarize_cached(store: Store, person: Person, d: date, tz: ZoneInfo, now: float, series: bool) -> dict | None:
-    win = night_window(person, d, tz, now)
+    win = night_bounds(store, person, d, tz, now)
     if not win:
         return None
     start, end = win
@@ -461,11 +483,13 @@ def _summarize(store: Store, person: Person, d: date, tz: ZoneInfo, now: float, 
         return {**base, "has_data": False, "slept_away": False,
                 "moments": _moments(events, tz, zone=person.zone, pets=pets, until=end,
                                     clock=clock_style(person.settings))}
-    # each row stands for the time until the next row (capped), so sparse or dense sampling both add up right
-    dur = {}
+    # each row stands for the time until the next row, so sparse or dense sampling both add up right; before a hole (the
+    # bed, the server or the phone was off) and at the end, for as long as the row before it did
+    dur, step = {}, ROW_S
     for i, r in enumerate(rows):
-        nxt = rows[i + 1]["ts"] if i + 1 < len(rows) else r["ts"] + ROW_S
-        dur[id(r)] = max(0.0, min(nxt - r["ts"], 600.0))
+        gap = rows[i + 1]["ts"] - r["ts"] if i + 1 < len(rows) else HOLE_S + 1
+        step = max(0.0, gap) if gap <= HOLE_S else step
+        dur[id(r)] = step
     # in bed = stretches of at least a few minutes (the person's "lying down before the night starts", default 3):
     # someone sitting on the edge for 30 s, or the dog hopping up, isn't getting into bed (2026-11-09: 30 s at
     # 11:21 PM made "in bed 11:21" for a night that began at 12:55)
@@ -580,12 +604,12 @@ def _summarize(store: Store, person: Person, d: date, tz: ZoneInfo, now: float, 
             settle_from = b
     act_min = round(sum(max(0.0, min(b, end) - a) for a, b in act) / 60)
     # no rows at all for a while between getting in and getting up: the bed or the server was off (a power cut, a hub
-    # or server outage). Rows come every 15 s while the bed reports; a hole longer than 10 min (the cap each row's
-    # duration has above) is counted whole. Autopilot leaves a night with an hour or more of it out of its learning.
+    # or server outage). Rows come every 15 s while the bed reports; a hole longer than 10 min is counted whole.
+    # Autopilot leaves a night with an hour or more of it out of its learning.
     outage_s = 0.0
     if first_in is not None:
         inside_rows = [r["ts"] for r in rows if first_in <= r["ts"] <= (last_out or first_in)]
-        outage_s = sum(b - a for a, b in zip(inside_rows, inside_rows[1:]) if b - a > 600)
+        outage_s = sum(b - a for a, b in zip(inside_rows, inside_rows[1:]) if b - a > HOLE_S)
     # awake and moving while in bed, in 10-minute steps, by the same signs as engine/active.py (moving in 35%+ of the
     # readings with a heart rate of 90+). Unlike the active period this has no 2-hour limit: a fever night counts whole.
     # (Older history is thinned to a few rows per step, so two readings are enough to judge a step.)

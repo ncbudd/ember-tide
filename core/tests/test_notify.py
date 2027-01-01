@@ -434,6 +434,33 @@ async def test_calibration_morning_has_one_tap_check_in(tmp_path):
     assert m2 and [a.act for a in m2.actions] == ["feel_cold", "feel_right", "feel_warm"]
 
 
+@pytest.mark.parametrize("sent,tapped,night", [
+    ("2026-11-06T08:30", "2026-11-06T09:00", "2026-11-05"),
+    ("2026-11-06T08:30", "2026-11-07T00:40", "2026-11-05"),          # in bed the next evening: not the night just begun
+    ("2026-11-06T08:30", "2026-11-07T07:10", "2026-11-05"),          # the next morning's message isn't out yet
+    ("2026-11-04T08:30", "2026-11-07T09:00", "2026-11-06"),          # that message is days old: the night just ended
+    (None, "2026-11-07T09:00", "2026-11-06"),
+])
+def test_a_morning_button_answers_for_the_night_its_message_was_about(tmp_path, sent, tapped, night):
+    """The app's own buttons send no date. Pressed after midnight, the answer went to the night that had just begun."""
+    from datetime import date, timedelta
+    from test_autopilot_suite import make
+    from test_scenarios import ts
+    with make(tmp_path) as c:
+        ctl = c.app.state.oura.c
+        ctl.notifier = Notifier(ctl, "https://bed.example", client=Fake().client())
+        if sent:
+            about = (date.fromisoformat(sent[:10]) - timedelta(days=1)).isoformat()
+            ctl.store.put("morning_sent:p1", {"night": about, "ts": ts(sent), "title": "t", "base": "b", "sugg": False})
+        c.post("/api/sim", json={"jump_to": tapped}, headers=H)
+        assert c.post("/api/people/p1/feedback", json={"temp": "cold"}, headers=H).status_code == 200
+        assert (ctl.store.get(f"feedback:p1:{night}") or {}).get("temp") == "cold"
+        assert ctl.notifier.use_action(ctl.notifier.new_action("p1", Action("Too warm", "feel_warm")))
+        assert ctl.store.get(f"feedback:p1:{night}")["temp"] == "warm"
+        others = {"2026-11-05", "2026-11-06", "2026-11-03"} - {night}
+        assert not [d for d in others if ctl.store.get(f"feedback:p1:{d}")]
+
+
 def test_feedback_without_a_date_is_for_the_night_that_just_ended(tmp_path):
     from test_autopilot_suite import make
     with make(tmp_path) as c:

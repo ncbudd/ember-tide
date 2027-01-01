@@ -399,7 +399,7 @@ def asleep_away_first(rows: list[dict], wear: dict | None, bed: dict) -> tuple[f
 def _times_context(store, p, dd: date, tz, now: float) -> dict | None:
     """Shared chosen-times context for compare_night() and lean_summary() (/nights)."""
     from . import summary as _summary
-    win = _summary.night_window(p, dd, tz, now)
+    win = _summary.night_bounds(store, p, dd, tz, now)
     if not win:
         return None
     start, end = win

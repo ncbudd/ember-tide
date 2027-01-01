@@ -559,7 +559,7 @@ def build_router(app_state) -> APIRouter:
     async def nights(pid: str, count: int = 7):
         from .engine.away import hide_away_night
         from .engine.compare import lean_summary
-        from .engine.summary import night_window, recent
+        from .engine.summary import night_bounds, recent
         from .engine.sleeps import stage_summary_for_night
         from datetime import date
         c = ctl()
@@ -580,7 +580,7 @@ def build_router(app_state) -> APIRouter:
             stage_totals = None
             stage_totals_from = None
             if visible:
-                win = night_window(p, date.fromisoformat(s["date"]), c.clock.tz, now)
+                win = night_bounds(c.store, p, date.fromisoformat(s["date"]), c.clock.tz, now)
                 if win:
                     in_bed = n.get("in_bed_at") if n.get("in_bed_at") is not None else s.get("in_bed_at")
                     out_at = n.get("out_at") if n.get("out_at") is not None else s.get("out_at")
@@ -610,8 +610,8 @@ def build_router(app_state) -> APIRouter:
         if gone is not s:
             return gone                              # away for most of it: no sleep numbers, just the marker
         from .engine.stages import collect, shown
-        from .engine.summary import night_window
-        win = night_window(p, d, c.clock.tz, c.clock.now_ts())
+        from .engine.summary import night_bounds
+        win = night_bounds(c.store, p, d, c.clock.tz, c.clock.now_ts())
         st = shown(collect(c.store, p, *win, asleep_from=s.get("fell_asleep_est")), p) if win else []
         # Summary-only providers do not have a timestamped source to drive the night timeline or story.
         s["stages"] = next((x for x in st if x["kind"] != "summary"), None)
@@ -704,9 +704,8 @@ def build_router(app_state) -> APIRouter:
         find(pid)
         c = ctl()
         if b.date is None:
-            from datetime import datetime, timedelta
-            from .engine.rhythm import night_date
-            b.date = night_date(datetime.fromtimestamp(c.clock.now_ts(), c.clock.tz) - timedelta(hours=12)).isoformat()
+            from .notify import asked_night
+            b.date = asked_night(c, pid, c.clock.now_ts())
         prev = c.store.get(f"feedback:{pid}:{b.date}", {}) or {}
         merged = {**prev, **{k: v for k, v in {"temp": b.temp, "note": b.note, "rested": b.rested}.items() if v is not None}, "ts": c.clock.now_ts()}
         c.store.put(f"feedback:{pid}:{b.date}", merged)
