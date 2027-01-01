@@ -29,10 +29,11 @@ server as the web and Android apps. Studio stays a web page.
 There is nothing to install on Windows or Linux: `.github/workflows/ios.yml` builds the app on a macOS runner, starts
 this repository's server five times (one open, one that asks for a sign-in, one with two weeks of nights behind
 it for the Sleep tab, one that nobody has set up yet, one in demo mode), runs `swift test` and the UI tests in the
-iPhone simulator, and uploads the screenshots and logs. The UI tests run as three jobs, each with its own
-servers: part 1 the classes named in the workflow's `FIRST` (artifact `ios-simulator`), part 2 those in `SECOND`
-(`ios-simulator-2`), part 3 every other class (`ios-simulator-3`). The servers' clocks start at noon of the day the run began (`ios/scripts/serve.py`) and
-the tests use that one day throughout (`TestServer.day`), so a run gives the same result at any hour.
+iPhone simulator, and uploads the screenshots and logs. The UI tests run as four jobs, each with its own
+servers: parts 1 to 3 the classes named in the workflow's `PART_1`, `PART_2` and `PART_3` (artifacts `ios-simulator`,
+`ios-simulator-2` and `ios-simulator-3`), part 4 every other class (`ios-simulator-4`). The servers' clocks start at
+noon of the day the run began (`ios/scripts/serve.py`) and the tests use that one day throughout (`TestServer.day`), so
+a run gives the same result at any hour.
 
 A UI test waits for the state itself (on the server, or on the screen), never for a time: the runners can be half as
 fast from one run to the next. What is gone again after a moment stays longer when the test asks for it (`-et-curve-stay 12`

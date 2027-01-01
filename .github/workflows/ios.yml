@@ -7,11 +7,11 @@ name: iOS
 # To run only some UI tests on a push, end the commit message with e.g. [only:TonightTests] (a test class) or
 # [only:TonightTests/testHotFlash]: part 1 runs them and the other parts do nothing.
 #
-# The UI tests run in three parts, each with its own servers (one job would take several hours): part 1 the classes
-# named in FIRST below, part 2 those in SECOND, part 3 every other class. Screenshots and logs: `ios-simulator` for
-# part 1, `ios-simulator-2` and `ios-simulator-3` for the others.
+# The UI tests run in four parts, each with its own servers (one job would take several hours): parts 1 to 3 the
+# classes named in PART_1, PART_2 and PART_3 below, part 4 every other class. Screenshots and logs: `ios-simulator` for
+# part 1, `ios-simulator-2` to `ios-simulator-4` for the others.
 #
-# The Apple Watch app (ios/Watch) has its own job, so the three parts are not slowed by it: `watch` below. Names in
+# The Apple Watch app (ios/Watch) has its own job, so the four parts are not slowed by it: `watch` below. Names in
 # [only:...] that start with "Watch" belong to it: [only:Watch] runs the whole watch job and nothing else,
 # [only:WatchPagesTests] only that class of its UI tests. A marker without such a name skips the watch job. To run
 # some of both, name the iPhone's tests first: [only:TonightTests,WatchPagesTests].
@@ -48,11 +48,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4]
     env:
       PART: ${{ matrix.part }}
-      FIRST: FirstRunTests FirstRunFlowTests RhythmTests SettingsTests SimpleTests LinkToWatchTests
-      SECOND: TonightTests TonightCardsTests SettingsBedTests NotificationsTests
+      # about 70 minutes each; part 4 runs every class that is not named here
+      PART_1: FirstRunTests FirstRunFlowTests SettingsTests
+      PART_2: LinkToWatchTests RhythmTests SimpleTests TonightCardsTests TonightTests
+      PART_3: HealthTests HealthWriteTests
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -164,12 +166,11 @@ jobs:
           if [[ "$HEAD_MESSAGE" =~ \[only:([A-Za-z0-9_/,]+)\] ]]; then
             IFS=',' read -ra PICKED <<< "${BASH_REMATCH[1]}"
             for t in "${PICKED[@]}"; do [[ "$t" == Watch* ]] || ONLY+=("-only-testing:EmberTideUITests/$t"); done
-          elif [[ "$PART" == 1 ]]; then
-            for t in $FIRST; do ONLY+=("-only-testing:EmberTideUITests/$t"); done
-          elif [[ "$PART" == 2 ]]; then
-            for t in $SECOND; do ONLY+=("-only-testing:EmberTideUITests/$t"); done
+          elif [[ "$PART" == 4 ]]; then
+            for t in $PART_1 $PART_2 $PART_3 StoreShots; do ONLY+=("-skip-testing:EmberTideUITests/$t"); done
           else
-            for t in $FIRST $SECOND StoreShots; do ONLY+=("-skip-testing:EmberTideUITests/$t"); done
+            mine="PART_$PART"
+            for t in ${!mine}; do ONLY+=("-only-testing:EmberTideUITests/$t"); done
           fi
           echo "This part: ${ONLY[*]}"
           mkdir -p build
@@ -184,11 +185,20 @@ jobs:
             done
           } > "$RUNNER_TEMP/server-simulator.log" 2>&1 &
           set -o pipefail
-          xcodebuild test -project EmberTide.xcodeproj -scheme EmberTide \
-            -destination "platform=iOS Simulator,id=$UDID" \
-            -resultBundlePath build/ui.xcresult -derivedDataPath build/dd \
-            "${ONLY[@]}" CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= 2>&1 | tee build/log.txt \
-            | grep -E "error:|warning: (unre|var|imm|will never|result of)|Test Case .*(passed|failed)|: error|\*\* |Executed" | tail -300
+          run_tests() {
+            xcodebuild test -project EmberTide.xcodeproj -scheme EmberTide \
+              -destination "platform=iOS Simulator,id=$UDID" \
+              -resultBundlePath build/ui.xcresult -derivedDataPath build/dd \
+              "${ONLY[@]}" CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= 2>&1 | tee build/log.txt \
+              | grep -E "error:|warning: (unre|var|imm|will never|result of)|Test Case .*(passed|failed)|: error|\*\* |Executed" | tail -300
+          }
+          if ! run_tests; then
+            # now and then Apple's test runner does not start at all ("failed to initialize for UI testing"): once more
+            grep -q "failed to initialize for UI testing" build/log.txt && ! grep -qE "Test Case .*(passed|failed) \(" build/log.txt || exit 1
+            echo "The test runner did not start. Once more."
+            rm -rf build/ui.xcresult
+            run_tests
+          fi
 
       - name: Screenshots and logs
         if: always() && env.RUN != 'no'
