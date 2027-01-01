@@ -3,6 +3,7 @@ import { api } from "../api";
 import { useApp } from "../ctx";
 import { useOwnPerson } from "../auth";
 import { cToF, fToC, hm12, nightsText, personaColor, stepC, temp } from "../format";
+import { phaseTemp } from "../phaseTemp";
 import type { Phase, Rhythm } from "../types";
 import Tip from "../components/Tip";
 import SettingLink from "../settings/SettingLink";
@@ -235,7 +236,7 @@ export default function RhythmEditor() {
                 try { (e.currentTarget.ownerSVGElement as SVGSVGElement).setPointerCapture(e.pointerId); } catch { /* synthetic or already released pointer */ } }}>
                 <circle cx={cx} cy={cy} r="18" fill="transparent" />
                 <rect x={tags[i].x - 22} y={tags[i].y - 10} width="44" height="20" rx="10" fill={active ? "var(--acc)" : "var(--raise)"} stroke="var(--line2)" />
-                <text x={tags[i].x} y={tags[i].y + 4} fontSize="12" textAnchor="middle" fill={active ? "var(--bg)" : "var(--text)"} fontWeight="500">{deg(p.c)}</text>
+                <text x={tags[i].x} y={tags[i].y + 4} fontSize="12" textAnchor="middle" fill={active ? "var(--bg)" : "var(--text)"} fontWeight="500">{phaseTemp(p.c, u)}</text>
                 <circle cx={cx} cy={cy} r={active ? 9 : 7} fill="var(--bg)" stroke={color} strokeWidth="3" />
               </g>; })}
             {hover != null && !drag && <line x1={X(hover)} x2={X(hover)} y1={T - 22} y2={H - B} stroke="var(--text)" strokeOpacity=".4" pointerEvents="none" />}
@@ -262,7 +263,7 @@ export default function RhythmEditor() {
               <tr key={p.id}>
                 <td><b style={{ fontWeight: 500 }}>{p.name}</b><br /><span className="faint" style={{ fontSize: 11.5 }}>{anchorWord(p)}</span></td>
                 <td><span className="stepper"><button aria-label={`${p.name}: cooler`} onClick={() => setPhase(i, { temp_c: clampBed(p.temp_c - step) })}>−</button>
-                  <span className="num" style={{ minWidth: 36, textAlign: "center" }}>{deg(p.temp_c)}</span>
+                  <span className="num" style={{ minWidth: 36, textAlign: "center" }}>{phaseTemp(p.temp_c, u)}</span>
                   <button aria-label={`${p.name}: warmer`} onClick={() => setPhase(i, { temp_c: clampBed(p.temp_c + step) })}>+</button></span></td>
                 {/* a saved speed that isn't one of the steps (35, say) is shown as it is, so opening the page never changes it */}
                 {hasFan && <td><select aria-label={`${p.name}: fan speed`} value={p.fan_pct ?? ""} onChange={e => setPhase(i, { fan_pct: e.target.value ? parseInt(e.target.value) : null })}>
