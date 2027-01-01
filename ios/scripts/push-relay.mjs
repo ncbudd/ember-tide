@@ -40,9 +40,17 @@ globalThis.fetch = async (url, init) => {
   if (!/^bearer [\w-]+\.[\w-]+\.[\w-]+$/.test(init.headers.authorization)) return no(403, "InvalidProviderToken");
   if (push.bytes > 4096) return no(413, "PayloadTooLarge");
   if (push.token.startsWith("dead")) return no(410, "Unregistered");
-  push.simulator = await simulator(init.body);
-  console.log(`push: ${push.bytes} bytes, simctl ${push.simulator.code} ${push.simulator.said}`);
-  return push.simulator.code === 0 ? new Response("", { status: 200 }) : no(500, "InternalServerError");
+  // Apple takes a push at once and delivers it when it can. The first one to a simulator that has just started can
+  // take longer than the server waits for an answer, so after a few seconds it counts as taken; the tests wait for
+  // each to arrive anyway.
+  const from = Date.now();
+  const given = simulator(init.body).then((r) => {
+    push.simulator = r;
+    console.log(`push: ${push.bytes} bytes, ${Date.now() - from} ms, simctl ${r.code} ${r.said}`);
+    return r;
+  });
+  const r = await Promise.race([given, new Promise((done) => setTimeout(done, 5000, { code: 0 }))]);
+  return r.code === 0 ? new Response("", { status: 200 }) : no(500, "InternalServerError");
 };
 
 const port = Number(process.argv[2] || 8788);

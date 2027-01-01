@@ -147,7 +147,7 @@ final class NotificationsTests: XCTestCase {
     /// The push has come, and the app goes behind the Home Screen before the notification shows.
     private func tookThenHome(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         came += 1
-        waitFor(app.staticTexts["toast"], "label == 'push \(came)'", timeout: 25, file: file, line: line)
+        waitFor(app.staticTexts["toast"], "label == 'push \(came)'", timeout: 60, file: file, line: line)
         home()
     }
 
@@ -224,8 +224,8 @@ final class NotificationsTests: XCTestCase {
         shot("push-03-on", app)
 
         app.buttons["push-test"].tap()
-        XCTAssertTrue(shown("Notifications work").waitForExistence(timeout: 25), "shown over the open app, decrypted")
-        waitFor(app.staticTexts["push-result"], "label BEGINSWITH 'It arrived.'")
+        XCTAssertTrue(shown("Notifications work").waitForExistence(timeout: 60), "shown over the open app, decrypted")
+        waitFor(app.staticTexts["push-result"], "label BEGINSWITH 'It arrived.'", timeout: 60)
         shot("push-04-test-arrived", app)
         came += 1
 
@@ -550,7 +550,7 @@ final class NotificationsTests: XCTestCase {
         home()
         say("hub", "The hub needs a look", "Water is low.")
         let neutral = shown("New message"), real = shown("The hub needs a look")
-        until("either of them", within: 15) { neutral.exists || real.exists }
+        until("either of them", within: 60) { neutral.exists || real.exists }
         shot("push-29-by-itself", board)
         let a = XCTAttachment(string: real.exists ? "iOS started the extension: \(real.label)" : "iOS did not start the extension: \(neutral.label)")
         a.name = "push-29-by-itself.txt"
