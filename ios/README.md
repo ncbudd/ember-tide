@@ -42,6 +42,9 @@ fast from one run to the next. What is gone again after a moment stays longer wh
 for the values over Tonight's curve; debug builds only). Now and then the simulator drops a tap, in Apple's own Settings too.
 Where a test taps once more it first makes sure that nothing came of the first tap, and it leaves a picture called
 `…lost-tap…`, so that it can be seen how often that happens.
+A test that fails is run once more in the same job. If it passes then, the job is green, and the run shows a warning
+with the test's name and what went wrong the first time (`scripts/second-tries.py`; also in the artifact as
+`second-tries.txt`): look at it, a mistake of the app that only happens sometimes looks the same.
 
 `NotificationsTests` has real notifications: the server encrypts a message and sends it through the real push relay, run
 by `scripts/push-relay.mjs`, which hands it to the simulator where Apple would take it. `scripts/serve.py` adds one

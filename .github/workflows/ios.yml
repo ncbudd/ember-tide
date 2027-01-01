@@ -189,10 +189,13 @@ jobs:
             done
           } > "$RUNNER_TEMP/server-simulator.log" 2>&1 &
           set -o pipefail
+          # A simulator on a busy machine loses a touch now and then, and a test that fails is run once more. That is never
+          # silent: second-tries.py below names each of them as a warning on the run. Look at those pictures too.
           run_tests() {
             xcodebuild test -project EmberTide.xcodeproj -scheme EmberTide \
               -destination "platform=iOS Simulator,id=$UDID" \
               -resultBundlePath build/ui.xcresult -derivedDataPath build/dd \
+              -retry-tests-on-failure -test-iterations 2 \
               "${ONLY[@]}" CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= 2>&1 | tee build/log.txt \
               | grep -E "error:|warning: (unre|var|imm|will never|result of)|Test Case .*(passed|failed)|: error|\*\* |Executed" | tail -300
           }
@@ -214,6 +217,7 @@ jobs:
           grep -E "error:|: error|XCTAssert|failed" build/log.txt | grep -v "^ *|" | awk '!seen[$0]++' | head -300 > build/out/errors.txt || true
           tail -300 build/log.txt > build/out/log-tail.txt || true
           ls build/out build/out/shots | head -80 || true
+          python3 scripts/second-tries.py build/log.txt | tee build/out/second-tries.txt || true
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && env.RUN != 'no'
@@ -332,6 +336,7 @@ jobs:
             xcodebuild test-without-building -project EmberTide.xcodeproj -scheme EmberTideWatch \
               -destination "platform=watchOS Simulator,id=$UDID" \
               -resultBundlePath "build/$LABEL.xcresult" -derivedDataPath build/dd \
+              -retry-tests-on-failure -test-iterations 2 \
               "${ONLY[@]}" 2>&1 < /dev/null | tee "build/log-$LABEL.txt" \
               | grep -E "error:|Test Case .*(passed|failed)|: error|\*\* |Executed" | tail -300 || FAILED=1
             xcrun simctl shutdown "$UDID" < /dev/null || true
@@ -355,6 +360,7 @@ jobs:
           grep -E "error:|: error" build/log.txt | grep -v "^ *|" | awk '!seen[$0]++' | head -300 > build/out/build-errors.txt || true
           tail -200 build/log.txt > build/out/build-log-tail.txt || true
           ls build/out build/out/* | head -80 || true
+          python3 scripts/second-tries.py build/log-*.txt | tee build/out/second-tries.txt || true
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
