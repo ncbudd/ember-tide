@@ -4,10 +4,13 @@ import Sheet from "./components/Sheet";
 import { pushBack } from "./components/back";
 import { BrandMark, PersonaScene, useKeyboardRoom, usePauseWhenHidden } from "./components/FirstRunArt";
 import { nativeBars, nativeSignedOut, pushBeforeSignOut } from "./native";
+import { disableWebPush } from "./pwa";
 
 interface Principal { kind: "user" | "token" | "open"; id: string; name: string; role: "owner" | "sleeper" | "viewer"; person: string | null }
 interface AuthState { enabled: boolean; setup_needed: boolean; demo?: boolean; solo?: boolean; tz_missing?: boolean; me: Principal | null; people: { id: string; name: string; taken: boolean }[] | null }
-interface AuthCtx { state: AuthState; me: Principal | null; isOwner: boolean; signOut: () => Promise<void>; refresh: () => Promise<void> }
+interface AuthCtx { state: AuthState; me: Principal | null; isOwner: boolean; signOut: () => Promise<void>; refresh: () => Promise<void>;
+  /** after the account was deleted: this device forgets it, and the sign-in (or first-time setup) shows */
+  accountGone: () => Promise<void> }
 
 const A = createContext<AuthCtx | null>(null);
 /** A signed-in sleeper opens their own side first on the pages that pick a person (null for the owner and with sign-in off). */
@@ -456,8 +459,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
     </Shell>;
     if (state.setup_needed) return <Setup people={state.people ?? []} tzMissing={state.tz_missing} done={refresh} />;
     if (!state.me) return location.pathname === "/join" ? <Join done={refresh} /> : <Login done={refresh} />;
-    const signOut = async () => { await pushBeforeSignOut(); try { await api.post("/api/auth/logout"); } finally { if (isApp()) { setAppSession(null, null); await nativeSignedOut(); } await refresh(); } };
-    return <A.Provider value={{ state, me: state.me, isOwner: state.me.role === "owner", signOut, refresh }}>{children}</A.Provider>;
+    const me = state.me;
+    const ended = async () => { if (isApp()) { setAppSession(null, null); await nativeSignedOut(); } await refresh(); };
+    const signOut = async () => { await pushBeforeSignOut(); try { await api.post("/api/auth/logout"); } finally { await ended(); } };
+    // (the server has already dropped this device's notifications: this ends the phone's and the browser's own side of them)
+    const accountGone = async () => { await pushBeforeSignOut(); await disableWebPush(me.person ?? "").catch(() => {}); await ended(); };
+    return <A.Provider value={{ state, me, isOwner: me.role === "owner", signOut, refresh, accountGone }}>{children}</A.Provider>;
   })();
   const answer = async (yes: boolean) => {
     const sec = offer;
