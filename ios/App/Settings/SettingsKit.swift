@@ -379,6 +379,8 @@ struct StudioLink: View {
 // MARK: Words
 
 enum SettingsWords {
+    /// What the app does with the person's data: the same page the App Store links to.
+    static let privacy = URL(string: "https://github.com/Ncbudd/ember-tide/blob/main/docs/privacy.md")!
     static var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "" }
 
     /// "12 min ago", for a moment in seconds since 1970 (the account page's own steps, a little finer than `Fmt.ago`).

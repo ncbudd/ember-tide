@@ -129,6 +129,9 @@ private struct SettingsHome: View {
                 Text("This phone").font(.footnote.weight(.semibold)).foregroundStyle(palette.mute)
                 Text("Server: \(model.serverHost)").accessibilityIdentifier("settings-server")
                 Text("App version \(SettingsWords.appVersion)").foregroundStyle(palette.mute).accessibilityIdentifier("app-version")
+                Link("Privacy", destination: SettingsWords.privacy).buttonStyle(LinkButtonStyle())
+                    .accessibilityHint("Opens the page in the browser")
+                    .accessibilityIdentifier("privacy")
             }
             .card(palette)
             if model.auth?.enabled == true {
