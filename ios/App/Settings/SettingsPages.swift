@@ -111,7 +111,7 @@ private struct SettingsAboutYou: View {
 
     var body: some View {
         SettingsCard {
-            SettingsName(saved: me.name).id(me.id)
+            SettingsName(person: me.id, saved: me.name).id(me.id)
             RowLine()
             VStack(alignment: .leading, spacing: 6) {
                 TipLabel(text: "How I sleep", about: "Ember and Tide",
@@ -121,7 +121,7 @@ private struct SettingsAboutYou: View {
                               selected: persona ?? me.persona) { pick in
                     persona = pick
                     Task {
-                        await desk.profile(["persona": .string(pick)])
+                        await desk.profile(["persona": .string(pick)], for: me.id)
                         if persona == pick { persona = nil }
                     }
                 }
@@ -186,12 +186,14 @@ private struct SettingsAboutYou: View {
 private struct SettingsName: View {
     @Environment(SettingsDesk.self) private var desk
     @Environment(\.palette) private var palette
+    let person: String
     let saved: String
     @State private var text: String
     @State private var sent: String?
     @FocusState private var typing: Bool
 
-    init(saved: String) {
+    init(person: String, saved: String) {
+        self.person = person
         self.saved = saved
         _text = State(initialValue: saved)
     }
@@ -224,7 +226,7 @@ private struct SettingsName: View {
         guard !name.isEmpty, name != saved, name != sent else { return }
         sent = name
         Task {
-            await desk.profile(["name": .string(name)])
+            await desk.profile(["name": .string(name)], for: person)
             sent = nil
         }
     }
