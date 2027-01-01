@@ -1558,6 +1558,11 @@ class Notifier:
                    platform: str = "android", sandbox: bool = False) -> dict:
         """kind "up": endpoint is a UnifiedPush URL on the owner's ntfy; "fcm": the Android phone's FCM token; "apns": the iPhone's
         device token (sandbox: of a development build, which Apple serves from another address)."""
+        # one phone (or browser), one person: whoever it was before gets nothing here any more. The app takes itself off
+        # their list when they sign out, but not when this server was out of reach just then.
+        for other in self.c.household.people:
+            if other.id != pid:
+                self.remove_device(other.id, endpoint=endpoint)
         items = [d for d in self.devices(pid) if d["endpoint"] != endpoint]
         d = {"id": secrets.token_hex(6), "kind": kind, "endpoint": endpoint, "p256dh": p256dh, "auth": auth,
              "device": (device or "Phone")[:60], "ts": time.time(), "platform": platform, **({"sandbox": True} if sandbox else {})}
@@ -1571,8 +1576,10 @@ class Notifier:
     def remove_device(self, pid: str, endpoint: str | None = None, did: str | None = None) -> bool:
         items = self.devices(pid)
         keep = [d for d in items if d["endpoint"] != endpoint and d["id"] != did]
+        if len(keep) == len(items):
+            return False
         self.store.put(f"push:{pid}", keep)
-        return len(keep) != len(items)
+        return True
 
     @staticmethod
     def _opens(a: Action) -> bool:
