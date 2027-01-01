@@ -15,6 +15,8 @@ struct SimpleHomeView: View {
     @State private var nudges = 0
     @State private var bigTaps = 0
 
+    /// Quick taps on a side that is off add up.
+    @State private var asked = AskedTemp()
     var body: some View {
         if let me = model.me, let snap = model.snapshot {
             let state = TonightState(snap: snap, me: me, partner: model.partner, mode: .me, target: me,
@@ -42,6 +44,7 @@ struct SimpleHomeView: View {
             }
             .sensoryFeedback(.selection, trigger: nudges)
             .sensoryFeedback(.impact(weight: .medium), trigger: bigTaps)
+                asked = AskedTemp()
         }
     }
 
@@ -221,8 +224,7 @@ struct SimpleHomeView: View {
         nudges += 1
         let base = state.basePath, step = state.stepC
         if idle(state) {
-            let next = BedCommand.hold((state.me.bed?.setpointC ?? first(state)) + sign * step, to: state.snap.bedLimits)
-            Task { await model.act("\(base)/adjust", ["temp_c": .number(next), "until": "next_phase"]) }
+            turnOn(at: BedCommand.hold((asked.c ?? state.me.bed?.setpointC ?? first(state)) + sign * step, to: state.snap.bedLimits), state)
         } else {
             Task { await model.act("\(base)/adjust", ["delta_c": .number(sign * step), "until": "next_phase"]) }
         }
@@ -231,6 +233,14 @@ struct SimpleHomeView: View {
     private func power(_ state: TonightState) -> some View {
         let n = state.night, base = state.basePath
         let leak = state.snap.leakHold != nil
+    private func turnOn(at c: Double, _ state: TonightState) {
+        let path = "\(state.basePath)/adjust", tap = asked.ask(c)
+        Task {
+            await model.act(path, ["temp_c": .number(c), "until": "next_phase"])
+            asked.ended(tap)
+        }
+    }
+
         let flash = state.activeFlash
         let resumable = n.state == "paused" || n.state == "skipped"
         let start = first(state)

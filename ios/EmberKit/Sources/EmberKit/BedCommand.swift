@@ -15,6 +15,25 @@ public enum BedAction: String, Sendable, CaseIterable, Hashable {
     case on, pause
 }
 
+/// The temperature a side that is off was last asked to go to. Its taps send a temperature, not a step, and the screen
+/// still shows the old one until the server has answered: a second quick tap steps on from here, so that both count.
+/// It holds only as long as the newest tap is on its way, however that one ends: a tap that was refused or got no
+/// answer leaves nothing behind.
+public struct AskedTemp: Sendable, Equatable {
+    public private(set) var c: Double?
+    private var tap = 0
+
+    public init() {}
+
+    /// A tap asks for this; give what it returns to `ended` once the server has answered, or has not.
+    public mutating func ask(_ c: Double) -> Int {
+        self.c = c
+        tap += 1
+        return tap
+    }
+    public mutating func ended(_ tap: Int) { if tap == self.tap { c = nil } }
+}
+
 /// One request to the server and the short line to show or say for it. `path` nil = only the line, nothing is sent.
 public struct BedCommand: Sendable, Equatable {
     /// How the line is worded once the server has answered (from what the side is really doing then).

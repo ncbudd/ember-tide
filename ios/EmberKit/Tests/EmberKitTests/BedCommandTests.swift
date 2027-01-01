@@ -22,6 +22,23 @@ final class BedCommandTests: XCTestCase {
         BedCommand.make(a, for: p, now: 1000, source: source, limits: 13...43)
     }
 
+    func testQuickTapsOnASideThatIsOffAddUpAndNothingIsLeftOfThemAfterwards() {
+        var asked = AskedTemp()
+        XCTAssertNil(asked.c)
+        let first = asked.ask((asked.c ?? 20) + 0.5)
+        let second = asked.ask((asked.c ?? 20) + 0.5)
+        XCTAssertEqual(asked.c, 21, "the second steps on from the first")
+        asked.ended(first)
+        XCTAssertEqual(asked.c, 21, "the second is still on its way")
+        asked.ended(second)
+        XCTAssertNil(asked.c, "taken, refused or without an answer: the next tap starts from what the bed says")
+        let third = asked.ask((asked.c ?? 20) + 0.5)
+        asked.ended(second)
+        XCTAssertEqual(asked.c, 20.5)
+        asked.ended(third)
+        XCTAssertNil(asked.c)
+    }
+
     func testOffNeverTurnsASideOnHoweverOftenItIsSent() throws {
         for p in [try running(), try skipped(), try paused(), try day()] {
             let c = try XCTUnwrap(cmd(.off, p))

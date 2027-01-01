@@ -103,6 +103,8 @@ struct SimpleNightView: View {
     @State private var nudges = 0
     @State private var bigTaps = 0
 
+    /// Quick taps on a side that is off add up.
+    @State private var asked = AskedTemp()
     /// The dial goes from 55 °F to 90 °F.
     private static let low = Fmt.fToC(55), high = Fmt.fToC(90)
 
@@ -141,6 +143,7 @@ struct SimpleNightView: View {
         .sensoryFeedback(.selection, trigger: nudges)
         .sensoryFeedback(.impact(weight: .medium), trigger: bigTaps)
     }
+        .onChange(of: person.id) { asked = AskedTemp() }
 
     // MARK: Layout
 
@@ -331,8 +334,12 @@ struct SimpleNightView: View {
         let resumable = n.state == "paused" || n.state == "skipped"
         if off && !resumable {
             // nothing is running: on by hand, from where the bed was left
-            let next = BedCommand.hold((person.bed?.setpointC ?? Fmt.fToC(70)) + sign * step, to: snap.bedLimits)
-            Task { await model.act("\(base)/adjust", ["temp_c": .number(next), "until": "next_phase"]) }
+            let next = BedCommand.hold((asked.c ?? person.bed?.setpointC ?? Fmt.fToC(70)) + sign * step, to: snap.bedLimits)
+            let tap = asked.ask(next)
+            Task {
+                await model.act("\(base)/adjust", ["temp_c": .number(next), "until": "next_phase"])
+                asked.ended(tap)
+            }
         } else {
             Task { await model.act("\(base)/adjust", ["delta_c": .number(sign * step), "until": "next_phase"]) }
         }
