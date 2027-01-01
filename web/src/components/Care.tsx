@@ -31,7 +31,7 @@ export function useCare(): { care: CareData | null; reload: () => void; failed: 
     window.addEventListener(EVENT, reload);
     return () => window.removeEventListener(EVENT, reload);
   }, [reload]);
-  useVisibleInterval(reload, 15 * 60_000, [reload]);        // a fallback; water updates and et-care events reload immediately
+  useVisibleInterval(reload, failed ? 60_000 : 15 * 60_000, [reload]);        // a fallback; water updates and et-care events reload immediately
   useEffect(() => {
     if (prevWater.current === water) return;
     prevWater.current = water;

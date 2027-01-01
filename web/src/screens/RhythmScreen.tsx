@@ -5,7 +5,7 @@ import { Link } from "react-router-dom";
 import Fold from "../components/Fold";
 import Tip from "../components/Tip";
 import { useApp } from "../ctx";
-import { hm12, stepC, tempNum } from "../format";
+import { hm12, stepTemp, tempNum } from "../format";
 import type { Phase, Rhythm, Schedule } from "../types";
 import { clampBed } from "../bedRange";
 import { useSolo } from "../solo";
@@ -143,7 +143,7 @@ export default function RhythmScreen() {
                 const t = e.target as HTMLElement;
                 if (t.tagName === "INPUT" || t.tagName === "SELECT") return;
                 e.preventDefault();
-                setPhase(i, { temp_c: clampBed(p.temp_c + (e.key === "ArrowRight" ? 1 : -1) * stepC(u)) });
+                setPhase(i, { temp_c: clampBed(stepTemp(p.temp_c, e.key === "ArrowRight" ? 1 : -1, u)) });
               }}>
               <button onClick={() => setOpen(isOpen ? null : p.id)} aria-expanded={isOpen}
                 style={{ all: "unset", cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", gap: 10 }}>
@@ -152,17 +152,17 @@ export default function RhythmScreen() {
                 <span className="num" style={{ fontSize: 22, fontWeight: 300, color: p.id === "wake" ? "var(--warm)" : "var(--text)" }}>{tempNum(p.temp_c, u)}°</span>
               </button>
               {isOpen && (
-                <div style={{ display: "grid", gap: 12, paddingTop: 12 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12, paddingTop: 12 }}>
                   <div className="row"><span className="mute">Temperature</span>
-                    <span className="stepper"><button aria-label="Cooler" onClick={() => setPhase(i, { temp_c: clampBed(p.temp_c - stepC(u)) })}>−</button>
-                      <span className="v num">{tempNum(p.temp_c, u)}°</span>
-                      <button aria-label="Warmer" onClick={() => setPhase(i, { temp_c: clampBed(p.temp_c + stepC(u)) })}>+</button></span></div>
+                    <span className="stepper"><button aria-label="Cooler" onClick={() => setPhase(i, { temp_c: clampBed(stepTemp(p.temp_c, -1, u)) })}>−</button>
+                      <span className="v num" style={{ minWidth: "min(64px, 15vw)" }}>{tempNum(p.temp_c, u)}°</span>
+                      <button aria-label="Warmer" onClick={() => setPhase(i, { temp_c: clampBed(stepTemp(p.temp_c, 1, u)) })}>+</button></span></div>
                   {p.start.kind === "clock" ? (
                     <TimeStep label="Starts at" value={p.start.time ?? "03:00"} onChange={v => setPhase(i, { start: { ...p.start, time: v } })} />
                   ) : (
                     <div className="row"><span className="mute">Starts</span>
                       <span className="stepper"><button aria-label="15 minutes earlier" onClick={() => setPhase(i, { start: { ...p.start, offset_min: p.start.offset_min - 15 } })}>−</button>
-                        <span className="v num" style={{ minWidth: 128, fontSize: 13 }}>{(() => { const m = Math.abs(p.start.offset_min); const what = p.start.kind === "in_bed" ? (feels ? "in bed" : "the start") : p.start.kind === "wake" ? "wake" : "bedtime";
+                        <span className="v num" style={{ minWidth: "min(128px, 27vw)", fontSize: 13, whiteSpace: "normal" }}>{(() => { const m = Math.abs(p.start.offset_min); const what = p.start.kind === "in_bed" ? (feels ? "in bed" : "the start") : p.start.kind === "wake" ? "wake" : "bedtime";
                           return p.start.offset_min === 0 ? `at ${what}` : `${m} min ${p.start.offset_min > 0 ? "after" : "before"} ${what}`; })()}</span>
                         <button aria-label="15 minutes later" onClick={() => setPhase(i, { start: { ...p.start, offset_min: p.start.offset_min + 15 } })}>+</button></span></div>
                   )}
