@@ -6,7 +6,7 @@ import Tip from "../components/Tip";
 import { HelpLink } from "./Help";
 import { useApp } from "../ctx";
 import { useOwnPerson } from "../auth";
-import { cToF, hm12 } from "../format";
+import { hm12, temp } from "../format";
 
 interface Proposal { rhythm_id: string; phase_id?: string; field?: string; schedule?: "bedtime" | "wake"; from?: number | string; to: number | string }
 interface Insight { id: string; kind?: string; title: string; detail: string; severity: string; evidence: string[]; proposal: Proposal | null; dismissed?: boolean; applied?: { ts: number; change: string; proposal?: Proposal } }
@@ -43,7 +43,7 @@ export default function Insights() {
   const fmtP = (p: Proposal) => {
     if (p.schedule) return `${p.schedule === "bedtime" ? "Bedtime" : "Wake"} ${hm12(String(p.from ?? "?"))} → ${hm12(String(p.to))}`;
     const ph = person.phases.find(x => x.id === p.phase_id)?.name ?? p.phase_id;
-    const v = (x?: number | string) => x == null ? "?" : p.field === "temp_c" ? `${Math.round(u === "F" ? cToF(Number(x)) : Number(x))}°` : `${x} min`;
+    const v = (x?: number | string) => x == null ? "?" : p.field === "temp_c" ? temp(Number(x), u) : `${x} min`;
     return `${ph}: ${p.field === "temp_c" ? "temperature" : "transition"} ${v(p.from)} → ${v(p.to)}`;
   };
   const groups: [string, string, Insight[]][] = [
