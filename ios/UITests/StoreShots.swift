@@ -14,8 +14,14 @@ final class StoreShots: XCTestCase {
         _ = Bed.patch("/api/people/p1/settings", ["appearance": look])
         let app = freshApp()
         connect(app)
-        Thread.sleep(forTimeInterval: 2)
+        live(app)
         return app
+    }
+
+    /// Connected, so nothing is faded: a runner that stalls loses the connection for a moment.
+    private func live(_ app: XCUIApplication) {
+        waitFor(app.buttons["hot-flash"], "isEnabled == true", timeout: 60)
+        Thread.sleep(forTimeInterval: 2)
     }
 
     private func tab(_ name: String, _ app: XCUIApplication) {
@@ -60,9 +66,10 @@ final class StoreShots: XCTestCase {
         tab("Settings", app)
         shot("store-6-settings", app)
         tab("Tonight", app)
+        live(app)
         app.buttons["hot-flash"].tap()
         waitFor(app.staticTexts["tonight-state"], "label BEGINSWITH 'Hot flash'")
-        Thread.sleep(forTimeInterval: 2)
+        live(app)
         shot("store-2-flash", app)
     }
 }

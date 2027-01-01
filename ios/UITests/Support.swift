@@ -49,6 +49,9 @@ extension XCTestCase {
     func connect(_ app: XCUIApplication, person: String = "p1", file: StaticString = #filePath, line: UInt = #line) {
         typeServer(app, TestServer.address, file: file, line: line)
         let who = app.buttons["who-\(person)"]
+        if !who.waitForExistence(timeout: 25), app.staticTexts["form-error"].exists {
+            app.buttons["server-continue"].tap()     // a runner that stalls for many seconds: try again, as anyone would
+        }
         XCTAssertTrue(who.waitForExistence(timeout: 25), "who is using this phone", file: file, line: line)
         who.tap()
         XCTAssertTrue(app.staticTexts["tonight-state"].waitForExistence(timeout: 20), "Tonight", file: file, line: line)
