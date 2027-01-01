@@ -52,6 +52,9 @@ core/                     Python 3.12 · FastAPI · SQLite (one file in the data
     sources.py            DEVICE_TYPES catalog + SourceManager (HA entity / MQTT topic / sim drivers, per-type vote logic);
                           context types phone (home), location (km), calendar (event end), light; sim_step() for tests
     auth.py, auth_api.py  users, sessions (cookie or Bearer for the app), invites, API tokens, authorize()
+    erase.py              "Delete my account": the sign-in, and with `erase` everything stored about that person, in one
+                          transaction. The list at its top says where person data lives: anything new that is stored per person
+                          under another kind of key belongs there (a kv key with the person id as its second part is found by itself)
     notify.py             Notifier: triggers, actions, providers (ntfy/HA), app push (UnifiedPush + FCM), fallback order
                           + quiet hours, daily caps, de-dup, morning batching (inventory and rules: docs/notifications.md)
     voice.py              wording: 3+ variants per message type per tone (calm / friendly / cheeky); alerts always plain

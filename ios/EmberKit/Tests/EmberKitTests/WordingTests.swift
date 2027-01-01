@@ -316,6 +316,7 @@ final class WordingTests: XCTestCase {
         )
         XCTAssertEqual(Fmt.eventText(["kind": "leak_cleared"]), "Leak hold cleared")
         XCTAssertEqual(Fmt.eventText(["kind": "account_created"]), "Account created")
+        XCTAssertEqual(Fmt.eventText(["kind": "account_deleted"]), "Account deleted")
         XCTAssertEqual(Fmt.eventText(["kind": "console"]), "Bed console command")
 
         XCTAssertEqual(Fmt.eventText(["kind": "care", "action": "done"]), "Care job marked done")

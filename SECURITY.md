@@ -23,6 +23,11 @@ a release waits for the maintainer's approval.
   server log (directly on the local address, never through a tunnel or proxy). Roles are **owner** (everything), **sleeper** (their own
   side; the partner's side only as far as the partner shares it) and **viewer** (read only). Scripts and Home
   Assistant use per-purpose API keys (`Authorization: Bearer et_...`) created by the owner.
+- **Deleting an account** (Settings → Account, with the password) ends every session, device key, AI-app key, invite and push
+  registration of that account at once. With "Also delete my nights" on, everything stored about the person goes in the same step and
+  the database file is rewritten, so nothing stays behind in its free space. Backups and copies outside the server (Home Assistant's
+  history, a health app, a wearable's own cloud) are not reached. After the last account is gone the server needs a new
+  setup code from its log, from the home network, like the first time.
 - **Phone extras and the watch** use limited device keys (`et_d_...`) each person makes for themselves: the snapshot
   and a fixed list of own-side actions, tied to the phone's session (signing out ends them), revocable in Settings.
   The live feed opens with a single-use 30-second ticket, so no session goes in a URL.

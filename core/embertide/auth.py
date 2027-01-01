@@ -27,6 +27,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
@@ -36,7 +37,9 @@ from dataclasses import dataclass
 from http.cookies import SimpleCookie
 from pathlib import Path
 
-from .store import Store
+from .store import Batch, Store
+
+log = logging.getLogger("embertide.auth")
 
 COOKIE = "et_session"
 SESSION_DAYS = 90
@@ -170,6 +173,26 @@ class Principal:
 
 OPEN = Principal("open", "open", "Everyone", "owner", None)
 
+ONLY_OWNER = ("You're the only owner here. Make someone else an owner first (Studio → Settings → People and access), "
+              "or remove the other accounts.")
+INVITE_GONE = "This invite link has expired or was already used. Ask for a new one."
+
+
+@dataclass
+class Gone:
+    """What deleting an account took with it (Auth.remove)."""
+    uid: str
+    username: str
+    role: str
+    person: str | None
+    keys: set[str]            # ids of its API, device and AI app keys
+    last: bool                # it was the only account
+    side_free: bool           # no other account is on its side of the bed
+
+
+class OnlyOwner(ValueError):
+    """The account is the only owner while there are others: somebody has to be able to run the place."""
+
 
 class Auth:
     def __init__(self, store: Store, enabled: bool = True) -> None:
@@ -240,6 +263,23 @@ class Auth:
             self._setup_code_hash = _h(normalize_setup_code(code))
             return code
 
+    def new_setup_code(self) -> None:
+        """A fresh setup code for a server whose last account was deleted (never one that was used before). Until this
+        has run no code at all is accepted."""
+        code = _generate_setup_code()
+        with self._setup_lock:
+            p = self._setup_code_path()
+            if p is not None:
+                try:
+                    p.unlink(missing_ok=True)
+                    _write_setup_code_file(p, code, _h(normalize_setup_code(code)))
+                except OSError:
+                    log.exception("the new setup code could not be written to %s; restart the server to get one", p)
+                    return
+            else:
+                self._mem_setup_code = code
+            self._setup_code_hash = _h(normalize_setup_code(code))
+
     def setup_code(self) -> str | None:
         """The current one-time setup code while setup is needed, else None."""
         if not self.setup_needed():
@@ -307,7 +347,10 @@ class Auth:
         self._fails.setdefault(key, []).append(now)
 
     # ---------- users ----------
-    def create_user(self, username: str, password: str, role: str, person: str | None, *, first_only: bool = False) -> dict:
+    def create_user(self, username: str, password: str, role: str, person: str | None, *, first_only: bool = False,
+                    invite: tuple[str, str] | None = None) -> dict:
+        """`invite`: the (hash, claim) this account comes from. It must still stand when the account is written: whoever
+        made it may have been removed while the password was being hashed."""
         if not USERNAME_RE.match(username):
             raise ValueError("Usernames are 2–32 letters, numbers, dots, dashes or underscores.")
         if role not in ROLES:
@@ -321,6 +364,8 @@ class Auth:
         with self.store._lock, self.store._db:
             if first_only and self.store._db.execute("SELECT 1 FROM users LIMIT 1").fetchone():
                 raise LookupError("This home is already set up. Sign in instead.")
+            if invite and not self.store._db.execute("SELECT 1 FROM invites WHERE hash=? AND used_by=?", invite).fetchone():
+                raise ValueError(INVITE_GONE)
             if self.store._db.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone():
                 raise ValueError("That username is taken.")
             self.store._db.execute(
@@ -358,11 +403,90 @@ class Auth:
         return owners == [uid]
 
     def delete_user(self, uid: str) -> None:
+        """An owner removes an account."""
         if self._is_last_owner(uid):
             raise ValueError("There has to be at least one owner.")
-        self._x("DELETE FROM tokens WHERE created_by=? OR user_id=?", (uid, uid))
-        self._x("DELETE FROM sessions WHERE user_id=?", (uid,))
-        self._x("DELETE FROM users WHERE id=?", (uid,))
+        if self.user(uid) is None:
+            return
+        with self.store.batch() as b:
+            gone = self.remove(b, uid)
+        self.forget(gone)
+
+    def delete_own(self, uid: str, also=None, wipe: bool = False) -> Gone:
+        """Someone deletes their own account. `also(batch, gone)` runs in the same transaction (erase.py), so either all
+        of it happens or nothing does. The only account may go too: the server is then back at its first-time setup, with
+        a new setup code."""
+        with self.store.batch(wipe) as b:
+            gone = self.remove(b, uid, own=True)
+            if also is not None:
+                also(b, gone)
+        self.forget(gone)
+        return gone
+
+    def only_owner_of_others(self, uid: str) -> bool:
+        return self._is_last_owner(uid) and len(self.users()) > 1
+
+    def side_shared(self, uid: str) -> bool:
+        """Is another account on the same side of the bed?"""
+        u = self.user(uid)
+        return bool(u and u["person"] and any(x["person"] == u["person"] and x["id"] != uid for x in self.users()))
+
+    def remove(self, b: Batch, uid: str, own: bool = False) -> Gone:
+        """Take an account out, with everything that signs in as it, acts for it or brings it back: its sessions; its
+        device and AI app keys; the API keys it made, and the ones made with those; the invites and reset links it made,
+        and the links that reset its own password; its phones and browsers on the notification lists; the buttons on
+        notifications already sent to its side. Runs inside the caller's transaction; `forget` does what is only in memory."""
+        db = b.db
+        r = db.execute("SELECT username,role,person FROM users WHERE id=?", (uid,)).fetchone()
+        if not r:
+            raise LookupError("That account is already gone.")
+        others = db.execute("SELECT role,person FROM users WHERE id<>?", (uid,)).fetchall()
+        if own and others and r[1] == "owner" and not any(role == "owner" for role, _ in others):
+            raise OnlyOwner(ONLY_OWNER)
+        person = r[2]
+        rows = db.execute("SELECT id,created_by,user_id FROM tokens").fetchall()
+        makers = {uid}
+        while new := {tid for tid, by, of in rows if tid not in makers and (by in makers or of == uid)}:
+            makers |= new                                     # a key can make keys: follow them to the end
+        gone = Gone(uid, r[0], r[1], person, makers - {uid}, last=not others,
+                    side_free=bool(person) and not any(p == person for _, p in others))
+        db.execute("DELETE FROM users WHERE id=?", (uid,))
+        if gone.last:                                         # an empty server has nobody left to answer for a key or an invite
+            for sql in ("DELETE FROM sessions", "DELETE FROM tokens", "DELETE FROM invites"):
+                db.execute(sql)
+        else:
+            db.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+            db.executemany("DELETE FROM tokens WHERE id=?", [(t,) for t in gone.keys])
+            db.executemany("DELETE FROM invites WHERE created_by=?", [(m,) for m in makers])
+            db.execute("DELETE FROM invites WHERE user_id=? OR used_by=?", (uid, uid))
+        b.drop(*(f"{k}:{m}" for m in makers for k in ("assistant_asks", "mcp_changes")))
+        for key in [k for k in b.keys() if k.startswith("push:")]:
+            mine, had = key == f"push:{person}", b.get(key) or []
+            # registrations from before they said whose they are ("user"): with two accounts on one side nobody can tell, so
+            # they go as well. A phone that is still signed in puts itself back the next time its app opens
+            keep = [] if gone.last or (mine and gone.side_free) else [
+                d for d in had if (d.get("user") != uid and (d.get("user") or not mine))]
+            if len(keep) != len(had):
+                b.put(key, keep)
+        if gone.side_free:
+            acts = b.get("notify_actions") or {}
+            keep_acts = {k: v for k, v in acts.items() if v.get("person") != person}
+            if len(keep_acts) != len(acts):
+                b.put("notify_actions", keep_acts)
+        return gone
+
+    def forget(self, gone: Gone) -> None:
+        """The part of `remove` that lives in memory. After the last account: a new setup code, so that the server is
+        never open to whoever comes by first."""
+        ids = gone.keys | {gone.uid}
+
+        def theirs(p: Principal) -> bool:
+            return gone.last or p.id in ids or p.user_id == gone.uid
+        with self._tickets_lock:
+            self._tickets = {k: v for k, v in self._tickets.items() if not theirs(v[1])}
+            self._internal = {k: v for k, v in self._internal.items() if not theirs(v[1])}
+        if gone.last:
+            self.new_setup_code()
 
     def set_password(self, uid: str, old: str | None, new: str) -> None:
         r = self._q("SELECT pw FROM users WHERE id=?", (uid,))
@@ -373,6 +497,10 @@ class Auth:
         if (p := password_problem(new)):
             raise ValueError(p)
         self._x("UPDATE users SET pw=? WHERE id=?", (hash_password(new), uid))
+
+    def password_is(self, uid: str, password: str) -> bool:
+        r = self._q("SELECT pw FROM users WHERE id=?", (uid,))
+        return bool(r) and check_password(password, r[0][0])
 
     def verify(self, username: str, password: str) -> dict | None:
         r = self._q("SELECT id,pw FROM users WHERE username=?", (username,))
@@ -479,7 +607,7 @@ class Auth:
         try:
             return self.accept_invite(norm, "", password)
         except ValueError as e:
-            if str(e) == "This invite link has expired or was already used. Ask for a new one.":
+            if str(e) == INVITE_GONE:
                 raise ValueError(bad) from None
             raise
 
@@ -495,7 +623,7 @@ class Auth:
         """Redeem an invite or a password-reset link. The link is claimed first, in one UPDATE that only succeeds while
         it's unused, so two requests at the same moment can't both redeem it; if the account or password step then
         fails (a taken username, a weak password) the claim is let go and the link still works."""
-        gone = "This invite link has expired or was already used. Ask for a new one."
+        gone = INVITE_GONE
         h = _h(code)
         claim = "claiming:" + secrets.token_hex(8)
         if self._x("UPDATE invites SET used_by=? WHERE hash=? AND used_by IS NULL AND expires>?", (claim, h, time.time())) != 1:
@@ -509,7 +637,7 @@ class Auth:
                 self._x("DELETE FROM sessions WHERE user_id=?", (uid,))            # anyone holding the old password is out
                 done = self.user(uid)
             else:
-                done = self.create_user(username, password, role, person)
+                done = self.create_user(username, password, role, person, invite=(h, claim))
         except BaseException:
             self._x("UPDATE invites SET used_by=NULL WHERE hash=? AND used_by=?", (h, claim))
             raise

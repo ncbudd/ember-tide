@@ -5,6 +5,7 @@ import { sectionLocked } from "../settings/lock";
 import { canShare, publicOrigin, shareText } from "../native";
 import { useAuth } from "../auth";
 import { useApp } from "../ctx";
+import DeleteAccount from "./DeleteAccount";
 
 interface Sess { id: string; created: number; seen: number; agent: string | null; ip: string | null; current: boolean }
 /** A limited key the phone made for its widget and tile, or for the watch (never the sign-in itself). */
@@ -26,7 +27,7 @@ const ago = (ts: number) => {
 export default function Account() {
   const auth = useAuth();
   const locked = sectionLocked("account", useContext(FoldLock));     // a view-only account can still sign out
-  const [open, setOpen] = useState<"pw" | "devices" | null>(null);
+  const [open, setOpen] = useState<"pw" | "devices" | "delete" | null>(null);
   const [cur, setCur] = useState(""), [nw, setNw] = useState(""), [nw2, setNw2] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [sess, setSess] = useState<Sess[]>([]);
@@ -102,6 +103,8 @@ export default function Account() {
             ))}
           </>}
         </div>}
+        <button className="row rowbtn" aria-expanded={open === "delete"} onClick={() => setOpen(open === "delete" ? null : "delete")}><span>Delete account</span><span className="mute" aria-hidden>{open === "delete" ? "▴" : "▾"}</span></button>
+        {open === "delete" && <DeleteAccount />}
       </>}
       {msg && <p className="mute" role="status" style={{ fontSize: 13, padding: "8px 0" }}>{msg}</p>}
     </div>

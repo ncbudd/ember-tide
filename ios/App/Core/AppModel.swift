@@ -280,6 +280,26 @@ final class AppModel {
     func signOut() async {
         await onLeaving?(session.held())
         _ = try? await api.json("POST", "/api/auth/logout", body: [:])
+        await signedOut()
+    }
+
+    /// Deletes the signed-in account on the server, with `erase` also what is stored about its person, and leaves like
+    /// `signOut`. Throws the server's reason when it said no: nothing has changed then.
+    func deleteAccount(password: String, erase: Bool) async throws {
+        let held = session.held()
+        do {
+            // (a sync that is storing something right now is waited for, so this may take longer than most things)
+            _ = try await api.json("POST", "/api/auth/me/delete", body: ["password": .string(password), "erase": .bool(erase)], limit: 270)
+        } catch let e as APIError where e.status == 401 {
+            // nobody is signed in any more: the account went with an earlier try whose answer never arrived
+        }
+        // the server has already dropped this phone: this takes the keys and the messages still shown off the phone
+        await onLeaving?(held)
+        await signedOut()
+    }
+
+    /// This phone forgets who was signed in. The watch follows (WatchLink), and so do the widgets (OutsideDesk).
+    private func signedOut() async {
         session.token = ""
         live.stop()
         snapshot = nil

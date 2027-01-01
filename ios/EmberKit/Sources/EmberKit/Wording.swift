@@ -312,6 +312,7 @@ extension Fmt {
             return "Leak detected (\(sensor)): bed turned off"
         case "leak_cleared": return "Leak hold cleared"
         case "account_created": return "Account created"
+        case "account_deleted": return "Account deleted"
         case "console": return "Bed console command"
         case "care":
             switch event["action"].string {

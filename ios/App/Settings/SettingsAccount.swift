@@ -1,12 +1,14 @@
+import Accessibility
 import SwiftUI
 import UIKit
 import EmberKit
 
-/// Who is signed in here: signing out, inviting the partner, the password, and the devices that are signed in.
+/// Who is signed in here: signing out, inviting the partner, the password, the devices that are signed in, and deleting
+/// the account.
 struct SettingsAccount: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var palette
-    private enum Part { case password, devices }
+    private enum Part { case password, devices, delete }
     @State private var open: Part?
     @State private var invited: String?
     @State private var message: String?
@@ -44,6 +46,9 @@ struct SettingsAccount: View {
                 RowLine()
                 part(.devices, "Signed-in devices", "signed-in-devices")
                 if open == .devices { SignedInDevices { message = $0 } }
+                RowLine()
+                part(.delete, "Delete account", "delete-account")
+                if open == .delete { DeleteAccountForm() }
             }
         }
         if let message {
@@ -155,6 +160,64 @@ private struct PasswordForm: View {
             let others = answer["signed_out_elsewhere"].int ?? 0
             done("Password changed." + (others > 0 ? " Signed out \(others) other device\(others > 1 ? "s" : "")." : ""))
         } catch { problem = error.localizedDescription }
+    }
+}
+
+// MARK: Deleting the account
+
+/// What it means here, the choice about the nights, and the password.
+private struct DeleteAccountForm: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.palette) private var palette
+    @State private var info: Loaded<DeleteAccountInfo> = .waiting
+    @State private var erase = false
+    @State private var password = ""
+    @State private var problem: String?
+
+    var body: some View {
+        LoadedView(state: info, retry: { Task { await load() } }) { info in
+            if let blocked = info.blocked, !blocked.isEmpty { words([blocked]) } else { form(info) }
+        }
+        .padding(.top, 4).padding(.bottom, 14)
+        .task { await load() }
+    }
+
+    private func form(_ info: DeleteAccountInfo) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            words(AccountWords.deleting(info, erase: erase))
+            if info.canErase {
+                SettingToggle(id: "delete-erase", title: "Also delete my nights and what was learned about me", isOn: erase) { on in
+                    erase = on
+                    // the sentences above have changed: VoiceOver says the one that did
+                    AccessibilityNotification.Announcement(AccountWords.deleting(info, erase: on).dropFirst().first ?? "").post()
+                }
+            }
+            LabeledField(label: "Your password", text: $password, secure: true, id: "delete-password").textContentType(.password)
+            if let problem { ErrorLine(text: problem) }
+            BusyButton { await delete(info) } label: { busy in Text(busy ? "Deleting…" : "Delete my account") }
+                .buttonStyle(PrimaryButtonStyle(tint: palette.bad))
+                .disabled(password.isEmpty)
+                .accessibilityIdentifier("delete-my-account")
+        }
+    }
+
+    private func words(_ sentences: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(sentences, id: \.self) { Text($0).font(.subheadline).foregroundStyle(palette.mute).fixedSize(horizontal: false, vertical: true) }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("delete-words")
+    }
+
+    private func load() async {
+        do { info = .there(try await model.api.get("/api/auth/me/delete", as: DeleteAccountInfo.self)) } catch let e as APIError where e.status == 404 {
+            info = .there(DeleteAccountInfo(blocked: AccountWords.serverOld))
+        } catch { info = .failed(error.localizedDescription) }
+    }
+
+    private func delete(_ info: DeleteAccountInfo) async {
+        problem = nil
+        do { try await model.deleteAccount(password: password, erase: erase && info.canErase) } catch { problem = error.localizedDescription }
     }
 }
 

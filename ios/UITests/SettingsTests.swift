@@ -93,8 +93,8 @@ final class SettingsTests: XCTestCase {
     }
 
     private func settingsTab(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        app.tabBars.buttons["Settings"].tap()
-        XCTAssertTrue(app.buttons["settings-you"].waitForExistence(timeout: 15), "the first screen", file: file, line: line)
+        // (after a sign-in the question about the password may still be on its way out and take the tap)
+        press(app.tabBars.buttons["Settings"], app, "settings-tab") { app.buttons["settings-you"].waitForExistence(timeout: 15) }
     }
     /// iOS offers to keep a password that was just typed; its question takes the next tap.
     private func noThanks() {
@@ -915,7 +915,7 @@ final class SettingsTests: XCTestCase {
     // MARK: The account
 
     /// Signs the app in on the server that asks for it, as an account made for this test (or as the owner).
-    private func signIn(role: String?) throws -> (app: XCUIApplication, name: String, password: String) {
+    private func signIn(role: String?, _ arguments: [String] = []) throws -> (app: XCUIApplication, name: String, password: String) {
         try XCTSkipIf(TestServer.password.isEmpty, "no sign-in server in this run")
         var name = TestServer.username, password = TestServer.password
         if let role {
@@ -928,7 +928,9 @@ final class SettingsTests: XCTestCase {
             undo.append { Door.call("DELETE", "/api/auth/users/\(id)", nil, owner) }
         }
         Self.connected = false
-        let app = freshApp()
+        let app = XCUIApplication()
+        app.launchArguments += ["--et-reset"] + arguments
+        app.launch()
         typeServer(app, TestServer.signInAddress)
         let user = app.textFields["username"]
         XCTAssertTrue(user.waitForExistence(timeout: 20))
@@ -997,6 +999,95 @@ final class SettingsTests: XCTestCase {
 
         app.buttons["account-sign-out"].tap()
         XCTAssertTrue(app.textFields["username"].waitForExistence(timeout: 20))
+    }
+
+    /// Deleting one's own account, as somebody invited for this test: never the owner, whom the other tests sign in as.
+    func testDeleteAccount() throws {
+        let (app, name, password) = try signIn(role: "sleeper", ["--et-watch-link"])
+        waitFor(app.staticTexts["watch-link-said"], "label CONTAINS ' p2 '", timeout: 30)
+        let owner = try Door.token(TestServer.username, TestServer.password)
+        let elsewhere = try Door.token(name, password)
+        undo.append {
+            // theirs is a fresh side now; the other tests expect somebody who has been through the welcome
+            Door.call("PATCH", "/api/people/p2/settings", ["welcomed": true], owner)
+            Door.call("PUT", "/api/people/p2/profile", ["name": "Right", "persona": "ember"], owner)
+            Door.call("POST", "/api/auth/logout", [:], owner)
+        }
+        func called() -> String? {
+            let people = Door.call("GET", "/api/snapshot", nil, owner)["people"] as? [[String: Any]] ?? []
+            return people.first { $0["id"] as? String == "p2" }?["name"] as? String
+        }
+        Door.call("PUT", "/api/people/p2/profile", ["name": "Robin", "persona": "neutral"], owner)
+        XCTAssertEqual(called(), "Robin")
+
+        // it can be searched for, and says what it does before it asks for anything
+        find("delete my account", app)
+        XCTAssertTrue(app.buttons["found-delete-account"].waitForExistence(timeout: 10))
+        app.buttons["settings-search-clear"].tap()
+        func words(_ app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any).matching(identifier: "delete-words").firstMatch }
+        page("account", "Account", app)
+        tap("account-delete-account", app)
+        waitFor(words(app), "label CONTAINS 'Your nights and your plan stay on the server'")
+        let button = app.buttons["delete-my-account"]
+        reveal(button, app)
+        XCTAssertFalse(button.isEnabled, "not without the password")
+        // (not the switch: that is iOS's own, in a row of 52 points, as for every other setting)
+        for e in [button, app.buttons["account-delete-account"], app.secureTextFields["delete-password"]] {
+            XCTAssertGreaterThanOrEqual(e.frame.height, 43.5, "a finger-sized place to tap: \(e)")
+        }
+        shot("set-74-delete-account", app)
+        flip("delete-erase", app)
+        waitFor(words(app), "label CONTAINS \"This can't be undone\"")
+        shot("set-75-delete-nights-too", app)
+
+        // the wrong password changes nothing
+        fill("not-the-password\n", into: "delete-password", app)
+        tap("delete-my-account", app)
+        reads("form-error", "That password isn't right.", app)
+        shot("set-76-delete-wrong-password", app)
+        XCTAssertFalse(Door.list("/api/auth/me/sessions", elsewhere).isEmpty)
+        XCTAssertEqual(called(), "Robin")
+        app.terminate()
+
+        // in the largest text there is
+        let large = XCUIApplication()
+        large.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        large.launch()
+        XCTAssertTrue(large.staticTexts["tonight-state"].waitForExistence(timeout: 30))
+        settingsTab(large)
+        page("account", "Account", large)
+        tap("account-delete-account", large)
+        waitFor(words(large), "label CONTAINS 'This deletes your sign-in'")
+        fits(large)
+        shot("set-77-delete-large", large)
+        flip("delete-erase", large)
+        shot("set-77-delete-large-2", large)
+        reveal(large.buttons["delete-my-account"], large)
+        fits(large)
+        shot("set-77-delete-large-3", large)
+        large.terminate()
+
+        // and then for real
+        let last = XCUIApplication()
+        last.launchArguments += ["--et-watch-link"]
+        last.launch()
+        XCTAssertTrue(last.staticTexts["tonight-state"].waitForExistence(timeout: 30))
+        waitFor(last.staticTexts["watch-link-said"], "label CONTAINS ' p2 '", timeout: 30)
+        settingsTab(last)
+        page("account", "Account", last)
+        tap("account-delete-account", last)
+        flip("delete-erase", last)
+        fill(password + "\n", into: "delete-password", last)
+        tap("delete-my-account", last)
+        XCTAssertTrue(last.textFields["username"].waitForExistence(timeout: 40), "signed out")
+        noThanks()
+        waitFor(last.staticTexts["watch-link-said"], "label BEGINSWITH 'sign out'", timeout: 30)
+        shot("set-78-account-deleted", last)
+        XCTAssertEqual(Door.status("POST", "/api/auth/login", ["username": name, "password": password]), 401)
+        XCTAssertTrue(Door.list("/api/auth/me/sessions", elsewhere).isEmpty, "signed out everywhere")
+        let left = Door.list("/api/auth/users", owner).compactMap { $0["username"] as? String }
+        XCTAssertTrue(left.contains(TestServer.username) && !left.contains(name), "\(left)")
+        XCTAssertEqual(called(), "Right", "their side is a fresh one")
     }
 
     func testSomeoneWhoCanOnlyLook() throws {
