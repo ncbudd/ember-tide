@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { useApp } from "../ctx";
-import { personaColor, stepC, tempNum } from "../format";
+import { personaColor, stepTemp, tempNum } from "../format";
 import type { GuestSide, PersonView } from "../types";
 import BedSidePicker, { sideTitle } from "./BedSidePicker";
 import Tip from "./Tip";
@@ -21,9 +21,9 @@ export function GuestCard({ person }: { person: PersonView }) {
   const set = (body: { on?: boolean; temp_c?: number }) => act(`/api/guest/${zone}/set`, body);
   // quick taps add up: each one steps from the last value asked for, not the (lagging) live one
   const pending = useRef<{ c: number; at: number } | null>(null);
-  const nudge = (sign: number) => {
+  const nudge = (sign: 1 | -1) => {
     const base = pending.current && Date.now() - pending.current.at < 4000 ? pending.current.c : g.temp_c;
-    const c = clampBed(base + sign * stepC(u));                       // the bed's own range
+    const c = clampBed(stepTemp(base, sign, u));                       // the bed's own range
     pending.current = { c, at: Date.now() };
     set({ temp_c: c, ...(g.on ? {} : { on: true }) });
   };
@@ -86,9 +86,9 @@ export function GuestStart({ onDone }: { onDone?: () => void }) {
       <div className="row">
         <span>Temperature</span>
         <span className="stepper">
-          <button aria-label="Cooler" onClick={() => setTemp(t => clampBed(t - stepC(u)))}>−</button>
+          <button aria-label="Cooler" onClick={() => setTemp(t => clampBed(stepTemp(t, -1, u)))}>−</button>
           <span className="v num">{tempNum(temp, u)}°</span>
-          <button aria-label="Warmer" onClick={() => setTemp(t => clampBed(t + stepC(u)))}>+</button>
+          <button aria-label="Warmer" onClick={() => setTemp(t => clampBed(stepTemp(t, 1, u)))}>+</button>
         </span>
       </div>
       <div className="row">
