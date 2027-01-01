@@ -33,7 +33,7 @@ struct SleepReviewPart: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            SleepDayNav(title: label, sub: "night of", older: older, newer: newer, go: go)
+            SleepDayNav(title: label, sub: date == nil ? " " : "night of", older: older, newer: newer, go: go)
             // the night before stays up until the one asked for is here
             if let page, !failed || date == nil || page.date == date {
                 if page.hasData { felt(page) }

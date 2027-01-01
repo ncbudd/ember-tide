@@ -108,7 +108,7 @@ struct SleepDayNav: View {
 
     init(night: SleepNight?, older: String?, newer: String?, go: @escaping (String) -> Void) {
         let now = night?.inProgress == true
-        self.init(title: now ? "Tonight" : night?.label ?? "…", sub: now ? "so far" : "night of", older: older, newer: newer, go: go)
+        self.init(title: now ? "Tonight" : night?.label ?? "…", sub: now ? "so far" : night == nil ? " " : "night of", older: older, newer: newer, go: go)
     }
 
     @Environment(\.palette) private var palette
@@ -119,7 +119,7 @@ struct SleepDayNav: View {
             VStack(spacing: 2) {
                 Text(title).font(.title2).multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader).accessibilityIdentifier("night-title")
-                Text(sub).font(.footnote).foregroundStyle(palette.mute)
+                Text(sub).font(.footnote).foregroundStyle(palette.mute).accessibilityHidden(sub == " ")
             }
             .frame(maxWidth: .infinity)
             arrow("chevron.right", "Next night", newer).accessibilityIdentifier("night-newer")
