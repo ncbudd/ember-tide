@@ -239,9 +239,10 @@ struct SimpleHomeView: View {
                 calm("Back to my usual", "simple-usual", off: leak) { await model.act("\(base)/adjust/clear") }
             }
             if n.away == nil {
-                calm("Away for a few days", "simple-away") {
+                calm("Away for a few days", "simple-away", click: false) {
+                    guard await model.act("\(base)/away", ["away": true]) else { return }
+                    bigTaps += 1                                  // felt when it is said: once it is so
                     model.say("You're marked away. Your side stays off until you're back.")
-                    await model.act("\(base)/away", ["away": true])
                 }
             }
             if resumable {
@@ -258,9 +259,10 @@ struct SimpleHomeView: View {
         }
     }
 
-    private func calm(_ title: String, _ id: String, off: Bool = false, _ action: @escaping @MainActor () async -> Void) -> some View {
+    private func calm(_ title: String, _ id: String, off: Bool = false, click: Bool = true,
+                      _ action: @escaping @MainActor () async -> Void) -> some View {
         Button {
-            bigTaps += 1
+            if click { bigTaps += 1 }
             Task { await action() }
         } label: {
             Text(title).multilineTextAlignment(.center)

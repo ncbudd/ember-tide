@@ -267,9 +267,13 @@ struct TonightView: View {
     private func endNight(_ state: TonightState) {
         askingEnd = false
         menu = false
-        bigTaps += 1
-        model.say(state.others ? "Night ended. \(state.target.name)'s side is off." : "Night ended. Your side is off.")
-        act(state, "tonight", ["action": "end"])
+        let full = "\(state.basePath)/tonight"
+        let done = state.others ? "Night ended. \(state.target.name)'s side is off." : "Night ended. Your side is off."
+        Task {
+            guard await model.act(full, ["action": "end"]) else { return }
+            bigTaps += 1                                       // felt when it is said: once it is so
+            model.say(done)
+        }
     }
 
     // MARK: Watching
