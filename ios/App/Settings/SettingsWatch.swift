@@ -1,21 +1,6 @@
 import SwiftUI
 import EmberKit
 
-/// From this phone: what it tells the bed.
-struct SettingsPhone: View {
-    @Environment(SettingsDesk.self) private var desk
-    let me: PersonView
-    var body: some View {
-        // TODO(health): PhoneSources
-        SettingsComingSoon()
-        SettingsCard {
-            SettingToggle(id: "wifi-away", title: "Off the home Wi-Fi means away",
-                          detail: "After 30 minutes off your home Wi-Fi, your side waits at pre-cool time and asks you, unless your location says you're home.",
-                          isOn: me.settings.wifiOffAway ?? true) { v in desk.change { $0.wifiOffAway = v } }
-        }
-    }
-}
-
 /// Watch or ring: the phone's own health data, and two makers' clouds beside it.
 struct SettingsWatch: View {
     let me: PersonView

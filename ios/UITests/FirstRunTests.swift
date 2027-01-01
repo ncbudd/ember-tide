@@ -24,6 +24,34 @@ final class FirstRunTests: XCTestCase {
         shot("02-needs-https", app)
     }
 
+    /// What somebody without a server sees, and what Apple's reviewers use: the public demo, here one of our own.
+    func testTheDemo() {
+        let app = XCUIApplication()
+        app.launchArguments += ["--et-reset", "--et-demo", ProcessInfo.processInfo.environment["ET_TEST_DEMO_SERVER"] ?? "127.0.0.1:8794"]
+        app.launch()
+        let demo = app.buttons["server-demo"]
+        XCTAssertTrue(demo.waitForExistence(timeout: 30))
+        demo.tap()
+        let who = app.buttons["who-p1"]
+        XCTAssertTrue(who.waitForExistence(timeout: 25), "no sign-in: who is looking")
+        shot("05-demo-who", app)
+        who.tap()
+        XCTAssertTrue(app.staticTexts["tonight-state"].waitForExistence(timeout: 20), "straight to Tonight")
+        waitFor(app.staticTexts["banner"], "label BEGINSWITH 'Demo: '")
+        shot("06-demo-tonight", app)
+        for name in ["Rhythm", "Sleep", "Settings"] {
+            app.tabBars.buttons[name].tap()
+            Thread.sleep(forTimeInterval: 2)
+            shot("07-demo-\(name.lowercased())", app)
+            XCTAssertEqual(app.state, .runningForeground)
+        }
+        // and out of it again, to a server of one's own
+        let out = app.buttons["change-server"]
+        for _ in 0..<12 where !out.isHittable { app.swipeUp() }
+        out.tap()
+        XCTAssertTrue(app.textFields["server-address"].waitForExistence(timeout: 20))
+    }
+
     func testConnectAndUseTonight() {
         let app = freshApp()
         connect(app)

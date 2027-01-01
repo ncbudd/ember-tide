@@ -12,7 +12,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.55"
+    # the App Store's numbers; .github/workflows/ios-release.yml sets both for an upload
+    MARKETING_VERSION: "1.0.0"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: ""
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -32,6 +33,8 @@ targets:
       # debug builds only (see EXCLUDED_SOURCE_FILE_NAMES): a simulator does not start the extension for a push, so the
       # UI tests have the app run the extension's own class (PushDesk, "--et-push-stand-in")
       - path: Notifications/NotificationService.swift
+      - path: PrivacyInfo.xcprivacy
+        buildPhase: resources
     dependencies:
       - package: EmberKit
       - target: EmberTideWidgets
@@ -111,6 +114,8 @@ targets:
         excludes: ["*.md"]
       # the app's own palette: one copy of the colours for the app and its widgets
       - path: App/Core/Theme.swift
+      - path: PrivacyInfo.xcprivacy
+        buildPhase: resources
     dependencies:
       - package: EmberKit
     settings:
@@ -143,6 +148,8 @@ targets:
     sources:
       - path: Notifications
         excludes: ["*.md"]
+      - path: PrivacyInfo.xcprivacy
+        buildPhase: resources
     dependencies:
       - package: EmberKit
     settings:
@@ -188,6 +195,8 @@ targets:
         excludes: ["*.md"]
       # the widgets' views and buttons: the app's test builds show them on a page of their own
       - path: WatchWidgets/Shared
+      - path: PrivacyInfo.xcprivacy
+        buildPhase: resources
     dependencies:
       - package: EmberKit
       - target: EmberTideWatchWidgets
@@ -225,6 +234,8 @@ targets:
     sources:
       - path: WatchWidgets
       - path: Watch/Shared
+      - path: PrivacyInfo.xcprivacy
+        buildPhase: resources
     dependencies:
       - package: EmberKit
     settings:

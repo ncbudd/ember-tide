@@ -374,13 +374,6 @@ struct StudioLink: View {
     }
 }
 
-/// A page whose own part of the app is still being made.
-struct SettingsComingSoon: View {
-    var body: some View {
-        SettingsCard { Row("Coming soon").accessibilityIdentifier("coming-soon") }
-    }
-}
-
 // MARK: Words
 
 enum SettingsWords {

@@ -132,11 +132,33 @@ struct ServerPickView: View {
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(busy || address.trimmingCharacters(in: .whitespaces).count < 4)
                 .accessibilityIdentifier("server-continue")
+            VStack(spacing: 6) {
+                Button("Look around in the demo") { go(to: Self.demo) }
+                    .buttonStyle(LinkButtonStyle())
+                    .disabled(busy)
+                    .accessibilityIdentifier("server-demo")
+                Text("No server needed. The bed and the nights in it are made up, and it starts over every hour.")
+                    .font(.footnote).foregroundStyle(palette.mute)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 6)
         }
     }
 
-    private func submit() {
-        let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// The public demo (docs/demo.md): a server like any other, with a made-up bed and no sign-in.
+    private static let demo: String = {
+        #if DEBUG
+        let given = ProcessInfo.processInfo.arguments
+        if let at = given.firstIndex(of: "--et-demo"), given.indices.contains(at + 1) { return given[at + 1] }
+        #endif
+        return "https://embertide-demo.homepush.dev"
+    }()
+
+    private func submit() { go(to: address) }
+
+    private func go(to place: String) {
+        let trimmed = place.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !busy, trimmed.count >= 4 else { return }
         busy = true
         error = nil

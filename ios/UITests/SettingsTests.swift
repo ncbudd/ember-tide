@@ -302,7 +302,7 @@ final class SettingsTests: XCTestCase {
         reads("settings-for", "For Left · left side", app)
         shot("set-01-top", app)
         let expected = ["you", "side", "week", "units", "flash", "autopilot", "sleepdata", "rhythm", "notify-device", "notify", "notify-where",
-                        "phone", "watch", "sensors", "sharing", "pets", "layout", "guest", "hub", "care", "people", "connections",
+                        "watch", "sensors", "sharing", "pets", "layout", "guest", "hub", "care", "people", "connections",
                         "appearance", "tonight", "account", "updates", "setup", "shortcuts"]
         XCTAssertTrue(app.buttons["settings-care"].waitForExistence(timeout: 10))
         let ids = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'settings-'")).allElementsBoundByIndex.map(\.identifier)
@@ -329,7 +329,7 @@ final class SettingsTests: XCTestCase {
         waitFor(app.tabBars.buttons["Rhythm"], "isSelected == true")
     }
 
-    func testPagesThatAreStillBeingMadeAndStudio() {
+    func testThisPhoneAndTheLinksToStudio() {
         let app = open()
         page("notify-device", "On this phone", app)
         XCTAssertTrue(app.buttons["push-on"].waitForExistence(timeout: 5))         // the rest of it: NotificationsTests
@@ -625,7 +625,7 @@ final class SettingsTests: XCTestCase {
 
     // MARK: Home, phone, app
 
-    func testSharingAndThisPhone() {
+    func testSharing() {
         let app = open()
         page("sharing", "Sharing with your partner", app)
         XCTAssertTrue(app.switches["set-partner-flash"].label.hasPrefix("Right can start a hot or cold flash on your side"))
@@ -635,10 +635,6 @@ final class SettingsTests: XCTestCase {
         shot("set-40-sharing", app)
         back(app)
         row("sharing", says: "Shares temperature", app)
-        page("phone", "From this phone", app)
-        flip("wifi-away", app)
-        until("Wi-Fi says nothing") { self.setting("wifi_off_away") as? Bool == false }
-        shot("set-41-phone", app)
     }
 
     func testAppearance() {

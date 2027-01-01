@@ -121,7 +121,7 @@ struct WelcomeView: View {
             if pick.bedUse == "whole" { list.append(.staysover) }
         }
         list += [.style, .times, .autopilot, .notify]
-        // TODO(health): "This phone": what the phone itself may tell the bed (PhoneSources), before the watch or ring
+        // (Android's step "This phone" has no counterpart here: an iPhone tells the bed nothing by itself yet)
         list.append(.wearable)
         if owner || pets?.isEmpty == false { list.append(.pets) }
         return list

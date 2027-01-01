@@ -26,8 +26,7 @@ struct SimpleMeView: View {
                     SectionHeader("Notifications on this phone")
                     PushCard()
                 }
-                // TODO(health): PhoneSources, compact ("From this phone": what the phone itself tells the bed; the full
-                // app's page for it is not built yet either, see SettingsWatch). The web has no Health Connect entry here.
+                // (Android's "From this phone" has no counterpart here: an iPhone tells the bed nothing by itself yet)
 
                 more(me)
             }

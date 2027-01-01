@@ -15,6 +15,10 @@ name: iOS
 # [only:...] that start with "Watch" belong to it: [only:Watch] runs the whole watch job and nothing else,
 # [only:WatchPagesTests] only that class of its UI tests. A marker without such a name skips the watch job. To run
 # some of both, name the iPhone's tests first: [only:TonightTests,WatchPagesTests].
+#
+# `release` builds what goes to the App Store, for a real iPhone and watch but not signed, and looks it over
+# (scripts/check-release.py): on every full run, and alone with [only:Release]. [only:Shots] takes the pictures for the
+# App Store. Signing and uploading is ios-release.yml.
 
 on:
   push:
@@ -36,7 +40,7 @@ jobs:
   ios:
     name: Build and test (simulator, part ${{ matrix.part }})
     # a marker that starts with a watch name is for the watch job alone
-    if: ${{ !contains(github.event.head_commit.message, '[only:Watch') }}
+    if: ${{ !contains(github.event.head_commit.message, '[only:Watch') && !contains(github.event.head_commit.message, '[only:Release') && !contains(github.event.head_commit.message, '[only:Shots') }}
     runs-on: macos-15
     permissions:
       contents: read
@@ -119,6 +123,12 @@ jobs:
           echo "::add-mask::$CODE"
           echo "TEST_RUNNER_ET_TEST_SETUP_CODE=$CODE" >> "$GITHUB_ENV"
           echo "TEST_RUNNER_ET_TEST_SETUP_LOG=$RUNNER_TEMP/server-8793.log" >> "$GITHUB_ENV"
+          # the public demo, as anybody meets it
+          mkdir -p "$RUNNER_TEMP/data-8794"
+          ET_DEMO=on ET_TZ=America/New_York ET_DATA_DIR="$RUNNER_TEMP/data-8794" ET_PORT=8794 ET_HOST=127.0.0.1 \
+            nohup "$RUNNER_TEMP/venv/bin/python" -m embertide > "$RUNNER_TEMP/server-8794.log" 2>&1 &
+          for i in $(seq 1 40); do curl -sf http://127.0.0.1:8794/healthz > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:8794/healthz; echo
           # everybody else has been through the welcome (FirstRunFlowTests asks for it again)
           for who in 8790/api/people/p1 8790/api/people/p2 8791/api/people/p1 8791/api/people/p2 8792/api/people/p1 8792/api/people/p2; do
             curl -sf -o /dev/null -b "$RUNNER_TEMP/owner.jar" -H 'X-Embertide: 1' -H 'content-type: application/json' \
@@ -146,6 +156,7 @@ jobs:
           TEST_RUNNER_ET_TEST_AUTH_SERVER: 127.0.0.1:8791
           TEST_RUNNER_ET_TEST_NIGHTS_SERVER: 127.0.0.1:8792
           TEST_RUNNER_ET_TEST_SETUP_SERVER: 127.0.0.1:8793
+          TEST_RUNNER_ET_TEST_DEMO_SERVER: 127.0.0.1:8794
           TEST_RUNNER_ET_TEST_USER: tester
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 scripts/pick-simulator.py)
@@ -158,7 +169,7 @@ jobs:
           elif [[ "$PART" == 2 ]]; then
             for t in $SECOND; do ONLY+=("-only-testing:EmberTideUITests/$t"); done
           else
-            for t in $FIRST $SECOND; do ONLY+=("-skip-testing:EmberTideUITests/$t"); done
+            for t in $FIRST $SECOND StoreShots; do ONLY+=("-skip-testing:EmberTideUITests/$t"); done
           fi
           echo "This part: ${ONLY[*]}"
           mkdir -p build
@@ -331,3 +342,149 @@ jobs:
         run: |
           grep -E "error|failed" "$RUNNER_TEMP/kit.log" | head -80
           exit 1
+
+  # what goes to the App Store, for a real iPhone and a real watch, but not signed
+  release:
+    name: Release build (${{ matrix.xcode }})
+    if: ${{ !contains(github.event.head_commit.message, '[only:') || contains(github.event.head_commit.message, '[only:Release') }}
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, xcode: Xcode 26 }
+          - { runner: xcode-27, xcode: Xcode 27 }          # the App Store asks for its SDK from April 2027
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Use the newest finished Xcode on this runner
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app | grep -viE "beta|candidate" | sort -V | tail -1)
+          echo "Using $XC"
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+          xcodebuild -showsdks | grep -iE "iphoneos|watchos"
+
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+
+      - name: Archive
+        working-directory: ios
+        run: |
+          mkdir -p build/out
+          set -o pipefail
+          xcodebuild archive -project EmberTide.xcodeproj -scheme EmberTide -configuration Release \
+            -destination "generic/platform=iOS" -archivePath build/EmberTide.xcarchive -derivedDataPath build/dd \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/log.txt | grep -E "error:|warning: |\*\* " | grep -v "^ld: warning: search path" | sort -u | tail -200
+
+      - name: Look it over
+        working-directory: ios
+        run: |
+          set -o pipefail
+          python3 scripts/check-release.py build/EmberTide.xcarchive | tee build/out/check.txt
+
+      - name: Logs
+        if: always()
+        working-directory: ios
+        run: |
+          mkdir -p build/out
+          grep -E "error:|warning: " build/log.txt | sort -u > build/out/warnings.txt || true
+          tail -400 build/log.txt > build/out/log-tail.txt || true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ios-release-${{ matrix.runner }}
+          path: ios/build/out
+          retention-days: 7
+
+  # the pictures for the App Store, from a made-up household
+  shots:
+    name: App Store pictures (${{ matrix.device }})
+    if: ${{ contains(github.event.head_commit.message, '[only:Shots') }}
+    runs-on: macos-15
+    permissions:
+      contents: read
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Use the newest Xcode on this runner
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          echo "Using $XC"
+          sudo xcode-select -s "$XC"
+
+      - name: Start a server with two weeks of nights
+        run: |
+          DAY=$(TZ=America/New_York date +%Y-%m-%d)
+          echo "TEST_RUNNER_ET_TEST_DAY=$DAY" >> "$GITHUB_ENV"
+          PY=$(command -v python3.13 || command -v python3.12 || command -v python3)
+          "$PY" -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet ./core
+          mkdir -p "$RUNNER_TEMP/data"
+          "$RUNNER_TEMP/venv/bin/python" ios/scripts/seed-nights.py "$RUNNER_TEMP/data" "$DAY"
+          cd core
+          TZ=UTC ET_AUTH=off ET_TZ=America/New_York ET_DATA_DIR="$RUNNER_TEMP/data" ET_PORT=8790 ET_HOST=127.0.0.1 \
+            nohup "$RUNNER_TEMP/venv/bin/python" ../ios/scripts/serve.py "${DAY}T12:00" > "$RUNNER_TEMP/server.log" 2>&1 &
+          for i in $(seq 1 40); do curl -sf http://127.0.0.1:8790/healthz > /dev/null && break; sleep 1; done
+          for who in p1 p2; do
+            curl -sf -o /dev/null -H 'X-Embertide: 1' -H 'content-type: application/json' \
+              -X PATCH "http://127.0.0.1:8790/api/people/$who/settings" -d '{"welcomed":true}'
+          done
+
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+
+      - name: Take the pictures
+        working-directory: ios
+        env:
+          DEVICE: ${{ matrix.device }}
+          TEST_RUNNER_ET_TEST_SERVER: 127.0.0.1:8790
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 scripts/pick-simulator.py --store "$DEVICE")
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b | tail -1
+          xcrun simctl status_bar "$UDID" override --time 9:41 --dataNetwork wifi --wifiBars 3 --cellularBars 4 \
+            --batteryState charged --batteryLevel 100
+          mkdir -p build/out
+          set -o pipefail
+          xcodebuild test -project EmberTide.xcodeproj -scheme EmberTide -destination "platform=iOS Simulator,id=$UDID" \
+            -resultBundlePath build/ui.xcresult -derivedDataPath build/dd -only-testing:EmberTideUITests/StoreShots \
+            CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= 2>&1 | tee build/log.txt | grep -E "error:|Test Case .*(passed|failed)|\*\* " | tail -60
+
+      - name: Pictures and logs
+        if: always()
+        working-directory: ios
+        run: |
+          xcrun xcresulttool export attachments --path build/ui.xcresult --output-path build/out/shots || true
+          cp "$RUNNER_TEMP/server.log" build/out/ || true
+          tail -200 build/log.txt > build/out/log-tail.txt || true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ios-store-${{ matrix.device }}
+          path: ios/build/out
+          retention-days: 14

@@ -34,7 +34,6 @@ struct SettingsSectionPage: View {
         case "account": SettingsAccount()
         case "updates": SettingsVersion()
         case "setup": SettingsSetup()
-        case "phone": SettingsPhone(me: me)
         case "watch": SettingsWatch(me: me)
         case "shortcuts": SettingsShortcuts()
         default: elsewhere
