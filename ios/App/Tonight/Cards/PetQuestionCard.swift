@@ -56,7 +56,11 @@ final class PetQuestionDesk {
         let next = PetQuestion(answer).flatMap { answered.contains($0.id) ? nil : $0 }
         if next?.id != question?.id { problem = nil }
         question = next
+        if next == nil { clearPushed() }
     }
+
+    /// Nothing left to answer: the notifications that asked it go too (`web/src/petPush.ts`).
+    private func clearPushed() { PushDesk.shared.clear(["pet_question", "pet_live"]) }
 
     func answer(_ choice: PetQuestion.Choice, _ model: AppModel) async {
         guard !busy, let asked = question else { return }
@@ -69,6 +73,7 @@ final class PetQuestionDesk {
                                              body: ["answer": .string(choice.answer), "pet": choice.pet.map(JSONValue.string) ?? .null])
             answered.insert(asked.id)
             answers += 1
+            clearPushed()
             guard person == self.person else { return }
             question = nil
             said = r["text"].string

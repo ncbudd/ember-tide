@@ -368,7 +368,9 @@ struct WelcomeView: View {
             func span(_ n: WelcomeChoices.Night) -> String { "\(Fmt.hm12(n.bedtime, style: clock))–\(Fmt.hm12(n.wake, style: clock))" }
             return "\(WorkDays.text(pick.workDays)): \(span(work)) · days off \(span(off))"
         case .autopilot: return pick.autopilot == "off" ? "Off" : pick.autopilot == "act" ? "Act" : "Suggest"
-        case .notify: return "\(WelcomeNotify.items.filter { pick.notify[$0.key] ?? true }.count) of \(WelcomeNotify.items.count) on"
+        case .notify:
+            return "\(WelcomeNotify.items.filter { pick.notify[$0.key] ?? true }.count) of \(WelcomeNotify.items.count) on"
+                + (PushDesk.shared.stand == .on ? " · this phone" : "")
         case .wearable: return WearableBrand.find(pick.wearable)?.name ?? "None"
         case .pets:
             let n = pets?.count ?? 0

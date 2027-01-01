@@ -237,6 +237,7 @@ struct SettingsCareJobs: View {
     private func mark(_ what: String, _ job: CareJob, saying: String) async {
         do {
             _ = try await model.api.json("POST", "/api/care/\(job.id)/\(what)", body: [:])
+            PushDesk.shared.clear(["maintenance"])           // the reminder on the Lock Screen is answered too
             model.say(saying)
         } catch {
             model.say(bedProblem(error))

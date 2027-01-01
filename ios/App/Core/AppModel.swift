@@ -49,6 +49,10 @@ final class AppModel {
     /// the sign-in. Whoever else reads or saves a rhythm waits for `rhythmEdits.settled` first.
     @ObservationIgnored private(set) lazy var rhythmEdits: RhythmEdits = makeRhythmEdits()
 
+    /// Called before the sign-in at a server is dropped (signing out, choosing another server), with one that still
+    /// counts there: this phone is taken off that server's list for notifications first (App/Notifications).
+    @ObservationIgnored var onLeaving: (@MainActor (Session) async -> Void)?
+
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     /// The tap that was sent last: the next one waits for its answer.
     @ObservationIgnored private var lastAct: Task<Void, Never>?
@@ -249,6 +253,8 @@ final class AppModel {
         retryTask = nil
         longTask?.cancel()
         longTask = nil
+        let held = session.held()
+        Task { await onLeaving?(held) }
         session.forgetServer()
         Task { await api.forgetLan() }
         auth = nil
@@ -272,6 +278,7 @@ final class AppModel {
     }
 
     func signOut() async {
+        await onLeaving?(session.held())
         _ = try? await api.json("POST", "/api/auth/logout", body: [:])
         session.token = ""
         live.stop()

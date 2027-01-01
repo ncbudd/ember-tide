@@ -89,6 +89,9 @@ jobs:
           PY=$(command -v python3.13 || command -v python3.12 || command -v python3)
           "$PY" -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --quiet ./core
+          # Apple's part in notifications is played by the push relay itself, which hands each push to the simulator
+          nohup node ios/scripts/push-relay.mjs 8788 > "$RUNNER_TEMP/server-relay.log" 2>&1 &
+          export ET_PUSH_RELAY_URL=http://127.0.0.1:8788
           cd core
           start() {   # port, sign-in on|off, time zone (New York; empty: it has to be told one)
             mkdir -p "$RUNNER_TEMP/data-$1"

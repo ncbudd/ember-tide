@@ -32,6 +32,7 @@ targets:
     dependencies:
       - package: EmberKit
       - target: EmberTideWidgets
+      - target: EmberTideNotifications
       # the Apple Watch app travels inside the iPhone app (Watch/SETUP.md)
       - target: EmberTideWatch
     settings:
@@ -89,6 +90,10 @@ targets:
           - $(AppIdentifierPrefix)app.embertide.shared
         com.apple.developer.healthkit: true
         com.apple.developer.healthkit.background-delivery: true
+        # Notifications (Notifications/SETUP.md). "development" is right for builds from Xcode; an export for
+        # TestFlight or the App Store puts "production" there by itself.
+        aps-environment: development
+        com.apple.developer.usernotifications.time-sensitive: true
   # Home Screen and Lock Screen widgets, Control Center buttons and the Lock Screen card while a flash runs
   EmberTideWidgets:
     type: app-extension
@@ -121,6 +126,37 @@ targets:
         ETSharedKeychainGroup: $(AppIdentifierPrefix)app.embertide.shared
     entitlements:
       path: Widgets/EmberTideWidgets.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)app.embertide.shared
+  # Runs for each push before iOS shows it: decrypts the message and puts its words and buttons in (Notifications/SETUP.md)
+  EmberTideNotifications:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Notifications
+        excludes: ["*.md"]
+    dependencies:
+      - package: EmberKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.embertide.notifications
+        PRODUCT_NAME: EmberTideNotifications
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+    info:
+      path: Notifications/Info.plist
+      properties:
+        CFBundleDisplayName: Ember & Tide
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+        # the keys the messages are encrypted for: the app puts them there, this only reads them
+        ETSharedKeychainGroup: $(AppIdentifierPrefix)app.embertide.shared
+    entitlements:
+      path: Notifications/EmberTideNotifications.entitlements
       properties:
         keychain-access-groups:
           - $(AppIdentifierPrefix)app.embertide.shared

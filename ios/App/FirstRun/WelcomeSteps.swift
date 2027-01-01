@@ -431,7 +431,7 @@ struct WelcomeNotify: View {
             }
         }
         .card(palette)
-        // TODO(push): ask iOS for permission here and register this phone (the web's WebNotifications step)
+        WelcomePush()
     }
 }
 
