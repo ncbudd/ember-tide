@@ -369,7 +369,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
 
       {/* "This morning": last night, its review and tonight's suggestions, all together (each swipes away). */}
       {v === "me" && <SoloNote top />}
-      {v === "me" && <MorningCards person={me.id} name={me.name} state={me.night.state} units={me.settings.units} phases={me.phases} />}
+      {v === "me" && <MorningCards person={me.id} name={me.name} state={me.night.state} inBed={!!me.presence.present} flash={flashOn} units={me.settings.units} phases={me.phases} />}
       {/* At most one calm note at a time. Priority, highest first: can't reach the server > the bed isn't reporting >
           a bed hub fault (those three are App's banners, and hide everything here) > two phones sending for you >
           away (the note or the morning question) > a pet question > a care job due > a suggestion (the Today card's

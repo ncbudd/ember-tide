@@ -46,3 +46,9 @@ export function morningAway(box: Box) {
     },
   };
 }
+
+/** The morning cards show between getting up and going to bed again. In bed for the night (it is about to begin) or with a
+ *  hot or cold flash running, tonight's buttons belong on the screen: last night would push them off it. */
+export function morningVisible(state: string, inBed: boolean, flash: boolean): boolean {
+  return state !== "rhythm" && state !== "out_of_bed_hold" && !(state === "waiting" && inBed) && !flash;
+}

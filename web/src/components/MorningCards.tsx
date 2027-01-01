@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { api, useVisibleInterval } from "../api";
 import { useApp } from "../ctx";
 import { hm12, temp } from "../format";
-import { morningAway, suggKey } from "./morningAway";
+import { morningAway, morningVisible, suggKey } from "./morningAway";
 import { useSwipeAway } from "./useSwipeAway";
 import { hoursMin } from "../hoursMin";
 import { noteFeel } from "../noteFeel";
@@ -26,11 +26,6 @@ export function phaseLabel(id: string, phases: { id: string; name: string }[]): 
 const FEELS: [string, string][] = [["cold", "Too cold"], ["right", "Just right"], ["warm", "Too warm"]];
 const THANKS: Record<string, string> = { cold: "Noted: too cold. It tunes Autopilot.", right: "Noted: just right.", warm: "Noted: too warm. It tunes Autopilot." };
 
-/** The morning cards show between getting up and the next night starting. */
-export function morningVisible(state: string): boolean {
-  return state !== "rhythm" && state !== "out_of_bed_hold";
-}
-
 const hm = (min?: number | null) => { if (min == null) return "—"; const [h, m] = hoursMin(min); return `${h} h ${String(m).padStart(2, "0")}`; };
 
 /**
@@ -44,8 +39,8 @@ const hm = (min?: number | null) => { if (min == null) return "—"; const [h, m
 const lastFeed = new Map<string, Feed>();
 const putAway = morningAway({ getItem: k => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v) });
 
-export default function MorningCards({ person, name, state, units, phases }: {
-  person: string; name: string; state: string; units: "F" | "C"; phases: { id: string; name: string }[];
+export default function MorningCards({ person, name, state, inBed, flash, units, phases }: {
+  person: string; name: string; state: string; inBed: boolean; flash: boolean; units: "F" | "C"; phases: { id: string; name: string }[];
 }) {
   const { snap, say } = useApp();
   const [, redraw] = useReducer((n: number) => n + 1, 0);
@@ -58,7 +53,7 @@ export default function MorningCards({ person, name, state, units, phases }: {
   const shownFor = useRef(person);
   if (shownFor.current !== person) { shownFor.current = person; setFeedState(lastFeed.get(person) ?? null); }
   const working = !!feed?.cards.some(c => c.kind === "review" && c.state === "working");
-  const visible = morningVisible(state);
+  const visible = morningVisible(state, inBed, flash);
   const loadRef = useRef<() => void>(() => {});
   useEffect(() => {
     if (!visible) { loadRef.current = () => {}; return; }
