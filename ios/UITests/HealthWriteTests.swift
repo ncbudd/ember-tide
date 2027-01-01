@@ -600,7 +600,7 @@ final class HealthWriteTests: XCTestCase {
                 break
             }
         }
-        app.tabBars.buttons["Settings"].tap()
+        openTab(app, "Settings")
         XCTAssertTrue(app.buttons["settings-you"].waitForExistence(timeout: 15))
         page(app)
         fold(app, "health.write", open: true)
@@ -776,7 +776,7 @@ final class HealthWriteTests: XCTestCase {
 
     private func settings(_ app: XCUIApplication, file: StaticString, line: UInt) -> XCUIApplication {
         XCTAssertTrue(app.staticTexts["tonight-state"].waitForExistence(timeout: 40), "Tonight", file: file, line: line)
-        app.tabBars.buttons["Settings"].tap()
+        openTab(app, "Settings", file: file, line: line)
         XCTAssertTrue(app.buttons["settings-you"].waitForExistence(timeout: 15), "Settings", file: file, line: line)
         page(app, file: file, line: line)
         return app

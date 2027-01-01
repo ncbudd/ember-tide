@@ -85,11 +85,11 @@ final class FirstRunTests: XCTestCase {
         waitFor(app.staticTexts["tonight-temp"], "label != 'Off'")
 
         // the other tabs open, and Settings knows which server this is
-        app.tabBars.buttons["Rhythm"].tap()
+        openTab(app, "Rhythm")
         XCTAssertEqual(app.staticTexts["screen-title"].label, "Rhythm")
-        app.tabBars.buttons["Sleep"].tap()
+        openTab(app, "Sleep")
         XCTAssertEqual(app.staticTexts["screen-title"].label, "Sleep")
-        app.tabBars.buttons["Settings"].tap()
+        openTab(app, "Settings")
         XCTAssertEqual(app.staticTexts["settings-server"].label, "Server: \(TestServer.address)")
         shot("06-settings", app)
     }
@@ -137,7 +137,7 @@ final class FirstRunTests: XCTestCase {
         XCTAssertTrue(again.staticTexts["tonight-state"].waitForExistence(timeout: 25))
 
         // signing out returns to the sign-in form
-        again.tabBars.buttons["Settings"].tap()
+        openTab(again, "Settings")
         again.buttons["sign-out"].tap()
         XCTAssertTrue(again.textFields["username"].waitForExistence(timeout: 20))
     }

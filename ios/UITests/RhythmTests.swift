@@ -108,7 +108,7 @@ final class RhythmTests: XCTestCase {
         return (app, relay)
     }
 
-    private func rhythmTab(_ app: XCUIApplication) { app.tabBars.buttons["Rhythm"].tap() }
+    private func rhythmTab(_ app: XCUIApplication) { openTab(app, "Rhythm") }
 
     /// Bring something on the screen, clear of the tabs that float over its lower edge.
     private func reveal(_ e: XCUIElement, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {

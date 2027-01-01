@@ -165,7 +165,7 @@ final class SettingsBedTests: XCTestCase {
     }
 
     private func settingsTab(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        app.tabBars.buttons["Settings"].tap()
+        openTab(app, "Settings", file: file, line: line)
         XCTAssertTrue(app.buttons["settings-you"].waitForExistence(timeout: 15), "the first screen", file: file, line: line)
     }
 

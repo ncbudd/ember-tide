@@ -685,7 +685,7 @@ final class FirstRunFlowTests: XCTestCase {
     }
 
     private func signOut(_ app: XCUIApplication) {
-        app.tabBars.buttons["Settings"].tap()
+        openTab(app, "Settings")
         let out = app.buttons["sign-out"]
         XCTAssertTrue(out.waitForExistence(timeout: 15))
         for _ in 0..<12 where !out.isHittable { app.swipeUp() }

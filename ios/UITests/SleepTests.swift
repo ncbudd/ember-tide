@@ -446,7 +446,7 @@ final class SleepTests: XCTestCase {
         Bed.sim(time: "15:00", left: false, right: false)
         let app = freshApp()
         connect(app)
-        app.tabBars.buttons["Sleep"].tap()
+        openTab(app, "Sleep")
         says(app, "sleep-empty", "Nothing recorded yet tonight.")
         says(app, "night-title", "Tonight")
         shot("sleep-80-new-home", app)
@@ -625,7 +625,7 @@ final class SleepTests: XCTestCase {
         who.tap()
         let tab = app.tabBars.buttons["Sleep"]
         XCTAssertTrue(tab.waitForExistence(timeout: 25), "the tabs", file: file, line: line)
-        tab.tap()
+        openTab(app, "Sleep", file: file, line: line)
         XCTAssertTrue(el(app, "screen-title").waitForExistence(timeout: 10), "Sleep", file: file, line: line)
     }
 

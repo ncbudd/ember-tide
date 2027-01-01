@@ -378,7 +378,7 @@ final class HealthTests: XCTestCase {
 
     private func settings(_ app: XCUIApplication, file: StaticString, line: UInt) -> XCUIApplication {
         XCTAssertTrue(app.staticTexts["tonight-state"].waitForExistence(timeout: 30), "Tonight", file: file, line: line)
-        app.tabBars.buttons["Settings"].tap()
+        openTab(app, "Settings", file: file, line: line)
         XCTAssertTrue(app.buttons["settings-you"].waitForExistence(timeout: 15), "Settings", file: file, line: line)
         reveal(app, "settings-watch", file: file, line: line)
         return app

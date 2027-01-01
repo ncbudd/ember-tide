@@ -96,6 +96,21 @@ extension XCTestCase {
         let e = XCTNSPredicateExpectation(predicate: NSPredicate(format: format), object: element)
         XCTAssertEqual(XCTWaiter().wait(for: [e], timeout: timeout), .completed, "waited for \(format)", file: file, line: line)
     }
+
+    /// To one of the tabs. In a simulator that has only just started, a tap on iOS's own tab bar now and then does
+    /// nothing: then once more, and never silently: it leaves a picture called "lost-tab-tap-…".
+    func openTab(_ app: XCUIApplication, _ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let tab = app.tabBars.buttons[name]
+        func there() -> Bool {
+            let open = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: tab)
+            return XCTWaiter().wait(for: [open], timeout: 8) == .completed
+        }
+        tab.tap()
+        if there() { return }
+        shot("lost-tab-tap-\(name.lowercased())", app)
+        tab.tap()
+        XCTAssertTrue(there(), "the tab \(name) opens", file: file, line: line)
+    }
 }
 
 /// Talking to the test server directly, to put the simulated bed where a test needs it before looking at the app.
