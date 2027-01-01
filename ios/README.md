@@ -27,6 +27,12 @@ servers: part 1 the classes named in the workflow's `FIRST` (artifact `ios-simul
 (`ios-simulator-2`), part 3 every other class (`ios-simulator-3`). The servers' clocks start at noon of the day the run began (`ios/scripts/serve.py`) and
 the tests use that one day throughout (`TestServer.day`), so a run gives the same result at any hour.
 
+A UI test waits for the state itself (on the server, or on the screen), never for a time: the runners can be half as
+fast from one run to the next. What is gone again after a moment stays longer when the test asks for it (`-et-curve-stay 12`
+for the values over Tonight's curve; debug builds only). Now and then the simulator drops a tap, in Apple's own Settings too.
+Where a test taps once more it first makes sure that nothing came of the first tap, and it leaves a picture called
+`…lost-tap…`, so that it can be seen how often that happens.
+
 On a Mac: `brew install xcodegen`, then in `ios/`: `xcodegen generate && open EmberTide.xcodeproj`. For the UI tests,
 start a server first: `cd core && ET_AUTH=off python -m embertide`. All but `FirstRunFlowTests` expect both people to
 have been through the welcome (`{"welcomed": true}` to `PATCH /api/people/p1/settings` and p2's).
