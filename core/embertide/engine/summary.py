@@ -32,6 +32,27 @@ def night_window(person: Person, d: date, tz: ZoneInfo, now: float) -> tuple[flo
     return start, min(end, now)
 
 
+EARLY_REACH_S = 6 * 3600      # how far before the window a night can have begun (the earliest start is set in the evening)
+
+
+def night_bounds(store: Store, person: Person, d: date, tz: ZoneInfo, now: float) -> tuple[float, float] | None:
+    """night_window(), begun where the night did. Getting in starts a night from the earliest start on (21:00 unless
+    changed), and with a late bedtime that is before the window opens: the first part was cut off, "settled in" counted
+    from the window's edge, and the event of the start, which "got up" and the night's end hang on, was never seen.
+    Only for someone who was still in bed when the window opened; up again before it, nothing changes."""
+    win = night_window(person, d, tz, now)
+    if not win:
+        return None
+    start, end = win
+    ev = without_taken_back(store.events_between(start - EARLY_REACH_S, start + EARLY_REACH_S, person=person.id))
+    began = max((e["in_bed"] for e in ev if e["kind"] in ("rhythm_started", "rhythm_restarted") and e.get("person") == person.id
+                 and e.get("in_bed") and start - EARLY_REACH_S <= e["in_bed"] < start), default=None)
+    if began is None or any(e["kind"] == "night_done" and e.get("person") == person.id and began < e["ts"] <= start for e in ev):
+        return win
+    seen = [r["occupied"] for r in store.history(person.zone, start - 600, start + 60, person=person.id) if r["occupied"] is not None]
+    return (float(began), end) if seen and sum(seen) >= 0.5 * len(seen) else win
+
+
 LIE_IN_REACH_S = 4.5 * 3600   # how far past the window a lie-in can still run (its 4 h limit counts from the night's end)
 
 
@@ -326,7 +347,7 @@ def _finished_key(store: Store, person: Person, d: date, tz: ZoneInfo, start: fl
 def night_version(store: Store, person: Person, d: date, tz: ZoneInfo, now: float) -> tuple | None:
     """The fingerprint a finished night's summary is kept on, for whoever keeps something worked out from that summary
     (engine/health_export.py). None while the night's window is still open, or with no rhythm: nothing to keep yet."""
-    win = night_window(person, d, tz, now)
+    win = night_bounds(store, person, d, tz, now)
     if not win:
         return None
     start, end = win
@@ -335,7 +356,7 @@ def night_version(store: Store, person: Person, d: date, tz: ZoneInfo, now: floa
 
 
 def _summarize_cached(store: Store, person: Person, d: date, tz: ZoneInfo, now: float, series: bool) -> dict | None:
-    win = night_window(person, d, tz, now)
+    win = night_bounds(store, person, d, tz, now)
     if not win:
         return None
     start, end = win
