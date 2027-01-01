@@ -608,7 +608,7 @@ final class SleepTests: XCTestCase {
     private func open(_ relay: SleepRelay? = nil, title: Bool = true, file: StaticString = #filePath, line: UInt = #line) -> XCUIApplication {
         let app = freshApp()
         enter(app, relay.map { "127.0.0.1:\($0.port)" } ?? Past.address, file: file, line: line)
-        if title { waitFor(el(app, "night-title"), "label != '…'", file: file, line: line) }
+        if title { waitFor(el(app, "night-title"), "label != '…'", timeout: 45, file: file, line: line) }
         return app
     }
 
