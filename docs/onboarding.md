@@ -55,8 +55,8 @@ app version or a setting, "no" = not written. Brands change what they share; the
 | Whoop | HR yes; stages, temperature, breathing some; HRV no | HR yes; stages, breathing some; HRV, temperature no | none |
 | Withings | HR yes; stages, temperature, breathing some; HRV no | HR yes; stages, temperature, breathing some; HRV no | none |
 
-Paths: Android reads Health Connect in the Android app (`HealthSync.kt`). iPhone will read Apple Health in the
-native iPhone app (`web/ios-native/App/HealthSync.swift`, same `/wearable` and `/stages` calls, `platform: "ios"`).
+Paths: Android reads Health Connect in the Android app (`HealthSync.kt`). The native iPhone app reads Apple
+Health (`ios/App/Health/HealthSync.swift`, same `/wearable` and `/stages` calls, `platform: "ios"`).
 Oura's cloud is the fallback for anything a phone's health store doesn't carry and for the iPhone web app. Readings
 that arrive more than one way are stored once (same metric, same second, same value).
 
