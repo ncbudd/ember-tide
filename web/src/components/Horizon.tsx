@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useSolo } from "../solo";
 import type { PersonView } from "../types";
 import { horizonTicks } from "./horizonTicks";
-import { clock, cToF, fToC, personaColor, h12 } from "../format";
+import { clock, fToC, personaColor, h12, temp } from "../format";
 
 interface Props {
   people: PersonView[];
@@ -88,7 +88,7 @@ export default function Horizon({ people, now, tz, units, height = 150, gradient
   const fs = realSize ? 10 : Math.round(9 * Math.max(1, W / 480));
   // the time axis always reaches tonight's wake; an hour mark its label would touch is left out
   const ticks = horizonTicks(hours, maxWake, X, fs * 4.8);
-  const deg = (c: number, d = 0) => `${(units === "F" ? cToF(c) : c).toFixed(d)}°`;
+  const deg = (c: number, d?: number) => temp(c, units, d);
 
   const toT = (clientX: number) => {
     const r = box.current!.getBoundingClientRect();

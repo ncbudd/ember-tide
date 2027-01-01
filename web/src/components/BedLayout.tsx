@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { useApp } from "../ctx";
-import { stepC, tempNum } from "../format";
+import { stepTemp, tempNum } from "../format";
 import { settingHref } from "../settings/registry";
 import type { BedLayout, Snapshot } from "../types";
 import { sideLower } from "./BedSidePicker";
@@ -90,8 +90,7 @@ export function BedLayoutEditor() {
     setBusy(false);
   };
   const whole = l.usual === "whole";
-  const step = stepC(u);
-  const setTemp = (sign: number) => void save({ split_temp_c: clampBed(l.split_temp_c + sign * step) });
+  const setTemp = (dir: 1 | -1) => void save({ split_temp_c: clampBed(stepTemp(l.split_temp_c, dir, u)) });
   return <div className="card list bl-edit">
     <div className="bl-usual" role="radiogroup" aria-label="How this bed is usually used">
       <button type="button" role="radio" aria-checked={!whole} disabled={busy} className="bl-card" onClick={() => whole && void save({ usual: "sides" }, "A side each")}>
