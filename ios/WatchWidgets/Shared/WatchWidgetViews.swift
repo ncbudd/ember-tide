@@ -59,6 +59,9 @@ struct BedStackView: View {
                     }
                 }
             }
+            // the room is given to this row first: shared out evenly, a small watch left too little for the name and the
+            // temperature, and the temperature was drawn smaller than the name
+            .layoutPriority(1)
             Text(note ?? face.state)
                 .font(.caption2)
                 .foregroundStyle(note != nil || flashing ? accent : WatchInk.text)
