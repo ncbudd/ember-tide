@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Looks over a release build the way App Store Connect does when one is uploaded: `check-release.py <.xcarchive> [--signed TEAMID]`.
+"""Looks over a release build the way App Store Connect does when one is uploaded:
+`check-release.py <.xcarchive or folder of an unpacked .ipa> [TEAMID]`. With a team also the rights of each part, and in
+an unpacked .ipa who signed it.
 
 Everything here has turned uploads away before: a bundle without an icon, a privacy manifest or a version that matches
 its app, a watch app for only some watches, a permission without its sentence. Also that nothing of the test builds is
@@ -27,8 +29,9 @@ def info(bundle: Path) -> dict:
     return plistlib.loads((bundle / "Info.plist").read_bytes())
 
 
-def main(archive: Path, team: str | None) -> None:
-    app = next((archive / "Products/Applications").glob("*.app"))
+def main(build_at: Path, team: str | None) -> None:
+    for_store = (build_at / "Payload").exists()
+    app = next((build_at / ("Payload" if for_store else "Products/Applications")).glob("*.app"))
     widgets, notifications = app / "PlugIns/EmberTideWidgets.appex", app / "PlugIns/EmberTideNotifications.appex"
     watch = app / "Watch/EmberTideWatch.app"
     watch_widgets = watch / "PlugIns/EmberTideWatchWidgets.appex"
@@ -68,16 +71,26 @@ def main(archive: Path, team: str | None) -> None:
             check("AppIcon" in str(i.get("CFBundleIcons", "")) + str(i.get("CFBundleIconName", "")), "has its icon")
             check((bundle / "Assets.car").exists(), "has its pictures")
             check(i.get("ITSAppUsesNonExemptEncryption") is False, "answers the question about encryption")
-        group = i.get("ETSharedKeychainGroup", "")
-        if team:
-            rights = plistlib.loads(run("codesign", "-d", "--entitlements", "-", "--xml", str(bundle)).encode() or b"<plist><dict/></plist>")
-            check(rights.get("application-identifier", "").endswith("." + name), "is signed as itself")
-            check(group.startswith(team + ".") and group in rights.get("keychain-access-groups", []),
-                  "may open the Keychain group it looks in")
-            if bundle == app:
-                for right in ("com.apple.developer.healthkit", "com.apple.developer.healthkit.background-delivery",
-                              "com.apple.developer.usernotifications.time-sensitive", "aps-environment"):
-                    check(bool(rights.get(right)), f"is allowed {right}")
+        if not team:
+            continue
+        rights = plistlib.loads(run("codesign", "-d", "--entitlements", "-", "--xml", str(bundle)).encode() or b"<plist><dict/></plist>")
+        groups = rights.get("keychain-access-groups", [])
+        check(bool(groups) and all(g.startswith(f"{team}.app.embertide") for g in groups), f"its Keychain groups are the team's: {groups}")
+        group = i.get("ETSharedKeychainGroup")
+        if group is not None:
+            check(group in groups, f"may open the group it looks in: {group}")
+        check(not rights.get("get-task-allow"), "can't be opened by a debugger")
+        if bundle == app:
+            for right in ("com.apple.developer.healthkit", "com.apple.developer.healthkit.background-delivery",
+                          "com.apple.developer.usernotifications.time-sensitive"):
+                check(rights.get(right) is True, f"is allowed {right}")
+            check(rights.get("aps-environment") == "production", "gets its notifications from Apple's real service")
+        if for_store:
+            check(rights.get("application-identifier") == f"{team}.{name}", "is signed as itself")
+            check((bundle / "embedded.mobileprovision").exists(), "has Apple's permission inside")
+            about = subprocess.run(["codesign", "-dvv", str(bundle)], capture_output=True, text=True).stderr
+            check("Authority=Apple Distribution" in about or "Authority=iPhone Distribution" in about, "is signed for the App Store")
+            check(subprocess.run(["codesign", "--verify", "--strict", str(bundle)], capture_output=True).returncode == 0, "its signature holds")
 
     print("\nThe app itself")
     i = main_info
@@ -99,4 +112,4 @@ def main(archive: Path, team: str | None) -> None:
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), sys.argv[3] if len(sys.argv) > 3 and sys.argv[2] == "--signed" else None)
+    main(Path(sys.argv[1]), sys.argv[2] if len(sys.argv) > 2 else None)

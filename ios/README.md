@@ -19,6 +19,7 @@ server as the web and Android apps. Studio stays a web page.
 | `Widgets/` | The widget extension (`EmberTideWidgets`): Home Screen and Lock Screen widgets, Control Center buttons (iOS 18), the Lock Screen card while a flash runs. `Widgets/Views/` is also compiled into the app, for the gallery. The logic of all of it is in `EmberKit/Sources/EmberKit/Shortcuts/`. |
 | `UITests/` | Tests that drive the app in the simulator against a real server with the simulated bed, and keep screenshots. |
 | `Watch/` | The Apple Watch app (`EmberTideWatch`, carried inside the iPhone app): the Wear OS app's four pages, drawn from `EmberKit/Sources/EmberKit/Watch/`, which holds its rules, words and requests. The phone signs it in (`App/Core/WatchLink.swift`, `Watch/PhoneLink.swift`). `SETUP.md` lists what is left for the owner of the Apple developer account. |
+| `SUBMIT.md`, `STORE.md` | The way into the App Store: the steps only the owner of the Apple developer account can take, and the texts for the store page. `PrivacyInfo.xcprivacy` is the privacy manifest all five parts of the app carry. |
 | `App/Assets.xcassets`, `Watch/Assets.xcassets` | The app icon: `web/public/icon.svg` drawn at 1024 points without its rounded corners (iOS and watchOS cut their own shape), and a grey version for the tinted Home Screen. |
 | `WatchWidgets/` | The watch's widget extension: the Smart Stack widget with its two buttons, and the watch-face complications. `WatchWidgets/Shared/` is also compiled into the watch app, for its test gallery. |
 | `WatchUITests/` | Tests that drive the watch app in watch simulators (the smallest and the largest) against a server that asks for a sign-in, and keep screenshots. Their classes start with `Watch`. |
@@ -26,8 +27,8 @@ server as the web and Android apps. Studio stays a web page.
 ## Building and testing
 
 There is nothing to install on Windows or Linux: `.github/workflows/ios.yml` builds the app on a macOS runner, starts
-this repository's server four times (one open, one that asks for a sign-in, one with two weeks of nights behind
-it for the Sleep tab, one that nobody has set up yet), runs `swift test` and the UI tests in the
+this repository's server five times (one open, one that asks for a sign-in, one with two weeks of nights behind
+it for the Sleep tab, one that nobody has set up yet, one in demo mode), runs `swift test` and the UI tests in the
 iPhone simulator, and uploads the screenshots and logs. The UI tests run as three jobs, each with its own
 servers: part 1 the classes named in the workflow's `FIRST` (artifact `ios-simulator`), part 2 those in `SECOND`
 (`ios-simulator-2`), part 3 every other class (`ios-simulator-3`). The servers' clocks start at noon of the day the run began (`ios/scripts/serve.py`) and

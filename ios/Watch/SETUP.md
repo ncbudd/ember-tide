@@ -54,9 +54,7 @@ itself, over the phone's connection or its own Wi-Fi or mobile data; it does not
    `app.embertide.watchkitapp.uitests`. The first two need the **Keychain Sharing** capability with the group
    `app.embertide.watch.shared` (Xcode adds it to the provisioning profiles when signing is automatic). The watch app
    needs no HealthKit, no App Group and no push capability.
-3. **An app icon.** Neither the iPhone app nor the watch app has an icon yet (there is no asset catalog): on a watch
-   the app shows a blank circle until it has one, and an upload to App Store Connect asks for it.
-4. **Installing it.** Run the `EmberTide` scheme on an iPhone that has a watch paired: Xcode installs the watch app
+3. **Installing it.** Run the `EmberTide` scheme on an iPhone that has a watch paired: Xcode installs the watch app
    with it (or it appears in the Watch app on the phone under "Available Apps"). Then open Ember & Tide on the phone
    once while signed in: the watch signs itself in within a few seconds. Add the widget from the Smart Stack's
    "+" and the complication from a watch face's editor ("Ember & Tide" and "Bed temperature").

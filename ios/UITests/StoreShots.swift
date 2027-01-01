@@ -12,8 +12,9 @@ final class StoreShots: XCTestCase {
         Bed.sim(time: "22:30", left: true, right: true)
     }
 
-    private func at(_ appearance: XCUIDevice.Appearance) -> XCUIApplication {
-        XCUIDevice.shared.appearance = appearance
+    /// The app in its light or dark look: the person's own choice in Settings (the simulator's own switch does nothing).
+    private func at(_ look: String) -> XCUIApplication {
+        _ = Bed.patch("/api/people/p1/settings", ["appearance": look])
         let app = freshApp()
         connect(app)
         Thread.sleep(forTimeInterval: 2)
@@ -28,7 +29,7 @@ final class StoreShots: XCTestCase {
     }
 
     func testPictures() {
-        var app = at(.light)
+        var app = at("light")
         shot("store-1-tonight", app)
         app.buttons["hot-flash"].tap()
         waitFor(app.staticTexts["tonight-state"], "label BEGINSWITH 'Hot flash'")
@@ -49,10 +50,9 @@ final class StoreShots: XCTestCase {
         shot("store-6-settings", app)
         app.terminate()
 
-        app = at(.dark)
+        app = at("dark")
         shot("store-7-tonight-dark", app)
         tab("Sleep", app)
         shot("store-8-sleep-dark", app)
-        XCUIDevice.shared.appearance = .light
     }
 }

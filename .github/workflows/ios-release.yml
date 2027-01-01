@@ -4,11 +4,14 @@ name: iOS release
 # up under TestFlight. It never submits anything for review: that is a button in App Store Connect.
 #
 # Only by hand (Actions, iOS release, Run workflow) and only from main. Without "upload" it does everything up to the
-# signed app and stops: good for a first try, and it registers the app's ids with Apple.
+# signed app, looks it over and stops: good for a first try.
 #
-# Secrets, in the `app-store` environment (who may approve a run is set there too): ASC_KEY_ID, ASC_ISSUER_ID and
-# ASC_KEY_P8, an App Store Connect API key with the role Admin (Xcode makes the certificate, the app ids and the
-# profiles with it). Variable: APPLE_TEAM_ID. How to get them: ios/SUBMIT.md.
+# Secrets, in the `app-store` environment (who has to approve a run is set there too): ASC_KEY_ID, ASC_ISSUER_ID and
+# ASC_KEY_P8, an App Store Connect API key with the role Admin (only that one may use Apple's own certificate for the
+# App Store). Variable: APPLE_TEAM_ID. How to get them: ios/SUBMIT.md.
+#
+# The archive is built unsigned and gets its rights from scripts/give-rights.py; only the export is signed. So no
+# development certificate is made, and the account needs no registered iPhone or watch.
 #
 # The logs of this repository are public, and Xcode names the account's owner in the certificates. So only errors are
 # shown, with such names cut out (scripts/quiet.sed), nothing of the build is kept as an artifact, and the optional
@@ -95,42 +98,42 @@ jobs:
       - name: Archive
         working-directory: ios
         run: |
-          mkdir -p build/out
-          python3 scripts/appstore.py certificates > "$RUNNER_TEMP/certificates.txt"
           set -o pipefail
+          mkdir -p build
           xcodebuild archive -project EmberTide.xcodeproj -scheme EmberTide -configuration Release \
             -destination "generic/platform=iOS" -archivePath build/EmberTide.xcarchive -derivedDataPath build/dd \
-            -allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_FILE" -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-            DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Automatic MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" \
-            2>&1 | tee build/log.txt | grep -E "error:|\*\* " | sed -E -f scripts/quiet.sed | sort -u | tail -60
+            CODE_SIGNING_ALLOWED=NO AppIdentifierPrefix="$TEAM." MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" \
+            2>&1 | tee build/log.txt | grep -E "error:|\*\* " | sort -u | tail -60
+          python3 scripts/give-rights.py build/EmberTide.xcarchive "$TEAM"
+          python3 scripts/check-release.py build/EmberTide.xcarchive "$TEAM"
 
-      - name: Look it over
+      - name: Sign for the App Store
         working-directory: ios
         run: |
           set -o pipefail
-          python3 scripts/check-release.py build/EmberTide.xcarchive --signed "$TEAM" | tee build/out/check.txt
-
-      - name: Sign for the App Store${{ inputs.upload && ' and upload' || '' }}
-        working-directory: ios
-        env:
-          DESTINATION: ${{ inputs.upload && 'upload' || 'export' }}
-        run: |
-          /usr/libexec/PlistBuddy -c "Add :method string app-store-connect" -c "Add :destination string $DESTINATION" \
-            -c "Add :teamID string $TEAM" -c "Add :signingStyle string automatic" -c "Add :uploadSymbols bool true" \
-            -c "Add :manageAppVersionAndBuildNumber bool false" build/export.plist
-          set -o pipefail
-          xcodebuild -exportArchive -archivePath build/EmberTide.xcarchive -exportOptionsPlist build/export.plist \
-            -exportPath build/export -allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_FILE" \
+          for where in export upload; do
+            /usr/libexec/PlistBuddy -c "Add :method string app-store-connect" -c "Add :destination string $where" \
+              -c "Add :teamID string $TEAM" -c "Add :signingStyle string automatic" -c "Add :uploadSymbols bool true" \
+              -c "Add :manageAppVersionAndBuildNumber bool false" "build/$where.plist"
+          done
+          cat > build/for-apple.sh <<'END'
+          xcodebuild -exportArchive -archivePath build/EmberTide.xcarchive -exportOptionsPlist "build/$1.plist" \
+            -exportPath "build/$1" -allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_FILE" \
             -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-            2>&1 | tee build/export-log.txt | grep -E "error:|\*\* |rror |Upload" | sed -E -f scripts/quiet.sed | sort -u | tail -60
-          echo "Version $VERSION, build $BUILD: $DESTINATION done" | tee -a "$GITHUB_STEP_SUMMARY"
+            2>&1 | tee "build/$1-log.txt" | grep -E "error:|\*\* |rror |Upload" | sed -E -f scripts/quiet.sed | sort -u | tail -60
+          END
+          bash -o pipefail build/for-apple.sh export
+          ditto -x -k build/export/*.ipa build/unpacked
+          python3 scripts/check-release.py build/unpacked "$TEAM"
+          echo "Version $VERSION, build $BUILD: signed and looked over" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Put away what this run made
-        if: always()
+      - name: Upload to App Store Connect
+        if: inputs.upload
         working-directory: ios
         run: |
-          if [ -s "$RUNNER_TEMP/asc/key.p8" ] && [ -f "$RUNNER_TEMP/certificates.txt" ]; then
-            python3 scripts/appstore.py revoke-new "$RUNNER_TEMP/certificates.txt" || true
-          fi
-          rm -rf "$RUNNER_TEMP/asc" build/log.txt build/export-log.txt
+          bash -o pipefail build/for-apple.sh upload
+          echo "Uploaded. It shows up under TestFlight once Apple has gone over it." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Put away the key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"

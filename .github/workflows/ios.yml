@@ -18,7 +18,7 @@ name: iOS
 #
 # `release` builds what goes to the App Store, for a real iPhone and watch but not signed, and looks it over
 # (scripts/check-release.py): on every full run, and alone with [only:Release]. [only:Shots] takes the pictures for the
-# App Store. Signing and uploading is ios-release.yml.
+# App Store, [only:WatchStoreShots] those of the watch. Signing and uploading is ios-release.yml.
 
 on:
   push:
@@ -173,6 +173,13 @@ jobs:
           fi
           echo "This part: ${ONLY[*]}"
           mkdir -p build
+          # the simulator starts while the app is being built, and opens Apple's own Settings once: the first time that
+          # can take minutes, and a test that needs Settings gives up sooner
+          {
+            xcrun simctl boot "$UDID"
+            xcrun simctl bootstatus "$UDID" -b
+            for i in 1 2 3 4 5; do xcrun simctl launch "$UDID" com.apple.Preferences && break; sleep 15; done
+          } > "$RUNNER_TEMP/server-simulator.log" 2>&1 &
           set -o pipefail
           xcodebuild test -project EmberTide.xcodeproj -scheme EmberTide \
             -destination "platform=iOS Simulator,id=$UDID" \
@@ -296,6 +303,8 @@ jobs:
             IFS=',' read -ra PICKED <<< "${BASH_REMATCH[1]}"
             for t in "${PICKED[@]}"; do if [[ "$t" == Watch?* ]]; then ONLY+=("-only-testing:EmberTideWatchUITests/$t"); fi; done
           fi
+          # the App Store's pictures are only taken when they are asked for
+          if [ ${#ONLY[@]} -eq 0 ]; then ONLY=("-skip-testing:EmberTideWatchUITests/WatchStoreShots"); fi
           echo "These tests: ${ONLY[*]:-all}"
           FAILED=0
           set -o pipefail
@@ -343,7 +352,8 @@ jobs:
           grep -E "error|failed" "$RUNNER_TEMP/kit.log" | head -80
           exit 1
 
-  # what goes to the App Store, for a real iPhone and a real watch, but not signed
+  # what goes to the App Store, for a real iPhone and a real watch, made the way ios-release.yml makes it: everything but
+  # Apple's signature (the team is made up)
   release:
     name: Release build (${{ matrix.xcode }})
     if: ${{ !contains(github.event.head_commit.message, '[only:') || contains(github.event.head_commit.message, '[only:Release') }}
@@ -385,13 +395,15 @@ jobs:
           set -o pipefail
           xcodebuild archive -project EmberTide.xcodeproj -scheme EmberTide -configuration Release \
             -destination "generic/platform=iOS" -archivePath build/EmberTide.xcarchive -derivedDataPath build/dd \
-            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/log.txt | grep -E "error:|warning: |\*\* " | grep -v "^ld: warning: search path" | sort -u | tail -200
+            CODE_SIGNING_ALLOWED=NO AppIdentifierPrefix=EMBERTIDE0. \
+            2>&1 | tee build/log.txt | grep -E "error:|warning: |\*\* " | grep -v "^ld: warning: search path" | sort -u | tail -200
+          python3 scripts/give-rights.py build/EmberTide.xcarchive EMBERTIDE0
 
       - name: Look it over
         working-directory: ios
         run: |
           set -o pipefail
-          python3 scripts/check-release.py build/EmberTide.xcarchive | tee build/out/check.txt
+          python3 scripts/check-release.py build/EmberTide.xcarchive EMBERTIDE0 | tee build/out/check.txt
 
       - name: Logs
         if: always()

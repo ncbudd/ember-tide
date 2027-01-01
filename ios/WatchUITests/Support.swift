@@ -182,6 +182,12 @@ enum Bed {
         patch("/api/people/p1/settings", ["units": "F", "clock": "auto", "simple_red": false, "color": ""], file: file, line: line)
     }
 
+    static func names(_ left: String, _ right: String, file: StaticString = #filePath, line: UInt = #line) {
+        for (person, name) in [("p1", left), ("p2", right)] {
+            _ = send("PUT", "/api/people/\(person)/profile", ["name": name], file: file, line: line)
+        }
+    }
+
     private static func send(_ method: String, _ path: String, _ body: [String: Any]?, file: StaticString, line: UInt) -> Any? {
         let (answer, problem) = ask(method, path, body)
         if let problem { XCTFail("\(method) \(path): \(problem)", file: file, line: line) }
