@@ -313,7 +313,7 @@ final class HealthTests: XCTestCase {
 
     private func allowAll(_ app: XCUIApplication, _ name: String, file: StaticString = #filePath, line: UInt = #line) {
         let all = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Turn On All'")).firstMatch
-        XCTAssertTrue(all.waitForExistence(timeout: 45), "Apple's sheet", file: file, line: line)
+        XCTAssertTrue(all.waitForExistence(timeout: 120), "Apple's sheet", file: file, line: line)
         settle(all)
         all.tap()
         let allow = app.buttons["Allow"].firstMatch

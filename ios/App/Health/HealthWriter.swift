@@ -38,6 +38,15 @@ enum HealthAsk {
     }
 }
 
+extension HKHealthStore {
+    /// Apple's sheet; asked for once more when Apple Health was too slow to open it (`HealthAsking`).
+    func askPatiently(write: Set<HKSampleType>, read: Set<HKObjectType>) async throws {
+        try await HealthAsking.patiently(closed: { ($0 as? HKError)?.code == .errorUserCanceled }) {
+            try await requestAuthorization(toShare: write, read: read)
+        }
+    }
+}
+
 /// Writes into Apple Health itself: sleep, heart rate and breathing rate, and nothing else.
 ///
 /// Everything it saves carries the night it belongs to (`HealthMark.night`), an id of its own and a version, and the
@@ -117,7 +126,7 @@ final class AppleHealthWriter: HealthWritePhone, @unchecked Sendable {
         guard available, !types.isEmpty else { return }
         let reader = AppleHealth()
         let read = Set(HealthAsk.reading.compactMap { reader.sampleType($0) as HKObjectType? })
-        try await store.requestAuthorization(toShare: types.union(HealthAsk.writing.compactMap { Self.type($0) }), read: read)
+        try await store.askPatiently(write: types.union(HealthAsk.writing.compactMap { Self.type($0) }), read: read)
     }
 
     func clear(_ kind: HealthKind, from: Int64?, to: Int64?) async throws {

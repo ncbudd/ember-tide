@@ -72,7 +72,7 @@ any computer with Docker, in a folder with this repository:
 
 ```sh
 docker volume create et-review
-docker run --rm -i -v et-review:/data ghcr.io/ncbudd/ember-tide:latest python - /data "" Alex,Sam < ios/scripts/seed-nights.py
+docker run --rm -i -v et-review:/data ghcr.io/ncbudd/ember-tide:latest python - /data < ios/scripts/seed-review.py
 docker run -d --name et-review --restart unless-stopped --memory 512m -p 8797:8790 -v et-review:/data \
   -e ET_BED=sim -e ET_AUTH=on -e ET_TZ=America/New_York -e ET_PUBLIC_URL=https://review.example.com \
   ghcr.io/ncbudd/ember-tide:latest

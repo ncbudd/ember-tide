@@ -1,14 +1,11 @@
 import XCTest
 
-/// The pictures for the App Store, of a made-up household: not a test of anything, and only run when asked for
+/// The pictures for the App Store, of the demo's made-up household: not a test of anything, and only run when asked for
 /// (`[only:Shots]`, the `shots` job of .github/workflows/ios.yml), on the largest iPhone and the largest iPad.
-/// The server behind them has two weeks of nights (scripts/seed-nights.py).
+/// The server behind them has two weeks of nights (scripts/seed-review.py).
 final class StoreShots: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
-        for (id, name) in [("p1", "Alex"), ("p2", "Sam")] { _ = Bed.put("/api/people/\(id)/profile", ["name": name]) }
-        Bed.post("/api/people/p1/flash/stop")
-        Bed.post("/api/people/p1/tonight", ["action": "resume"])
         Bed.sim(time: "22:30", left: true, right: true)
     }
 
@@ -28,19 +25,33 @@ final class StoreShots: XCTestCase {
         Thread.sleep(forTimeInterval: 3)
     }
 
+    /// Sleep, at the night before this one: the one that has just begun has nothing to show yet.
+    private func lastNight(_ app: XCUIApplication) {
+        tab("Sleep", app)
+        let older = app.buttons["night-older"]
+        XCTAssertTrue(older.waitForExistence(timeout: 20))
+        older.tap()
+        Thread.sleep(forTimeInterval: 3)
+    }
+
     func testPictures() {
-        var app = at("light")
+        var app = at("dark")
+        shot("store-7-tonight-dark", app)
+        lastNight(app)
+        shot("store-8-sleep-dark", app)
+        app.terminate()
+
+        app = at("light")
         shot("store-1-tonight", app)
-        app.buttons["hot-flash"].tap()
-        waitFor(app.staticTexts["tonight-state"], "label BEGINSWITH 'Hot flash'")
-        Thread.sleep(forTimeInterval: 2)
-        shot("store-2-flash", app)
-        app.buttons["flash-stop"].tap()
-        XCTAssertTrue(app.buttons["hot-flash"].waitForExistence(timeout: 15))
         tab("Rhythm", app)
         shot("store-3-rhythm", app)
-        tab("Sleep", app)
+        lastNight(app)
         shot("store-4-sleep", app)
+        app.swipeUp()
+        Thread.sleep(forTimeInterval: 2)
+        shot("store-4-sleep-lower", app)
+        app.swipeDown()
+        app.swipeDown()
         let history = app.buttons["History"].firstMatch
         XCTAssertTrue(history.waitForExistence(timeout: 20))
         history.tap()
@@ -48,11 +59,10 @@ final class StoreShots: XCTestCase {
         shot("store-5-history", app)
         tab("Settings", app)
         shot("store-6-settings", app)
-        app.terminate()
-
-        app = at("dark")
-        shot("store-7-tonight-dark", app)
-        tab("Sleep", app)
-        shot("store-8-sleep-dark", app)
+        tab("Tonight", app)
+        app.buttons["hot-flash"].tap()
+        waitFor(app.staticTexts["tonight-state"], "label BEGINSWITH 'Hot flash'")
+        Thread.sleep(forTimeInterval: 2)
+        shot("store-2-flash", app)
     }
 }

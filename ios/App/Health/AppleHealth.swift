@@ -47,7 +47,7 @@ final class AppleHealth: HealthPhone, @unchecked Sendable {
     func ask(for kinds: [HealthKind]) async throws {
         let read = Set(kinds).union(HealthAsk.reading).compactMap { sampleType($0) as HKObjectType? }
         let write = HealthAsk.writing.compactMap { AppleHealthWriter.type($0) }
-        try await store.requestAuthorization(toShare: Set(write), read: Set(read))
+        try await store.askPatiently(write: Set(write), read: Set(read))
     }
 
     // MARK: Reading

@@ -265,7 +265,7 @@ final class HealthWriting {
         check()
         let need = kinds.filter { (leave[$0] ?? .notAsked) == .notAsked }
         guard !need.isEmpty else { return }
-        do { try await phone.ask(for: need) } catch { note = "Apple Health couldn't be asked: \(error.localizedDescription)" }
+        do { try await phone.ask(for: need) } catch { note = error.localizedDescription }
         await phone.learn()
         check()
     }

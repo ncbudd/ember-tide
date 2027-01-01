@@ -173,12 +173,15 @@ jobs:
           fi
           echo "This part: ${ONLY[*]}"
           mkdir -p build
-          # the simulator starts while the app is being built, and opens Apple's own Settings once: the first time that
-          # can take minutes, and a test that needs Settings gives up sooner
+          # the simulator starts while the app is being built, and opens Apple's own Health and Settings once: the first
+          # time that can take minutes, and a test that needs them gives up sooner
           {
             xcrun simctl boot "$UDID"
             xcrun simctl bootstatus "$UDID" -b
-            for i in 1 2 3 4 5; do xcrun simctl launch "$UDID" com.apple.Preferences && break; sleep 15; done
+            for app in com.apple.Health com.apple.Preferences; do
+              for i in 1 2 3 4 5; do xcrun simctl launch "$UDID" $app && break; sleep 15; done
+              sleep 10
+            done
           } > "$RUNNER_TEMP/server-simulator.log" 2>&1 &
           set -o pipefail
           xcodebuild test -project EmberTide.xcodeproj -scheme EmberTide \
@@ -451,7 +454,7 @@ jobs:
           "$PY" -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --quiet ./core
           mkdir -p "$RUNNER_TEMP/data"
-          "$RUNNER_TEMP/venv/bin/python" ios/scripts/seed-nights.py "$RUNNER_TEMP/data" "$DAY"
+          "$RUNNER_TEMP/venv/bin/python" ios/scripts/seed-review.py "$RUNNER_TEMP/data" "$DAY"
           cd core
           TZ=UTC ET_AUTH=off ET_TZ=America/New_York ET_DATA_DIR="$RUNNER_TEMP/data" ET_PORT=8790 ET_HOST=127.0.0.1 \
             nohup "$RUNNER_TEMP/venv/bin/python" ../ios/scripts/serve.py "${DAY}T12:00" > "$RUNNER_TEMP/server.log" 2>&1 &
@@ -478,8 +481,8 @@ jobs:
           UDID=$(xcrun simctl list devices available -j | python3 scripts/pick-simulator.py --store "$DEVICE")
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b | tail -1
-          xcrun simctl status_bar "$UDID" override --time 9:41 --dataNetwork wifi --wifiBars 3 --cellularBars 4 \
-            --batteryState charged --batteryLevel 100
+          xcrun simctl status_bar "$UDID" override --time 10:30 --dataNetwork wifi --wifiBars 3 --cellularBars 4 \
+            --batteryState discharging --batteryLevel 100
           mkdir -p build/out
           set -o pipefail
           xcodebuild test -project EmberTide.xcodeproj -scheme EmberTide -destination "platform=iOS Simulator,id=$UDID" \
