@@ -49,7 +49,7 @@ private struct HealthStatusCard: View {
             } else {
                 line("Connect Apple Health so your nights and Autopilot can use your watch or ring: sleep stages and heart rate most of all.",
                      palette.text, "health-intro")
-                Note("The app sends what it reads to your own server and nowhere else. Choose what to share below. It writes to Apple Health only if you turn that on further down.")
+                Note("What the app reads goes to your own server, and no further unless the server's owner connects an outside service, such as an AI model. Choose what to share below. It writes to Apple Health only if you turn that on further down.")
                 Button(health.doing == .connecting ? "Connecting…" : "Connect Apple Health") { Task { await health.connect() } }
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(health.doing != nil || health.choices.shared.isEmpty)
