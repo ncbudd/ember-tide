@@ -704,9 +704,8 @@ def build_router(app_state) -> APIRouter:
         find(pid)
         c = ctl()
         if b.date is None:
-            from datetime import datetime, timedelta
-            from .engine.rhythm import night_date
-            b.date = night_date(datetime.fromtimestamp(c.clock.now_ts(), c.clock.tz) - timedelta(hours=12)).isoformat()
+            from .notify import asked_night
+            b.date = asked_night(c, pid, c.clock.now_ts())
         prev = c.store.get(f"feedback:{pid}:{b.date}", {}) or {}
         merged = {**prev, **{k: v for k, v in {"temp": b.temp, "note": b.note, "rested": b.rested}.items() if v is not None}, "ts": c.clock.now_ts()}
         c.store.put(f"feedback:{pid}:{b.date}", merged)
