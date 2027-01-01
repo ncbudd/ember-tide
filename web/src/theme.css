@@ -912,6 +912,9 @@ table.t.names td:first-child{overflow-wrap:break-word}
 .fold-head .k{margin:0;flex:0 1 auto;min-width:0}
 .fold-sum{font-size:13px;color:var(--mute);margin-left:auto;min-width:0;flex:0 100 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fold-sum.warn{color:var(--warn);font-weight:500}
+/* a small fold inside a card: its line may take two rows instead of being cut off ("Starts when yo…"),
+   and gives way so much that the title never wraps for half a pixel */
+.fold-sub > .fold-head > .fold-sum{white-space:normal;text-wrap:balance;flex-shrink:10000}
 .fold-chev{color:var(--mute);font-size:20px;width:20px;text-align:center;flex:none;margin-left:auto;transition:transform .18s ease}
 .fold-sum + .fold-chev{margin-left:0}
 .fold.open > .fold-head .fold-chev{transform:rotate(90deg)}

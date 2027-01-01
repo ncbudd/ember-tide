@@ -1,8 +1,8 @@
 import type { ColorKey, NightView, PersonView, Snapshot } from "./types";
 import { sideLower } from "./components/BedSidePicker";
-import { cToF, temp, tempLimit } from "./degrees";
+import { cToF, shownTemp, temp } from "./degrees";
 
-export { cToF, fToC, stepC, stepTemp, temp, tempLimit, tempNum } from "./degrees";
+export { cToF, degDiff, fToC, stepC, stepTemp, temp, tempNum } from "./degrees";
 export { STATE_TEXT, stateText } from "./stateText";
 
 /** Weights (pets, bed scales) are stored in kg; each person picks lb or kg ("auto" = lb with °F, kg with °C). */
@@ -230,7 +230,7 @@ export function eventText(e: { kind: string; source?: string | null; [k: string]
 /** Faint note when any rhythm phase sits past Autopilot's floor or ceiling, in the person's units. */
 export function limitPhaseNote(phases: { name: string; temp_c: number }[] | null | undefined, bound_c: number, dir: "below" | "above", units: "F" | "C"): string | null {
   if (!phases?.length) return null;
-  const disp = (c: number) => tempLimit(c, units);
+  const disp = (c: number) => shownTemp(c, units);
   const limit = disp(bound_c);
   const past = phases.filter(ph => dir === "above" ? disp(ph.temp_c) > limit : disp(ph.temp_c) < limit);
   if (!past.length) return null;

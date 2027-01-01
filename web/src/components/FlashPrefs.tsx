@@ -1,15 +1,16 @@
-import { cToF, fToC } from "../format";
+import { cToF, degDiff, fToC, stepTemp, temp } from "../format";
 import type { FlashSettings, PersonSettings } from "../types";
 import { bedMaxF, bedMinF } from "../bedRange";
 
-/** −/+ stepper with limits (the Settings page). No typing, so nothing out of range can be saved. */
-export function Steps({ value, min, max, step, fmt, onChange, label }: { value: number; min: number; max: number; step: number; fmt: (v: number) => string; onChange: (v: number) => void; label: string }) {
-  const set = (v: number) => onChange(Math.min(max, Math.max(min, Math.round(v / step) * step)));
+/** −/+ stepper with limits (the Settings page). No typing, so nothing out of range can be saved. `next`: what one tap
+ *  makes of the value, where that is not simply one step further. */
+export function Steps({ value, min, max, step, fmt, onChange, label, next }: { value: number; min: number; max: number; step: number; fmt: (v: number) => string; onChange: (v: number) => void; label: string; next?: (v: number, dir: 1 | -1) => number }) {
+  const move = (dir: 1 | -1) => onChange(Math.min(max, Math.max(min, next ? next(value, dir) : Math.round((value + dir * step) / step) * step)));
   return (
     <span className="stepper">
-      <button type="button" aria-label={`Less ${label}`} disabled={value <= min} onClick={() => set(value - step)}>−</button>
+      <button type="button" aria-label={`Less ${label}`} disabled={value <= min} onClick={() => move(-1)}>−</button>
       <span className="v num">{fmt(value)}</span>
-      <button type="button" aria-label={`More ${label}`} disabled={value >= max} onClick={() => set(value + step)}>+</button>
+      <button type="button" aria-label={`More ${label}`} disabled={value >= max} onClick={() => move(1)}>+</button>
     </span>
   );
 }
@@ -18,15 +19,15 @@ export function TempSteps({ c, units, onChange, minF: minIn, maxF: maxIn, label 
   // never past what the connected bed can do (a narrower range asked for by the caller still applies)
   const minF = Math.max(minIn ?? bedMinF(), bedMinF()), maxF = Math.min(maxIn ?? bedMaxF(), bedMaxF());
   if (units === "F") return <Steps label={label} value={Math.round(cToF(c))} min={minF} max={maxF} step={1} fmt={v => `${v}°`} onChange={v => onChange(fToC(v))} />;
-  const v = Math.round(c * 2) / 2;
-  return <Steps label={label} value={v} min={Math.ceil(fToC(minF) * 2) / 2} max={Math.floor(fToC(maxF) * 2) / 2} step={0.5} fmt={x => `${x.toFixed(1)}°`} onChange={onChange} />;
+  // °C as it is saved (55 °F is 12.8 °C, as Tonight says); a tap goes to the next half degree
+  return <Steps label={label} value={c} min={Math.ceil(fToC(minF) * 2) / 2} max={Math.floor(fToC(maxF) * 2) / 2} step={0.5} next={(x, dir) => stepTemp(x, dir, "C")} fmt={x => temp(x, "C")} onChange={onChange} />;
 }
 
 /** A temperature difference (not a temperature): whole °F or half °C. */
 function DeltaSteps({ c, units, onChange, label, minF = 1, maxF = 15 }: { c: number; units: "F" | "C"; onChange: (c: number) => void; label: string; minF?: number; maxF?: number }) {
   return units === "F"
     ? <Steps label={label} value={Math.round(c * 9 / 5)} min={minF} max={maxF} step={1} fmt={v => `${v}°`} onChange={v => onChange(v * 5 / 9)} />
-    : <Steps label={label} value={Math.round(c * 2) / 2} min={0.5} max={Math.floor(maxF * 5 / 9 * 2) / 2} step={0.5} fmt={v => `${v.toFixed(1)}°`} onChange={onChange} />;
+    : <Steps label={label} value={c} min={0.5} max={Math.floor(maxF * 5 / 9 * 2) / 2} step={0.5} next={(v, dir) => stepTemp(v, dir, "C")} fmt={v => `${degDiff(v, "C")}°`} onChange={onChange} />;
 }
 
 export const minFmt = (v: number) => `${v} min`;
@@ -54,8 +55,6 @@ export function FlashBlock({ label, color, f, units, set, hot }: { label: string
 /** "Hot 55° · Cold 86° · 15 min" for a collapsed section. */
 export function flashSummary(s: PersonSettings): string {
   const u = s.units;
-  const deg = (c: number) => u === "F" ? `${Math.round(cToF(c))}°` : `${(Math.round(c * 2) / 2).toFixed(1)}°`;
-  const dd = (c: number) => u === "F" ? `${Math.round(c * 9 / 5)}°` : `${(Math.round(c * 2) / 2).toFixed(1)}°`;
-  const one = (f: FlashSettings, hot: boolean) => f.relative ? `${dd(f.delta_c)} ${hot ? "cooler" : "warmer"}` : deg(f.target_c);
+  const one = (f: FlashSettings, hot: boolean) => f.relative ? `${degDiff(f.delta_c, u)}° ${hot ? "cooler" : "warmer"}` : temp(f.target_c, u);
   return `Hot ${one(s.hot_flash, true)} · Cold ${one(s.cold_flash, false)} · ${s.hot_flash.duration_min} min`;
 }

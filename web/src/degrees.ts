@@ -15,8 +15,11 @@ export function temp(c: number | null | undefined, units: Units = "F", digits?: 
   return c == null ? "—" : `${tempNum(c, units, digits)}°`;
 }
 
-/** A limit (Autopilot's floor or ceiling) as its setting shows it: whole °F or half °C. */
-export const tempLimit = (c: number, units: Units): number => (units === "F" ? Math.round(cToF(c)) : Math.round(c * 2) / 2);
+/** A temperature as a number, the way it is shown: for comparing what two settings say. */
+export const shownTemp = (c: number, units: Units): number => Number(tempNum(c, units));
+
+/** A difference between two temperatures, without its sign: whole °F, °C with the tenth that is there ("1.5", "2"). */
+export const degDiff = (c: number, units: Units): string => String(units === "F" ? Math.round(c * 9 / 5) : Number(c.toFixed(1)));
 
 /** One step on the controls: 1 °F or 0.5 °C, returned in °C. */
 export const stepC = (units: Units) => (units === "F" ? 5 / 9 : 0.5);
