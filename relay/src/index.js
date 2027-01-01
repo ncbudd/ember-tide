@@ -1,10 +1,11 @@
-// Ember & Tide push relay: a Cloudflare Worker that forwards already-encrypted phone pushes to Firebase.
+// Ember & Tide push relay: a Cloudflare Worker that forwards already-encrypted phone pushes to Firebase (Android) and
+// to Apple (iPhone).
 //
-// Servers without their own Firebase key sign a request with a per-install key; we check it, then send each token an
-// FCM message. The payload is end-to-end encrypted by the server for each phone, so this code only ever handles
+// Servers without their own Firebase key sign a request with a per-install key; we check it, then send each token its
+// message. iPhones always come this way: only whoever signs the iPhone app can hold Apple's sending key. The payload is end-to-end encrypted by the server for each phone, so this code only ever handles
 // ciphertext. Nothing here logs request bodies, tokens or payloads: only counts and error codes.
 
-export const VERSION = "1.1.0";
+export const VERSION = "1.2.0";
 const MAX_BODY = 8 * 1024;
 const MAX_TOKENS = 10;
 const MAX_SKEW = 5 * 60;            // seconds either side of now
@@ -13,6 +14,9 @@ const REGISTER_GLOBAL_PER_DAY = 500;
 const SEND_PER_DAY = 500;           // per install
 const SEND_GLOBAL_PER_DAY = 200000;
 const TOKEN_RE = /^[A-Za-z0-9_:-]{100,400}$/;
+const APNS_TOKEN_RE = /^[0-9a-f]{64,200}$/;
+const APNS_JWT_AGE = 40 * 60;       // seconds one sign-in with Apple is used: Apple wants a new one every 20 to 60 minutes
+const TTL = 21600;                  // a message that waited 6 hours for the phone is dropped
 const B64U_RE = /^[A-Za-z0-9_-]{1,6000}$/;
 const SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
 
@@ -25,15 +29,15 @@ const randomB64u = (n) => b64u(crypto.getRandomValues(new Uint8Array(n)));
 const day = (now) => Math.floor(now / 86400);
 
 // The FCM v1 message. Must stay identical to build_message() in core/embertide/fcm.py (a shared fixture checks both).
-export function buildMessage(token, e, urgent, ios, nowSec) {
-  const message = { token, data: { e }, android: { priority: urgent ? "high" : "normal", ttl: "21600s" } };
-  if (ios) {
-    message.apns = {
-      headers: { "apns-priority": urgent ? "10" : "5", "apns-push-type": "alert", "apns-expiration": String(Math.floor(nowSec) + 21600) },
-      payload: { aps: { alert: { title: "Ember & Tide", body: "New message" }, "mutable-content": 1, sound: "default" } },
-    };
-  }
-  return { message };
+export function buildMessage(token, e, urgent) {
+  return { message: { token, data: { e }, android: { priority: urgent ? "high" : "normal", ttl: `${TTL}s` } } };
+}
+
+// What an iPhone gets. iOS doesn't reliably wake an app for a silent push, so this is an alert with neutral words: the
+// app's notification extension decrypts `e` and puts the real title, text and buttons in before anything is shown.
+// Not urgent (an update of a message already shown): no sound.
+export function buildApns(e, urgent) {
+  return { aps: { alert: { title: "Ember & Tide", body: "New message" }, "mutable-content": 1, ...(urgent ? { sound: "default" } : {}) }, e };
 }
 
 // Constant-time check of the hex HMAC-SHA256 of the raw body (subtle.verify compares in constant time).
@@ -158,6 +162,8 @@ function pemToDer(pem) {
   return Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
 }
 
+const serviceAccount = (env) => { try { return JSON.parse(env.FCM_SERVICE_ACCOUNT); } catch { return null; } };
+
 async function accessToken(sa, now) {
   if (cached && cached.for === sa.client_email && cached.exp > now + 60) return cached.token;
   const head = b64u(enc.encode(JSON.stringify({ alg: "RS256", typ: "JWT" })));
@@ -184,13 +190,62 @@ export function classify(status, text) {
   return "error";
 }
 
-async function sendOne(sa, token, e, urgent, ios, now) {
+// ---- Apple: sign in with a short ES256 token (WebCrypto), shared through KV. Apple turns away a sender whose tokens
+// change more often than every 20 minutes, and a Worker runs in many places at once, each with its own memory. ----
+let apnsCached = null; // { token, iat, for }
+
+async function apnsToken(env, now) {
+  const who = `${env.APNS_TEAM_ID}.${env.APNS_KEY_ID}`;
+  const good = (c) => c && c.for === who && now - c.iat < APNS_JWT_AGE && c.iat - now < 60;
+  if (good(apnsCached)) return apnsCached.token;
+  const saved = JSON.parse((await env.RELAY_KV.get("apns:jwt")) || "null");
+  if (good(saved)) { apnsCached = saved; return saved.token; }
+  const head = b64u(enc.encode(JSON.stringify({ alg: "ES256", kid: env.APNS_KEY_ID })));
+  const claim = b64u(enc.encode(JSON.stringify({ iss: env.APNS_TEAM_ID, iat: now })));
+  const key = await crypto.subtle.importKey("pkcs8", pemToDer(env.APNS_KEY), { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, enc.encode(`${head}.${claim}`));
+  apnsCached = { token: `${head}.${claim}.${b64u(sig)}`, iat: now, for: who };
+  await env.RELAY_KV.put("apns:jwt", JSON.stringify(apnsCached), { expirationTtl: 3600 });
+  return apnsCached.token;
+}
+
+// "gone": this phone's token will never work again. A token refused for its app (DeviceTokenNotForTopic) is not that: it
+// means this relay is set up for another app, and dropping everyone's phones over it would be worse.
+export function classifyApns(status, text) {
+  if (status === 200) return "ok";
+  if (status === 410 || (status === 400 && text.includes("BadDeviceToken"))) return "gone";
+  return "error";
+}
+
+async function sendOneApns(env, token, e, urgent, sandbox, now) {
+  try {
+    const r = await fetch(`https://${sandbox ? "api.sandbox.push.apple.com" : "api.push.apple.com"}/3/device/${token}`, {
+      method: "POST",
+      headers: {
+        authorization: `bearer ${await apnsToken(env, now)}`, "apns-topic": env.APNS_TOPIC || "app.embertide", "apns-push-type": "alert",
+        "apns-priority": urgent ? "10" : "5", "apns-expiration": String(now + TTL), "content-type": "application/json",
+      },
+      body: JSON.stringify(buildApns(e, urgent)),
+    });
+    const text = r.ok ? "" : await r.text();
+    if (text.includes("ExpiredProviderToken")) {                       // sign in afresh next time
+      apnsCached = null;
+      await env.RELAY_KV.put("apns:jwt", "null", { expirationTtl: 60 });
+    }
+    if (!r.ok) console.log(`apns: ${r.status} ${(/"reason"\s*:\s*"(\w{1,60})"/.exec(text) || [])[1] || ""}`);   // Apple's reason, never the token
+    return classifyApns(r.status, text);
+  } catch {
+    return "error";
+  }
+}
+
+async function sendOne(sa, token, e, urgent, now) {
   try {
     const at = await accessToken(sa, now);
     const r = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
       method: "POST",
       headers: { authorization: `Bearer ${at}`, "content-type": "application/json" },
-      body: JSON.stringify(buildMessage(token, e, urgent, ios, now)),
+      body: JSON.stringify(buildMessage(token, e, urgent)),
     });
     if (r.status === 401) cached = null;
     return classify(r.status, r.ok ? "" : await r.text());
@@ -209,8 +264,8 @@ async function send(request, env, now) {
   const rec = JSON.parse((await env.RELAY_KV.get(`i:${body.install_id}`)) || "null");
   if (!rec || !(await signatureOk(rec.key, raw, request.headers.get("X-Signature")))) return json({ error: "unauthorized" }, 401);
   if (!timestampOk(body.ts, now)) return json({ error: "clock is off or request is old" }, 400);
-  const tokens = body.tokens;
-  if (!Array.isArray(tokens) || tokens.length < 1 || tokens.length > MAX_TOKENS || !tokens.every((t) => typeof t === "string" && TOKEN_RE.test(t))) return json({ error: "1 to 10 push tokens needed" }, 400);
+  const tokens = body.tokens, apple = body.service === "apns", tokenRe = apple ? APNS_TOKEN_RE : TOKEN_RE;
+  if (!Array.isArray(tokens) || tokens.length < 1 || tokens.length > MAX_TOKENS || !tokens.every((t) => typeof t === "string" && tokenRe.test(t))) return json({ error: "1 to 10 push tokens needed" }, 400);
   const uniqueTokens = [...new Set(tokens)];
   const e = body.data && body.data.e;
   if (typeof e !== "string" || !B64U_RE.test(e)) return json({ error: "bad payload" }, 400);
@@ -221,9 +276,11 @@ async function send(request, env, now) {
   if (!(await bump(env.RELAY_KV, `g:s:${d}`, SEND_GLOBAL_PER_DAY, uniqueTokens.length))) return json({ error: "daily limit reached" }, 429);
 
   let sa;
-  try { sa = JSON.parse(env.FCM_SERVICE_ACCOUNT); } catch { return json({ error: "relay isn't set up" }, 503); }
+  if (apple ? !(env.APNS_KEY && env.APNS_KEY_ID && env.APNS_TEAM_ID) : !(sa = serviceAccount(env)))
+    return json({ error: apple ? "this relay can't send to iPhones yet" : "relay isn't set up" }, 503);
   const results = [];
-  for (const t of uniqueTokens) results.push({ token_suffix: t.slice(-8), status: await sendOne(sa, t, e, !!body.urgent, !!body.ios, now) });
+  for (const t of uniqueTokens)
+    results.push({ token_suffix: t.slice(-8), status: await (apple ? sendOneApns(env, t, e, !!body.urgent, !!body.sandbox, now) : sendOne(sa, t, e, !!body.urgent, now)) });
   console.log(`send: ${results.length} tokens, ${results.filter((x) => x.status === "ok").length} ok`);   // counts only
   return json({ results });
 }

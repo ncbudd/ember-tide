@@ -1,4 +1,5 @@
-"""Client for the Ember & Tide push relay (relay/): phone pushes for servers that have no Firebase key of their own.
+"""Client for the Ember & Tide push relay (relay/): phone pushes for servers that have no Firebase key of their own, and
+every push to an iPhone (only whoever signs the iPhone app can hold Apple's sending key, and the relay has it).
 
 The payload is already end-to-end encrypted for each phone before it gets here (see notify.py), so the relay only
 forwards ciphertext. We register once, keep the install id and key in the store, and sign every request with the key.
@@ -62,8 +63,9 @@ class PushRelay:
     def sign(key: str, body: bytes) -> str:
         return hmac.new(key.encode(), body, hashlib.sha256).hexdigest()
 
-    async def send_many(self, tokens: list[str], encrypted: bytes, urgent: bool, ios: bool = False) -> dict[str, str]:
-        """{token: "ok" | "gone" | "error"}. Raises if the relay itself can't be reached or refuses us."""
+    async def send_many(self, tokens: list[str], encrypted: bytes, urgent: bool, **to) -> dict[str, str]:
+        """Returns {token: "ok" | "gone" | "error"}. Raises if the relay itself can't be reached or refuses us.
+        `to`: service="apns" for iPhones, and sandbox=True for one that runs a development build."""
         assert not self.demo, "push relay is disabled in demo mode"
         out: dict[str, str] = {}
         http = self._http()
@@ -72,7 +74,7 @@ class PushRelay:
                 chunk = tokens[i:i + MAX_TOKENS]
                 inst = await self._install(http)
                 body = json.dumps({"install_id": inst["install_id"], "ts": int(time.time()), "tokens": chunk,
-                                   "data": {"e": _b64u(encrypted)}, "urgent": urgent, "ios": ios},
+                                   "data": {"e": _b64u(encrypted)}, "urgent": urgent, **to},
                                   separators=(",", ":")).encode()
                 r = await http.post(f"{self.url}/v1/send", content=body,
                                     headers={"Content-Type": "application/json", "X-Signature": self.sign(inst["install_key"], body)})
@@ -87,9 +89,9 @@ class PushRelay:
                 await http.aclose()
         return out
 
-    async def send(self, token: str, encrypted: bytes, urgent: bool, ios: bool = False) -> str:
+    async def send(self, token: str, encrypted: bytes, urgent: bool, **to) -> str:
         """Same contract as Fcm.send: "ok", "gone", or raises."""
-        res = (await self.send_many([token], encrypted, urgent, ios)).get(token, "error")
+        res = (await self.send_many([token], encrypted, urgent, **to)).get(token, "error")
         if res == "error":
             raise RuntimeError("the push relay couldn't deliver the message")
         return res

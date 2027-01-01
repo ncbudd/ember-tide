@@ -5,7 +5,7 @@ import { useAuth } from "../auth";
 import BedSidePicker, { sideTitle, type Side, useBedFromFoot } from "../components/BedSidePicker";
 import Tip from "../components/Tip";
 import { useApp } from "../ctx";
-import { personaColor, stepC, tempNum, h12 } from "../format";
+import { personaColor, stepTemp, tempNum, h12 } from "../format";
 import type { GuestSide, Snapshot } from "../types";
 import { clampBed } from "../bedRange";
 import { zonedTs } from "../zonedTs";
@@ -101,9 +101,9 @@ function Staying({ zones, g, tz, now, units, owner }: { zones: Side[]; g: GuestS
     try { await api.post(`/api/guest/${path(zones)}/set`, body); say(done); } catch (e) { say(`Couldn't change it: ${(e as Error).message}`); }
   };
   const pending = useRef<{ c: number; at: number } | null>(null);      // quick taps add up (see GuestCard)
-  const nudge = (sign: number) => {
+  const nudge = (sign: 1 | -1) => {
     const base = pending.current && Date.now() - pending.current.at < 4000 ? pending.current.c : g.temp_c;
-    const c = clampBed(base + sign * stepC(units));                   // the bed's own range
+    const c = clampBed(stepTemp(base, sign, units));                   // the bed's own range
     pending.current = { c, at: Date.now() };
     void set({ temp_c: c });
   };
@@ -205,9 +205,9 @@ function Start({ free }: { free: Side[] }) {
       <div className="list">
         <div className="row"><span>Temperature</span>
           <span className="stepper">
-            <button type="button" aria-label="Cooler" onClick={() => setTemp(t => clampBed(t - stepC(u)))}>−</button>
+            <button type="button" aria-label="Cooler" onClick={() => setTemp(t => clampBed(stepTemp(t, -1, u)))}>−</button>
             <span className="v num">{tempNum(temp, u)}°</span>
-            <button type="button" aria-label="Warmer" onClick={() => setTemp(t => clampBed(t + stepC(u)))}>+</button>
+            <button type="button" aria-label="Warmer" onClick={() => setTemp(t => clampBed(stepTemp(t, 1, u)))}>+</button>
           </span></div>
         <div className="row"><span>Turn off after they get up</span>
           <div className="chips">{MINS.map(m => <button key={m} type="button" className="chip" aria-pressed={mins === m} onClick={() => setMins(m)}>{m} min</button>)}</div></div>

@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import json
 import os
 import struct
 
@@ -58,6 +59,18 @@ def encrypt(plaintext: bytes, p256dh: str, auth: str, *, salt: bytes | None = No
         raise ValueError("message too long for one record")
     body = AESGCM(cek).encrypt(nonce, plaintext + b"\x02", None)     # 0x02: last (and only) record
     return salt + struct.pack(">I", rs) + bytes([len(as_public)]) + as_public + body
+
+
+MAX_PLAIN = 2800       # encrypted and written as text this stays under the 4 KB that Google and Apple carry
+
+
+def fitted(payload: dict) -> bytes:
+    """The app message as JSON, its text shortened if it would be too long to be carried: better cut than not delivered."""
+    raw, body = json.dumps(payload, separators=(",", ":")).encode(), payload["body"]
+    while len(raw) > MAX_PLAIN and body:
+        body = body[:-max(1, (len(raw) - MAX_PLAIN) // 6)].rstrip()          # one character is at most 6 bytes of JSON (or 12: then once more)
+        raw = json.dumps({**payload, "body": body + "…"}, separators=(",", ":")).encode()
+    return raw
 
 
 def decrypt(data: bytes, private_key: ec.EllipticCurvePrivateKey, auth: str) -> bytes:
