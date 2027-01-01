@@ -36,12 +36,13 @@ class NotifySettingsBody(BaseModel):
 
 
 class PushBody(BaseModel):
-    kind: Literal["up", "fcm"] = "up"
-    endpoint: str = Field(min_length=10, max_length=400)        # UnifiedPush URL, or the FCM registration token
+    kind: Literal["up", "fcm", "apns"] = "up"
+    endpoint: str = Field(min_length=10, max_length=400)        # UnifiedPush URL, FCM registration token, or Apple device token (hex)
     p256dh: str = Field(min_length=40, max_length=200)
     auth: str = Field(min_length=10, max_length=60)
     device: str | None = Field(None, max_length=60)
     platform: Literal["android", "ios"] = "android"
+    sandbox: bool = False                                      # apns: a development build of the iPhone app
     person: str | None = None                                  # only used when sign-in is off
 
 
@@ -263,7 +264,7 @@ def build_notify_router(state) -> APIRouter:
     @r.get("/me/push")
     async def my_push(request: Request, person: str | None = None):
         pid = _me(request, person)
-        return {"server": n().push_settings()["server"], "fcm": n().fcm_ready,
+        return {"server": n().push_settings()["server"], "fcm": n().fcm_ready, "apns": n().relay.enabled,
                 "devices": [{"id": d["id"], "device": d["device"], "ts": d["ts"], "kind": d.get("kind", "up")} for d in n().devices(pid)]}
 
     @r.post("/me/push")
@@ -276,13 +277,19 @@ def build_notify_router(state) -> APIRouter:
                 raise HTTPException(422, "Google push is turned off on this server. The owner can turn the push relay on, or add a Firebase file (see Studio → Settings → Notifications).")
             if not _re.fullmatch(r"[A-Za-z0-9_:\-]{100,400}", b.endpoint.strip()):
                 raise HTTPException(422, "That doesn't look like a push token.")
+        elif b.kind == "apns":
+            if not n().relay.enabled:
+                raise HTTPException(422, "iPhone notifications go through the push relay, which is turned off on this server.")
+            if not _re.fullmatch(r"[0-9a-f]{64,200}", b.endpoint.strip()):
+                raise HTTPException(422, "That doesn't look like an iPhone's push token.")
         else:
             err = n().check_endpoint(b.endpoint.strip())
             if err:
                 raise HTTPException(422, err)
         if not valid_keys(b.p256dh, b.auth):
             raise HTTPException(422, "The app's push keys aren't valid.")
-        d = n().add_device(pid, b.endpoint.strip(), b.p256dh.strip(), b.auth.strip(), b.device, kind=b.kind, platform=b.platform)
+        d = n().add_device(pid, b.endpoint.strip(), b.p256dh.strip(), b.auth.strip(), b.device, kind=b.kind, platform=b.platform,
+                           sandbox=b.kind == "apns" and b.sandbox)
         return {"ok": True, "id": d["id"]}
 
     # ---------- this person's browsers (Web Push) ----------
@@ -329,8 +336,8 @@ def build_notify_router(state) -> APIRouter:
         if not any(results):
             mine = [x for x in n().sent_log[before:] if not x.get("ok") and x.get("provider") in names]
             last = mine[-1] if mine else {}
-            raise HTTPException(502, f"The push server didn't accept it ({last.get('error', 'unknown error')}). "
-                                     "It may need write access for UnifiedPush topics or an access token.")
+            hint = " It may need write access for UnifiedPush topics or an access token." if any(d.get("kind", "up") == "up" for d in devs) else ""
+            raise HTTPException(502, f"The push server didn't accept it ({last.get('error', 'unknown error')}).{hint}")
         return {"ok": True, "sent": sum(results)}
 
     @r.get("/log")

@@ -205,6 +205,17 @@ class WatchLogicTest {
         assertEquals("Off", WatchLogic.bigTemp(idle, 1, snap(idle)))
     }
 
+    @Test fun stepsWhoseTurnComesAfterOffAreNotSent() {
+        // "+", then Off right after it: the server would take the late degree as "I want my side back" and turn it on again
+        val off = side(state = "skipped", target = null)
+        assertNull(WatchLogic.sendPlan(snap(off), 1))
+        assertNull(WatchLogic.sendPlan(snap(side(state = "day", target = null)), 2))     // a by-hand session that was stopped
+        assertNull(WatchLogic.sendPlan(null, 1))                                         // signed out meanwhile
+        // still on: worked out from the side as it is when their turn comes, within the limits
+        assertEquals(1.11, (WatchLogic.sendPlan(snap(), 2) as WatchLogic.Adjust.Delta).deltaC, 0.001)
+        assertEquals(0.2, (WatchLogic.sendPlan(snap(side(target = 34.8)), 3) as WatchLogic.Adjust.Delta).deltaC, 0.001)
+    }
+
     // ---------- the times line on the main page ----------
     private fun at(h: Int, m: Int) = java.time.ZonedDateTime.of(2027, 1, 15, h, m, 0, 0, java.time.ZoneId.of("UTC")).toEpochSecond().toDouble()
 

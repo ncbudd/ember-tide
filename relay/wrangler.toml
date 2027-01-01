@@ -25,3 +25,8 @@ simple = { limit = 30, period = 60 }
 # Secrets (never put these in this file):
 #   npx wrangler secret put FCM_SERVICE_ACCOUNT   (paste the Firebase service-account JSON)
 #   npx wrangler secret put IP_SALT               (required: any long random text, used when hashing addresses)
+# For iPhones (without these the relay answers "can't send to iPhones yet" and Android keeps working):
+#   npx wrangler secret put APNS_KEY              (paste the .p8 key from Apple's developer site, the whole file)
+#   npx wrangler secret put APNS_KEY_ID           (the key's 10-character id)
+#   npx wrangler secret put APNS_TEAM_ID          (the developer team's 10-character id)
+# APNS_TOPIC is the app's bundle id; it is app.embertide unless you set it.
