@@ -23,8 +23,9 @@ final class TonightCards {
 }
 
 extension TonightState {
-    /// The morning cards show between getting up and the next night starting.
-    var betweenNights: Bool { me.night.state != "rhythm" && me.night.state != "out_of_bed_hold" }
+    /// The morning cards show between getting up and the next night starting. A running hot or cold flash goes first:
+    /// its time left and its Stop button belong on the screen, not below last night.
+    var betweenNights: Bool { me.night.state != "rhythm" && me.night.state != "out_of_bed_hold" && !flashOn }
     /// On your own view, and not while you are in bed.
     var asksAboutPets: Bool { mode == .me && me.presence?.present != true }
     /// The daytime note has its place above "Turn on", on your own side.

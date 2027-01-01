@@ -481,7 +481,7 @@ jobs:
           UDID=$(xcrun simctl list devices available -j | python3 scripts/pick-simulator.py --store "$DEVICE")
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b | tail -1
-          xcrun simctl status_bar "$UDID" override --time 10:30 --dataNetwork wifi --wifiBars 3 --cellularBars 4 \
+          xcrun simctl status_bar "$UDID" override --time "$(date -u +%Y-%m-%dT22:30:00.000Z)" --dataNetwork wifi --wifiBars 3 --cellularBars 4 \
             --batteryState discharging --batteryLevel 100
           mkdir -p build/out
           set -o pipefail
