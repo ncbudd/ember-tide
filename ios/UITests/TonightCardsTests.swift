@@ -533,7 +533,7 @@ final class TonightCardsTests: XCTestCase {
              {"id":"night-2026-11-05","kind":"night","in_bed_min":486,"settle_min":10,"times_up":1,"feel":null}]}
             """
         let app = try openThrough { $0.hasSuffix("/p1/morning") ? (200, feed) : nil }
-        XCTAssertTrue(any(app, "morning-cards").waitForExistence(timeout: 20), "up, before bedtime")
+        XCTAssertTrue(any(app, "morning-cards").waitForExistence(timeout: 60), "up, before bedtime")      // (the bed takes half a minute to be sure)
         Bed.sim(left: true)
         until("in bed", within: 60) { night("p1")["state"] as? String == "waiting" && !any(app, "morning-cards").exists }
         shot("c29-in-bed-without-last-night", app)
