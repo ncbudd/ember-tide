@@ -5,6 +5,24 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.59
+
+Temperatures in °C, and clearer words on the watch and the tablet. Update the server, the phone app and the watch app.
+
+- **In °C, temperatures show their half degrees everywhere.** The rhythm editor and several other pages rounded 34.7 °C
+  to 35 and 20.5 °C to 21, so every second tap on + seemed to do nothing. Each tap on − or + now moves the number you
+  see by half a degree. What you had saved stays as it was.
+- **Turning your side off on the watch right after a − or + keeps it off.** Until now the late change could turn the
+  side back on.
+- On the watch, a change the bed refuses says "Not now. See the app" instead of "Couldn't reach it". A side that is lent
+  to a guest, or that follows the other side, is named as such.
+- A side you turned on by hand no longer says "Off until wind-down" on the tablet, in the Both view and in Studio.
+- Studio's Bed hub page lets you restart the hub or add water while only a guest's side is running, after asking.
+- On narrow phone screens, the + buttons of an open phase in Rhythm stay inside their card.
+- After a failed load, Studio's care list tries again every minute, as it says.
+- Very long notifications are shortened instead of not arriving. The server and the push relay are also ready for an
+  iPhone app that is still being built; nothing changes for the phones you use now.
+
 ## 0.1.58
 
 Two fixes from one morning: a lie-in that ended with its sleeper still in bed. Update the server. The phone and watch
