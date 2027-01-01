@@ -24,6 +24,10 @@ on:
   push:
     branches: [feat/ios-native, "ios/**"]
     paths: ["ios/**", ".github/workflows/ios.yml"]
+  # every week on main as well: a change of the server, or a new Xcode, can break the app without touching ios/
+  schedule:
+    - cron: "40 7 * * 1"
+  workflow_dispatch:
 
 permissions: {}
 

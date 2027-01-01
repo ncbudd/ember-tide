@@ -26,6 +26,8 @@ server as the web and Android apps. Studio stays a web page.
 
 ## Building and testing
 
+The workflow runs when a branch named `ios/…` with changes in `ios/` is pushed, every Monday on `main`, and by hand.
+
 There is nothing to install on Windows or Linux: `.github/workflows/ios.yml` builds the app on a macOS runner, starts
 this repository's server five times (one open, one that asks for a sign-in, one with two weeks of nights behind
 it for the Sleep tab, one that nobody has set up yet, one in demo mode), runs `swift test` and the UI tests in the
