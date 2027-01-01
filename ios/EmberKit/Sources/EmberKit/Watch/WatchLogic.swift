@@ -206,6 +206,10 @@ public enum WatchLogic {
         return whole > 0 ? whole : nil
     }
 
+    /// A side that is not this person's to change now: lent to a guest, or following (or switched off by) the other side.
+    /// Their own plan says nothing about it then.
+    private static let notTheirs: Set<String> = ["guest", "whole_bed", "split_off"]
+
     /// Why a change didn't happen, in a few words. The server may well have answered and said no: a leak sensor keeps the
     /// bed off, the side is lent or follows the other one. The reason is longer than a watch has room for; the phone app
     /// shows it.
@@ -226,6 +230,7 @@ public enum WatchLogic {
 
     /// The line under the name: what the side is doing, in plain words.
     public static func stateLine(_ s: Side, nowS: Double, sinceFetchMs: Int64 = 0) -> String {
+        if notTheirs.contains(s.state) { return stateWord(s.state) }
         let left = flashLeftMs(s, nowS: nowS, sinceFetchMs: sinceFetchMs)
         if left > 0, let f = s.flash { return flashLabel(f.kind, leftMs: left) }
         guard let t = s.targetC else {
@@ -248,7 +253,7 @@ public enum WatchLogic {
 
     /// `stateLine` with the clock for a timed by-hand session ("On until 7:30 AM").
     public static func stateLine(_ s: Side, _ snap: Snap, sinceFetchMs: Int64 = 0) -> String {
-        if s.targetC != nil, s.manual, let until = s.manualUntilS, !flashing(s, nowS: snap.nowS, sinceFetchMs: sinceFetchMs) {
+        if s.targetC != nil, s.manual, !notTheirs.contains(s.state), let until = s.manualUntilS, !flashing(s, nowS: snap.nowS, sinceFetchMs: sinceFetchMs) {
             return "On until \(clock(until, tz: snap.tz, h24: s.clock24))"
         }
         return stateLine(s, nowS: snap.nowS, sinceFetchMs: sinceFetchMs)
@@ -256,16 +261,16 @@ public enum WatchLogic {
 
     /// "Warm wake at 9:00 AM", or nil when nothing is coming up for this side.
     public static func nextLine(_ s: Side, _ snap: Snap) -> String? {
-        if s.state == "skipped" || s.state == "done" || s.state == "paused" { return nil }
+        if s.state == "skipped" || s.state == "done" || s.state == "paused" || notTheirs.contains(s.state) { return nil }
         guard let name = s.nextName, let at = s.nextAtS else { return nil }
         return s.nextWhenSettled ? "\(name) when you settle" : "\(name) at \(clock(at, tz: snap.tz, h24: s.clock24))"
     }
 
     /// The times line on the main page. Before bedtime: when the wind-down starts and the usual time in bed
     /// ("Wind-down 10:15 PM · In bed 11:00 PM"); waiting for a sign of sleep: "... when you settle"; otherwise the
-    /// next change. Nothing when the side is off tonight, paused or done.
+    /// next change. Nothing when the side is off tonight, paused, done or not theirs right now.
     public static func timesLine(_ s: Side, _ snap: Snap) -> String? {
-        if s.state == "skipped" || s.state == "done" || s.state == "paused" { return nil }
+        if s.state == "skipped" || s.state == "done" || s.state == "paused" || notTheirs.contains(s.state) { return nil }
         if s.nextWhenSettled { return nextLine(s, snap) }
         if let bed = s.bedtimeS, snap.nowS < bed {
             let inBed = "In bed \(clock(bed, tz: snap.tz, h24: s.clock24))"

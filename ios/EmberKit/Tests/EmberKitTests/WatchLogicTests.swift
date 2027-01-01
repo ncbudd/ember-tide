@@ -170,11 +170,26 @@ final class WatchLogicTests: XCTestCase {
     func testStateLinesForEverySideThatIsOff() {
         let sn = snap()
         let words = ["away": "Not home yet", "done": "Done for the night", "missed": "Waiting for you in bed", "no_rhythm": "No rhythm set",
-                     "out_of_bed": "Out of bed · side off", "guest": "Off", "": "Off"]
+                     "out_of_bed": "Out of bed · side off", "": "Off"]
         for (state, line) in words {
             XCTAssertEqual(WatchLogic.stateLine(side(state: state, target: nil), sn), line, state)
         }
         XCTAssertEqual(WatchLogic.stateLine(side(phase: "  "), sn), "Following the rhythm")
+    }
+
+    func testASideThatIsNotTheirsSaysSoAndNotTheirOwnPlan() {
+        for (state, line) in ["guest": "Lent to a guest", "whole_bed": "Whole bed in use", "split_off": "Off for tonight"] {
+            for target in [21.0, nil] {
+                var s = side(state: state, phase: nil, target: target)
+                s.bedtimeS = now + 1800
+                s.firstPhaseStartS = now + 600
+                XCTAssertEqual(WatchLogic.stateLine(s, snap(s)), line)
+                XCTAssertNil(WatchLogic.timesLine(s, snap(s)), state)
+                XCTAssertNil(WatchLogic.nextLine(s, snap(s)), state)
+            }
+        }
+        let byHand = side(state: "guest", target: 21.0, manual: true, until: now + 600)
+        XCTAssertEqual(WatchLogic.stateLine(byHand, snap(byHand)), "Lent to a guest")
     }
 
     func testTimedByHandSessionSaysUntil() {
