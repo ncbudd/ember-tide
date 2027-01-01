@@ -9,6 +9,7 @@ import { hm12, stepTemp, tempNum } from "../format";
 import type { Phase, Rhythm, Schedule } from "../types";
 import { clampBed } from "../bedRange";
 import { useSolo } from "../solo";
+import { startText } from "../nightWords";
 
 
 function shiftHM(hm: string, min: number): string {
@@ -16,15 +17,6 @@ function shiftHM(hm: string, min: number): string {
   const t = ((h * 60 + m + min) % 1440 + 1440) % 1440;
   return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
 }
-function startText(p: Phase, feels: boolean): string {
-  const a = p.start, off = Math.abs(a.offset_min);
-  const rel = (what: string) => (a.offset_min === 0 ? `at ${what}` : `${off} min ${a.offset_min < 0 ? "before" : "after"} ${what}`);
-  if (a.kind === "clock") return `at ${hm12(a.time ?? "03:00")}`;
-  if (a.kind === "bedtime") return rel("bedtime");
-  if (a.kind === "in_bed") return a.offset_min === 0 ? (feels ? "when you get in bed" : "when your night starts") : rel(feels ? "getting in bed" : "your night starts");
-  return rel("wake");
-}
-
 function TimeStep({ label, value, onChange, tip }: { label: string; value: string; onChange: (v: string) => void; tip?: string }) {
   return (
     <div className="row">
@@ -97,7 +89,7 @@ export default function RhythmScreen() {
   const setPhase = (i: number, patch: Partial<Phase>) => { const n = structuredClone(r); n.phases[i] = { ...n.phases[i], ...patch }; save(n); };
   const setSched = (patch: Partial<Schedule>) => save({ ...r, schedule: { ...r.schedule, ...patch } });
   const canFeel = !solo || phoneOnly!.s.bed.kind === "orion";
-  const timing = canFeel ? `${r.schedule.start_on_presence ? "Starts when you get in" : "Starts at bedtime"} · ready ${r.schedule.precool_lead_min} min before` : `Ready ${r.schedule.precool_lead_min} min before`;
+  const timing = canFeel ? `${r.schedule.start_on_presence ? "Starts when you get in" : "Starts at bedtime"}\u00a0· ready ${r.schedule.precool_lead_min} min before` : `Ready ${r.schedule.precool_lead_min} min before`;
 
   return (
     <div className="screen">
@@ -148,7 +140,7 @@ export default function RhythmScreen() {
               <button onClick={() => setOpen(isOpen ? null : p.id)} aria-expanded={isOpen}
                 style={{ all: "unset", cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", gap: 10 }}>
                 <span>{p.name}{me.night.phase_id === p.id && tonight ? <span className="mute" style={{ fontSize: 12 }}> · now</span> : null}<br />
-                  <span className="mute" style={{ fontSize: 12.5 }}>{startText(p, feels)}</span></span>
+                  <span className="mute" style={{ fontSize: 12.5 }}>{startText(p, feels, hm12)}</span></span>
                 <span className="num" style={{ fontSize: 22, fontWeight: 300, color: p.id === "wake" ? "var(--warm)" : "var(--text)" }}>{tempNum(p.temp_c, u)}°</span>
               </button>
               {isOpen && (
@@ -162,8 +154,7 @@ export default function RhythmScreen() {
                   ) : (
                     <div className="row"><span className="mute">Starts</span>
                       <span className="stepper"><button aria-label="15 minutes earlier" onClick={() => setPhase(i, { start: { ...p.start, offset_min: p.start.offset_min - 15 } })}>−</button>
-                        <span className="v num" style={{ minWidth: "min(128px, 27vw)", fontSize: 13, whiteSpace: "normal" }}>{(() => { const m = Math.abs(p.start.offset_min); const what = p.start.kind === "in_bed" ? (feels ? "in bed" : "the start") : p.start.kind === "wake" ? "wake" : "bedtime";
-                          return p.start.offset_min === 0 ? `at ${what}` : `${m} min ${p.start.offset_min > 0 ? "after" : "before"} ${what}`; })()}</span>
+                        <span className="v num" style={{ minWidth: "min(128px, 27vw)", fontSize: 13, whiteSpace: "normal" }}>{startText(p, feels, hm12)}</span>
                         <button aria-label="15 minutes later" onClick={() => setPhase(i, { start: { ...p.start, offset_min: p.start.offset_min + 15 } })}>+</button></span></div>
                   )}
                   <div style={{ display: "grid", gap: 8 }}><span className="mute">Change over gradually<Tip label="About changing over gradually" text="How long the bed takes to glide from the previous temperature to this one. Now means straight away." /></span>

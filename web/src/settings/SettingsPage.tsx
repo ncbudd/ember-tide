@@ -24,7 +24,7 @@ import PhoneSources from "../screens/PhoneSources";
 import HealthConnect from "../screens/HealthConnect";
 import Account from "../screens/Account";
 import { AppVersion, KeyboardLayout, PhoneShares } from "./extras";
-import { colorKey, COLORS, cToF, h12, limitPhaseNote, personaColor, weightUnit } from "../format";
+import { colorKey, COLORS, cToF, degDiff, h12, limitPhaseNote, personaColor, stepTemp, weightUnit } from "../format";
 import type { Learning, PersonSettings, PersonView } from "../types";
 import { SoloSettings, useLeftOut, useSolo } from "../solo";
 import { GROUPS, type GroupId, sectionById, type Surface, settingHref } from "./registry";
@@ -445,11 +445,11 @@ function AutopilotRows({ s, save, learning, setLearning, person, partner, studio
             {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d, i) => <button key={d} type="button" className="chip" style={{ minWidth: 44, minHeight: 44 }} aria-pressed={ap.suggest_weekday === i} onClick={() => set({ suggest_weekday: i })}>{d}</button>)}</div>}
           <span className="mute" style={{ fontSize: 12 }}>{ap.suggest_cadence === "morning" ? "Ideas wait for you each morning." : ap.suggest_cadence === "weekly" ? `Saved up and shown once a week, on ${DAY[ap.suggest_weekday]}.` : ap.suggest_cadence === "monthly" ? `Saved up and shown on the first ${DAY[ap.suggest_weekday]} of each month.` : "No suggestions on the phone. Studio still shows them."}</span>
         </div>
-        {!blind && <Fold id="settings.autopilot.limits" className="fold-sub" title="Limits" summary={`±${u === "F" ? `${Math.round(ap.max_delta_c * 9 / 5)}°` : `${ap.max_delta_c.toFixed(1)}°`} · ${ap.max_actions} a night`}>
+        {!blind && <Fold id="settings.autopilot.limits" className="fold-sub" title="Limits" summary={`±${degDiff(ap.max_delta_c, u)}° · ${ap.max_actions} a night`}>
           <div className="list">
             <div className="row"><span>Biggest change from your rhythm</span>{u === "F"
               ? <Steps label="change" value={Math.round(ap.max_delta_c * 9 / 5)} min={1} max={6} step={1} fmt={v => `±${v}°`} onChange={v => set({ max_delta_c: v * 5 / 9 })} />
-              : <Steps label="change" value={Math.round(ap.max_delta_c * 2) / 2} min={0.5} max={3.5} step={0.5} fmt={v => `±${v.toFixed(1)}°`} onChange={v => set({ max_delta_c: v })} />}</div>
+              : <Steps label="change" value={ap.max_delta_c} min={0.5} max={3.5} step={0.5} next={(v, dir) => stepTemp(v, dir, "C")} fmt={v => `±${degDiff(v, "C")}°`} onChange={v => set({ max_delta_c: v })} />}</div>
             <div className="row"><span>Never below</span><TempSteps label="floor" c={ap.floor_c} units={u} maxF={Math.round(cToF(ap.ceiling_c)) - 2} onChange={c => set({ floor_c: c })} /></div>
             {(() => { const n = limitPhaseNote(person.phases, ap.floor_c, "below", u); return n ? <p className="faint" style={{ fontSize: 12, margin: "-2px 0 6px" }}>{n}</p> : null; })()}
             <div className="row"><span>Never above</span><TempSteps label="ceiling" c={ap.ceiling_c} units={u} minF={Math.round(cToF(ap.floor_c)) + 2} onChange={c => set({ ceiling_c: c })} /></div>

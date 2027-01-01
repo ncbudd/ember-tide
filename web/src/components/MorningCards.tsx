@@ -6,6 +6,7 @@ import { hm12, temp } from "../format";
 import { morningAway, morningVisible, suggKey } from "./morningAway";
 import { useSwipeAway } from "./useSwipeAway";
 import { hoursMin } from "../hoursMin";
+import { timesUp } from "../nightWords";
 import { noteFeel } from "../noteFeel";
 
 interface Proposal { rhythm_id: string; phase_id?: string; field?: string; schedule?: string; from?: number | string; to: number | string }
@@ -129,7 +130,7 @@ function NightBody({ c, name, late, person, night, onFeel, onDone }: { c: Card; 
     <div className="mc-stats">
       <div><b>{hm(c.in_bed_min)}</b><span>in bed</span></div>
       {c.settle_min != null && <div><b>{c.settle_min} min</b><span>to settle</span></div>}
-      <div><b>{c.times_up ?? 0}</b><span>times up</span></div>
+      <div><b>{c.times_up ?? 0}</b><span>{timesUp(c.times_up ?? 0)}</span></div>
     </div>
     <span className={c.feel ? "mc-ok" : "faint"} style={{ fontSize: 13 }}>{c.feel ? THANKS[c.feel] : "How did the temperature feel?"}</span>
     <div className="mc-feels" role="group" aria-label="How did the temperature feel?">
