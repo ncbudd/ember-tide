@@ -34,10 +34,9 @@ struct PushCard: View {
                 }
                 if let test = desk.test { result(test) }
                 RowLine()
-                Row(title: "How they look and sound", detail: "Banners, sounds and Time Sensitive are set in the \(PushDesk.device)'s Settings") {
+                SettingRow(id: "push-looks", title: "How they look and sound", detail: "Banners, sounds and Time Sensitive are set in the \(PushDesk.device)'s Settings") {
                     SettingPill("Open", id: "push-settings") { openSettings() }.accessibilityLabel("Open the \(PushDesk.device)'s Settings")
                 }
-                .padding(.vertical, 6)
                 turnOff
             case .denied:
                 trouble(desk.stand.trouble(on: PushDesk.device) ?? "") { SettingPill("Open Settings", id: "push-settings") { openSettings() } }

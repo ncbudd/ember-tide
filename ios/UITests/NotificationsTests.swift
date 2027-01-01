@@ -3,15 +3,19 @@ import XCTest
 
 /// Notifications from end to end: the app puts this phone on the server's list, the server encrypts a message for it and
 /// gives it to the push relay (the real one, ios/scripts/push-relay.mjs), which hands it to the simulator in Apple's
-/// place. The app's extension decrypts it, and these tests read it where the person does: on the Home Screen and in
-/// Notification Centre. Then they press its buttons and look at the bed.
+/// place. There it is decrypted, and these tests read it where the person does: on the Home Screen and in Notification
+/// Centre. Then they press its buttons and look at the bed.
 ///
-/// A simulator on these machines gets no address from Apple, so the tests bring one (`--et-push-token`). What the
-/// buttons send, the encryption and the wording have tests of their own in EmberKit (PushTests, PushServerTests).
+/// Two things a simulator on these machines does not do. It gets no address from Apple, so the tests bring one
+/// (`--et-push-token`). And it does not start the app's notification extension for a push (`testWhatASimulatorDoesItself`
+/// notices when that changes), so the app, while it is in front, has the extension's own class do the work and shows
+/// the result some seconds later (`--et-push-stand-in`). What the buttons send, the encryption and the wording have
+/// tests of their own in EmberKit (PushTests, PushServerTests).
 final class NotificationsTests: XCTestCase {
     private let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     private static let token = String(repeating: "5e", count: 32)
     private var wire: PushWire?
+    private var came = 0                        // pushes since the app was started
 
     override func setUp() {
         super.setUp()
@@ -59,8 +63,9 @@ final class NotificationsTests: XCTestCase {
     // MARK: The app
 
     private func launch(_ more: [String] = [], reset: Bool = true, apple: Bool = false) -> XCUIApplication {
+        came = 0
         let app = XCUIApplication()
-        app.launchArguments = (reset ? ["--et-reset"] : []) + (apple ? [] : ["--et-push-token", Self.token]) + more
+        app.launchArguments = (reset ? ["--et-reset"] : []) + (apple ? [] : ["--et-push-token", Self.token, "--et-push-stand-in", "4"]) + more
         app.launch()
         return app
     }
@@ -107,11 +112,16 @@ final class NotificationsTests: XCTestCase {
     }
 
     /// iOS asks once for each install; later tests find it answered.
-    private func allow() {
+    private func allow(or there: XCUIElement) {
         let yes = board.buttons["Allow"].firstMatch
-        if yes.waitForExistence(timeout: 4) {
-            shot("push-02-ios-asks", board)
-            yes.tap()
+        for _ in 0..<15 {
+            if yes.exists {
+                shot("push-02-ios-asks", board)
+                yes.tap()
+                return
+            }
+            if there.exists { return }
+            Thread.sleep(forTimeInterval: 0.3)
         }
     }
 
@@ -119,17 +129,28 @@ final class NotificationsTests: XCTestCase {
         let on = app.buttons["push-on"]
         XCTAssertTrue(on.waitForExistence(timeout: 15), "Turn on", file: file, line: line)
         on.tap()
-        allow()
+        allow(or: app.buttons["push-test"])
         XCTAssertTrue(app.buttons["push-test"].waitForExistence(timeout: 30), "on", file: file, line: line)
     }
 
-    /// From nothing to a phone that gets notifications, with the app behind the Home Screen.
-    private func readyAtHome(_ address: String = TestServer.address) -> XCUIApplication {
+    /// From nothing to a phone that gets notifications.
+    private func ready(_ address: String = TestServer.address) -> XCUIApplication {
         let app = start(address)
         page(app)
         turnOn(app)
-        home()
         return app
+    }
+
+    /// The push has come, and the app goes behind the Home Screen before the notification shows.
+    private func tookThenHome(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        came += 1
+        waitFor(app.staticTexts["toast"], "label == 'push \(came)'", timeout: 25, file: file, line: line)
+        home()
+    }
+
+    private func back(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "the app again", file: file, line: line)
     }
 
     private func home() {
@@ -200,18 +221,19 @@ final class NotificationsTests: XCTestCase {
         shot("push-03-on", app)
 
         app.buttons["push-test"].tap()
-        waitFor(app.staticTexts["push-result"], "label BEGINSWITH 'It arrived.'", timeout: 25)
-        XCTAssertTrue(shown("Notifications work").waitForExistence(timeout: 8), "shown over the open app, decrypted")
+        XCTAssertTrue(shown("Notifications work").waitForExistence(timeout: 25), "shown over the open app, decrypted")
+        waitFor(app.staticTexts["push-result"], "label BEGINSWITH 'It arrived.'")
         shot("push-04-test-arrived", app)
+        came += 1
 
-        home()
         Bed.sim(time: "18:00", left: false, right: false)
         Thread.sleep(forTimeInterval: 2)
         Bed.post("/api/people/p1/adjust", ["temp_c": 30, "until": "night"])
         XCTAssertNotNil(night()["target_c"] as? Double)
         Bed.sim(speed: 300)
-        let it = notification("but nobody's in it")
+        tookThenHome(app)
         Bed.sim(speed: 1)
+        let it = notification("but nobody's in it")
         XCTAssertTrue(it.label.contains("on, but nobody's in it"), it.label)
         shot("push-05-left-on", board)
         let off = unfold("but nobody's in it", for: "Turn it off")
@@ -229,9 +251,10 @@ final class NotificationsTests: XCTestCase {
     /// Buttons iOS has never seen before: a pet's name is in them, so the extension has to tell iOS about them first. And
     /// an answer the server does not take is not called done.
     func testAQuestionWithAPetsNameAndARefusal() {
-        _ = readyAtHome()
+        let app = ready()
         say("pet_live", "Is that you in bed, or Biscuit?", "Left side, since 11:40 PM", [["label": "It's Biscuit", "act": "pet_yes", "ref": "nosuchquestion"],
                                                                                     ["label": "It's me", "act": "pet_me", "ref": "nosuchquestion"]], more: ["priority": 4])
+        tookThenHome(app)
         let me = unfold("or Biscuit?", for: "It's me")
         XCTAssertTrue(board.buttons["It's Biscuit"].exists)
         shot("push-08-pet", board)
@@ -241,23 +264,25 @@ final class NotificationsTests: XCTestCase {
     }
 
     func testWhereATapGoes() {
-        let app = readyAtHome()
+        let app = ready()
         say("maintenance", "Purification tablets are due", "Every three months.", [["label": "It's done", "act": "care_done", "ref": "tablets"]])
+        tookThenHome(app)
         notification("Purification tablets are due").tap()
         XCTAssertTrue(app.navigationBars["Care"].waitForExistence(timeout: 20), "its page in Settings")
         shot("push-10-care", app)
 
-        home()
         say("review", "Your night, reviewed", "A calm night.", [["label": "Read review", "act": "open", "ref": "/sleep#review"],
                                                               ["label": "Not now", "act": "card_later", "ref": "review-\(TestServer.day)"]])
+        tookThenHome(app)
         unfold("Your night, reviewed", for: "Read review").tap()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
         waitFor(app.tabBars.buttons["Sleep"], "isSelected == true", timeout: 20)
         shot("push-11-review", app)
 
         // the app is not running at all
-        app.terminate()
         say("account", "An account needs signing in again", "Its sign-in has run out.", more: ["link": "/settings#units"])
+        tookThenHome(app)
+        app.terminate()
         notification("An account needs signing in again").tap()
         XCTAssertTrue(app.navigationBars["Units and language"].waitForExistence(timeout: 40), "its page, from nothing")
         shot("push-12-from-nothing", app)
@@ -265,18 +290,25 @@ final class NotificationsTests: XCTestCase {
 
     /// A newer message of the same kind takes the place of the earlier one, and a night that is over can't be changed.
     func testAnUpdateAndANightThatIsOver() {
-        _ = readyAtHome()
+        let app = ready()
         let feel = [["label": "Too cold", "act": "feel_cold"], ["label": "Just right", "act": "feel_right"], ["label": "Too warm", "act": "feel_warm"]]
         say("morning", "Good morning", "First words of the day.", feel)
+        tookThenHome(app)
         XCTAssertTrue(notification("First words of the day.").exists)
+        back(app)
         say("morning", "Good morning", "Your night is reviewed.", feel, more: ["update": true])
+        tookThenHome(app)
         XCTAssertTrue(notification("Your night is reviewed.").exists)
         XCTAssertFalse(shown("First words of the day.").exists, "one of each kind")
         shot("push-13-update", board)
 
-        say("empty_side", "Your side is ready and empty", "It was ready at 10.", [["label": "Off tonight", "act": "skip"]], more: ["expires_in": 14])
+        back(app)
+        let over = Date().addingTimeInterval(45)
+        say("empty_side", "Your side is ready and empty", "It was ready at 10.", [["label": "Off tonight", "act": "skip"]], more: ["expires_in": 45])
+        tookThenHome(app)
         let skip = unfold("Your side is ready and empty", for: "Off tonight")
-        Thread.sleep(forTimeInterval: 14)
+        XCTAssertLessThan(Date(), over, "shown with its button while the night lasts")
+        Thread.sleep(until: over.addingTimeInterval(2))
         skip.tap()
         XCTAssertTrue(notification("That night is over").exists)
         XCTAssertNotEqual(night()["state"] as? String, "skipped")
@@ -287,8 +319,9 @@ final class NotificationsTests: XCTestCase {
     func testAButtonOutOfReach() throws {
         let wire = try PushWire(to: TestServer.address)
         self.wire = wire
-        _ = readyAtHome("127.0.0.1:\(wire.port)")
+        let app = ready("127.0.0.1:\(wire.port)")
         say("left_on", "Your side is still on", "", [["label": "Turn it off", "act": "manual_off"]])
+        tookThenHome(app)
         let off = unfold("Your side is still on", for: "Turn it off")
         wire.rule = { _ in .drop }
         off.tap()
@@ -307,23 +340,30 @@ final class NotificationsTests: XCTestCase {
         turnOn(app)
         let phone = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         func flip(_ to: String) {
-            XCTAssertTrue(phone.wait(for: .runningForeground, timeout: 20), "the iPhone's Settings")
             let allow = phone.switches["Allow Notifications"].firstMatch
-            XCTAssertTrue(allow.waitForExistence(timeout: 15))
+            for i in 0..<4 {
+                if i == 2 { phone.terminate() }
+                let open = app.buttons["push-settings"]
+                reveal(open, app)
+                open.tap()
+                XCTAssertTrue(phone.wait(for: .runningForeground, timeout: 20), "the iPhone's Settings")
+                if allow.waitForExistence(timeout: 8) { break }
+                shot("push-98-settings-\(to)-\(i)", phone)           // a fresh simulator opens its Settings on the first page at first
+                back(app)
+            }
+            XCTAssertTrue(allow.exists, "this app's page there")
+            shot("push-15-phones-settings-\(to)", phone)
             settle(allow)
             if allow.value as? String != to { allow.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap() }
             waitFor(allow, "value == '\(to)'")
             app.activate()
         }
-        reveal(app.buttons["push-settings"], app)
-        app.buttons["push-settings"].tap()
         flip("0")
         XCTAssertTrue(app.staticTexts["push-trouble"].waitForExistence(timeout: 20))
         XCTAssertEqual(app.staticTexts["push-trouble"].label,
                        "iOS is blocking notifications from Ember & Tide. Turn them on in the iPhone's Settings → Notifications → Ember & Tide.")
         XCTAssertEqual(devices().count, 0)
         shot("push-16-blocked", app)
-        app.buttons["push-settings"].tap()
         flip("1")
         XCTAssertTrue(app.buttons["push-test"].waitForExistence(timeout: 20), "on again by itself")
         XCTAssertEqual(devices().count, 1)
@@ -372,8 +412,8 @@ final class NotificationsTests: XCTestCase {
         let app = start("127.0.0.1:\(wire.port)")
         page(app)
         app.buttons["push-on"].tap()
-        allow()
         let trouble = app.staticTexts["push-trouble"]
+        allow(or: trouble)
         waitFor(trouble, "label BEGINSWITH 'This server is from before iPhones could get notifications.'", timeout: 25)
         shot("push-17-old-server", app)
 
@@ -453,7 +493,7 @@ final class NotificationsTests: XCTestCase {
         reveal(ask, fresh)
         shot("push-26-welcome", fresh)
         ask.tap()
-        allow()
+        allow(or: fresh.buttons["Notifications on ✓"])
         waitFor(ask, "label == 'Notifications on ✓'", timeout: 25)
         shot("push-27-welcome-on", fresh)
         fresh.buttons["welcome-next"].tap()
@@ -465,8 +505,8 @@ final class NotificationsTests: XCTestCase {
         let app = start(apple: true)
         page(app)
         app.buttons["push-on"].tap()
-        allow()
         let on = app.buttons["push-test"], none = app.staticTexts["push-trouble"]
+        allow(or: on)
         until("an answer", within: 40) { on.exists || none.exists }
         if none.exists { XCTAssertTrue(none.label.hasPrefix("Apple gave this iPhone no address for notifications."), none.label) }
         let a = XCTAttachment(string: on.exists ? "Apple gave this simulator an address: \(devices())" : none.label)
@@ -474,6 +514,22 @@ final class NotificationsTests: XCTestCase {
         a.lifetime = .keepAlways
         add(a)
         shot("push-28-apple", app)
+    }
+
+    /// A push with the app behind the Home Screen, where only iOS can start the extension. On today's simulators it
+    /// does not, and the neutral words stay: that is also what a phone shows that can't decrypt. Never the cipher.
+    func testWhatASimulatorDoesItself() {
+        _ = ready()
+        home()
+        say("hub", "The hub needs a look", "Water is low.")
+        let neutral = shown("New message"), real = shown("The hub needs a look")
+        until("either of them", within: 15) { neutral.exists || real.exists }
+        shot("push-29-by-itself", board)
+        let a = XCTAttachment(string: real.exists ? "iOS started the extension: \(real.label)" : "iOS did not start the extension: \(neutral.label)")
+        a.name = "push-29-by-itself.txt"
+        a.lifetime = .keepAlways
+        add(a)
+        if !real.exists { XCTAssertTrue(neutral.label.contains("Ember & Tide"), neutral.label) }
     }
 
     // MARK: The server with accounts

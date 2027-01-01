@@ -29,6 +29,9 @@ targets:
       - path: Intents
         excludes: ["*.md"]
       - path: Widgets/Views
+      # debug builds only (see EXCLUDED_SOURCE_FILE_NAMES): a simulator does not start the extension for a push, so the
+      # UI tests have the app run the extension's own class (PushDesk, "--et-push-stand-in")
+      - path: Notifications/NotificationService.swift
     dependencies:
       - package: EmberKit
       - target: EmberTideWidgets
@@ -41,6 +44,9 @@ targets:
         PRODUCT_NAME: EmberTide
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
+      configs:
+        Release:
+          EXCLUDED_SOURCE_FILE_NAMES: NotificationService.swift
     info:
       path: App/Info.plist
       properties:

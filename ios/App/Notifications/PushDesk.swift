@@ -1,5 +1,6 @@
 import EmberKit
 import Observation
+import OSLog
 import UIKit
 import UserNotifications
 
@@ -202,6 +203,12 @@ final class PushDesk {
 
     /// One arrives while the app is open: it is shown all the same.
     fileprivate func arrives(_ n: UNNotification) -> UNNotificationPresentationOptions {
+        #if DEBUG
+        if let wait = Self.standsIn, n.request.trigger is UNPushNotificationTrigger {
+            standIn(n.request, wait)
+            return []
+        }
+        #endif
         if PushContent.message(n.request.content, mailbox.read())?.kind == "test" { test = .arrived }
         return n.request.content.interruptionLevel == .passive ? [.list] : [.banner, .list, .sound]
     }
@@ -232,6 +239,27 @@ final class PushDesk {
             } else if !said.failed, UIApplication.shared.applicationState == .active { await model.refresh() }
         }
     }
+
+    #if DEBUG
+    /// "--et-push-stand-in 4", for the UI tests: a simulator does not start the notification extension for a push. While
+    /// the app is in front it does the extension's work in its place, with the extension's own class, and iOS shows the
+    /// result after that many seconds, as a notification like any other.
+    private static let standsIn: TimeInterval? = {
+        let given = ProcessInfo.processInfo.arguments
+        guard let at = given.firstIndex(of: "--et-push-stand-in"), given.indices.contains(at + 1) else { return nil }
+        return TimeInterval(given[at + 1])
+    }()
+    @ObservationIgnored private var stoodIn = 0
+
+    private func standIn(_ push: UNNotificationRequest, _ wait: TimeInterval) {
+        stoodIn += 1
+        model?.say("push \(stoodIn)")
+        NotificationService().didReceive(push) { content in
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content,
+                                                                         trigger: UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false)))
+        }
+    }
+    #endif
 
     /// The notification itself went away with the press, so the answer is a small one of its own, gone after a few
     /// seconds; one that says it did not work makes a sound and stays. With the app open it is a line at the bottom.
@@ -286,6 +314,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     }
 
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        Logger(subsystem: "app.embertide", category: "push").error("no address from Apple: \(error.localizedDescription, privacy: .public)")
         PushDesk.shared.apple(nil)
     }
 }
