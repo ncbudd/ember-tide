@@ -230,6 +230,19 @@ def test_registering_an_iphone(tmp_path, monkeypatch):
         assert r.status_code == 502 and "iPhones need it" in r.json()["detail"] and "UnifiedPush" not in r.json()["detail"]
 
 
+@pytest.mark.parametrize("kind", ["fcm", "web"])
+def test_a_phone_belongs_to_whoever_used_it_last(tmp_path, kind):
+    """Signed out while the server was out of reach, then used by the other person: the first one's messages must not
+    come to this phone any more. Their other phone stays."""
+    n = _night(tmp_path, Relay())
+    notifier, (first, second) = n.c.notifier, [p.id for p in n.c.household.people]
+    _, pub, auth = _phone_keys()
+    notifier.add_device(first, "shared-phone", pub, auth, "Pixel", kind=kind)
+    notifier.add_device(second, "shared-phone", pub, auth, "Pixel", kind=kind)
+    assert [d["endpoint"] for d in notifier.devices(first)] == [TOKEN]
+    assert [d["endpoint"] for d in notifier.devices(second)] == ["shared-phone"]
+
+
 def test_message_builder_matches_the_shared_fixture():
     """relay/test/fixtures/message.json is read by the Worker's tests too, so the two builders cannot drift apart."""
     fixture = Path(__file__).resolve().parents[2] / "relay" / "test" / "fixtures" / "message.json"
