@@ -309,7 +309,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(ids, expected.map { "settings-\($0)" })
         for (id, text) in [("you", "Left · teal"), ("side", "Left side"), ("week", "Monday to Friday"), ("units", "°F · lb · auto clock"),
                            ("flash", "Hot 55° · Cold 86° · 15 min"), ("autopilot", "Suggests only"), ("sleepdata", "Watch or ring counts more"),
-                           ("notify", "All on · quiet while you sleep"), ("notify-where", "The app, ntfy, Home Assistant…"),
+                           ("notify-device", "Off"), ("notify", "All on · quiet while you sleep"), ("notify-where", "The app, ntfy, Home Assistant…"),
                            ("sensors", "Radar, scales, room sensors"), ("sharing", "Shares flashes"), ("pets", "None"), ("layout", "A side each"),
                            ("guest", "Off"), ("hub", "All good"), ("people", "Sign-in is off"), ("connections", "Home Assistant, dials, AI, export"),
                            ("appearance", "Automatic"), ("tonight", "Opens on Left"), ("account", "Sign-in is off")] {
@@ -332,7 +332,7 @@ final class SettingsTests: XCTestCase {
     func testPagesThatAreStillBeingMadeAndStudio() {
         let app = open()
         page("notify-device", "On this phone", app)
-        XCTAssertTrue(app.staticTexts["Coming soon"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["push-on"].waitForExistence(timeout: 5))         // the rest of it: NotificationsTests
         back(app)
         page("connections", "Connections", app)
         for id in ["studio-integrations", "studio-ai", "studio-mcp", "studio-data", "learn-more"] {

@@ -9,6 +9,7 @@ enum SettingsSummary {
         switch section {
         case "hub": return model.snapshot?.system?.hub.map { $0.ok != true } ?? false
         case "care": return desk.care?.late == true
+        case "notify-device": return PushDesk.shared.stand.needsALook
         default: return false
         }
     }
@@ -36,6 +37,7 @@ enum SettingsSummary {
             let kinds = NotifyKind.shown(owner: desk.owner)
             let on = kinds.filter { s.notify?[$0.key] ?? true }.count
             return "\(on == kinds.count ? "All on" : "\(on) of \(kinds.count) on") · \(s.notify?["quiet_hours"] ?? true ? "quiet while you sleep" : "not quiet at night")"
+        case "notify-device": return PushDesk.shared.stand.summary
         case "notify-where": return "The app, ntfy, Home Assistant…"
         case "sensors": return "Radar, scales, room sensors"
         case "sharing": return sharing(s)

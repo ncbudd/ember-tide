@@ -1,4 +1,4 @@
-"""Firebase Cloud Messaging (HTTP v1) for the phone apps: Android now, iPhone later (FCM hands those to Apple's push).
+"""Firebase Cloud Messaging (HTTP v1) for the Android app.
 
 The owner creates a free Firebase project and puts its service-account file on the server (ET_FCM_CREDENTIALS, or
 fcm-service-account.json in the data folder). We sign a short-lived token with it, swap it for an access token, and
@@ -26,22 +26,11 @@ def _b64u(b: bytes) -> str:
     return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
 
 
-def build_message(token: str, e: str, urgent: bool, ios: bool = False, now: float | None = None) -> dict:
-    """The FCM v1 message. Android gets a data message (the app decrypts and shows it). iPhones don't reliably wake
-    for data-only pushes, so they get a placeholder alert with mutable-content: the app's notification service
-    extension decrypts the payload and replaces the text and buttons before anything is shown.
-
-    `e` is the encrypted payload, base64url. The push relay (relay/src/index.js) builds the very same message; the
-    shared fixture relay/test/fixtures/message.json is checked by both test suites so they cannot drift apart."""
-    msg = {"token": token, "data": {"e": e},
-           "android": {"priority": "high" if urgent else "normal", "ttl": "21600s"}}
-    if ios:
-        exp = int(time.time() if now is None else now) + 21600
-        msg["apns"] = {"headers": {"apns-priority": "10" if urgent else "5", "apns-push-type": "alert",
-                                   "apns-expiration": str(exp)},
-                       "payload": {"aps": {"alert": {"title": "Ember & Tide", "body": "New message"},
-                                           "mutable-content": 1, "sound": "default"}}}
-    return {"message": msg}
+def build_message(token: str, e: str, urgent: bool) -> dict:
+    """The FCM v1 message: a data message, which the Android app decrypts and shows. (iPhones don't go through Google:
+    see push_relay.py.) `e` is the encrypted payload, base64url. The push relay (relay/src/index.js) builds the very same
+    message; the shared fixture relay/test/fixtures/message.json is checked by both test suites so they cannot drift apart."""
+    return {"message": {"token": token, "data": {"e": e}, "android": {"priority": "high" if urgent else "normal", "ttl": "21600s"}}}
 
 
 class Fcm:
@@ -106,17 +95,13 @@ class Fcm:
         self._token = (j["access_token"], time.time() + int(j.get("expires_in", 3600)))
         return self._token[0]
 
-    @staticmethod
-    def message(token: str, encrypted: bytes, urgent: bool, ios: bool = False) -> dict:
-        return build_message(token, _b64u(encrypted), urgent, ios)
-
-    async def send(self, token: str, encrypted: bytes, urgent: bool, ios: bool = False) -> str:
+    async def send(self, token: str, encrypted: bytes, urgent: bool) -> str:
         """Returns "ok", "gone" (the phone's registration no longer exists) or raises."""
         assert not self.demo, "FCM is disabled in demo mode"
         http = self.client or httpx.AsyncClient(timeout=10)
         try:
             at = await self._access_token(http)
-            msg = self.message(token, encrypted, urgent, ios)
+            msg = build_message(token, _b64u(encrypted), urgent)
             r = await http.post(f"https://fcm.googleapis.com/v1/projects/{self.project}/messages:send", json=msg,
                                 headers={"Authorization": f"Bearer {at}"})
             if r.status_code == 404 or (r.status_code == 400 and "UNREGISTERED" in r.text) or "registration-token-not-registered" in r.text:

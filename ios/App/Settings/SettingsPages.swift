@@ -62,9 +62,7 @@ struct SettingsSectionPage: View {
         case "connections": SettingsConnections()
         case "side":
             if let me = desk.me { SettingsSide(me: me, partner: desk.partner) }
-        case "notify-device":
-            // TODO(settings-bed): PhoneNotifications
-            SettingsComingSoon()
+        case "notify-device": PushCard()
         case "pets":
             if let me = desk.me { SettingsPets(me: me) }
         case "layout":

@@ -13,6 +13,8 @@ server as the web and Android apps. Studio stays a web page.
 | `App/Shell/` | Which screen is up, the tabs, the banners. |
 | `App/<Area>/` | One folder per area: `FirstRun`, `Tonight`, `Rhythm`, `Sleep`, `Settings`, `Simple`, `Health`. |
 | `App/Shortcuts/` | Siri and Shortcuts (`SiriIntents.swift`: the intents and the phrases Siri knows), the page in Settings, what keeps the widgets and the Lock Screen card in step with the app (`OutsideDesk.swift`), and a test bench and widget gallery that exist only in debug builds started with `--et-outside`. |
+| `App/Notifications/` | Notifications on this phone: the page "On this phone", the step of the welcome, the connection with iOS (`PushDesk.swift`) and where a tapped notification leads. |
+| `Notifications/` | The notification extension (`EmberTideNotifications`): decrypts each message on the phone before iOS shows it. What a message says, looks like and does is decided in `EmberKit/Sources/EmberKit/Push/`. `SETUP.md` tells how it fits together and lists what is left for the owner of the Apple developer account. |
 | `Intents/` | What the app and its widget extension both compile: the button intents of the widgets, Control Center and the Lock Screen card, and where the widgets' key is kept. `SETUP.md` lists what is left for the owner of the Apple developer account. |
 | `Widgets/` | The widget extension (`EmberTideWidgets`): Home Screen and Lock Screen widgets, Control Center buttons (iOS 18), the Lock Screen card while a flash runs. `Widgets/Views/` is also compiled into the app, for the gallery. The logic of all of it is in `EmberKit/Sources/EmberKit/Shortcuts/`. |
 | `UITests/` | Tests that drive the app in the simulator against a real server with the simulated bed, and keep screenshots. |
@@ -36,6 +38,12 @@ fast from one run to the next. What is gone again after a moment stays longer wh
 for the values over Tonight's curve; debug builds only). Now and then the simulator drops a tap, in Apple's own Settings too.
 Where a test taps once more it first makes sure that nothing came of the first tap, and it leaves a picture called
 `…lost-tap…`, so that it can be seen how often that happens.
+
+`NotificationsTests` has real notifications: the server encrypts a message and sends it through the real push relay, run
+by `scripts/push-relay.mjs`, which hands it to the simulator where Apple would take it. `scripts/serve.py` adds one
+route to the test server that sends any message (`POST /api/notify/me/push/say`), so that no test waits for a night to
+go wrong. `scripts/push-vectors.py` writes the messages the unit tests decrypt, with the server's own code: run it again
+when `webpush.py` or the message in `notify.py` changes.
 
 The watch app has a job of its own in the same workflow (`watch`, artifact `ios-watch`): `swift test`, then the
 watch's UI tests in the smallest and the largest watch simulator of the newest watchOS on the runner and in one of

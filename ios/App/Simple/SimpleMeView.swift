@@ -22,7 +22,10 @@ struct SimpleMeView: View {
                 }
                 .card(palette)
 
-                // TODO(push): PhoneNotifications (notifications on this phone)
+                VStack(alignment: .leading, spacing: 8) {
+                    SectionHeader("Notifications on this phone")
+                    PushCard()
+                }
                 // TODO(health): PhoneSources, compact ("From this phone": what the phone itself tells the bed; the full
                 // app's page for it is not built yet either, see SettingsWatch). The web has no Health Connect entry here.
 

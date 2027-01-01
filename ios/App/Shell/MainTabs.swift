@@ -7,6 +7,7 @@ import EmberKit
 struct MainTabs: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var palette
+    @Environment(\.scenePhase) private var phase
     @State private var lostSince: Date?
     @State private var lostLong = false
     private typealias Tab = AppModel.Tab
@@ -27,10 +28,11 @@ struct MainTabs: View {
         }
         // into the Simple app and out of it always lands on the first screen: Home, or Tonight
         .onChange(of: simple) { model.tab = .tonight }
-        .task(id: model.connected) {
-            // only once the connection has been gone for 5 s: a blip of a reconnect shows nothing
+        .task(id: [model.connected, phase == .active]) {
+            // only once the connection has been gone for 5 s: a blip of a reconnect shows nothing, and neither does
+            // coming back to the app (in the background there is no connection on purpose)
             lostLong = false
-            guard !model.connected else { return }
+            guard !model.connected, phase == .active else { return }
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             if !Task.isCancelled && !model.connected { lostLong = true }
         }

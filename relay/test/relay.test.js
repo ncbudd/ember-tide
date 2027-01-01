@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { VERSION, buildMessage, classify, handle, ipBucket, signatureOk, timestampOk } from "../src/index.js";
+import { VERSION, buildApns, buildMessage, classify, classifyApns, handle, ipBucket, signatureOk, timestampOk } from "../src/index.js";
 
 const NOW = 1800000000;
 const TOKEN = "t".repeat(150);
@@ -23,8 +23,20 @@ async function setup(extraEnv = {}) {
   const reg = await (await handle(new Request("https://r/v1/register", { method: "POST", headers: { "CF-Connecting-IP": "1.2.3.4" }, body: "{}" }), env, NOW)).json();
   return { env, reg };
 }
+const PHONE = "ab".repeat(32);
+// Apple's key, made for this run; `verify` is the half Apple would hold
+async function apple() {
+  const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const der = Buffer.from(await crypto.subtle.exportKey("pkcs8", kp.privateKey)).toString("base64");
+  return { verify: kp.publicKey, env: { APNS_KEY: pem("PRIVATE KEY", der), APNS_KEY_ID: `K${Math.random().toString(36).slice(2, 11)}`, APNS_TEAM_ID: "TEAM123456" } };
+}
+const mockApns = (status = 200, reason = null) => {
+  const seen = [];
+  globalThis.fetch = async (url, init) => { seen.push({ url: String(url), h: init.headers, body: JSON.parse(init.body) }); return new Response(reason ? JSON.stringify({ reason }) : "", { status }); };
+  return seen;
+};
 async function post(env, reg, over = {}, opts = {}) {
-  const raw = new TextEncoder().encode(JSON.stringify({ install_id: reg.install_id, ts: NOW, tokens: [TOKEN], data: { e: "c2VjcmV0" }, urgent: true, ios: false, ...over }));
+  const raw = new TextEncoder().encode(JSON.stringify({ install_id: reg.install_id, ts: NOW, tokens: [TOKEN], data: { e: "c2VjcmV0" }, urgent: true, ...over }));
   const sig = opts.sig ?? (await hmacHex(opts.key ?? reg.install_key, raw));
   return handle(new Request("https://r/v1/send", { method: "POST", headers: { "X-Signature": sig }, body: raw }), env, NOW);
 }
@@ -41,7 +53,7 @@ const mockFcm = (status = 200, text = "{}") => {
 test("message builder matches the shared fixture (the Python side reads the same file)", () => {
   for (const c of JSON.parse(readFileSync(new URL("./fixtures/message.json", import.meta.url)))) {
     const i = c.input;
-    assert.deepEqual(buildMessage(i.token, i.e, i.urgent, i.ios, i.now), c.expected, c.name);
+    assert.deepEqual(buildMessage(i.token, i.e, i.urgent), c.expected, c.name);
   }
 });
 
@@ -112,7 +124,7 @@ test("send: ok path builds the Firebase message and answers with token suffixes 
   const r = await post(env, reg);
   assert.deepEqual(await r.json(), { results: [{ token_suffix: TOKEN.slice(-8), status: "ok" }] });
   const msg = JSON.parse(seen[1].init.body);
-  assert.deepEqual(msg, buildMessage(TOKEN, "c2VjcmV0", true, false, NOW));
+  assert.deepEqual(msg, buildMessage(TOKEN, "c2VjcmV0", true));
   assert.ok(seen[1].url.endsWith("/v1/projects/demo/messages:send") && seen[1].init.headers.authorization === "Bearer ya29.x");
 });
 
@@ -151,6 +163,86 @@ test("gone and error results", async () => {
   const { env, reg } = await setup();
   mockFcm(404, '{"error":{"details":[{"errorCode":"UNREGISTERED"}]}}');
   assert.equal((await (await post(env, reg)).json()).results[0].status, "gone");
+});
+
+test("iPhone: straight to Apple, signed in, with neutral words and the encrypted message", async () => {
+  const a = await apple();
+  const { env, reg } = await setup(a.env);
+  const seen = mockApns();
+  const r = await post(env, reg, { service: "apns", tokens: [PHONE] });
+  assert.deepEqual(await r.json(), { results: [{ token_suffix: PHONE.slice(-8), status: "ok" }] });
+  assert.equal(seen.length, 1);                                       // nothing goes to Google
+  assert.equal(seen[0].url, `https://api.push.apple.com/3/device/${PHONE}`);
+  const { authorization, ...rest } = seen[0].h;
+  assert.deepEqual(rest, { "apns-topic": "app.embertide", "apns-push-type": "alert", "apns-priority": "10", "apns-expiration": String(NOW + 21600), "content-type": "application/json" });
+  assert.deepEqual(seen[0].body, { aps: { alert: { title: "Ember & Tide", body: "New message" }, "mutable-content": 1, sound: "default" }, e: "c2VjcmV0" });
+  const [head, claim, sig] = authorization.replace(/^bearer /, "").split(".");
+  const part = (x) => JSON.parse(Buffer.from(x, "base64url"));
+  assert.deepEqual([part(head), part(claim)], [{ alg: "ES256", kid: a.env.APNS_KEY_ID }, { iss: "TEAM123456", iat: NOW }]);
+  assert.ok(await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, a.verify, Buffer.from(sig, "base64url"), new TextEncoder().encode(`${head}.${claim}`)));
+});
+
+test("iPhone: an update of a message makes no sound; a development build goes to Apple's sandbox; another app id", async () => {
+  const { env, reg } = await setup({ ...(await apple()).env, APNS_TOPIC: "org.example.bed" });
+  const seen = mockApns();
+  await post(env, reg, { service: "apns", tokens: [PHONE], urgent: false, sandbox: true });
+  assert.equal(seen[0].url, `https://api.sandbox.push.apple.com/3/device/${PHONE}`);
+  assert.equal(seen[0].h["apns-priority"], "5");
+  assert.equal(seen[0].h["apns-topic"], "org.example.bed");
+  assert.equal("sound" in seen[0].body.aps, false);
+});
+
+test("iPhone: one sign-in with Apple is used for 40 minutes, wherever the relay runs, then renewed", async () => {
+  const { env, reg } = await setup((await apple()).env);
+  const seen = mockApns();
+  const at = async (now, e = env) => {
+    const raw = new TextEncoder().encode(JSON.stringify({ install_id: reg.install_id, ts: now, tokens: [PHONE], data: { e: "AAAA" }, urgent: true, service: "apns" }));
+    await handle(new Request("https://r/v1/send", { method: "POST", headers: { "X-Signature": await hmacHex(reg.install_key, raw) }, body: raw }), e, now);
+    return seen.at(-1).h.authorization;
+  };
+  const first = await at(NOW);
+  assert.equal(await at(NOW + 2399), first);
+  // another place the relay runs in: its own memory is cold, the saved sign-in is there
+  const other = await import("../src/index.js?cold");
+  const raw = new TextEncoder().encode(JSON.stringify({ install_id: reg.install_id, ts: NOW + 60, tokens: [PHONE], data: { e: "AAAA" }, urgent: true, service: "apns" }));
+  await other.handle(new Request("https://r/v1/send", { method: "POST", headers: { "X-Signature": await hmacHex(reg.install_key, raw) }, body: raw }), env, NOW + 60);
+  assert.equal(seen.at(-1).h.authorization, first);
+  assert.notEqual(await at(NOW + 2400), first);
+});
+
+test("iPhone: what Apple answers", async () => {
+  assert.equal(classifyApns(410, '{"reason":"Unregistered"}'), "gone");
+  assert.equal(classifyApns(400, '{"reason":"BadDeviceToken"}'), "gone");
+  assert.equal(classifyApns(400, '{"reason":"DeviceTokenNotForTopic"}'), "error");     // the relay's own setup, not the phone
+  assert.equal(classifyApns(429, '{"reason":"TooManyRequests"}'), "error");
+  const { env, reg } = await setup((await apple()).env);
+  let seen = mockApns(403, "ExpiredProviderToken");
+  assert.equal((await (await post(env, reg, { service: "apns", tokens: [PHONE] })).json()).results[0].status, "error");
+  const old = seen[0].h.authorization;
+  seen = mockApns();
+  await post(env, reg, { service: "apns", tokens: [PHONE] });
+  assert.notEqual(seen[0].h.authorization, old);                      // signed in afresh
+  globalThis.fetch = async () => { throw new Error("network"); };
+  assert.equal((await (await post(env, reg, { service: "apns", tokens: [PHONE] })).json()).results[0].status, "error");
+});
+
+test("iPhone: a relay without Apple's key says so, and Android is untouched; the two kinds of token don't mix", async () => {
+  const { env, reg } = await setup();
+  const seen = mockFcm();
+  const r = await post(env, reg, { service: "apns", tokens: [PHONE] });
+  assert.equal(r.status, 503);
+  assert.deepEqual(await r.json(), { error: "this relay can't send to iPhones yet" });
+  assert.equal(seen.length, 0);
+  assert.equal((await post(env, reg)).status, 200);
+  assert.equal((await post(env, reg, { tokens: [PHONE] })).status, 400);
+  assert.equal((await post(env, reg, { service: "apns" })).status, 400);
+  assert.equal((await post(env, reg, { service: "apns", tokens: [PHONE.toUpperCase()] })).status, 400);
+});
+
+test("iPhone: the longest message a server sends fits in Apple's 4 KB", () => {
+  // notify.py keeps what it encrypts to 2800 bytes; encryption adds 103, base64url a third
+  const e = "A".repeat(Math.ceil((2800 + 103) * 4 / 3));
+  assert.ok(new TextEncoder().encode(JSON.stringify(buildApns(e, true))).length <= 4096);
 });
 
 test("rate limit bindings: REGISTER_LIMIT and SEND_LIMIT enforced when present, skipped when absent", async () => {

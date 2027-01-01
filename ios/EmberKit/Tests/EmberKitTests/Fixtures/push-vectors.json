@@ -1,0 +1,152 @@
+{
+ "phone": {
+  "secret": "ayo5flI4yxg_LnJW6U7VZDPDRCTCTZ09DHKPEJOwagE",
+  "auth": "ZsFnC9PoG_9L1XNOxVh43Q",
+  "p256dh": "BEyW7HOxj6jDxXWxFP9k-rIe_w-ejfBJmc-wqemOK5SIZ2oVK7D0NqpnEV8l-iN02F7W3mOaZBC62QMaqqiQFjk"
+ },
+ "now": 1798772400,
+ "ends": 1798804800,
+ "messages": [
+  {
+   "name": "left_on",
+   "e": "KE1n1Ay-bCLIF3aKXkXbXwAAEABBBFtS-5Gp2dAYqQHU-DIGNZh1xjyZyC1hfONV7m4tJcto9OQB3eGvPn7RsFR6wowUVBkc895fp4qGmaTPUJl1l-phyKBiwCb9Gdyg1N1cDfpn2S3so-CJbgr6_ZlEdvHWacQKjQUZbUHBXKOjbh_101k3XBOaFBK-RPz09XZVyNngkHCO3_KKsh90B-c9WAF1KlE7swyagWFLnzmZJKJeVUggqo8PocnAe8lxgL2NcJXf0IyLSWtuDeyiEj7eyfkVrS_L43-nnUTMBXRIifeitnxBFEmxmdNh_J_FeOF4xZ_HgQCtTYeIS-NyOEI2mge-zBjBIzwwN-FQ6ucDreFzNA7yUfiM58OJu5yzXbTsYdpnWGpXZTtDOVGivFMsH0eSec_MQCdE4jgh_sVL_HBh5_ad5rq5lx1QDrAbelWl",
+   "plain": "{\"t\":\"et\",\"v\":1,\"kind\":\"left_on\",\"title\":\"Your side is still on\",\"body\":\"Nobody has been in it for 20 minutes.\",\"person\":\"p1\",\"priority\":3,\"ts\":1798772400,\"link\":\"/\",\"actions\":[{\"label\":\"Turn it off\",\"act\":\"manual_off\",\"minutes\":null}]}"
+  },
+  {
+   "name": "away_precool",
+   "e": "ajB_PaXhxV9FetayxX3LQQAAEABBBFtS-5Gp2dAYqQHU-DIGNZh1xjyZyC1hfONV7m4tJcto9OQB3eGvPn7RsFR6wowUVBkc895fp4qGmaTPUJl1l-rQmEn3B2lsqeUN5WguKaU-DRxl_g6IIAq7pUkOhKJjJw7XNCacE1O_h4wah5N7a7i_Km4AkHQ_34IUg5m6SlskqyImhIuOlH4iA_Lvyn-NfhZoOYborqck2UI_akAgGfmz9rqHLK6azWyaBrN8CBuBKRcB4I41mfcgkiiA8MY46UzbgTok9EvUCCLa5ZzwuvXnY4bzxfytxmJzwP85ppGf7jbPsYx6O6EC8pQcM0uSqPOg9Yi-wqzH7wL0eeuzsAJdsmAWlHGxp7aHDU_wdsCzWDbEDhSze4v_kHaWKJDA4KkjK57n9MBwgj3oofNgjVO_3tw5vFhk7QPv31s-h5_Khq17FXNEiUA9rrULnPZ2zF6kMTErPdEzBzAsiEVjoPxDvuV_aVTwxeG4wXuNslflXT9Bhk1vDgZxfp5eu31am_zs8bHpnHpuRkaVcaU3ypex4UNKICnoZWdpMyHecPHqPCy8oKek5q2S4hvYvuZs2hlcE7lfMjPpamozQ85QmBitWdPd61Z4mw7BAkijf1agZS-o40YEdLI0hTEkjGguAw",
+   "plain": "{\"t\":\"et\",\"v\":1,\"kind\":\"away_precool\",\"title\":\"Pre-conditioning is due, but you're not home\",\"body\":\"Left's side would start now. What should it do?\",\"person\":\"p1\",\"priority\":3,\"ts\":1798772400,\"link\":\"/\",\"expires\":1798804800,\"actions\":[{\"label\":\"Wait an hour\",\"act\":\"pause\",\"minutes\":60},{\"label\":\"Off tonight\",\"act\":\"skip\",\"minutes\":null},{\"label\":\"Start anyway\",\"act\":\"start_now\",\"minutes\":null}]}"
+  },
+  {
+   "name": "morning",
+   "e": "xRjUNOB97OjnZYdsYLFJDQAAEABBBFtS-5Gp2dAYqQHU-DIGNZh1xjyZyC1hfONV7m4tJcto9OQB3eGvPn7RsFR6wowUVBkc895fp4qGmaTPUJl1l-qP1IkBEKwXXDtJTTJXMJyx8fI6eNsR6S2ZgLjF0X8CLUh7-f84wHeVmjRoQVP7QGs-Ua0jV_KVlV0J2F7Hsx1Uw2uOCTsBGcEepzjdHrltkoJtVPRwMznhwmaE8jYrJ1eidcxhIgfbwm3hxqrp4fUXXd6Vpt-HjKyt1Kil_841B58xZpA5jvF1l6__qspDGDip7U1p7M21wzObJ4OQ0rMclF0nar-vJodGlfMWxleFSPt4J465WlfUibwsx5kOv3qJCeKfeD_2zXHVIS0rpk7C6v07QebPEEoZHvKQiSqLIBWjKD9fotAgWUi_brMvfRbGrH28yOqCb4T4yvqGqkVDzxcsavzc_LR05B7rGQ68Z0PErnzlk_iG2bt0fXmlRzaHGR-csjj_r0GCYuyxeMNyXH2nkO7yuCp7vsqhqAZGZ8DkHKXqxH3BEbWQ6WgseYnDk0HTvSvsMg",
+   "plain": "{\"t\":\"et\",\"v\":1,\"kind\":\"morning\",\"title\":\"Good morning\",\"body\":\"7 h 40 min asleep.\",\"person\":\"p1\",\"priority\":2,\"ts\":1798772400,\"link\":\"/sleep#review\",\"actions\":[{\"label\":\"Too cold\",\"act\":\"feel_cold\",\"minutes\":null},{\"label\":\"Just right\",\"act\":\"feel_right\",\"minutes\":null},{\"label\":\"Too warm\",\"act\":\"feel_warm\",\"minutes\":null}]}"
+  },
+  {
+   "name": "morning_update",
+   "e": "ukcfp68ORwLQ2H68MBek2AAAEABBBFtS-5Gp2dAYqQHU-DIGNZh1xjyZyC1hfONV7m4tJcto9OQB3eGvPn7RsFR6wowUVBkc895fp4qGmaTPUJl1l-pr-MG59TBfqYgcvP-nd4Io0cM5kEOycc5psSdJdrVnKoHdGviaPrpt9Y4lWBFxa5eNnuAYhGR9Pkhfr-1ixMbohmUQVLLv1SBfwaoLzdnaDwZ1uXd-o30wgyA9bnilup8yPL62JwiF5UqqFNWAowN79PxfB9TUVe1IP8amoqV22A0W1I6uTxn9nqgjN3OkDPhLSBFC_456mwtJIWPy-W5J5I0czQL8ej8qBYtF7o8wKheOUJI38E0fd6ilXBQuu4zk24zpcaLPNCF_Mg9OUfWuolFcRvekjp2F3XWUL_XbKT37ts6NM20sVZpJ9-1xLRpgS7qbODqg_Mflhg_07SEQulf62luaXtgFAzrEXroYC5IPp3C20R04gtauuhVN2QcRk4Pqpw3r36lHwM6EORls5SWCbcWvPSQyr5WBI7OvLQF8zrqWoYHZzEBNIGsp6ezIsGKpbxiPxROlzYId3a5EW5pZaWmYgn1KQlFB5eee-eCQ2XFKQ2HGuLIi3DE",
+   "plain": "{\"t\":\"et\",\"v\":1,\"kind\":\"morning\",\"title\":\"Good morning\",\"body\":\"7 h 40 min asleep. Your night is reviewed.\",\"person\":\"p1\",\"priority\":2,\"ts\":1798772400,\"link\":\"/sleep#review\",\"quiet\":true,\"actions\":[{\"label\":\"Too cold\",\"act\":\"feel_cold\",\"minutes\":null},{\"label\":\"Just right\",\"act\":\"feel_right\",\"minutes\":null},{\"label\":\"Too warm\",\"act\":\"feel_warm\",\"minutes\":null}]}"
+  },
+  {
+   "name": "review",
+   "e": "TQX_7Xd4E1sHNNrIAVnqPQAAEABBBFtS-5Gp2dAYqQHU-DIGNZh1xjyZyC1hfONV7m4tJcto9OQB3eGvPn7RsFR6wowUVBkc895fp4qGmaTPUJl1l-paicPALbUtEOt-e70RBTU7mpXdFLl89lcqTrmL23AfBVvmaF7qB1tOCZusaYV1R4vt2jPVKbCrDugU8vXifjF68z1UTWVMuFqNBmqwV7G-SSgiUs7FIw-__lZQQMOzqxRsXrmDH90F8DY6c8OHvIu5gFgnOwqb7_UDxQsDwR7hLguZ9a685vwI704zB0f-ej9o6YzMbBTVdYX7DeiozTade22QOQb8cpmQaMGvs06eC3PnviHbhyMeRmPi5gIALYlJF3202k3eZkFRZoAHahwOsTINyRumt7JBC2Odx9k_ywRkTfL9AdjXgNRR8TMuSIjzUIV3Bo_uXMjsSoxcv7sLGScjiVkxOwinEOUEDMLDHlvnXKEk6cFFYlkTqueQwJWJDWSEreE-ir-QlrzAfZFk3yhU0em7-rQxkTMJRFZ8TfinXQ3vo_dp8yRylzwz8A",
+   "plain": "{\"t\":\"et\",\"v\":1,\"kind\":\"review\",\"title\":\"Your night, reviewed\",\"body\":\"A calm night.\",\"person\":\"p1\",\"priority\":2,\"ts\":1798772400,\"link\":\"/sleep#review\",\"actions\":[{\"label\":\"Read review\",\"act\":\"open\",\"minutes\":null,\"ref\":\"/sleep#review\"},{\"label\":\"Not now\",\"act\":\"card_later\",\"minutes\":null,\"ref\":\"review-2026-12-31\"}]}"
+  },
+  {
+   "name": "pet_live",
+   "e": "_KXUhake153CcvomEEZO1AAAEABBBFtS-5Gp2dAYqQHU-DIGNZh1xjyZyC1hfONV7m4tJcto9OQB3eGvPn7RsFR6wowUVBkc895fp4qGmaTPUJl1l-qn__EUgdcON6JpYkl0TtWGadorYGCoqXdaomtjT75LWkZJVZupANXWF06P8D0ejnxt4Jiw6rzvABbYvumkLHenrhYPQWTzEPue4U33UcuurWiylNUdgHYLJG4sfhYyDO9HRFOGvJGiiMaySBz5pN48Oou1WX4dhkBfRWPcJVW7bPV3Kshx-KJYdmSbfSJJY3xUGHMQ2zF7mnROvw9PXylOpX-WR0XOTnhgyni1uoAVkyseMNtrzhDVYGAH-moY8tjXrvNhwwuT3bLr1gShgmiL23HarVyQzZAYrPVv5Whm4PAcj_Jo35wKfHD1MPwVAnb2gIbdrHNK96ac2NSi2I9-qGPpGmDX_AWpXaCJ_-1BQCgI44kw8TkneidINaBOmbW-fgmuAjUZ3iILT1GvGZhk1A",
+   "plain": "{\"t\":\"et\",\"v\":1,\"kind\":\"pet_live\",\"title\":\"Is that you in bed, or Biscuit?\",\"body\":\"\",\"person\":\"p1\",\"priority\":4,\"ts\":1798772400,\"link\":\"/\",\"actions\":[{\"label\":\"It's Biscuit\",\"act\":\"pet_yes\",\"minutes\":null,\"ref\":\"a1b2c3\"},{\"label\":\"It's me\",\"act\":\"pet_me\",\"minutes\":null,\"ref\":\"a1b2c3\"}]}"
+  },
+  {
+   "name": "away_check",
+   "e": "86__otmq9TB6TCH51ptv_QAAEABBBFtS-5Gp2dAYqQHU-DIGNZh1xjyZyC1hfONV7m4tJcto9OQB3eGvPn7RsFR6wowUVBkc895fp4qGmaTPUJl1l-poHhlfAUJeudpUOpNmWR8ftPi_SlwFqxtUo4Wpijk6xPH7GXvWu2ARBkbhoDRxjpbF_bRklOtevgdhuZVfBZNe_nqSbU3fhvq12A2_qVil5PONAfZhxHWXRVP0uIlTrA8Wris1kBjroNc9NogIj46RN8e3mnCgZ8zof1lthVjTbf747bkCdN9wwfJz79A1Q1UZJWjsbU1OzMATWYaODxMGLtaFKtDQQG_S0qS3yJcCw33FXsY5SWPzL7YglFacYop1Z8LuoImP0Q7jqzS2DFjbRH7kcEbVJOdDamDDfL7d33GQcxHnWC4mubBOkuYduXrfsxkfmsRL2xLnG4SLc59mFNREDU1lXe-PpnvPy4_2szfIaq4X2T4jf6hbzjqBG8GWWOOyG7lh_ut1qSrZTcLk5Zl8eBr1GQeMpvaRU_T7b2yfinE7v5Zs9z6SpqzVaaeCliSEKYmisT_J99T5NoaApMCAn_V6VERTAWyPt61-82Htf1rnYJoEeNfzAlKf2YxkgJLeKpS7Kl3Wzs8vd6em6g",
+   "plain": "{\"t\":\"et\",\"v\":1,\"kind\":\"away_check\",\"title\":\"Were you away last night?\",\"body\":\"\",\"person\":\"p1\",\"priority\":3,\"ts\":1798772400,\"link\":\"/\",\"actions\":[{\"label\":\"Away a few days\",\"act\":\"away_away\",\"minutes\":null,\"ref\":\"2026-12-31\"},{\"label\":\"Just that night\",\"act\":\"away_night\",\"minutes\":null,\"ref\":\"2026-12-31\"},{\"label\":\"I was home\",\"act\":\"away_home\",\"minutes\":null,\"ref\":\"2026-12-31\"}]}"
+  },
+  {
+   "name": "maintenance",
+   "e": "GBYHb4fcqcjuANHi8vffSQAAEABBBFtS-5Gp2dAYqQHU-DIGNZh1xjyZyC1hfONV7m4tJcto9OQB3eGvPn7RsFR6wowUVBkc895fp4qGmaTPUJl1l-r3paXiljZ8S2IZJFFZDUXm-c_cULAEtGBnP8SQcU_xT-iGDedW9q-tP2fuVb7nHjL333nRMkRmW8ASAeod5bYOHcNmw7FtnWWqVbLOT28ykIBm8vTqvuiY5eQa_G1H8fe72WEVbzoJ7w3BQlvlffLyjknXsvlqJqbNwIaRg9gF4jnuYeFpwRpeRchIdOwnl-0TT685lz7Tbt1gTTnfkpcGt3vGIo6qXr56H6MT-jNErkrOv2AD54LJv3WzORRHeE0S9LcZRpJ1E3Nhp_6sWYkhkZHFzunGfQn9p5eaQOksLPMtm7gPdKKvVLXKMRvVTOCycy_SwNGEKmxLLJSx__kVkg84RxANjLqoaGxlTEe9jtnZ2Y2PtJGjNrYA5qQmVC-sBl-sXSQy3nRXO58KPRbWFwc3xFik-FAu5pJvsW4cFNWw4HQauZZvMtW5bE3wzH_EG19Ua5YzigQQLuci0NFiHl8",
+   "plain": "{\"t\":\"et\",\"v\":1,\"kind\":\"maintenance\",\"title\":\"Purification tablets are due\",\"body\":\"Every three months.\",\"person\":\"p1\",\"priority\":2,\"ts\":1798772400,\"link\":\"/settings#care\",\"actions\":[{\"label\":\"It's done\",\"act\":\"care_done\",\"minutes\":null,\"ref\":\"tablets\"},{\"label\":\"Remind me next week\",\"act\":\"care_later\",\"minutes\":null,\"ref\":\"tablets\"}]}"
+  },
+  {
+   "name": "leak",
+   "e": "2yXUcQcnfK28LBvTtdvucwAAEABBBFtS-5Gp2dAYqQHU-DIGNZh1xjyZyC1hfONV7m4tJcto9OQB3eGvPn7RsFR6wowUVBkc895fp4qGmaTPUJl1l-rBakVVv-bhcAG174RZq-Vzmx605ONxCxZO2zNBMSR9Ag2i7ToGi0bo4Y_BWxEcyx2q2UbYJDcu-PwPjBJSC_2SOVjaUnHsfcySHfl29GaRp-adYIv27LnwLyutcbgYToiJ4lBvyJGBN6Ju0quS4rqs-nq2hPJTsxUTs6TN37vaVFcRd5vbVI8_P6SZbSkpB-M7oKGmGpT2G_7qQ6HBZJltPdeUHETVHTnPDI3WLaAOVHrR0ZRlV_phKQzEC5FDGI3kgYmM6A",
+   "plain": "{\"t\":\"et\",\"v\":1,\"kind\":\"leak\",\"title\":\"Water under the bed?\",\"body\":\"The leak sensor is wet. Everything is off.\",\"person\":null,\"priority\":5,\"ts\":1798772400,\"link\":\"/\",\"actions\":[]}"
+  },
+  {
+   "name": "other_person",
+   "e": "Ge2TzatgqrxMS4eVugt5igAAEABBBFtS-5Gp2dAYqQHU-DIGNZh1xjyZyC1hfONV7m4tJcto9OQB3eGvPn7RsFR6wowUVBkc895fp4qGmaTPUJl1l-pNeOUYCGQyuQTY-Nst4dlcECVup13MLs6TKL-EJtLCgW8SVxaSfrNlIM-QrX_wNYRiuf57aERuHDjMUw-fUNZfj2bwMEWhH_Yn8V7mMAAm0qAr7O8kIhXXxcKJ_L8KIiSDKA4ZvB_AarLtm5WZAvD5nmyzdwEFVWCXb8D8cZ4YXOR0hPI0CCF6VX8gGd9OVMUBc5w8e6ly3-oXz5aUEZTMeAUK8FyQkvc_00axKeqZ0DGxfFAZw05PAWPL79SJo-LbCU_l9MDN-bk-CgXLfh2jNpnGjsJh1tUprwSNHpIDu4Y3t6JYoGAqmeqtrxQ3MA",
+   "plain": "{\"t\":\"et\",\"v\":1,\"kind\":\"left_on\",\"title\":\"Your side is still on\",\"body\":\"Right, your side is on.\",\"person\":\"p2\",\"priority\":3,\"ts\":1798772400,\"link\":\"/\",\"actions\":[{\"label\":\"Turn it off\",\"act\":\"manual_off\",\"minutes\":null}]}"
+  },
+  {
+   "name": "long",
+   "e": "hmVYk0J-AplaWW9QrUiFYQAAEABBBFtS-5Gp2dAYqQHU-DIGNZh1xjyZyC1hfONV7m4tJcto9OQB3eGvPn7RsFR6wowUVBkc895fp4qGmaTPUJl1l-pna_wZntwwI2u9iw25nmPzOnlxIVtDajpwkFMFrUHtHsaOjrPbEWvAldYZhMQo19N9BwEqEZIC8k4vqz5bBSbjyNb0g5gkkOzWVhVpZztkUj8gi-DHydTqVNnP7YPiZC6W3sT1jaFwNoG24ghYc_r9drUwDoawlMUmq0u6R4d7Kwv1PqwkdDcjhHZa6wwXeMqbOvTkIH5J0a_O8_lPC0pJStsee_QoRlwLa8jDTM1dO1OlzrshBuqO3xuWYr6VJlj7v5WJM8lvCvlKZrYPRGM7vckWOBhFr2Z8UQhTJEka-Ce7IpCIHy6x5eJ1kVDjbX0dOa7xU5B_m0gWsV5DCOR3tMzcwOcmILpe3Fr1rRS2qQTFIF2vszGzvsUUi7KCxy0qOnee__Ntk0x58KXEZoPr6bbJqYrMT-ByVjt4tiNDX27RfEjHBFpQZkYxvEAHkJ-94r5Qel5jDXfRElZm9Z2aHk5syfCDziUPptPi7bEjWwNu8gNnYPV9IK4am1oQoBkxoBC4xTjGlkn1WGemJ8I1k8z-1_EGSXasV3m926KHkgtEBmQiZxTFcb1kKJ16CFtx7ROl9fVMiqGW9U2U1USwfn5p49Ro0HFOrA9Wn846eZ0qjY4Ctb6PHtlhbV_I_-zUy9xvxVx3-CAs2fwYLVfbb8M06Os3Dw_jvKFWeG5IGECrvZG0kLoHZTLEU1YiQzZ-TQ8cqDGLqPFBN5rT9SoniuGmUXEH3OhL57e3WNfga--vm6vSL8cXs2bw6gdwaRfWnCJvQ8LOxUYJuo8sZQHwqKDMh7ONSRBtZA8P4fYXerlI_QI9WJ84YethMIm3TyOsWMaac2eRFalzIuREmlVmMbAiEOAU091fuZ4BXADm1yfwCyxtn3_d3ADcxnJySPUHy955qttxLSzV_QgM1jsJ-wLE4S5rjqnpYuumCOtmCdJbU8e_jAyKw09rWrnLb7MPPZFnWnTToSyyNxCUVh-CUv9KqRqUdyofNfGhbFfn8xAFVejPsRv3zvqaqxRD4qCMxZqh22ESWQTkiql1GHsTV3six9v0IEIRzVzzB0u49yDsjrXGA9q3ZThWQ-exU2LBkHPTnxcaF2vQcmeH4I4P56Wf6GT5eY_FJXvUXpBLr6qVIbATzQwGe9Wy--8s1THebTMMx8TbeprbJW5AZZtUIA_chuq20vm2kFeIX5gGQ67o6cYd4lEQORLPZS1mJZcPKsDKnvvpOdZuDKyXvU4Mu_l3BAvM-mH6PfeN3uxl8dkazGPKDgXaP7XkJnmcvCs3fq9NtH1-UfVRWUdv58aflu_gicLlCkKvekQ39JSPS8dXFdGvrq0xj-88mDkYKDJTP0WleSvinXS_KxuOBc2apJ1JrbwyyZy78azCxWCb9LFe227HJNswr4IEztL4jvCqUs083lcXArRlNwAEEYR88hH8Pz5wMnOlxjNazLxvxuItTADegL-jJZIOjN9OLLnQ-0oSlTREObc2MIMr5yb1HHQehcxWhgohEsZDuiBfBdCcoMAqqwmKz9eqk6ZBRMhzKJYITHyzUYS2j9BsCnaizsYdXTXa03rgXoqUh_OdrkOgyG--c3sIROWmDVT8wpUy_cuTpmhhzlfkm0V3I0LWHQW59ai1rj-bLHrq7q4nRLwke6V6kkQuxIydfHmJFYBMnbTNU7z7UmDLxTtnTGOLPUTRx99T_ZW4d3ympO8GWGUaXHoxX5aww2weamYka_SUyhqevTEd2qjmU26O_980YfZ34q9fYgFHLH0fuAbX5Y0jcEumRJ8CFFqMzDo9jG8O5Gk_sWiJxZe10pmFmzlN6eyR323CkvfmoAyMjJ7Wh_bjiBh5YTa1nH8mx2yALW-gRqykYvpSmg6OeqvYS6RsNuZpsCPaOtjBwKqjPOJAhDIYwLnGIc790rnwq-e7v5kgQZaKsTvLZUnSHtN2TLwCgpy1bJOtXIuUOyqrlC0SHWQ4nWwumQRHjNUcmhfeDwvxe3Q2HT3IoHL2FywV6H-_eDMFs2kK2YHmxADxAbyS2M9qY4EngBiW4O5mQU51XuN2yEg6GFSwBIW65DGwkuQmwEOn50I_LY19pwmSSa90SHl_lsBSh8tHSayCAVjuJlV60pE1dn0O1ihPnNW1ISPdSw0DKfzrtuhWprCuzeKR7QMZa9zCulHXnkcmU_m3Q7kQlXauhz037Msich-q1Qg7tgvZTnnZjdMYGgjwBZoiM8s-Z9jPK3FqRL6gXUWcorEsGn7RJn1AGmfMK4sq0GMCrogG2_P660XOUr8cdF0aWaWgZIciaeFN0H0vqKXy_KITM_wtEJbEQtK7_yCiQQe7guqMnyyzayQyrONfoR1xpCgJl1DK8KL27EYSnBEd06o1Vyu3gkU5a3fkFCQOYUWxxxZultTTAAtqCeMdYq0dAoicu6fQDrIhXZRBmbLMbBIuymAOkYs7cyJHyVPTaAToknX2uJ6d2vNxXMZDGsD6iSBnnWuGWLSC4aAj4TAH0DAkqpjB_9vezmB-p3lpfwRZBSdE0ahhGj9me0de60CyAtzkmSu6weXwLewxmOX-CAJkdPraFKWY2GQBHZVRxyz0P-MHPYltBgkowbgLf3cZUTqBur0TlbA4allUnPdGbHuqVVmU6h-1N4jQY--8Du7L_8EF7wSnZDcxQpYcDmgrxjoR0j_8s__nFUs6LpOhi9Np43uH4nvV-lzWonsYO0ZZi5whWdHUmVPWwn3C0PC18BnNN4hBR8gjRIhAt4WgRJ7UDEsd28uKZAmtm0LerzVTvfS-sTS8820wicQ5sa-2zmz2rWfptkq4d4VwfG5Tg5OMuTXTNgpfLRa7nMsLnZG75NMqVd59CsdahQNICdhNQQ841ywP9iyJo1NU_txbZYnv5fqE8evuS54Fm1vzrx49a0IBCKFmMG0ymi-BmJ0ksjEzYZpk05LwDm3XlPLk6OgDzRhXTL7h1Vgbs4mciRBfqvR8M_PK67212LnNbs2T3m5q9TtMZuHFCtt75Bigpfr_mQfdSwYLK4UPpbTA1zhZQ23ax268MJDJSA61EH90OxNItxdeBH64HCUgKSGB7MpIvUT1sitZ5_wRrAtNEBgT0vYE5VgaaRaIzV18YOcfB2h_fXEce9tVv0USd_t_MlUN5ajL2lG57BJ1DY6iusdKhlUIThLC1NALDGpOK33LD4fjeIqXHsiyoMXO7BZ90QdEU9xzukbxIlM6P-KIFXvfwxG2Xe4MLX8U0v5HxF4t_BvbKvYHDJxsB8dBiGbK4RKfCNGn6ErRYMoEErcKWer2V9CbTVAQ2iaB9RZXbsuUbXxdToEPOStFNHCl2t_GcoQ0segtbaHgpTtbwS3yyS6JC1V-xa_HiXqO0-1lWPdW92YPUCy-XocR7vxzmOPmJJAXD4aEy_uSlUXHn2fmn5LCP3a-pUwiW3prBgEx-o4x8pTvYXg5HLHvZwfN9PnwMhVdmIHf43P8mh9jArFaQBbZJaMy3IjK8m7AebCdzUg9mu4WQ848RunCu_XIxlsJCSjbq30t-QkflrMM3MbQJ_rWSrdCmG2VwMn6uWyKqJYIXgjWZrKJaszsVjvkwarilYAUDmT4tx0U89XfGum1ITL5360xxnHCTnQ0p6aPA73nKiX3X2Wdc2aXWIt_JILzpcxHDFhSm2vURIMcTVpdwo4a0PugJu_qze-31PFmDZ2h2rBaceNP85Rt6odcIX2ft0njFahzPux6z3JOSeFMJsthMkU5CWFPADf13QQg1R-dI_w",
+   "plain": "{\"t\":\"et\",\"v\":1,\"kind\":\"digest\",\"title\":\"A very long week \\u263e \\u2013 \\\"quoted\\\"\",\"body\":\"Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it, with all there is to say. \\ud83c\\udf19 Every night of it,\\u2026\",\"person\":\"p1\",\"priority\":3,\"ts\":1798772400,\"link\":\"/sleep\",\"actions\":[]}"
+  }
+ ],
+ "buttons": [
+  [
+   "Away a few days",
+   "away_away"
+  ],
+  [
+   "I was home",
+   "away_home"
+  ],
+  [
+   "It's done",
+   "care_done"
+  ],
+  [
+   "It's me",
+   "pet_me"
+  ],
+  [
+   "Just right",
+   "feel_right"
+  ],
+  [
+   "Just that night",
+   "away_night"
+  ],
+  [
+   "No, it was me",
+   "pet_me"
+  ],
+  [
+   "Not now",
+   "card_later"
+  ],
+  [
+   "Not sure",
+   "pet_unsure"
+  ],
+  [
+   "Off tonight",
+   "skip"
+  ],
+  [
+   "Read review",
+   "open"
+  ],
+  [
+   "Remind me next week",
+   "care_later"
+  ],
+  [
+   "See suggestions",
+   "open"
+  ],
+  [
+   "Start anyway",
+   "start_now"
+  ],
+  [
+   "Start now",
+   "start_now"
+  ],
+  [
+   "Still away",
+   "away_still"
+  ],
+  [
+   "Too cold",
+   "feel_cold"
+  ],
+  [
+   "Too warm",
+   "feel_warm"
+  ],
+  [
+   "Turn it off",
+   "manual_off"
+  ],
+  [
+   "Wait an hour",
+   "pause"
+  ],
+  [
+   "Yes, I'm back",
+   "away_back"
+  ]
+ ]
+}

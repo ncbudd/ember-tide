@@ -34,9 +34,9 @@ struct SettingsPageFrame<Content: View>: View {
                     }
                 }
                 if desk.looksOnly { SettingsLookOnly() }
-                // the account itself stays usable for someone who can only look: signing out is theirs
+                // the account itself stays usable for someone who can only look: signing out is theirs, and so is this phone
                 VStack(alignment: .leading, spacing: 14) { content }
-                    .disabled(desk.looksOnly && place.section != "account")
+                    .disabled(desk.looksOnly && !["account", "notify-device"].contains(place.section))
             }
             .environment(\.litSetting, lit)
             .task { await light(scroll) }
