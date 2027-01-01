@@ -5,6 +5,19 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.61
+
+A security fix for the phone app. Update the server and the phone app. The watch app has no changes of its own.
+
+- **The app checks who it is talking to before it uses your home address.** If you use the `https://` address, the app falls
+  back to the plain home address when the internet is down. Until now it recognized your server there by an id that anyone
+  can read, so somebody else's Wi-Fi could have pretended to be your home and received your sign-in. Now the server has to
+  prove that it knows your sign-in before the app sends it. This works once both the server and the app are updated and the app has
+  been opened once with the `https://` address in reach.
+- Two things are different with the internet down: if you are signed out, signing in waits until the `https://` address is back, and
+  a home address that goes through a reverse proxy no longer works as the backup.
+- Rhythm: if the connection drops while an edit is being saved, a newer edit of the same setting is no longer lost.
+
 ## 0.1.60
 
 You can delete your own account, Tonight makes room for the buttons you need, and the night report counts more
