@@ -358,4 +358,24 @@ class WatchLogicTest {
         assertFalse(WatchLogic.isUpToDate("""{"enabled":true,"version_code":null}""", 18L))
         assertFalse(WatchLogic.isUpToDate("garbage", 18L))
     }
+
+    @Test fun aSideThatIsNotTheirsSaysSoAndNotTheirOwnPlan() {
+        for ((state, words) in listOf("guest" to "Lent to a guest", "whole_bed" to "Whole bed in use", "split_off" to "Off for tonight"))
+            for (target in listOf(21.0, null)) {
+                val s = side(state = state, target = target, phase = null).copy(bedtimeS = NOW + 1800, firstPhaseStartS = NOW + 600)
+                assertEquals(words, WatchLogic.stateLine(s, snap(s)))
+                assertNull(WatchLogic.timesLine(s, snap(s)))
+                assertNull(WatchLogic.nextLine(s, snap(s)))
+            }
+        val byHand = side(state = "guest", target = 21.0, manual = true, until = NOW + 600)
+        assertEquals("Lent to a guest", WatchLogic.stateLine(byHand, snap(byHand)))
+    }
+
+    @Test fun aRefusalIsNotCalledUnreachable() {
+        assertEquals("Not now. See the app", WatchLogic.failed(WearApi.HttpError(409)))       // e.g. off because of a leak
+        assertEquals("Sign in on your phone", WatchLogic.failed(WearApi.HttpError(401)))
+        assertEquals("Couldn't reach it", WatchLogic.failed(WearApi.HttpError(502)))          // a proxy in front of a server that is down
+        assertEquals("Couldn't reach it", WatchLogic.failed(java.net.SocketTimeoutException()))
+        assertEquals("Couldn't reach it", WatchLogic.failed(null))
+    }
 }
