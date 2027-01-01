@@ -1,7 +1,7 @@
 // Morning cards put away on Tonight: kept by the server at home, kept on the visitor's own device in the public demo.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { morningAway, suggKey } from "../src/components/morningAway.ts";
+import { morningAway, morningVisible, suggKey } from "../src/components/morningAway.ts";
 
 /** One device's storage: opening the app again (a reload) keeps it, another visitor has their own. */
 const device = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => { m.set(k, String(v)); }, size: () => [...m.values()].join("").length }; };
@@ -92,4 +92,14 @@ test("\"Not now\" on a suggestion: the others stay, the card goes with its last 
   assert.deepEqual(open.left(f, "p1"), []);
   // the same suggestion with another time is a new one, as on the server
   assert.equal(open.left(feed([sugg(D, { ...a, proposal: { to: "23:30" } })]), "p1").length, 1);
+});
+
+test("last night's cards make room for tonight's buttons", () => {
+  for (const state of ["waiting", "idle", "ended", "out_of_bed"]) {
+    assert.equal(morningVisible(state, false, false), true, `${state}, up`);
+    assert.equal(morningVisible(state, false, true), false, `${state}, with a flash running`);
+  }
+  assert.equal(morningVisible("waiting", true, false), false, "in bed, the night about to begin");
+  assert.equal(morningVisible("ended", true, false), true, "the night is over, still lying in");
+  for (const state of ["rhythm", "out_of_bed_hold"]) assert.equal(morningVisible(state, false, false), false, state);
 });
