@@ -133,7 +133,7 @@ struct HorizonView: View {
         }
     }
 
-    private func degrees(_ c: Double, _ digits: Int = 0) -> String { Fmt.temp(c, fahrenheit: fahrenheit, digits: digits) }
+    private func degrees(_ c: Double, _ digits: Int? = nil) -> String { Fmt.temp(c, fahrenheit: fahrenheit, digits: digits) }
     private func when(_ t: Double) -> String { t > now + 60 ? "planned" : t < now - 60 ? "earlier" : "now" }
 
     private func spoken(at t: Double, _ active: [PersonView]) -> String {

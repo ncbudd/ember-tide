@@ -345,7 +345,7 @@ extension Fmt {
         fahrenheit: Bool
     ) -> String? {
         guard let phases, !phases.isEmpty else { return nil }
-        let displayDegree: (Double) -> Double = { ((fahrenheit ? cToF($0) : $0) + 0.5).rounded(.down) }
+        let displayDegree: (Double) -> Double = { tempLimit($0, fahrenheit: fahrenheit) }
         let limit = displayDegree(boundC)
         let past = phases.compactMap { phase -> (name: String, tempC: Double)? in
             guard let tempC = phase.tempC else { return nil }

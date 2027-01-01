@@ -84,7 +84,7 @@ struct GuestCard: View {
     private func step(_ symbol: String, _ name: String, _ sign: Double) -> some View {
         Button {
             nudges += 1
-            let next = BedCommand.hold((asked?.c ?? guest.tempC ?? 21) + sign * state.stepC, to: state.snap.bedLimits)
+            let next = BedCommand.hold(Fmt.stepTemp(asked?.c ?? guest.tempC ?? 21, warmer: sign > 0, fahrenheit: state.fahrenheit), to: state.snap.bedLimits)
             asked = (next, nudges)
             var body: [String: JSONValue] = ["temp_c": .number(next)]
             if !on { body["on"] = .bool(true) }

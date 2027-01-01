@@ -6,6 +6,10 @@ final class FormatTests: XCTestCase {
         XCTAssertEqual(Fmt.temp(20, fahrenheit: true), "68°")
         XCTAssertEqual(Fmt.temp(18.89, fahrenheit: true), "66°")
         XCTAssertEqual(Fmt.temp(18.89, fahrenheit: false, digits: 1), "18.9°")
+        XCTAssertEqual(Fmt.temp(20.5, fahrenheit: false), "20.5°")
+        XCTAssertEqual(Fmt.temp(21, fahrenheit: false), "21°")             // no ".0"
+        XCTAssertEqual(Fmt.temp(24.98, fahrenheit: false), "25°")
+        XCTAssertEqual(Fmt.temp(21, fahrenheit: false, digits: 1), "21.0°")
         XCTAssertEqual(Fmt.temp(20.25, fahrenheit: true), "68°")           // 68.45
         XCTAssertEqual(Fmt.temp(nil, fahrenheit: true), "—")
         XCTAssertEqual(Fmt.tempNumber(23.89, fahrenheit: true), "75")
@@ -55,6 +59,17 @@ final class FormatTests: XCTestCase {
         let day = try EmberJSON.decode(Snapshot.self, from: try fixture("snapshot-day"))
         XCTAssertNil(Fmt.shownC(try XCTUnwrap(day.person("p1"))))
         XCTAssertEqual(Fmt.stateText["day"], "Off until wind-down")
+        // a side that runs by hand never reads as off
+        var n = NightView()
+        n.state = "day"
+        XCTAssertEqual(Fmt.stateWords(n), "Off until wind-down")
+        n.targetC = 20
+        n.override = NightOverride(tempC: 20, manual: true)
+        XCTAssertEqual(Fmt.stateWords(n), "On by hand")
+        n.override = NightOverride(tempC: 20, manual: true, back: true)
+        XCTAssertEqual(Fmt.stateWords(n), "Back in bed")
+        n.targetC = nil
+        XCTAssertEqual(Fmt.stateWords(n), "Off until wind-down")
         XCTAssertEqual(Fmt.stateText["skipped"], "Off tonight")
     }
 }

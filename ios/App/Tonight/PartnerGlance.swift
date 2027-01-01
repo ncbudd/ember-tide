@@ -72,8 +72,7 @@ struct PartnerGlance: View {
     /// The phase's name (`always`, or only while the rhythm runs), else the state in words.
     private func doing(_ p: PersonView, always: Bool) -> String {
         if let phase = p.night.phaseName, always || p.night.state == "rhythm" { return phase }
-        let st = p.night.state ?? ""
-        return Fmt.stateText[st] ?? st
+        return Fmt.stateWords(p.night)
     }
 
     private func partnerCard(_ p: PersonView) -> some View {

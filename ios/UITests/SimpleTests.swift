@@ -608,7 +608,7 @@ final class SimpleTests: XCTestCase {
         waitFor(app.buttons["°C"], "selected == true")
         until("Celsius") { self.setting("units") as? String == "C" }
         tab("Schedule", app)
-        says(app, "simple-coolest-weeknights", "label == 'Coolest part of the night 17°'")
+        says(app, "simple-coolest-weeknights", "label == 'Coolest part of the night 17.2°'")
         tab("Home", app)
         says(app, "simple-name", "label == 'Robin'")
         shot("s21-home-renamed", app)

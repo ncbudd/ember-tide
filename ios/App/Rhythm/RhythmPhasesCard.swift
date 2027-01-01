@@ -30,7 +30,7 @@ struct RhythmPhasesCard: View {
 
     private func id(_ p: Rhythm.Phase) -> String { "phase-" + p.id.replacingOccurrences(of: "_", with: "-") }
     /// As precise as the stepper that changes it.
-    private func temp(_ p: Rhythm.Phase) -> String { Fmt.temp(p.tempC, fahrenheit: fahrenheit, digits: fahrenheit ? 0 : 1) }
+    private func temp(_ p: Rhythm.Phase) -> String { Fmt.temp(p.tempC, fahrenheit: fahrenheit) }
 
     private func row(_ p: Rhythm.Phase) -> some View {
         let isOpen = open == p.id

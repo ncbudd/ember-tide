@@ -14,6 +14,22 @@ final class WatchWidgetTests: XCTestCase {
         Bed.clean()
     }
 
+    /// One press on the live widget, answered with `words`. Now and then the simulator shows a tap and then drops it:
+    /// the button lights up and nothing follows, no request and no words (the iPhone's tests see the same, also in
+    /// Apple's own Settings). A press that came through is always answered, if only with "Couldn't reach it", so only
+    /// after ten seconds without any answer once more, and never silently: it leaves a picture called "lost-tap-...".
+    private func press(_ app: XCUIApplication, _ id: String, says words: String, file: StaticString = #filePath, line: UInt = #line) {
+        let face = any(app, "gallery-face-live"), before = face.label
+        tap(app, id, file: file, line: line)
+        let end = Date().addingTimeInterval(10)
+        while Date() < end, face.label == before { Thread.sleep(forTimeInterval: 0.5) }
+        if face.label == before {
+            shot("lost-tap-\(id)")
+            tap(app, id, file: file, line: line)
+        }
+        says(app, "gallery-face-live", "label CONTAINS '\(words)'", file: file, line: line)
+    }
+
     func testTheWidgetsAndTheirButtons() {
         Bed.jump("22:20", left: false, right: false)
         Bed.until("the evening") { Bed.state("p1") == "waiting" }
@@ -23,32 +39,27 @@ final class WatchWidgetTests: XCTestCase {
         shot("w70-widget-live")
 
         // Hot flash
-        tap(app, "watch-widget-hot")
+        press(app, "watch-widget-hot", says: "Hot flash started")
         Bed.until("a flash from the widget") { Bed.flashing("p1") }
         XCTAssertEqual((Bed.night("p1")["flash"] as? [String: Any])?["source"] as? String, "watch")
-        says(app, "gallery-face-live", "label CONTAINS 'Hot flash started'")
         says(app, "gallery-face-live", "label CONTAINS 'Hot flash · 15 min'")
         shot("w71-widget-hot-flash")
         // while it runs the buttons are "+5" and stop
-        tap(app, "watch-widget-extend")
-        says(app, "gallery-face-live", "label CONTAINS '5 more minutes'")
+        press(app, "watch-widget-extend", says: "5 more minutes")
         says(app, "gallery-face-live", "label CONTAINS 'Hot flash · 20 min' OR label CONTAINS 'Hot flash · 19 min'")
         shot("w72-widget-more-time")
-        tap(app, "watch-widget-stop")
-        says(app, "gallery-face-live", "label CONTAINS 'Flash stopped'")
+        press(app, "watch-widget-stop", says: "Flash stopped")
         Bed.until("the flash stopped") {
             ((Bed.night("p1")["flash"] as? [String: Any])?["end"] as? Double ?? 0) <= (Bed.snapshot()["now"] as? Double ?? 0)
         }
         shot("w73-widget-flash-stopped")
 
         // the power button: off for tonight, and back on
-        tap(app, "watch-widget-power")
-        says(app, "gallery-face-live", "label CONTAINS 'Off for tonight'")
+        press(app, "watch-widget-power", says: "Off for tonight")
         XCTAssertEqual(Bed.state("p1"), "skipped")
         says(app, "gallery-face-live", "label BEGINSWITH 'Left: Off, Off tonight'")
         shot("w74-widget-off-tonight")
-        tap(app, "watch-widget-power")
-        says(app, "gallery-face-live", "label CONTAINS 'Back on'")
+        press(app, "watch-widget-power", says: "Back on")
         XCTAssertEqual(Bed.state("p1"), "waiting")
         shot("w75-widget-back-on")
 

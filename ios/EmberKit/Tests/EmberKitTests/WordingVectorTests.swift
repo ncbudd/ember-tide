@@ -26,7 +26,7 @@ final class WordingVectorTests: XCTestCase {
         XCTAssertEqual(misses.count, 0, "\(misses.count) of \(vectors.count) differ; by function: \(Dictionary(grouping: misses, by: \.f).mapValues(\.count))")
         // every function in the file was exercised
         for f in ["temp", "tempNum", "deltaText", "mins", "mmss", "agoText", "weight", "weightUnit", "inUnits", "wakeSourceText", "sourceText",
-                  "hm12", "clock", "contextText", "nightsText", "eventText", "limitPhaseNote", "colorKey", "isNight", "STATE_TEXT", "COLORS", "stepC"] {
+                  "hm12", "clock", "contextText", "nightsText", "eventText", "limitPhaseNote", "colorKey", "isNight", "STATE_TEXT", "COLORS", "stepC", "stepTemp", "tempLimit"] {
             XCTAssertGreaterThan(seen[f] ?? 0, 0, f)
         }
     }
@@ -54,8 +54,11 @@ final class WordingVectorTests: XCTestCase {
     private func answer(_ f: String, _ a: [JSONValue]) throws -> JSONValue? {
         func arg(_ i: Int) -> JSONValue { i < a.count ? a[i] : .null }
         switch f {
-        case "temp": return .string(Fmt.temp(arg(0).double, fahrenheit: fahrenheit(arg(1)), digits: arg(2).int ?? 0))
-        case "tempNum": return .string(Fmt.tempNumber(arg(0).double, fahrenheit: fahrenheit(arg(1)), digits: arg(2).int ?? 0))
+        case "temp": return .string(Fmt.temp(arg(0).double, fahrenheit: fahrenheit(arg(1)), digits: arg(2).int))
+        case "tempNum": return .string(Fmt.tempNumber(arg(0).double, fahrenheit: fahrenheit(arg(1)), digits: arg(2).int))
+        // kept to a millionth: the web app counts the same steps in another order
+        case "stepTemp": return .string(Fmt.fixed(Fmt.stepTemp(arg(0).double ?? 0, warmer: arg(1).int == 1, fahrenheit: fahrenheit(arg(2))), 6))
+        case "tempLimit": return .number(Fmt.tempLimit(arg(0).double ?? 0, fahrenheit: fahrenheit(arg(1))))
         case "deltaText": return .string(Fmt.delta(arg(0).double ?? 0, fahrenheit: fahrenheit(arg(1))))
         case "mins": return .string(Fmt.mins(arg(0).double ?? 0))
         case "mmss": return .string(Fmt.mmss(arg(0).double ?? 0))

@@ -15,8 +15,6 @@ final class SleepVectorTests: XCTestCase {
             let f = v["f"].string ?? "", a = v["a"].array ?? [], want = v["o"]
             seen.insert(f)
             guard let got = try answer(f, a) else { XCTFail("no Swift side for \(f)"); continue }
-            // the night a clock changes, the web app's own answer is an hour off: not copied
-            if f == "seconds", let ts = want.double, SleepTimes.hm(ts, tz: a[2].string) != a[1].string { continue }
             if got != want { misses.append("\(f)\(show(.array(a)))\n   web:   \(show(want))\n   swift: \(show(got))") }
         }
         for m in misses.prefix(40) { print("MISS \(m)") }

@@ -205,7 +205,7 @@ private struct MorningReview: View {
         guard let id = card.proposal["phase_id"].string, !id.isEmpty, let to = card.proposal["to"].double else { return nil }
         let spaced = id.replacingOccurrences(of: "_", with: " ")
         let name = state.me.phases?.first(where: { $0.id == id })?.name ?? (spaced.prefix(1).uppercased() + spaced.dropFirst())
-        return "Suggested: \(name) at \(Fmt.temp(to, fahrenheit: state.fahrenheit, digits: state.fahrenheit ? 0 : 1))"
+        return "Suggested: \(name) at \(Fmt.temp(to, fahrenheit: state.fahrenheit))"
     }
 
     var body: some View {

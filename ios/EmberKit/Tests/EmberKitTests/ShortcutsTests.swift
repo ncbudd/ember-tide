@@ -63,17 +63,17 @@ final class BedStatusTests: XCTestCase {
     func testCelsiusAndATwentyFourHourClock() throws {
         let snap = try bed("snapshot-night") { settings(&$0, 0, ["units": "C", "clock": "24"]) }.snapshot
         let s = BedStatus(snapshot: snap, person: snap.people[0], locale: usEnglish)
-        XCTAssertEqual(s.temp, "19°")
-        XCTAssertEqual(s.next, "Next: Deep at 23:09 · 17°")
-        XCTAssertEqual(s.spoken(), "Your side: Fall asleep, cooling, 19°. Next: Deep at 23:09, 17°.")
+        XCTAssertEqual(s.temp, "18.9°")
+        XCTAssertEqual(s.next, "Next: Deep at 23:09 · 17.2°")
+        XCTAssertEqual(s.spoken(), "Your side: Fall asleep, cooling, 18.9°. Next: Deep at 23:09, 17.2°.")
     }
 
     func testTheOtherSideIsSaidInTheUnitsOfWhoeverAsks() throws {
         let snap = try bed("snapshot-night") { settings(&$0, 0, ["units": "C", "clock": "24"]) }.snapshot
         let theirs = BedStatus(snapshot: snap, person: snap.people[1], viewer: snap.people[0], locale: usEnglish)
-        XCTAssertEqual(theirs.temp, "24°")
-        XCTAssertEqual(theirs.next, "Next: Deep at 23:01 · 22°")
-        XCTAssertEqual(theirs.spoken(mine: false), "Right's side: Fall asleep, cooling, 24°. Next: Deep at 23:01, 22°.")
+        XCTAssertEqual(theirs.temp, "23.9°")
+        XCTAssertEqual(theirs.next, "Next: Deep at 23:01 · 22.2°")
+        XCTAssertEqual(theirs.spoken(mine: false), "Right's side: Fall asleep, cooling, 23.9°. Next: Deep at 23:01, 22.2°.")
     }
 
     func testByDayItIsOffAndSaysWhenItStarts() throws {

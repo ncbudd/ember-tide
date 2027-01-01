@@ -136,18 +136,18 @@ struct TempStepper: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            step("minus", -1, "Cooler")
-            Text(Fmt.temp(valueC, fahrenheit: fahrenheit, digits: fahrenheit ? 0 : 1))
+            step("minus", false, "Cooler")
+            Text(Fmt.temp(valueC, fahrenheit: fahrenheit))
                 .font(.title2.weight(.medium)).monospacedDigit()
                 .frame(minWidth: 76)
-                .accessibilityLabel("\(label): \(Fmt.temp(valueC, fahrenheit: fahrenheit, digits: fahrenheit ? 0 : 1))")
-            step("plus", 1, "Warmer")
+                .accessibilityLabel("\(label): \(Fmt.temp(valueC, fahrenheit: fahrenheit))")
+            step("plus", true, "Warmer")
         }
     }
 
-    private func step(_ symbol: String, _ direction: Double, _ name: String) -> some View {
+    private func step(_ symbol: String, _ warmer: Bool, _ name: String) -> some View {
         Button {
-            let next = valueC + direction * Fmt.stepC(fahrenheit: fahrenheit)
+            let next = Fmt.stepTemp(valueC, warmer: warmer, fahrenheit: fahrenheit)
             valueC = min(range.upperBound, max(range.lowerBound, next))
         } label: {
             Image(systemName: symbol).font(.title3.weight(.semibold))

@@ -34,18 +34,35 @@ public enum Fmt {
         return (value < 0 && !zero ? "-" : "") + text
     }
 
-    /// "68°" in whole degrees unless digits are asked for; "—" when there is nothing to show.
-    public static func temp(_ c: Double?, fahrenheit: Bool, digits: Int = 0) -> String {
+    /// °F in whole degrees ("68°"). °C with the tenth that is there ("20.5°") and no ".0" on a whole degree: the controls
+    /// move °C by half a degree. `digits` asks for a fixed number of them; "—" when there is nothing to show.
+    public static func temp(_ c: Double?, fahrenheit: Bool, digits: Int? = nil) -> String {
         guard let c else { return "—" }
         return tempNumber(c, fahrenheit: fahrenheit, digits: digits) + "°"
     }
-    public static func tempNumber(_ c: Double?, fahrenheit: Bool, digits: Int = 0) -> String {
+    public static func tempNumber(_ c: Double?, fahrenheit: Bool, digits: Int? = nil) -> String {
         guard let c else { return "—" }
-        return fixed(fahrenheit ? cToF(c) : c, digits)
+        if fahrenheit { return fixed(cToF(c), digits ?? 0) }
+        if let digits { return fixed(c, digits) }
+        let text = fixed(c, 1)
+        return text.hasSuffix(".0") ? String(text.dropLast(2)) : text
+    }
+
+    /// A limit (Autopilot's floor or ceiling) as its setting shows it: whole °F or half °C.
+    public static func tempLimit(_ c: Double, fahrenheit: Bool) -> Double {
+        fahrenheit ? (cToF(c) + 0.5).rounded(.down) : (c * 2 + 0.5).rounded(.down) / 2
     }
 
     /// One step on the controls: 1 °F or 0.5 °C, in °C.
     public static func stepC(fahrenheit: Bool) -> Double { fahrenheit ? 5.0 / 9.0 : 0.5 }
+
+    /// A saved temperature one step warmer or cooler: the next whole °F or half °C after the one shown, so 21.1 °C goes
+    /// to 21.5 and then 22, and what was once set in °F doesn't keep its odd tenths for good.
+    public static func stepTemp(_ c: Double, warmer: Bool, fahrenheit: Bool) -> Double {
+        if fahrenheit { return fToC((cToF(c) + 0.5).rounded(.down) + (warmer ? 1 : -1)) }
+        let halves = (c * 10 + 0.5).rounded(.down) / 5              // as shown, counted in half degrees
+        return (warmer ? (halves + 1e-6).rounded(.down) + 1 : (halves - 1e-6).rounded(.up) - 1) / 2
+    }
 
     /// A change, as "+2°" or "-1.5°".
     public static func delta(_ dc: Double, fahrenheit: Bool) -> String {
@@ -105,6 +122,14 @@ public enum Fmt {
         if let t = p.night.targetC { return t }
         if p.night.state == "not_set_up", p.bed?.on == true { return p.bed?.setpointC }
         return nil
+    }
+
+    /// The state in words, for next to a side's temperature. On by hand comes first: the rhythm behind it may well be
+    /// off ("Off until wind-down", next to a number, for a side that is running).
+    public static func stateWords(_ n: NightView) -> String {
+        if n.override?.manual == true, n.targetC != nil { return n.override?.back == true ? "Back in bed" : "On by hand" }
+        let st = n.state ?? ""
+        return stateText[st] ?? st
     }
 
     public static let stateText: [String: String] = [

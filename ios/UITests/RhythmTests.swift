@@ -219,8 +219,8 @@ final class RhythmTests: XCTestCase {
         reads("phase-late", "Late night, at 03:00, 18.3°", app)
         tap("phase-late", app)
         tap("Warmer, Late night", app)
-        reads("phase-late", "Late night, at 03:00, 18.8°", app)
-        until("half a degree more on the server") { (self.phase("late", "temp_c") as? Double) == 18.83 }
+        reads("phase-late", "Late night, at 03:00, 18.5°", app)
+        until("the next half degree on the server") { (self.phase("late", "temp_c") as? Double) == 18.5 }
         shot("r05-celsius", app)
         tap("rhythm-wake", app)
         XCTAssertTrue(app.pickerWheels.firstMatch.waitForExistence(timeout: 10))

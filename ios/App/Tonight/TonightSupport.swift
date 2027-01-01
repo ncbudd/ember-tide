@@ -140,8 +140,7 @@ struct TonightState {
         if night.state == "away", night.away != nil {
             return others ? "\(target.name) is away" : "You're away"
         }
-        let st = night.state ?? ""
-        return Fmt.stateText[st] ?? st
+        return Fmt.stateWords(night)
     }
 
     var heroNext: String {

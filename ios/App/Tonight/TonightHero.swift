@@ -155,8 +155,7 @@ struct BothSidesView: View {
 
     private func doing(_ person: PersonView) -> String {
         if let phase = person.night.phaseName { return phase }
-        let st = person.night.state ?? ""
-        return Fmt.stateText[st] ?? st
+        return Fmt.stateWords(person.night)
     }
 }
 

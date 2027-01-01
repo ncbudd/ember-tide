@@ -77,6 +77,17 @@ extension XCTestCase {
         }
     }
 
+    /// After a choice in a menu: wait until the menu is gone and the page under it is back. For a moment that page is
+    /// nowhere (its frames are at infinity), and only asking whether something there can be tapped would end the test.
+    func menuClosed(_ item: XCUIElement, page row: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(item.waitForNonExistence(timeout: 10), "the menu is gone", file: file, line: line)
+        for _ in 0..<40 {
+            if row.exists, case let f = row.frame, f.width > 0, f.minX.isFinite, f.minY.isFinite { return }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        XCTFail("the page is back after the menu", file: file, line: line)
+    }
+
     /// Wait until an element's label satisfies a predicate format such as "label BEGINSWITH 'Hot flash'".
     func waitFor(_ element: XCUIElement, _ format: String, timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
         let e = XCTNSPredicateExpectation(predicate: NSPredicate(format: format), object: element)

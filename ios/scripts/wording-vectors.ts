@@ -6,7 +6,7 @@
 //   TZ=UTC LANG=en_US.UTF-8 node ../ios/build/wv.cjs
 import * as fs from "node:fs";
 import * as path from "node:path";
-import * as F from "../../web/src/format";
+import * as F from "../../web/src/format";        // (and what it takes from degrees.ts)
 
 type V = { f: string; a: unknown[]; o: unknown };
 const out: V[] = [];
@@ -19,6 +19,14 @@ temps.push(0, 0.5, 1.5, 2.5, 12.8, 18.33, 18.89, 20, 23.89, 26.67, 37.5, 43.3, 5
 for (const c of temps) for (const u of ["F", "C"] as const) for (const d of [0, 1]) {
   add("temp", [c, u, d], F.temp(c, u, d));
   add("tempNum", [c, u, d], F.tempNum(c, u, d));
+}
+for (const c of temps) for (const u of ["F", "C"] as const) {
+  add("temp", [c, u], F.temp(c, u));
+  add("tempNum", [c, u], F.tempNum(c, u));
+  if (c > 5) {
+    add("tempLimit", [c, u], F.tempLimit(c, u));
+    for (const d of [1, -1] as const) add("stepTemp", [c, d, u], F.stepTemp(c, d, u).toFixed(6));
+  }
 }
 add("temp", [null, "F", 0], F.temp(null, "F", 0));
 
