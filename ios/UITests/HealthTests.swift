@@ -314,7 +314,16 @@ final class HealthTests: XCTestCase {
 
     private func allowAll(_ app: XCUIApplication, _ name: String, file: StaticString = #filePath, line: UInt = #line) {
         let all = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Turn On All'")).firstMatch
-        XCTAssertTrue(all.waitForExistence(timeout: 120), "Apple's sheet", file: file, line: line)
+        // Apple Health of a simulator that has just started can take too long and give up. The app says so and leaves
+        // its button, so press it again, as a person would.
+        let late = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Apple Health didn'")).firstMatch
+        let end = Date(timeIntervalSinceNow: 120)
+        while !all.waitForExistence(timeout: 5), Date() < end {
+            guard late.exists, app.buttons["health-connect"].isHittable else { continue }
+            shot("\(name)-late", app)
+            app.buttons["health-connect"].tap()
+        }
+        XCTAssertTrue(all.exists, "Apple's sheet", file: file, line: line)
         settle(all)
         all.tap()
         let allow = app.buttons["Allow"].firstMatch
