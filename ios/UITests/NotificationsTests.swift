@@ -341,7 +341,7 @@ final class NotificationsTests: XCTestCase {
     }
 
     /// Switched off in the iPhone's Settings: the page says so and leads there; the server stops sending here. Allowed
-    /// again, everything is back by itself.
+    /// again, everything is back by itself. Turned off in the app, it stays off.
     func testBlockedInTheIPhonesSettings() {
         let app = start()
         page(app)
@@ -391,6 +391,14 @@ final class NotificationsTests: XCTestCase {
         reveal(app.buttons["push-off"], app)
         app.buttons["push-off"].tap()
         XCTAssertTrue(app.buttons["push-on"].waitForExistence(timeout: 20))
+        XCTAssertEqual(devices().count, 0)
+        // that stays so when the app is started again
+        let again = launch(reset: false)
+        XCTAssertTrue(again.staticTexts["tonight-state"].waitForExistence(timeout: 30))
+        settings(again)
+        let row = again.buttons["settings-notify-device"]
+        reveal(row, again)
+        waitFor(row, "label CONTAINS 'Off'")
         XCTAssertEqual(devices().count, 0)
     }
 
