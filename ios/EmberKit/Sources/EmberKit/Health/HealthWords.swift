@@ -88,6 +88,41 @@ public enum HealthWords {
         return f.string(from: day)
     }
 
+    // MARK: Whose readings
+
+    /// For whom this phone's Apple Health may be read, as `.mine(person)`. With sign-in on these are the signed-in
+    /// account's own readings, whichever side of the bed the app shows (`me`); with sign-in off they are the person's
+    /// this phone was said to be used by. Anything else: nothing is read. (Never `.other`: that depends on what the app
+    /// shows, see `blocked`.)
+    public static func reader(signInOn: Bool?, role: String?, account: String?, me: String?, demo: Bool) -> HealthWriteWords.Standing {
+        if demo { return .demo }
+        guard let signInOn else { return .unknown }
+        let me = me.flatMap { $0.isEmpty ? nil : $0 }
+        if signInOn {
+            guard let role else { return .signedOut }
+            if role == "viewer" { return .viewer }                               // the server takes nothing from it
+            // (signing out, the app lets go of the person first; that nobody is signed in the server says later)
+            if let account, !account.isEmpty { return me == nil ? .signedOut : .mine(account) }
+            // without a side of its own the owner's account may send for either: for whom the app was said to be used by
+            if role != "owner" { return .noSide }
+        }
+        guard let me else { return .unknown }
+        return .mine(me)
+    }
+
+    /// Why there is no button and there are no switches while the app shows `showing`. Nil: there are, or there is
+    /// nothing to say.
+    public static func blocked(_ reader: HealthWriteWords.Standing, showing: String?) -> String? {
+        switch reader {
+        case .unknown, .signedOut: return nil
+        case .mine(let person) where person == showing: return nil
+        case .mine, .other: return "You are looking at the other side of the bed. This phone's Apple Health is shared only with your own side."
+        case .viewer: return "This account can only look, so it can't share readings from Apple Health."
+        case .noSide: return "Your account has no side of the bed, so there is no side to share your readings with."
+        case .demo: return "This is the demo. Your own readings don't belong here, so nothing is read from Apple Health."
+        }
+    }
+
     /// The server explains what a night still lacks in the Android app's terms.
     public static func here(_ text: String) -> String { text.replacingOccurrences(of: "Health Connect", with: "Apple Health") }
 }

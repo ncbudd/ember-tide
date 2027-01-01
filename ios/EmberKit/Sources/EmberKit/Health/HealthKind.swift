@@ -149,8 +149,19 @@ public struct HealthSource: Hashable, Sendable {
             return "Apple Health"                     // typed in by hand, for one
         }
         if let maker { return maker }
-        let words = name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        return words.isEmpty ? "Another app" : String(words.prefix(60))
+        let words = Self.cut(name.split(whereSeparator: \.isWhitespace).joined(separator: " "))
+        return words.isEmpty ? "Another app" : words
+    }
+
+    /// No longer than the server takes, which counts code points (one emoji can be several), and never half a character.
+    private static func cut(_ name: String) -> String {
+        var out = "", long = 0
+        for character in name {
+            long += character.unicodeScalars.count
+            if long > 60 { break }
+            out.append(character)
+        }
+        return out
     }
 
     /// Whose sleep stages to believe when several cover the same night, lowest first: a watch or ring, then other

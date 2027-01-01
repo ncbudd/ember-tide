@@ -196,6 +196,218 @@ final class HealthTests: XCTestCase {
         shot("health-12-disconnected", app)
     }
 
+    // MARK: Whose readings
+
+    /// The owner looks at the other side of the bed for a while. This phone's Apple Health stays their own: it stays
+    /// connected and goes on for their side, and nothing can be connected or sent for the other one.
+    func testTheOtherSideOfTheBedChangesNothing() throws {
+        var app = try openSignedIn()
+        let relay = try XCTUnwrap(self.relay)
+        XCTAssertEqual(Set(relay.sent), ["POST /api/people/p1/wearable", "POST /api/people/p1/stages"])
+        relay.forget()
+
+        show(app, "Right")
+        reveal(app, "settings-watch")
+        XCTAssertTrue(app.buttons["settings-watch"].label.contains("Not on this phone"), app.buttons["settings-watch"].label)
+        page(app)
+        says(app, "health-blocked", "You are looking at the other side of the bed. This phone's Apple Health is shared only with your own side.")
+        nothingToTap(app)
+        shot("health-60-other-side", app)
+
+        // hours later the app is opened again on that side, and the watch has handed over one more reading
+        app.terminate()
+        app = XCUIApplication()
+        app.launchArguments += arguments("fake", later: 3 * 3600) + ["-et-health-late", "1"]
+        app.launch()
+        app = settings(app)
+        for _ in 0..<40 where relay.sent.isEmpty { Thread.sleep(forTimeInterval: 1) }
+        Thread.sleep(forTimeInterval: 3)
+        XCTAssertEqual(relay.sent, ["POST /api/people/p1/wearable"], "for their own side, by itself")
+        XCTAssertEqual((relay.posts("/wearable").first?["points"] as? [Any])?.count, 1)
+        page(app)
+        says(app, "health-blocked", "You are looking at the other side of the bed. This phone's Apple Health is shared only with your own side.")
+
+        show(app, "Left")
+        page(app)
+        says(app, "health-summary", "Added 1 heart rate.")
+        XCTAssertTrue(app.buttons["health-sync"].exists, "still connected")
+        XCTAssertFalse(el(app, "health-blocked").exists)
+        XCTAssertFalse(el(app, "health-message").exists)
+        shot("health-61-own-side-again", app)
+    }
+
+    /// Signed out: nothing leaves the phone, also when there is something new. Signed in again as the same person it
+    /// goes on where it was.
+    func testSignedOutAndInAgain() throws {
+        var app = try openSignedIn()
+        let relay = try XCTUnwrap(self.relay)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.buttons["settings-you"].waitForExistence(timeout: 10))
+        app.buttons["sign-out"].tap()
+        XCTAssertTrue(app.textFields["username"].waitForExistence(timeout: 20))
+        relay.forget()
+
+        app.terminate()
+        app = XCUIApplication()
+        app.launchArguments += arguments("fake", later: 3 * 3600) + ["-et-health-late", "1"]
+        app.launch()
+        XCTAssertTrue(app.textFields["username"].waitForExistence(timeout: 30))
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        Thread.sleep(forTimeInterval: 5)
+        XCTAssertEqual(relay.sent, [])
+
+        signIn(app)
+        app = settings(app)
+        page(app)
+        says(app, "health-summary", "Added 1 heart rate.")
+        XCTAssertTrue(app.buttons["health-sync"].exists, "still connected")
+        XCTAssertFalse(el(app, "health-message").exists)
+        XCTAssertEqual(relay.sent, ["POST /api/people/p1/wearable"], "and nothing went twice")
+    }
+
+    /// With sign-in off the phone really is handed over: the next person connects it themselves.
+    func testAnotherPersonConnectsItAgain() {
+        let app = open()
+        page(app)
+        app.buttons["health-connect"].tap()
+        says(app, "health-summary", Self.first)
+        show(app, "Left")
+        page(app)
+        says(app, "health-message", "Apple Health was shared for someone else, or with another server. Connect it again to share it here.")
+        XCTAssertTrue(app.buttons["health-connect"].exists)
+        XCTAssertFalse(app.buttons["health-sync"].exists)
+    }
+
+    /// The public demo gets nothing, also not from a phone that shares its Apple Health with a server of its own; and
+    /// back on that one everything is as it was.
+    func testNothingGoesToTheDemo() throws {
+        let demo = ProcessInfo.processInfo.environment["ET_TEST_DEMO_SERVER"] ?? ""
+        let relay = try HealthRelay(to: demo.isEmpty ? "127.0.0.1:8794" : demo)
+        self.relay = relay
+        let place = ["--et-demo", "127.0.0.1:\(relay.port)"]
+        var app = open(place)
+        page(app)
+        app.buttons["health-connect"].tap()
+        says(app, "health-summary", Self.first)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.buttons["settings-you"].waitForExistence(timeout: 10))
+        changeServer(app)
+
+        app.buttons["server-demo"].tap()
+        let who = app.buttons["who-p2"]
+        XCTAssertTrue(who.waitForExistence(timeout: 25), "who is looking")
+        who.tap()
+        leaveTheNight(app)
+        app = settings(app)
+        XCTAssertTrue(app.buttons["settings-watch"].label.contains("Not on this phone"), app.buttons["settings-watch"].label)
+        page(app)
+        says(app, "health-blocked", "This is the demo. Your own readings don't belong here, so nothing is read from Apple Health.")
+        nothingToTap(app)
+        shot("health-62-demo", app)
+
+        // opened again in the demo, hours later and with something new
+        app.terminate()
+        app = XCUIApplication()
+        app.launchArguments += arguments("fake", later: 3 * 3600) + ["-et-health-late", "1"] + place
+        app.launch()
+        leaveTheNight(app)
+        app = settings(app)
+        Thread.sleep(forTimeInterval: 5)
+        XCTAssertEqual(relay.sent, [])
+        XCTAssertFalse(relay.posts("/live/ticket").isEmpty, "the relay hears what the app sends there")
+
+        changeServer(app)
+        connect(app, person: "p2")
+        app = settings(app)
+        page(app)
+        says(app, "health-summary", "Added 1 heart rate.")
+        XCTAssertTrue(app.buttons["health-sync"].exists, "still connected")
+        XCTAssertFalse(el(app, "health-message").exists)
+        XCTAssertEqual(relay.sent, [])
+    }
+
+    /// None of what acts on this phone's Apple Health is on the page.
+    private func nothingToTap(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        for id in ["health-connect", "health-sync", "health-allow", "health-again", "health-disconnect", "health-summary", "health-message",
+                   "fold-health.nights", "fold-health.night", "fold-health.day"] {
+            XCTAssertFalse(el(app, id).exists, id, file: file, line: line)
+        }
+    }
+
+    /// The app on the page, signed in as the owner, whose own side is the left one, with Apple Health just connected.
+    /// What it sends of that is answered here: other tests look at that server's nights.
+    private func openSignedIn(file: StaticString = #filePath, line: UInt = #line) throws -> XCUIApplication {
+        try XCTSkipIf(TestServer.password.isEmpty, "no sign-in server in this run")
+        let r = try HealthRelay(to: TestServer.signInAddress)
+        r.rule = { HealthRelay.isHealth($0) ? (200, #"{"ok":true,"stored":1}"#) : nil }
+        relay = r
+        var app = XCUIApplication()
+        app.launchArguments += ["--et-reset"] + arguments("fake")
+        app.launch()
+        typeServer(app, "127.0.0.1:\(r.port)", file: file, line: line)
+        signIn(app, file: file, line: line)
+        app = settings(app, file: file, line: line)
+        page(app, file: file, line: line)
+        app.buttons["health-connect"].tap()
+        XCTAssertTrue(el(app, "health-summary").waitForExistence(timeout: 60), "synced", file: file, line: line)
+        waitFor(app.buttons["health-sync"], "isEnabled == true", timeout: 30, file: file, line: line)
+        return app
+    }
+
+    private func signIn(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let user = app.textFields["username"]
+        XCTAssertTrue(user.waitForExistence(timeout: 20), "the sign-in form", file: file, line: line)
+        user.tap()
+        user.typeText(TestServer.username)
+        let field = app.secureTextFields["password"]
+        field.tap()
+        field.typeText(TestServer.password)
+        app.buttons["sign-in"].tap()
+        XCTAssertTrue(app.staticTexts["tonight-state"].waitForExistence(timeout: 25), "signed in", file: file, line: line)
+        // iOS offers to keep the password, over the app
+        for other in [XCUIApplication(bundleIdentifier: "com.apple.springboard"), app] {
+            let later = other.buttons["Not Now"].firstMatch
+            if later.waitForExistence(timeout: 4) {
+                later.tap()
+                _ = later.waitForNonExistence(timeout: 5)
+                break
+            }
+        }
+    }
+
+    /// From a page of Settings: "Showing the app as" somebody, and back on the Settings tab.
+    private func show(_ app: XCUIApplication, _ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.buttons["settings-you"].waitForExistence(timeout: 10), "Settings", file: file, line: line)
+        reveal(app, "settings-you", up: true, file: file, line: line)
+        app.buttons["settings-you"].tap()
+        reveal(app, "set-phone-owner", file: file, line: line)
+        let owner = app.buttons["set-phone-owner"].firstMatch
+        owner.tap()
+        let item = app.buttons[name].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 10), "\(name) in the menu", file: file, line: line)
+        settle(item)
+        item.tap()
+        menuClosed(item, page: owner, file: file, line: line)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.buttons["settings-you"].waitForExistence(timeout: 10), "Settings", file: file, line: line)
+    }
+
+    private func changeServer(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let change = app.buttons["change-server"]
+        for _ in 0..<12 where !change.isHittable { app.swipeUp() }
+        change.tap()
+        XCTAssertTrue(app.textFields["server-address"].waitForExistence(timeout: 20), "the first screen", file: file, line: line)
+    }
+
+    /// The demo keeps the real time of day: at night its people are in bed, and the night screen comes up by itself.
+    private func leaveTheNight(_ app: XCUIApplication) {
+        let tonight = app.staticTexts["tonight-state"], leave = app.buttons["night-exit"]
+        for _ in 0..<60 where !tonight.exists && !leave.exists { Thread.sleep(forTimeInterval: 0.5) }
+        if leave.exists { leave.tap() }
+    }
+
     // MARK: How it looks
 
     func testDark() {
@@ -346,9 +558,10 @@ final class HealthTests: XCTestCase {
         return f.date(from: "\(TestServer.day) 07:00")!
     }()
 
-    private func arguments(_ data: String?) -> [String] {
+    /// `later`: the app believes it is so many seconds later than the server says.
+    private func arguments(_ data: String?, later: Double = 0) -> [String] {
         guard let data else { return [] }
-        let now = (Bed.get("/api/snapshot") as? [String: Any])?["now"] as? Double ?? 0
+        let now = later + ((Bed.get("/api/snapshot") as? [String: Any])?["now"] as? Double ?? 0)
         XCTAssertGreaterThan(now, woke + 3 * 3600, "the server's clock")
         return ["-et-health", data, "-et-health-woke", "\(Int(woke))", "-et-health-now", "\(Int(now))"]
     }
@@ -376,7 +589,7 @@ final class HealthTests: XCTestCase {
         return settings(app, file: file, line: line)
     }
 
-    private func settings(_ app: XCUIApplication, file: StaticString, line: UInt) -> XCUIApplication {
+    private func settings(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) -> XCUIApplication {
         XCTAssertTrue(app.staticTexts["tonight-state"].waitForExistence(timeout: 30), "Tonight", file: file, line: line)
         openTab(app, "Settings", file: file, line: line)
         XCTAssertTrue(app.buttons["settings-you"].waitForExistence(timeout: 15), "Settings", file: file, line: line)
@@ -478,10 +691,14 @@ private final class HealthRelay: @unchecked Sendable {
     }
     var port: UInt16 { listener.port?.rawValue ?? 0 }
 
-    /// The requests that were passed on, in the order they came.
+    /// The requests, in the order they came.
     private var requests: [(id: Int, what: String, body: Data)] = []
     private var count = 0
 
+    /// Does a request bring something out of Apple Health?
+    static func isHealth(_ what: String) -> Bool { what.hasPrefix("POST ") && (what.hasSuffix("/wearable") || what.hasSuffix("/stages")) }
+    /// Those that do.
+    var sent: [String] { queue.sync { requests.map(\.what).filter(Self.isHealth) } }
     /// The bodies of those that send something to a path with this end.
     func posts(_ end: String) -> [[String: Any]] {
         queue.sync { requests.filter { $0.what.hasPrefix("POST ") && $0.what.hasSuffix(end) } }
@@ -518,15 +735,20 @@ private final class HealthRelay: @unchecked Sendable {
             var head = String(decoding: bytes[..<end.lowerBound], as: UTF8.self)
             let what = head.split(separator: " ", maxSplits: 2).prefix(2).joined(separator: " ")
             head = head.replacingOccurrences(of: "\r\nConnection: keep-alive", with: "\r\nConnection: close", options: .caseInsensitive)
+            self.count += 1
+            let id = self.count
             if let (status, body) = self.answers(what) {
+                // all of it has to be here first: closed under the app's hands, the answer would be lost with the rest
+                let length = head.components(separatedBy: "\r\n").first { $0.lowercased().hasPrefix("content-length:") }
+                    .flatMap { Int($0.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)) } ?? 0
+                if bytes.endIndex - end.upperBound < length, !done, error == nil { return self.read(c, bytes) }
+                self.requests.append((id, what, Data(bytes[end.upperBound...])))
                 let text = "HTTP/1.1 \(status) Answer\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
                 c.send(content: Data(text.utf8), completion: .contentProcessed { _ in c.cancel() })
             } else {
                 let server = NWConnection(host: self.host, port: self.to, using: .tcp)
                 server.start(queue: self.queue)
                 server.send(content: Data(head.utf8) + bytes[end.lowerBound...], completion: .contentProcessed { _ in })
-                self.count += 1
-                let id = self.count
                 self.requests.append((id, what, Data(bytes[end.upperBound...])))
                 self.pipe(c, server) { [weak self] data in
                     if let i = self?.requests.firstIndex(where: { $0.id == id }) { self?.requests[i].body.append(data) }

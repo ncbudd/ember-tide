@@ -11,6 +11,39 @@ public enum HealthMark {
     /// Should the reader pass a sample over? What this app saved is never read back as if a watch had measured it.
     /// `own`: the sample's source is this app. The one exception is a debug build's made-up test data (`test`).
     public static func passOver(own: Bool, test: Bool, debug: Bool) -> Bool { own && !(debug && test) }
+
+    /// Another app can copy what this app wrote, under its own name. Read back, the bed's night would come home as a
+    /// watch's. These are `samples` without such copies of `own`: the same start, end and value. (The Android app does
+    /// it too: HealthMerge.kt.)
+    ///
+    /// A watch's reading can fall on the same minute with the same value by chance, so an app is only taken for a
+    /// copier where it plainly is one: when four in five of its samples inside a night this app wrote are the same.
+    /// Of a sleep everything that app has there goes then, so that no night with holes is left.
+    public static func withoutCopies(_ kind: HealthKind, _ samples: [HealthSample], of own: [HealthSample]) -> [HealthSample] {
+        struct Print: Hashable {
+            let start, end, value: Double
+            init(_ s: HealthSample) {
+                start = s.start.rounded()
+                end = s.end.rounded()
+                value = (s.value * 10).rounded()
+            }
+        }
+        let mine = Set(own.map(Print.init)), apps = Dictionary(grouping: samples, by: \.source.id).values
+        var nights: [(from: Double, to: Double)] = []
+        for s in own.sorted(by: { $0.start < $1.start }) {
+            if let last = nights.last, s.start - last.to <= 3600 { nights[nights.count - 1].to = max(last.to, s.end) } else { nights.append((s.start, s.end)) }
+        }
+        var gone: Set<String> = []
+        for night in nights {
+            for app in apps {
+                let inside = app.filter { $0.start >= night.from - 1 && $0.end <= night.to + 1 }
+                let same = inside.filter { mine.contains(Print($0)) }
+                guard same.count >= (kind == .sleep ? 2 : 10), Double(same.count) >= 0.8 * Double(inside.count) else { continue }
+                gone.formUnion((kind == .sleep ? inside : same).map(\.id))
+            }
+        }
+        return gone.isEmpty ? samples : samples.filter { !gone.contains($0.id) }
+    }
 }
 
 /// "Write to Apple Health" on the Settings page: every decision and every sentence (web/src/healthWrite.ts, in the

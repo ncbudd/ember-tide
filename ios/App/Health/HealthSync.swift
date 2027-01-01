@@ -9,6 +9,10 @@ import EmberKit
 /// look for more. It looks when the app comes to the front, when Apple Health has news (also in the background), a few
 /// times a day when iOS allows it, and when somebody taps "Sync now". The other direction, the person's nights written
 /// into Apple Health, is `writing`: it follows every look.
+///
+/// Nothing is read before the server has said who is signed in here. Signing out, a visit to the demo and the owner
+/// looking at the other side of the bed leave what is connected, and how far it has come, as it is. Only when the
+/// phone turns out to be somebody else's, or on another server of one's own, does Apple Health have to be connected again.
 @MainActor @Observable
 final class HealthSync {
     /// Something the person asked for that is still going on.
@@ -33,6 +37,8 @@ final class HealthSync {
     @ObservationIgnored private var running: Task<Void, Never>?
     @ObservationIgnored private var next: Task<Void, Never>?
     @ObservationIgnored private var tried = 0.0
+    @ObservationIgnored private var rested = false                               // not listening, because of `resting`
+    @ObservationIgnored private var waking: Task<Void, Never>?
     @ObservationIgnored private var spare = UIBackgroundTaskIdentifier.invalid
 
     nonisolated static let refresh = "app.embertide.health-sync"
@@ -56,29 +62,47 @@ final class HealthSync {
     // MARK: What the page and the Settings tab show
 
     var row: String {
-        if available, !choices.connected, writing.active { return HealthWriteWords.row }
-        return HealthWords.row(available: available, connected: choices.connected, synced: progress.synced, now: HealthClock.now)
+        let mine = blocked == nil
+        if available, mine, !choices.connected, writing.active { return HealthWriteWords.row }
+        return HealthWords.row(available: available && mine, connected: choices.connected, synced: progress.synced, now: HealthClock.now)
     }
     var needsALook: Bool {
-        (choices.connected && (!choices.notAsked.isEmpty || progress.trouble != nil || progress.report?.warnings.isEmpty == false)) || writing.needsALook
+        (blocked == nil && choices.connected && (!choices.notAsked.isEmpty || progress.trouble != nil || progress.report?.warnings.isEmpty == false))
+            || writing.needsALook
     }
 
     // MARK: Whose data it is
 
-    /// The person this phone belongs to now, on the server it is connected to now.
+    /// For whom this phone's Apple Health may be read, whichever side of the bed the app shows.
+    var reader: HealthWriteWords.Standing {
+        let auth = model.auth
+        return HealthWords.reader(signInOn: auth?.enabled, role: auth?.me.map { $0.role ?? "member" }, account: auth?.me?.person,
+                                  me: model.meId, demo: auth?.demo == true)
+    }
+
+    /// Why the page has nothing to tap for the side the app shows.
+    var blocked: String? { HealthWords.blocked(reader, showing: model.meId) }
+
+    /// It is known that nothing may be read here now: nobody is signed in, no server is chosen, it is the demo, or the
+    /// server takes no readings from this account.
+    var resting: Bool {
+        if model.needServer { return true }
+        switch reader {
+        case .signedOut, .viewer, .noSide, .demo: return true
+        case .mine, .other, .unknown: return false
+        }
+    }
+
+    /// The person Apple Health is read for now, on the server this phone is connected to now.
     private var here: HealthOwner? {
-        guard !model.session.server.isEmpty, let person = model.meId else { return nil }
+        guard case .mine(let person) = reader, !model.session.server.isEmpty else { return nil }
         return HealthOwner(address: model.session.server, server: model.session.serverId, person: person)
     }
 
-    /// Whom to send for. In the background nobody may have asked the server yet who is signed in, so the person who
-    /// connected Apple Health stands, unless this phone is known to be someone else's by now.
+    /// Whom to send for: the person who connected Apple Health, while this phone is still theirs.
     private var owner: HealthOwner? {
-        guard choices.connected, let owner = choices.owner, !model.session.server.isEmpty else { return nil }
-        if model.auth?.enabled == true && model.auth?.me == nil { return nil }                                       // signed out
-        if let person = model.meId, person != owner.person { return nil }
-        let now = HealthOwner(address: model.session.server, server: model.session.serverId, person: owner.person)
-        return owner.isSame(as: now) ? owner : nil
+        guard choices.connected, let owner = choices.owner, let here, owner.isSame(as: here) else { return nil }
+        return owner
     }
 
     // MARK: Coming and going
@@ -98,16 +122,27 @@ final class HealthSync {
                 choices.owner = here
                 keep()
             }
-            if HealthClock.now - (progress.synced ?? 0) > Self.stale { await quietly() }
+            let back = rested
+            if back { listen() }
+            if back || HealthClock.now - (progress.synced ?? 0) > Self.stale { await quietly() }
         } else {
             await leave()
             message = "Apple Health was shared for someone else, or with another server. Connect it again to share it here."
         }
     }
 
+    /// Nothing may be read here any more (`resting`): stop the sync that is going on, and being woken. What is
+    /// connected stays, with its marks, and goes on from there once the same person is back (`settled`).
+    func rest() async {
+        open()
+        listen()
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refresh)
+        await halt()
+    }
+
     /// The app goes to the background: ask iOS for a moment later on, in case Apple Health's own wake-ups fail.
     func plan() {
-        guard choices.connected || writing.active else { return }
+        guard !resting, choices.connected || writing.active else { return }
         let request = BGAppRefreshTaskRequest(identifier: Self.refresh)
         request.earliestBeginDate = Date(timeIntervalSinceNow: 6 * 3600)
         try? BGTaskScheduler.shared.submit(request)
@@ -129,7 +164,8 @@ final class HealthSync {
 
     /// Hear about new samples while the app runs, and be woken for them when it doesn't.
     private func listen() {
-        let on = choices.connected ? choices.shared.filter(choices.asked.contains) : []
+        rested = resting
+        let on = choices.connected && !rested ? choices.shared.filter(choices.asked.contains) : []
         // these come with a night or a workout; the others arrive along with them
         let first = on.filter { [.sleep, .skinTemp, .hr, .restingHr, .exercise].contains($0) }
         let kinds = first.isEmpty ? on : first
@@ -141,7 +177,11 @@ final class HealthSync {
             }
         }
         guard choices.connected || background else { return }
-        Task { background = await phone.wake(for: kinds) }
+        let before = waking                                                       // one after the other: the last word counts
+        waking = Task {
+            await before?.value
+            background = await phone.wake(for: kinds)
+        }
     }
 
     // MARK: Syncing
@@ -167,6 +207,10 @@ final class HealthSync {
 
     /// One at a time.
     private func read(again: Bool = false, asked: Bool) async {
+        guard choices.connected else { return }
+        // woken in the background the app does not know yet whether anybody is still signed in here: first ask, then read
+        if model.auth == nil { await model.probe() }
+        if resting { return await rest() }
         while let running { await running.value }
         let kinds = choices.shared.filter(choices.asked.contains)
         guard let owner, !kinds.isEmpty else { return }
@@ -174,10 +218,11 @@ final class HealthSync {
         let start = progress, now = HealthClock.now
         tried = now
         let task = Task {
-            _ = await engine.sync(kinds, for: owner.person, from: start, now: now, again: again, asked: asked) { [weak self] sofar in
+            let (_, end) = await engine.sync(kinds, for: owner.person, from: start, now: now, again: again, asked: asked) { [weak self] sofar in
                 await self?.keep(sofar)
             }
             running = nil
+            if end == .signedOut { await model.probe() }                          // somewhere else: the app learns it here
         }
         running = task
         // iOS lets a sync that has begun go on for a moment after the app is left
@@ -188,6 +233,7 @@ final class HealthSync {
             }
         }
         await task.value
+        if resting { await rest() }
         if running == nil { giveBack() }
     }
 
@@ -218,7 +264,7 @@ final class HealthSync {
     /// Connect, and also "Allow" for kinds that were switched on since.
     func connect() async {
         await perform(.connecting) {
-            guard let here else { throw Say("Say first whose phone this is.") }
+            guard let here, blocked == nil else { throw Say("Say first whose phone this is.") }
             let kinds = choices.shared
             writing.tell()
             try await phone.ask(for: kinds)
@@ -281,7 +327,7 @@ final class HealthSync {
 
     /// Ask the server what it has for the last nights.
     func look() async {
-        guard choices.connected, let here else { nights = []; return }
+        guard choices.connected, blocked == nil, let here else { nights = []; return }
         if let found = try? await model.api.get("/api/people/\(here.person)/wearable/nights?days=7", as: [WearableNight].self) { nights = found }
     }
 
@@ -321,9 +367,9 @@ final class HealthSync {
     }
 }
 
-/// Tells the Health part when the app is in front and whose phone it is, and when it is left. A view of its own, behind
-/// the app and with nothing in it: what it looks at changes with every snapshot, and the screens should not be drawn
-/// again for that (a tap made at that moment can be lost).
+/// Tells the Health part when the app is in front and whose phone it is, when it is left, and when nobody is signed in
+/// any more. A view of its own, behind the app and with nothing in it: what it looks at changes with every snapshot,
+/// and the screens should not be drawn again for that (a tap made at that moment can be lost).
 struct HealthFollows: View {
     @Environment(AppModel.self) private var model
     @Environment(HealthSync.self) private var health
@@ -335,6 +381,9 @@ struct HealthFollows: View {
             .allowsHitTesting(false)
             .onChange(of: model.stage == .main ? model.meId : nil, initial: true) { _, me in
                 if me != nil { Task { await health.settled() } }
+            }
+            .onChange(of: health.resting, initial: true) { _, resting in
+                if resting { Task { await health.rest() } }
             }
             .onChange(of: phase) { _, now in
                 if now == .active, model.stage == .main { Task { await health.settled() } }

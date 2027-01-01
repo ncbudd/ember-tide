@@ -183,7 +183,6 @@ struct WearablePickerView: View {
 /// connecting as on the Watch or ring page of Settings (HealthSync.connect), with Apple's own sheet.
 private struct WearableConnect: View {
     @Environment(HealthSync.self) private var health
-    @Environment(AppModel.self) private var model
     @Environment(\.palette) private var palette
     let person: String
 
@@ -191,7 +190,10 @@ private struct WearableConnect: View {
         if !health.available {
             Text("Apple Health isn't available on this device.").foregroundStyle(palette.mute)
                 .accessibilityIdentifier("wearable-connect-none")
-        } else if model.meId == person {                     // Apple Health on this phone is this person's
+        } else if let blocked = HealthWords.blocked(health.reader, showing: person) {
+            Text(blocked).foregroundStyle(palette.mute)
+                .accessibilityIdentifier("wearable-connect-blocked")
+        } else if health.reader == .mine(person) {           // Apple Health on this phone is this person's
             let done = health.choices.connected
             Button(done ? "Connected ✓" : health.doing == .connecting ? "Opening…" : "Connect Apple Health") { Task { await health.connect() } }
                 .buttonStyle(PrimaryButtonStyle())

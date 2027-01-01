@@ -145,19 +145,33 @@ final class AppleHealthWriter: HealthWritePhone, @unchecked Sendable {
         }
     }
 
+    /// Samples looked at and deleted at a time: years of nights with a heart rate for every minute don't fit in memory.
+    private static let batch = 2000
+
     /// Delete what the writer saved of a kind and `which` picks out. Asked of Apple Health with `parts`, and then
     /// looked at once more one by one: nothing goes that does not come from this app, carry the writer's mark and fit.
+    /// Cut off half way, it is simply done again: what is gone is gone, and the list still names the kind until all of
+    /// it is.
     private func clear(_ kind: HealthKind, _ parts: [NSPredicate], _ which: @escaping (HKSample) -> Bool) async throws {
         guard let type = Self.type(kind) else { return }
         guard leave(kind) == .allowed else { throw HealthWriteProblem.notAllowed }
         try await calling(saving: false) {
             let mine = NSCompoundPredicate(andPredicateWithSubpredicates: [HKQuery.predicateForObjects(from: HKSource.default())] + parts)
-            let query = HKSampleQueryDescriptor(predicates: [.sample(type: type, predicate: mine)], sortDescriptors: [])
-            let found = try await query.result(for: self.store)
+            let query = HKSampleQueryDescriptor(predicates: [.sample(type: type, predicate: mine)], sortDescriptors: [], limit: Self.batch)
             let own = HKSource.default().bundleIdentifier
-            let gone = found.filter { $0.sourceRevision.source.bundleIdentifier == own && $0.metadata?[HealthMark.night] != nil && which($0) }
-            guard !gone.isEmpty else { return }
-            try await self.store.delete(gone)
+            var before: Set<UUID> = []
+            while true {
+                try Task.checkCancellation()
+                let found = try await query.result(for: self.store)
+                let gone = found.filter { $0.sourceRevision.source.bundleIdentifier == own && $0.metadata?[HealthMark.night] != nil && which($0) }
+                guard !gone.isEmpty else { return }
+                // (never seen: Apple Health still has what it said it deleted. Then this must not go on for ever)
+                let ids = Set(gone.map(\.uuid))
+                guard before.isDisjoint(with: ids) else { throw HealthWriteProblem.failed("it kept what was deleted") }
+                try await self.store.delete(gone)
+                if found.count < Self.batch { return }
+                before = ids
+            }
         }
     }
 

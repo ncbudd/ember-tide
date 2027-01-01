@@ -200,6 +200,7 @@ final class HealthWriteTests: XCTestCase {
         let strangers = with.plain.filter { $0.start == at }
         XCTAssertEqual(strangers.map(\.kind).sorted(), ["hr", "resp_rate", "sleep"])
         try same(with.written, want)
+        XCTAssertGreaterThan(with.written.filter { $0.kind == "hr" }.count, 2000, "more than is taken out at a time")
 
         // writing a night again deletes the writer's samples in its span first: the others in it stay
         writeAgain(app, nights: n)
@@ -682,6 +683,37 @@ final class HealthWriteTests: XCTestCase {
         inWelcome(app, "wearable-withings").tap()
         says(app, "wearable-gives", "Usually gives heart rate. Sometimes sleep stages and breathing rate, depending on the model.")
         shot("hw-93-welcome-withings", app)
+    }
+
+    /// The demo's welcome has nothing to connect: nobody's own readings belong there.
+    func testNoAppleHealthInTheDemosWelcome() throws {
+        let given = ProcessInfo.processInfo.environment["ET_TEST_DEMO_SERVER"] ?? ""
+        let demo = given.isEmpty ? "127.0.0.1:8794" : given
+        addTeardownBlock { _ = try? Nights.send("PATCH", "/api/people/p2/settings", ["welcomed": true, "setup_steps": [String]()], to: demo) }
+        _ = try Nights.send("PATCH", "/api/people/p2/settings",
+                            ["welcomed": false, "setup_steps": ["persona", "you", "bedlayout", "staysover", "style", "times", "autopilot", "notify"]], to: demo)
+        let r = try WriteRelay(to: demo)
+        relay = r
+        let app = XCUIApplication()
+        app.launchArguments += ["--et-reset", "--et-demo", "127.0.0.1:\(r.port)"]
+        app.launch()
+        let look = app.buttons["server-demo"]
+        XCTAssertTrue(look.waitForExistence(timeout: 30))
+        look.tap()
+        let who = app.buttons["who-p2"]
+        XCTAssertTrue(who.waitForExistence(timeout: 25), "who is looking")
+        if !who.isHittable { app.swipeUp() }
+        who.tap()
+        XCTAssertTrue(el(app, "welcome-title").waitForExistence(timeout: 30), "the welcome")
+        waitFor(el(app, "welcome-title"), "label BEGINSWITH 'Hi'")
+        waitFor(app.buttons["welcome-next"], "isEnabled == true")
+        app.buttons["welcome-next"].tap()
+        says(app, "welcome-title", "Do you wear a watch or ring to bed?")
+        inWelcome(app, "wearable-apple").tap()
+        inWelcome(app, "wearable-connect-blocked")
+        says(app, "wearable-connect-blocked", "This is the demo. Your own readings don't belong here, so nothing is read from Apple Health.")
+        XCTAssertFalse(app.buttons["wearable-connect"].exists)
+        shot("hw-94-welcome-demo", app)
     }
 
     /// Bring something of the welcome between its title and its buttons.
@@ -1175,8 +1207,8 @@ private enum Nights {
 
     struct Problem: Error, CustomStringConvertible { let description: String }
 
-    static func send(_ method: String, _ path: String, _ body: [String: Any]? = nil) throws -> Any? {
-        var r = URLRequest(url: try XCTUnwrap(URL(string: "http://\(address)\(path)")))
+    static func send(_ method: String, _ path: String, _ body: [String: Any]? = nil, to server: String = address) throws -> Any? {
+        var r = URLRequest(url: try XCTUnwrap(URL(string: "http://\(server)\(path)")))
         r.httpMethod = method
         r.timeoutInterval = 60
         r.setValue("1", forHTTPHeaderField: "X-Embertide")

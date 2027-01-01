@@ -3,7 +3,8 @@ import HealthKit
 import EmberKit
 
 /// Apple Health itself, as the app reads it. (Writing the person's nights into it, when they turned that on, is
-/// HealthWriter.swift.) What this app saved there itself is never read back as if a watch had measured it.
+/// HealthWriter.swift.) What this app saved there itself is never read back as if a watch had measured it, and neither
+/// are another app's copies of it.
 final class AppleHealth: HealthPhone, @unchecked Sendable {
     private let store = HKHealthStore()
     private let lock = NSLock()
@@ -61,11 +62,11 @@ final class AppleHealth: HealthPhone, @unchecked Sendable {
                 let query = HKAnchoredObjectQueryDescriptor(predicates: [.sample(type: type, predicate: recent)], anchor: anchor, limit: limit)
                 let found = try await query.result(for: self.store)
                 anchor = found.newAnchor
-                let added = found.addedSamples.filter { !Self.ours($0) }
+                let added = try await self.others(found.addedSamples, type, kind)
                 // samples taken out again, and the app's own, are no news for the server, but there may be new ones behind them
                 if added.isEmpty && (!found.deletedObjects.isEmpty || !found.addedSamples.isEmpty) { continue }
                 let next = try NSKeyedArchiver.archivedData(withRootObject: found.newAnchor, requiringSecureCoding: true)
-                return HealthPage(added.map { self.plain($0, kind) }, next: next)
+                return HealthPage(added, next: next)
             }
         }
     }
@@ -74,7 +75,7 @@ final class AppleHealth: HealthPhone, @unchecked Sendable {
         guard let type = sampleType(kind) else { return [] }
         return try await reading {
             let query = HKSampleQueryDescriptor(predicates: [.sample(type: type, predicate: Self.span(from, to))], sortDescriptors: [])
-            return try await query.result(for: self.store).filter { !Self.ours($0) }.map { self.plain($0, kind) }
+            return try await self.others(try await query.result(for: self.store), type, kind)
         }
     }
 
@@ -102,6 +103,17 @@ final class AppleHealth: HealthPhone, @unchecked Sendable {
         #else
         return HealthMark.passOver(own: own, test: false, debug: false)
         #endif
+    }
+
+    /// Of these, what others saved: without this app's own samples and without other apps' copies of them. For the
+    /// kinds this app writes its own samples of that time are looked up, to know a copy by.
+    private func others(_ found: [HKSample], _ type: HKSampleType, _ kind: HealthKind) async throws -> [HealthSample] {
+        let samples = found.filter { !Self.ours($0) }.map { plain($0, kind) }
+        guard HealthWrite.kinds.contains(kind), let from = samples.map(\.start).min(), let to = samples.map(\.end).max() else { return samples }
+        let here = NSCompoundPredicate(andPredicateWithSubpredicates: [HKQuery.predicateForObjects(from: HKSource.default()), Self.span(from - 1, to + 1)])
+        let query = HKSampleQueryDescriptor(predicates: [.sample(type: type, predicate: here)], sortDescriptors: [])
+        let own = try await query.result(for: store).filter { Self.ours($0) }.map { plain($0, kind) }
+        return HealthMark.withoutCopies(kind, samples, of: own)
     }
 
     private static func span(_ from: Double, _ to: Double) -> NSPredicate {

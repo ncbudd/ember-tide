@@ -4,7 +4,8 @@ import EmberKit
 
 /// Apple Health on the "Watch or ring" page (web/src/screens/HealthConnect.tsx). Apple never tells an app what the
 /// person allowed it to read, so nothing here says that a kind is allowed or connected, only what has arrived.
-/// Under it, the other direction: the person's nights written into Apple Health (HealthWriteSettings.swift).
+/// Where these would not be the person's own readings (the other side of the bed, the demo) a sentence stands in for all
+/// of it. Under it, the other direction: the person's nights written into Apple Health (HealthWriteSettings.swift).
 struct HealthSettings: View {
     @Environment(HealthSync.self) private var health
     @Environment(AppModel.self) private var model
@@ -20,10 +21,12 @@ struct HealthSettings: View {
                 await health.look()
             }
         if health.available {
-            if health.choices.connected && !health.nights.isEmpty { HealthNights(nights: health.nights) }
-            HealthKinds(id: "health.night", title: "For the night", kinds: HealthKind.night, defaultOpen: !health.choices.connected, tz: tz, clock: clock)
-            HealthKinds(id: "health.day", title: "Your day, for the tuning guide", kinds: HealthKind.day, defaultOpen: false, tz: tz, clock: clock)
-            if health.choices.connected { HealthActions() }
+            if health.blocked == nil {
+                if health.choices.connected && !health.nights.isEmpty { HealthNights(nights: health.nights) }
+                HealthKinds(id: "health.night", title: "For the night", kinds: HealthKind.night, defaultOpen: !health.choices.connected, tz: tz, clock: clock)
+                HealthKinds(id: "health.day", title: "Your day, for the tuning guide", kinds: HealthKind.day, defaultOpen: false, tz: tz, clock: clock)
+                if health.choices.connected { HealthActions() }
+            }
             HealthWritePart(me: me)
             #if DEBUG && targetEnvironment(simulator)
             if HealthAudit.address != nil { HealthAuditButton() }
@@ -44,6 +47,8 @@ private struct HealthStatusCard: View {
         VStack(alignment: .leading, spacing: 12) {
             if !health.available {
                 line("Apple Health isn't available on this device.", palette.mute, "health-unavailable")
+            } else if let blocked = health.blocked {
+                line(blocked, palette.text, "health-blocked")
             } else if health.choices.connected {
                 connected
             } else {
@@ -55,7 +60,7 @@ private struct HealthStatusCard: View {
                     .disabled(health.doing != nil || health.choices.shared.isEmpty)
                     .accessibilityIdentifier("health-connect")
             }
-            if let message = health.message { line(message, palette.text, "health-message") }
+            if let message = health.message, health.blocked == nil { line(message, palette.text, "health-message") }
         }
         .card(palette)
         .sensoryFeedback(.success, trigger: health.choices.connected) { _, now in now }

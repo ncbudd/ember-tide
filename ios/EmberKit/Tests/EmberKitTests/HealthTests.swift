@@ -172,6 +172,17 @@ final class HealthTests: XCTestCase {
         XCTAssertEqual([watch, ring, pillow, phone].map(\.rank), [0, 0, 1, 2])
     }
 
+    /// The server takes 60 code points, and one emoji can be several of them.
+    func testALongNameFitsTheServer() {
+        func device(_ name: String) -> String { HealthSource(id: "org.example.app", name: name).device }
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}"      // seven code points, one character
+        XCTAssertEqual(family.count, 1)
+        XCTAssertEqual(device(String(repeating: family, count: 12)), String(repeating: family, count: 8))
+        XCTAssertEqual(device(String(repeating: "e\u{301}", count: 40)), String(repeating: "e\u{301}", count: 30))
+        XCTAssertEqual(device(String(repeating: "x", count: 57) + family), String(repeating: "x", count: 57), "never half a character")
+        XCTAssertEqual(device("a" + String(repeating: "\u{301}", count: 80)), "Another app", "not even the first one fits")
+    }
+
     func testOnePointForEachSecond() {
         let p = HealthBodies.points(.hr, [at(bedtime + 0.2, nil, 60, id: "b"), at(bedtime, nil, 61, id: "a"), at(bedtime + 2, nil, .nan)])
         XCTAssertEqual(p.map(\.t), [bedtime])
@@ -278,6 +289,58 @@ final class HealthTests: XCTestCase {
         end = await sync([.hr])
         XCTAssertEqual(end, .refused("no"))
         XCTAssertEqual(kept.progress.trouble, "Your server didn't take it: no.")
+    }
+
+    /// What the server says about who is there is heard before the first reading leaves the phone.
+    func testNothingLeavesThePhoneWhenSignedOutOrInTheDemo() async {
+        samples.add(.hr, [at(bedtime, nil, 58)])
+        let closed: [(String, HealthEngine.End)] = [
+            (#"{"enabled":true,"me":null}"#, .signedOut),
+            (#"{"enabled":false,"demo":true,"me":{"role":"viewer","person":null}}"#, .refused("this is the demo")),
+        ]
+        for (state, wanted) in closed {
+            let there = FakeTransport { r in (200, r.httpMethod == "POST" ? #"{"stored":1}"# : state) }
+            let engine = HealthEngine(reader: samples, send: HealthEngine.sender(APIClient(session: makeSession(), transport: there)))
+            let (after, end) = await engine.sync([.hr, .sleep], for: "p1", from: HealthProgress(), now: morning) { _ in }
+            XCTAssertEqual(end, wanted)
+            XCTAssertEqual(there.asked, ["GET https://sleep.example.com/api/auth/state"], state)
+            XCTAssertNil(after.cursors[.hr]?.anchor, "it all still has to go")
+            XCTAssertNil(after.synced)
+        }
+        for state in [#"{"enabled":true,"me":{"role":"owner","person":"p1"}}"#, #"{"enabled":false,"demo":false,"me":{"role":"owner","person":null}}"#] {
+            let there = FakeTransport { r in (200, r.httpMethod == "POST" ? #"{"stored":1}"# : state) }
+            let engine = HealthEngine(reader: samples, send: HealthEngine.sender(APIClient(session: makeSession(), transport: there)))
+            let (_, end) = await engine.sync([.hr], for: "p1", from: HealthProgress(), now: morning) { _ in }
+            XCTAssertEqual(end, .done)
+            XCTAssertTrue(there.asked.contains("POST https://sleep.example.com/api/people/p1/wearable"), state)
+        }
+    }
+
+    /// Signed out, or off to another server, while a sync is on its way: the rest of it stays on the phone.
+    func testASyncEndsWithTheSignInItBeganWith() async throws {
+        func sent(_ meanwhile: @escaping (Session) -> Void) async throws -> [String] {
+            let session = makeSession()
+            session.serverId = "one"
+            let there = FakeTransport { r in
+                if r.httpMethod == "POST" { meanwhile(session) }
+                return (200, "{}")
+            }
+            let send = HealthEngine.sender(APIClient(session: session, transport: there))
+            _ = try await send("/first", [:])
+            do { _ = try await send("/second", [:]) } catch is CancellationError {}
+            return there.asked.filter { $0.hasPrefix("POST ") }
+        }
+        let first = "POST https://sleep.example.com/first"
+        var posts = try await sent { _ in }
+        XCTAssertEqual(posts, [first, "POST https://sleep.example.com/second"])
+        posts = try await sent { $0.token = "" }
+        XCTAssertEqual(posts, [first], "signed out")
+        posts = try await sent { $0.token = "someone-else" }
+        XCTAssertEqual(posts, [first], "signed in as somebody else")
+        posts = try await sent { $0.server = "https://demo.example.com"; $0.serverId = "two" }
+        XCTAssertEqual(posts, [first], "another server")
+        posts = try await sent { $0.server = "https://bed.example.com" }
+        XCTAssertEqual(posts, [first, "POST https://bed.example.com/second"], "the same server at another address")
     }
 
     func testALockedPhoneIsNoTrouble() async {
@@ -509,6 +572,67 @@ final class HealthTests: XCTestCase {
         XCTAssertFalse(home.isSame(as: HealthOwner(address: "https://sleep.example.com", server: nil, person: "p1")))
         XCTAssertFalse(home.isSame(as: HealthOwner(address: "https://sleep.example.com", server: "xyz", person: "p1")))
         XCTAssertFalse(home.isSame(as: HealthOwner(address: "http://192.168.1.20:8790", server: "abc", person: "p2")))
+    }
+
+    /// Whose readings these are, whichever side of the bed the app shows; and what stands in for the button.
+    func testForWhomAppleHealthIsRead() {
+        typealias Words = HealthWords
+        // sign-in on: the account's own, also while the owner looks at the other side
+        XCTAssertEqual(Words.reader(signInOn: true, role: "owner", account: "p1", me: "p1", demo: false), .mine("p1"))
+        XCTAssertEqual(Words.reader(signInOn: true, role: "owner", account: "p1", me: "p2", demo: false), .mine("p1"))
+        XCTAssertEqual(Words.reader(signInOn: true, role: "sleeper", account: "p2", me: "p2", demo: false), .mine("p2"))
+        // on the way out the app lets go of the person first
+        XCTAssertEqual(Words.reader(signInOn: true, role: "owner", account: "p1", me: nil, demo: false), .signedOut)
+        XCTAssertEqual(Words.reader(signInOn: true, role: nil, account: nil, me: "p1", demo: false), .signedOut)
+        // an owner without a side may send for either; the server takes nothing from these other two
+        XCTAssertEqual(Words.reader(signInOn: true, role: "owner", account: nil, me: "p2", demo: false), .mine("p2"))
+        XCTAssertEqual(Words.reader(signInOn: true, role: "owner", account: "", me: nil, demo: false), .unknown)
+        XCTAssertEqual(Words.reader(signInOn: true, role: "sleeper", account: nil, me: "p1", demo: false), .noSide)
+        XCTAssertEqual(Words.reader(signInOn: true, role: "viewer", account: "p1", me: "p1", demo: false), .viewer)
+        // sign-in off: the person this phone was said to be used by
+        XCTAssertEqual(Words.reader(signInOn: false, role: "owner", account: nil, me: "p2", demo: false), .mine("p2"))
+        XCTAssertEqual(Words.reader(signInOn: false, role: "owner", account: nil, me: "", demo: false), .unknown)
+        // the server has not said yet, and the demo
+        XCTAssertEqual(Words.reader(signInOn: nil, role: nil, account: nil, me: "p1", demo: false), .unknown)
+        XCTAssertEqual(Words.reader(signInOn: false, role: "viewer", account: nil, me: "p1", demo: true), .demo)
+
+        XCTAssertNil(Words.blocked(.mine("p1"), showing: "p1"))
+        XCTAssertNil(Words.blocked(.unknown, showing: "p1"))
+        XCTAssertNil(Words.blocked(.signedOut, showing: nil))
+        XCTAssertEqual(Words.blocked(.mine("p1"), showing: "p2"),
+                       "You are looking at the other side of the bed. This phone's Apple Health is shared only with your own side.")
+        XCTAssertEqual(Words.blocked(.viewer, showing: "p1"), "This account can only look, so it can't share readings from Apple Health.")
+        XCTAssertEqual(Words.blocked(.noSide, showing: "p1"), "Your account has no side of the bed, so there is no side to share your readings with.")
+        XCTAssertEqual(Words.blocked(.demo, showing: "p1"), "This is the demo. Your own readings don't belong here, so nothing is read from Apple Health.")
+    }
+
+    /// Another app that copies what this one wrote is no watch.
+    func testCopiesOfWhatThisAppWrote() {
+        let us = HealthSource(id: "app.embertide", name: "Ember & Tide")
+        func by(_ source: HealthSource, _ all: [HealthSample], later: Double = 0) -> [HealthSample] {
+            all.map { at($0.start + later, $0.end + later, $0.value, source) }
+        }
+        func left(_ kind: HealthKind, _ all: [HealthSample], _ own: [HealthSample]) -> [HealthSample] { HealthMark.withoutCopies(kind, all, of: own) }
+
+        let night = [slept(0, 480, .inBed, us), slept(0, 90, .core, us), slept(90, 150, .deep, us), slept(150, 480, .core, us)]
+        let watched = [slept(4, 80, .core), slept(80, 150, .deep), slept(150, 470, .core)]
+        XCTAssertEqual(left(.sleep, by(pillow, night) + watched, night), watched, "the watch's night stays")
+        XCTAssertEqual(left(.sleep, by(pillow, night), []).count, 4, "nothing was written: nothing is a copy")
+        XCTAssertEqual(left(.sleep, by(pillow, night) + [slept(200, 210, .awake, pillow)], night), [], "no night with holes is left")
+        XCTAssertEqual(left(.sleep, by(pillow, night, later: 120), night).count, 4, "other times: its own")
+        XCTAssertEqual(left(.sleep, by(pillow, night, later: day), night).count, 4, "another night")
+
+        let beats = (0..<60).map { at(bedtime + Double($0) * 60, bedtime + Double($0 + 1) * 60, 52 + Double(($0 * 7) % 9), us) }
+        let measured = (0..<12).map { at(bedtime + Double($0) * 300, nil, 52 + Double(($0 * 35) % 9)) }
+        XCTAssertEqual(left(.hr, by(pillow, beats) + measured, beats), measured)
+        let itsOwn = (0..<5).map { at(bedtime + 30 + Double($0) * 600, nil, 61, pillow) }
+        XCTAssertEqual(left(.hr, by(pillow, beats) + itsOwn, beats), itsOwn, "what it measured itself stays")
+        XCTAssertEqual(left(.hr, by(pillow, Array(beats.prefix(9))), beats).count, 9, "a few the same can be chance")
+        let mixed = by(ring, Array(beats.prefix(20))) + (0..<20).map { at(bedtime + 30 + Double($0) * 60, nil, 70, ring) }
+        XCTAssertEqual(left(.hr, mixed, beats).count, 40, "so can half of them")
+        // night by night: one it copied does not touch what it measured in another
+        let before = (0..<40).map { at(bedtime - day + Double($0) * 60, nil, 66, pillow) }
+        XCTAssertEqual(left(.hr, before + by(pillow, beats), beats + by(us, beats, later: -day)), before)
     }
 
     func testEverythingIsKept() async throws {

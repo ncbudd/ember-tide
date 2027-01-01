@@ -110,17 +110,26 @@ extension HealthEngine {
     /// Sends to the person's own server. Working through a week of nights can take it minutes, so it gets the time; but
     /// whether it is there at all is asked first, with the usual patience.
     ///
+    /// The same answer says whether anybody is signed in there, and whether it is the demo: then no reading leaves the
+    /// phone. Nor does one once the phone has been signed out, signed in as somebody else or moved to another server
+    /// since the sync began: the rest was not meant for whoever is there now.
+    ///
     /// When the connection breaks under a request nobody knows whether it arrived. These may simply go once more (the
     /// server keeps a reading or a night it already has only once), so one lost connection doesn't end the sync.
     public static func sender(_ api: APIClient) -> Send {
-        let door = Door()
+        let door = Door(), session = api.session, token = session.token
+        @Sendable func place() -> HealthOwner { HealthOwner(address: session.server, server: session.serverId, person: "") }
+        let start = place()
         return { path, body in
             var repeated = false
             while true {
                 if await !door.open {
-                    _ = try await api.json("GET", "/api/auth/state")
+                    let state = try await api.json("GET", "/api/auth/state")
+                    if state["demo"].bool == true { throw APIError("this is the demo", write: true, status: 403) }
+                    if state["enabled"].bool == true, state["me"].isNull { throw APIError("nobody is signed in", write: true, status: 401) }
                     await door.set(true)
                 }
+                guard session.token == token, start.sameServer(as: place()) else { throw CancellationError() }
                 let began = Date()
                 do {
                     return try await api.json("POST", path, body: body, limit: APIClient.slow)
