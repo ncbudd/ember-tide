@@ -78,7 +78,7 @@ class EmberTileService : TileService() {
                 else -> null
             }
             if (did != null) {
-                note = did.getOrElse { "Couldn't reach it" }
+                note = did.getOrElse { WatchLogic.failed(it) }
                 buzz(did.isSuccess)
             }
         }

@@ -122,12 +122,25 @@ object WatchLogic {
     fun extendMin(settings: JSONObject?, kind: String): Int? =
         settings?.optJSONObject(if (kind == "hot") "hot_flash" else "cold_flash")?.optInt("extend_min", 0)?.takeIf { it > 0 }
 
+    /** Why a change didn't happen, in a few words. The server may well have answered and said no: a leak sensor keeps the bed
+     *  off, the side is lent or follows the other one. The reason is longer than a watch has room for; the app shows it. */
+    fun failed(e: Throwable?): String = when ((e as? WearApi.HttpError)?.code) {
+        401 -> "Sign in on your phone"
+        in 400..499 -> "Not now. See the app"
+        else -> "Couldn't reach it"
+    }
+
     fun moreTime(min: Int?): String = when (min) { null -> "More time"; 1 -> "1 more minute"; else -> "$min more minutes" }
 
     fun isOn(s: Side) = s.targetC != null
 
+    /** A side that is not this person's to change now: lent to a guest, or following (or switched off by) the other side.
+     *  Their own plan says nothing about it then. */
+    private val NOT_THEIRS = mapOf("guest" to "Lent to a guest", "whole_bed" to "Whole bed in use", "split_off" to "Off for tonight")
+
     /** The line under the name: what the side is doing, in plain words. */
     fun stateLine(s: Side, nowS: Double, sinceFetchMs: Long = 0): String {
+        NOT_THEIRS[s.state]?.let { return it }
         val left = flashLeftMs(s, nowS, sinceFetchMs)
         if (left > 0) return flashLabel(s.flash!!.kind, left)
         val t = s.targetC
@@ -155,14 +168,14 @@ object WatchLogic {
 
     /** `stateLine` with the clock for a timed by-hand session ("On until 7:30 AM"). */
     fun stateLine(s: Side, snap: Snap, sinceFetchMs: Long = 0): String {
-        if (s.targetC != null && s.manual && s.manualUntilS != null && !flashing(s, snap.nowS, sinceFetchMs))
+        if (s.targetC != null && s.manual && s.manualUntilS != null && s.state !in NOT_THEIRS && !flashing(s, snap.nowS, sinceFetchMs))
             return "On until ${clock(s.manualUntilS, snap.tz, s.clock24)}"
         return stateLine(s, snap.nowS, sinceFetchMs)
     }
 
     /** "Warm wake at 9:00 AM", or null when nothing is coming up for this side. */
     fun nextLine(s: Side, snap: Snap): String? {
-        if (s.state == "skipped" || s.state == "done" || s.state == "paused") return null
+        if (s.state == "skipped" || s.state == "done" || s.state == "paused" || s.state in NOT_THEIRS) return null
         val name = s.nextName ?: return null
         val at = s.nextAtS ?: return null
         return if (s.nextWhenSettled) "$name when you settle" else "$name at ${clock(at, snap.tz, s.clock24)}"
@@ -171,10 +184,10 @@ object WatchLogic {
     /**
      * The times line on the main page. Before bedtime: when the wind-down starts and the usual time in bed
      * ("Wind-down 10:15 PM · In bed 11:00 PM"); waiting for a sign of sleep: "... when you settle"; otherwise the next change.
-     * Nothing when the side is off tonight, paused or done.
+     * Nothing when the side is off tonight, paused, done or not theirs right now.
      */
     fun timesLine(s: Side, snap: Snap): String? {
-        if (s.state == "skipped" || s.state == "done" || s.state == "paused") return null
+        if (s.state == "skipped" || s.state == "done" || s.state == "paused" || s.state in NOT_THEIRS) return null
         if (s.nextWhenSettled) return nextLine(s, snap)
         val bed = s.bedtimeS
         val start = s.firstPhaseStartS
