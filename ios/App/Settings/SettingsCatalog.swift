@@ -339,6 +339,8 @@ enum SettingsCatalog {
                 keywords: "password reset login"),
         Setting(id: "signed-in-devices", section: "account", title: "Signed-in devices",
                 keywords: "devices sessions sign out everywhere"),
+        Setting(id: "delete-account", section: "account", title: "Delete account",
+                keywords: "delete remove close my account erase my data nights privacy leave"),
         Setting(id: "app-version", section: "updates", title: "App version",
                 keywords: "update upgrade version apk new release"),
         Setting(id: "move-in", section: "setup", title: "I'm moving from my phone",
