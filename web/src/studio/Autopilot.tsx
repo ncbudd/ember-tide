@@ -8,7 +8,7 @@ import LeftOutNights from "../components/LeftOutNights";
 import { HelpLink } from "./Help";
 import { useApp } from "../ctx";
 import { useAuth, useOwnPerson } from "../auth";
-import { clock, cToF, h12, inUnits, limitPhaseNote } from "../format";
+import { clock, cToF, h12, inUnits, limitPhaseNote, temp, tempLimit } from "../format";
 import type { AutopilotPolicy, Band, Baseline, Learning, Suggestions } from "../types";
 import { firstNights, learnsAgain, nightsOf, ofNights } from "../learnWords";
 
@@ -138,7 +138,7 @@ function PersonAutopilot({ pid, setPid }: { pid: string; setPid: (id: string) =>
   const [sel, setSel] = useState<Decision | null>(null);
   const person = snap?.people.find(p => p.id === pid);
   const u = person?.settings.units ?? "F";
-  const deg = (c: number | null | undefined, d = 0) => c == null ? "–" : `${(u === "F" ? cToF(c) : c).toFixed(d)}°`;
+  const deg = (c: number | null | undefined, d?: number) => c == null ? "–" : temp(c, u, d);
   const dd = (c: number) => `${c > 0 ? "+" : "−"}${Math.abs(u === "F" ? c * 9 / 5 : c).toFixed(u === "F" ? 0 : 1)}°`;
 
   const loadAll = () => {
@@ -407,7 +407,7 @@ function PersonAutopilot({ pid, setPid }: { pid: string; setPid: (id: string) =>
           <div className="box">
             <div className="row"><span className="k">Limits<Tip label="When limits apply" text={TIPS.limits} /></span>
               <SettingLink id="max-change" style={{ fontSize: 13 }}>Change in Settings →</SettingLink></div>
-            <span className="mute" style={{ fontSize: 13 }}>Up to ±{u === "F" ? Math.round(pol.max_delta_c * 9 / 5) : pol.max_delta_c.toFixed(1)}° a night, at most {pol.max_actions} changes, {pol.min_gap_min} min apart; never below {Math.round(u === "F" ? cToF(pol.floor_c) : pol.floor_c)}° or above {Math.round(u === "F" ? cToF(pol.ceiling_c) : pol.ceiling_c)}°.</span>
+            <span className="mute" style={{ fontSize: 13 }}>Up to ±{u === "F" ? Math.round(pol.max_delta_c * 9 / 5) : pol.max_delta_c.toFixed(1)}° a night, at most {pol.max_actions} changes, {pol.min_gap_min} min apart; never below {tempLimit(pol.floor_c, u)}° or above {tempLimit(pol.ceiling_c, u)}°.</span>
             {floorNote && <span className="faint" style={{ fontSize: 12 }}>{floorNote}</span>}
             {ceilingNote && <span className="faint" style={{ fontSize: 12 }}>{ceilingNote}</span>}
           </div>
@@ -461,7 +461,7 @@ function SignalTiles({ s, u, hasSkin }: { s: Record<string, number | string | nu
     ["Heart rate vs settled", f(s.hr_rise, n => `${n > 0 ? "+" : ""}${n.toFixed(0)} bpm`)],
     ["Skin temperature", hasSkin ? f(s.skin_delta, dc) : "no watch data"],
     ["Bed vs plan", f(s.pad_over, dc)],
-    ["Room", f(s.room_c, n => `${(u === "F" ? cToF(n) : n).toFixed(0)}°${typeof s.humidity === "number" ? ` · ${s.humidity}%` : ""}`)],
+    ["Room", f(s.room_c, n => `${temp(n, u === "F" ? "F" : "C")}${typeof s.humidity === "number" ? ` · ${s.humidity}%` : ""}`)],
     ["Your last tap", typeof s.feel === "string" ? (s.feel === "too_hot" ? "too warm" : s.feel.replace(/_/g, " ")) : "–"],
   ];
   return <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 8 }}>
@@ -558,7 +558,7 @@ function NightChart({ n, u, tz, replay, onPick }: { n: NightData; u: string; tz:
       {hover != null && hr && (
         <div className="scrubtip" style={{ left: px + 14 + 220 <= boxW ? px + 14 : Math.max(0, px - 14 - 220), top: 8, width: 220, pointerEvents: "none" }}>
           <div className="row"><b>{clock(hover, tz)}</b><span className="mute">{n.phases.slice().reverse().find(p => p.start <= hover)?.name ?? ""}</span></div>
-          <div className="srow"><span>plan <b>{hr.target != null ? conv(hr.target).toFixed(0) + "°" : "off"}</b> · bed <b>{hr.measured != null ? conv(hr.measured).toFixed(1) + "°" : "–"}</b></span></div>
+          <div className="srow"><span>plan <b>{hr.target != null ? temp(hr.target, u === "F" ? "F" : "C") : "off"}</b> · bed <b>{hr.measured != null ? conv(hr.measured).toFixed(1) + "°" : "–"}</b></span></div>
           {hr.hr && <div className="srow"><span>heart rate <b>{hr.hr}</b></span></div>}
           {hDec && <div className="srow" style={{ color: STATUS_COLOR[hDec.status] }}>{STATUS_TEXT[hDec.status]}: {hDec.reasons.map(r => r.label.toLowerCase()).join(", ")} · click for why</div>}
         </div>

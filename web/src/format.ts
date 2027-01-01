@@ -1,22 +1,9 @@
 import type { ColorKey, NightView, PersonView, Snapshot } from "./types";
 import { sideLower } from "./components/BedSidePicker";
+import { cToF, temp, tempLimit } from "./degrees";
 
-export const cToF = (c: number) => c * 9 / 5 + 32;
-export const fToC = (f: number) => (f - 32) * 5 / 9;
+export { cToF, fToC, stepC, stepTemp, temp, tempLimit, tempNum } from "./degrees";
 
-/** Format a °F value in whole degrees unless explicit digits are requested. */
-function fmtF(c: number, digits = 0): string {
-  return cToF(c).toFixed(digits);
-}
-
-export function temp(c: number | null | undefined, units: "F" | "C" = "F", digits = 0): string {
-  if (c == null) return "—";
-  return `${units === "F" ? fmtF(c, digits) : c.toFixed(digits)}°`;
-}
-export function tempNum(c: number | null | undefined, units: "F" | "C" = "F", digits = 0): string {
-  if (c == null) return "—";
-  return units === "F" ? fmtF(c, digits) : c.toFixed(digits);
-}
 /** Weights (pets, bed scales) are stored in kg; each person picks lb or kg ("auto" = lb with °F, kg with °C). */
 export type WeightUnit = "lb" | "kg";
 const KG_LB = 2.20462;
@@ -32,9 +19,6 @@ export function weight(kg: number | null | undefined, u: WeightUnit, digits = 0)
   if (kg == null || !Number.isFinite(kg)) return "—";
   return `${kgTo(kg, u).toFixed(digits)} ${u}`;
 }
-
-/** One step on the controls: 1 °F or 0.5 °C, returned in °C. */
-export const stepC = (units: "F" | "C") => (units === "F" ? 5 / 9 : 0.5);
 
 /** Units for a brand-new person, from the browser's region: °F in the US (and its territories), Liberia and Myanmar, °C elsewhere. */
 const F_REGIONS = new Set(["US", "LR", "MM", "PR", "GU", "VI", "AS", "MP", "UM", "BS", "BZ", "KY", "PW", "FM", "MH"]);
@@ -250,7 +234,7 @@ export function eventText(e: { kind: string; source?: string | null; [k: string]
 /** Faint note when any rhythm phase sits past Autopilot's floor or ceiling, in the person's units. */
 export function limitPhaseNote(phases: { name: string; temp_c: number }[] | null | undefined, bound_c: number, dir: "below" | "above", units: "F" | "C"): string | null {
   if (!phases?.length) return null;
-  const disp = (c: number) => Math.round(units === "F" ? cToF(c) : c);
+  const disp = (c: number) => tempLimit(c, units);
   const limit = disp(bound_c);
   const past = phases.filter(ph => dir === "above" ? disp(ph.temp_c) > limit : disp(ph.temp_c) < limit);
   if (!past.length) return null;

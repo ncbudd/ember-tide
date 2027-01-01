@@ -142,8 +142,8 @@ function NightChart({ n, units, tz, blind }: { n: Night; units: "F" | "C"; tz: s
       <path d={path("target")} fill="none" stroke="var(--acc)" strokeWidth="2" strokeLinejoin="round" />
       <path d={hrPath} fill="none" stroke="var(--warm)" strokeOpacity=".7" strokeWidth="1" />
       {hrs.length > 0 && <text x="0" y={H - 26} fontSize="9" fill="var(--faint)">heart rate</text>}
-      <text x={W} y={T + 8} fontSize="9" textAnchor="end" fill="var(--faint)">{tempNum(hi - 0.5, units)}°</text>
-      <text x={W} y={H - B - 2} fontSize="9" textAnchor="end" fill="var(--faint)">{tempNum(lo + 0.5, units)}°</text>
+      <text x={W} y={T + 8} fontSize="9" textAnchor="end" fill="var(--faint)">{tempNum(hi - 0.5, units, 0)}°</text>
+      <text x={W} y={H - B - 2} fontSize="9" textAnchor="end" fill="var(--faint)">{tempNum(lo + 0.5, units, 0)}°</text>
       {ticks.map(t => <text key={t} x={X(t)} y={H + 10} fontSize="9" textAnchor="middle" fill="var(--faint)">{new Date(t * 1000).toLocaleTimeString([], { ...h12(), hour: "numeric", timeZone: tz })}</text>)}
       {near && <line x1={X(near.ts)} x2={X(near.ts)} y1={T} y2={H - 2} stroke="var(--text)" strokeOpacity=".45" />}
     </svg>
