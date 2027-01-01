@@ -16,7 +16,7 @@ const rest = async () => { for (let i = 0; i < 5; i++) await new Promise(r => se
 function world() {
   const w = {
     db: { p1: [rhythm("weeknights", "Weeknights"), rhythm("weekends", "Weekends")], p2: [rhythm("weeknights", "Weeknights")] },
-    puts: [], said: [], most: 0, answer: null, readGate: null, now: 0, timers: new Set(),
+    puts: [], said: [], most: 0, answer: null, answerLost: false, readGate: null, now: 0, timers: new Set(),
     stored: (pid = "p1", rid = "weeknights") => w.db[pid].find(r => r.id === rid),
     async pass(ms) {
       w.now += ms;
@@ -33,6 +33,7 @@ function world() {
       w.most = Math.max(w.most, ++busy);
       try { await w.answer?.(sent); } finally { busy--; }
       w.db[pid] = w.db[pid].some(x => x.id === r.id) ? w.db[pid].map(x => (x.id === r.id ? sent : x)) : [...w.db[pid], sent];
+      if (w.answerLost) offline();                         // it arrived, and nobody hears of it
     },
     refused: e => e.refused === true,
     saved: () => w.said.push("Saved"),
@@ -137,6 +138,67 @@ test("an edit made while a save is on its way goes out after it, and has both", 
   assert.equal(w.puts.length, 2);
   assert.deepEqual([w.stored().phases[0].temp_c, w.stored().schedule.wake], [21, "06:15"]);
   assert.deepEqual(w.said, ["Saved"]);                     // once, when all of it is
+});
+
+/** An edit whose save arrives without an answer, then `next` while the server is out of reach. */
+async function unheard(next, elsewhere) {
+  const w = world(), tab = await openTab(w);
+  w.answerLost = true;
+  tab.change(wakeAt("06:15"));
+  tab.change(warmer);
+  await w.pass(1000);
+  assert.equal(w.stored().schedule.wake, "06:15");         // there, only nobody knows
+  assert.equal(w.edits.unsaved("p1"), true);
+  elsewhere?.(w.stored());
+  w.answerLost = false;
+  w.answer = offline;
+  for (const fn of next) { tab.change(fn); await w.pass(1000); }
+  w.answer = null;
+  const back = await openTab(w);                           // in touch again
+  await w.pass(1000);
+  assert.deepEqual(w.stored(), back.shows());
+  return w;
+}
+
+test("a newer edit outlives a save that arrived without an answer", async () => {
+  const w = await unheard([r => { wakeAt("06:30")(r); warmer(r); }, wakeAt("06:45")]);
+  assert.equal(w.stored().schedule.wake, "06:45");
+  assert.deepEqual(w.stored().phases.map(p => p.temp_c), [22, 26]);
+  assert.equal(w.said.at(-1), "Saved");
+  assert.equal(w.edits.unsaved("p1"), false);
+});
+
+test("going back to how it was outlives it too", async () => {
+  const w = await unheard([r => { wakeAt("06:00")(r); r.phases[0].temp_c -= 1; }]);
+  assert.equal(w.stored().schedule.wake, "06:00");
+  assert.equal(w.stored().phases[0].temp_c, 20);
+  assert.equal(w.edits.unsaved("p1"), false);
+});
+
+test("what was changed elsewhere after it arrived still stays", async () => {
+  const w = await unheard([r => { wakeAt("06:30")(r); warmer(r); }], r => { r.schedule.wake = "07:00"; r.phases[1].temp_c = 24; });
+  assert.equal(w.stored().schedule.wake, "07:00");
+  assert.deepEqual(w.stored().phases.map(p => p.temp_c), [22, 24]);
+});
+
+test("once a save has worked, what was sent before it counts no longer", async () => {
+  const w = world(), tab = await openTab(w);
+  w.answerLost = true;
+  tab.change(wakeAt("06:15"));
+  await w.pass(1000);
+  w.answerLost = false;
+  tab.change(wakeAt("06:30"));
+  await w.pass(1000);
+  assert.equal(w.edits.unsaved("p1"), false);
+  w.answer = offline;
+  tab.change(wakeAt("06:45"));
+  await w.pass(1000);
+  w.stored().schedule.wake = "06:15";                      // somebody else likes that one
+  w.answer = null;
+  const back = await openTab(w);
+  await w.pass(1000);
+  assert.equal(back.shows().schedule.wake, "06:15");
+  assert.equal(w.stored().schedule.wake, "06:15");
 });
 
 test("a failed save is said, and the edit is in the next save", async () => {
