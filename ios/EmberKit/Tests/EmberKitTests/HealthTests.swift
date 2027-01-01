@@ -574,6 +574,38 @@ final class HealthTests: XCTestCase {
         XCTAssertFalse(home.isSame(as: HealthOwner(address: "http://192.168.1.20:8790", server: "abc", person: "p2")))
     }
 
+    /// Whose readings these are, whichever side of the bed the app shows; and what stands in for the button.
+    func testForWhomAppleHealthIsRead() {
+        typealias Words = HealthWords
+        // sign-in on: the account's own, also while the owner looks at the other side
+        XCTAssertEqual(Words.reader(signInOn: true, role: "owner", account: "p1", me: "p1", demo: false), .mine("p1"))
+        XCTAssertEqual(Words.reader(signInOn: true, role: "owner", account: "p1", me: "p2", demo: false), .mine("p1"))
+        XCTAssertEqual(Words.reader(signInOn: true, role: "sleeper", account: "p2", me: "p2", demo: false), .mine("p2"))
+        // on the way out the app lets go of the person first
+        XCTAssertEqual(Words.reader(signInOn: true, role: "owner", account: "p1", me: nil, demo: false), .signedOut)
+        XCTAssertEqual(Words.reader(signInOn: true, role: nil, account: nil, me: "p1", demo: false), .signedOut)
+        // an owner without a side may send for either; the server takes nothing from these other two
+        XCTAssertEqual(Words.reader(signInOn: true, role: "owner", account: nil, me: "p2", demo: false), .mine("p2"))
+        XCTAssertEqual(Words.reader(signInOn: true, role: "owner", account: "", me: nil, demo: false), .unknown)
+        XCTAssertEqual(Words.reader(signInOn: true, role: "sleeper", account: nil, me: "p1", demo: false), .noSide)
+        XCTAssertEqual(Words.reader(signInOn: true, role: "viewer", account: "p1", me: "p1", demo: false), .viewer)
+        // sign-in off: the person this phone was said to be used by
+        XCTAssertEqual(Words.reader(signInOn: false, role: "owner", account: nil, me: "p2", demo: false), .mine("p2"))
+        XCTAssertEqual(Words.reader(signInOn: false, role: "owner", account: nil, me: "", demo: false), .unknown)
+        // the server has not said yet, and the demo
+        XCTAssertEqual(Words.reader(signInOn: nil, role: nil, account: nil, me: "p1", demo: false), .unknown)
+        XCTAssertEqual(Words.reader(signInOn: false, role: "viewer", account: nil, me: "p1", demo: true), .demo)
+
+        XCTAssertNil(Words.blocked(.mine("p1"), showing: "p1"))
+        XCTAssertNil(Words.blocked(.unknown, showing: "p1"))
+        XCTAssertNil(Words.blocked(.signedOut, showing: nil))
+        XCTAssertEqual(Words.blocked(.mine("p1"), showing: "p2"),
+                       "You are looking at the other side of the bed. This phone's Apple Health is shared only with your own side.")
+        XCTAssertEqual(Words.blocked(.viewer, showing: "p1"), "This account can only look, so it can't share readings from Apple Health.")
+        XCTAssertEqual(Words.blocked(.noSide, showing: "p1"), "Your account has no side of the bed, so there is no side to share your readings with.")
+        XCTAssertEqual(Words.blocked(.demo, showing: "p1"), "This is the demo. Your own readings don't belong here, so nothing is read from Apple Health.")
+    }
+
     /// Another app that copies what this one wrote is no watch.
     func testCopiesOfWhatThisAppWrote() {
         let us = HealthSource(id: "app.embertide", name: "Ember & Tide")
