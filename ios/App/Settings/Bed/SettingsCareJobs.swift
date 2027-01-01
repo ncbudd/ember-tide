@@ -498,7 +498,7 @@ private struct CareNumber: View {
             .background(palette.bg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(palette.line2, lineWidth: 1))
             .onChange(of: text) { _, now in
-                let digits = String(now.filter(\.isNumber).prefix(4))
+                let digits = Typed.count(now, most: 4)
                 if digits != now { text = digits }
             }
             .accessibilityLabel(label)

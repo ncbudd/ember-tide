@@ -146,6 +146,19 @@ struct SleepCheckIn: View {
                 .lineLimit(3...10)
                 .font(.body).foregroundStyle(palette.text)
                 .focused($writing)
+                // Return starts a new line, and the button below can be behind the keyboard
+                .toolbar {
+                    ToolbarItemGroup(placement: .keyboard) {
+                        if writing {
+                            Spacer()
+                            Button(note == saved ? "Done" : "Save note") {
+                                if note == saved { writing = false } else { Task { await saveNote() } }
+                            }
+                            .fontWeight(.semibold)
+                            .accessibilityIdentifier("sleep-note-keys")
+                        }
+                    }
+                }
                 .padding(12)
                 .background(palette.bg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(palette.line2, lineWidth: 1))

@@ -47,11 +47,23 @@ private struct SettingsHubPage: View {
 
     private func can(_ what: String) -> Bool { capabilities.contains(what) }
 
+    /// Once is enough, but it has to have worked once: tried again every minute while the page is up, and when the
+    /// connection comes back.
+    private func loadGuide() async {
+        while guide == nil, !Task.isCancelled {
+            if let care = try? await model.api.json("GET", "/api/care") {
+                guide = HubGuide(care["hub_guide"])
+                return
+            }
+            try? await Task.sleep(nanoseconds: 60_000_000_000)
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) { parts }
             .task(id: owner) { await watch() }
             .task { await BedSideNaming.shared.refresh(model.api) }
-            .task { guide = await HubGuide.load(model.api) }
+            .task(id: model.connected) { await loadGuide() }
             .sheet(item: $asking) { action in
                 HubAsk(action: action, running: running,
                        untried: detail?.untried.contains(action == .fill ? "water_fill" : "reboot") == true) {
@@ -604,10 +616,6 @@ struct HubGuide: Equatable {
         }
     }
 
-    static func load(_ api: APIClient) async -> HubGuide? {
-        guard let care = try? await api.json("GET", "/api/care") else { return nil }
-        return HubGuide(care["hub_guide"])
-    }
 }
 
 private struct HubLightGuide: View {

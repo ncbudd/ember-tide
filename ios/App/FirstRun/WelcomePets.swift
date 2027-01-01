@@ -155,7 +155,7 @@ struct PetsEditorView: View {
     }
 
     private func kilos(_ f: Form) -> Double? {
-        let typed = f.weight.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
+        let typed = Typed.number(f.weight.trimmingCharacters(in: .whitespacesAndNewlines))
         return Double(typed).flatMap { $0.isFinite ? Fmt.toKg($0, weightUnit) : nil }
     }
     private func size(_ kg: Double) -> String { kg < 10 ? "small" : kg < 25 ? "medium" : "large" }
