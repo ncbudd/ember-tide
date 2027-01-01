@@ -73,6 +73,7 @@ export default function Horizon({ people, now, tz, units, height = 150, gradient
   const lo = Math.min(...vals) - 1, hi = Math.max(...vals) + 1;
   const X = (t: number) => L + ((t - x0) / (x1 - x0)) * (W - L - R);
   const Y = (v: number) => H - B - ((v - lo) / (hi - lo)) * (H - T - B);
+  const inside = (v: number) => Math.min(hi, Math.max(lo, v));   // a bed far from the plan (just filled, a cold room) is drawn at the edge
   const color = (p: PersonView) => (personaColor(p));
   const nowX = X(Math.min(Math.max(now, x0), x1));
   const hours: number[] = [];
@@ -89,6 +90,16 @@ export default function Horizon({ people, now, tz, units, height = 150, gradient
   // the time axis always reaches tonight's wake; an hour mark its label would touch is left out
   const ticks = horizonTicks(hours, maxWake, X, fs * 4.8);
   const deg = (c: number, d?: number) => temp(c, units, d);
+  // the words stand to the left of their line when a flash or the line of right now is where they would go, and there
+  // at the end the plan does not run through
+  const inBedWords = (p: PersonView, ix: number) => {
+    const wide = fs * 3.2;
+    const taken = [nowX, ...(p.night.flash ? [X(p.night.flash.start)] : [])].some(x => x >= ix - 2 && x < ix + wide + 12);
+    const left = (taken || ix + 3 + wide > W) && ix - 3 >= wide;
+    const before = interp(p.curve, p.night.in_bed! - 600);
+    const low = left && before != null && Y(before) < T + 26;
+    return <text x={left ? Math.max(wide, ix - 11) : ix + 3} y={low ? H - B - 4 : T + fs} textAnchor={left ? "end" : "start"} fontSize={fs} fill={color(p)}>{feels ? "in bed" : "start"}</text>;
+  };
 
   const toT = (clientX: number) => {
     const r = box.current!.getBoundingClientRect();
@@ -121,6 +132,7 @@ export default function Horizon({ people, now, tz, units, height = 150, gradient
             <stop offset="0" stopColor="var(--cool)" />
             <stop offset="1" stopColor="var(--warm)" />
           </linearGradient>
+          <clipPath id={`p${gid}`}><rect x="0" y={T - 1} width={W} height={Math.max(0, H - T - B + 2)} /></clipPath>
         </defs>
         {!compact && ticks.map(t => {
           const tx = X(t);
@@ -136,14 +148,14 @@ export default function Horizon({ people, now, tz, units, height = 150, gradient
           const rc = single && p.rhythm_curve ? p.rhythm_curve.filter(c => c[0] >= now).map(([t, v]) => [X(t), Y(v)] as [number, number]) : [];
           return (
             <g key={p.id}>
-              {act.length > 1 && <path d={line(act)} fill="none" stroke="var(--text)" strokeOpacity=".3" strokeWidth="1" />}
+              {act.length > 1 && <path d={line(act)} clipPath={`url(#p${gid})`} fill="none" stroke="var(--text)" strokeOpacity=".3" strokeWidth="1" />}
               {rc.length > 1 && <path d={smooth(rc)} fill="none" stroke="var(--mute)" strokeOpacity=".55" strokeWidth="1.2" strokeDasharray="1 3" />}
               <path d={smooth(past)} fill="none" stroke={stroke} strokeWidth={single ? 3 : 2.6} strokeLinecap="round" />
               <path d={smooth(fut)} fill="none" stroke={stroke} strokeWidth={single ? 2 : 1.6} strokeDasharray="3 4" strokeOpacity=".8" />
               {p.night.in_bed && p.night.in_bed >= x0 && (
                 <g>
                   <line x1={X(p.night.in_bed)} x2={X(p.night.in_bed)} y1={T} y2={H - B} stroke={color(p)} strokeOpacity=".45" />
-                  {single && !compact && H >= 80 && <text x={X(p.night.in_bed) + 3} y={T + fs} fontSize={fs} fill={color(p)}>{feels ? "in bed" : "start"}</text>}
+                  {single && !compact && H >= 80 && inBedWords(p, X(p.night.in_bed))}
                 </g>
               )}
               {p.night.flash && (
@@ -159,15 +171,15 @@ export default function Horizon({ people, now, tz, units, height = 150, gradient
           if (c == null) return null;
           return (
             <g key={p.id + "n"}>
-              <circle cx={nowX} cy={Y(Math.min(hi, Math.max(lo, c)))} r="9" fill={color(p)} fillOpacity=".15" />
-              <circle className="breathe" cx={nowX} cy={Y(Math.min(hi, Math.max(lo, c)))} r="4.5" fill={single ? "var(--text)" : color(p)} />
+              <circle cx={nowX} cy={Y(inside(c))} r="9" fill={color(p)} fillOpacity=".15" />
+              <circle className="breathe" cx={nowX} cy={Y(inside(c))} r="4.5" fill={single ? "var(--text)" : color(p)} />
             </g>
           );
         })}
         {scrub && <>
           <line x1={X(scrub.t)} x2={X(scrub.t)} y1={2} y2={H - B} stroke="var(--text)" strokeOpacity=".5" />
           {rows.map(r => r.plan != null && <circle key={r.p.id} cx={X(scrub.t)} cy={Y(r.plan)} r="4" fill="var(--bg)" stroke={color(r.p)} strokeWidth="2" />)}
-          {rows.map(r => r.bed != null && <circle key={r.p.id + "b"} cx={X(scrub.t)} cy={Y(r.bed)} r="2.5" fill="var(--text)" />)}
+          {rows.map(r => r.bed != null && <circle key={r.p.id + "b"} cx={X(scrub.t)} cy={Y(inside(r.bed))} r="2.5" fill="var(--text)" />)}
         </>}
       </svg>
       {scrub && (
