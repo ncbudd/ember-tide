@@ -112,6 +112,8 @@ struct SleepCheckIn: View {
     let state: SleepNightState
     @State private var note: String
     @FocusState private var writing: Bool
+    /// On its way from the button above the keyboard.
+    @State private var sending = false
 
     init(night: SleepNight, state: SleepNightState) {
         self.night = night
@@ -146,13 +148,19 @@ struct SleepCheckIn: View {
                 .lineLimit(3...10)
                 .font(.body).foregroundStyle(palette.text)
                 .focused($writing)
-                // Return starts a new line, and the button below can be behind the keyboard
+                // Return starts a new line, and a button under the field would be behind the keyboard: while the
+                // person writes, the one to save with is above the keys
                 .toolbar {
                     ToolbarItemGroup(placement: .keyboard) {
                         if writing {
                             Spacer()
                             Button(note == saved ? "Done" : "Save note") {
-                                if note == saved { writing = false } else { Task { await saveNote() } }
+                                guard note != saved else { return writing = false }
+                                Task {
+                                    sending = true
+                                    await saveNote()
+                                    sending = false
+                                }
                             }
                             .fontWeight(.semibold)
                             .accessibilityIdentifier("sleep-note-keys")
@@ -166,7 +174,7 @@ struct SleepCheckIn: View {
                 .accessibilityIdentifier("sleep-note")
                 .onChange(of: note) { _, now in if now.count > 2000 { note = String(now.prefix(2000)) } }
                 .onChange(of: saved) { before, now in if note == before { note = now } }
-            if note != saved {
+            if note != saved && !writing && !sending {
                 BusyButton(action: saveNote) { _ in Text("Save note") }
                     .buttonStyle(PrimaryButtonStyle())
                     .accessibilityIdentifier("sleep-note-save")

@@ -176,7 +176,7 @@ struct SheetFrame<Content: View>: View {
                     .frame(maxWidth: 560, alignment: .leading)
                     .frame(maxWidth: .infinity)
             }
-            .background(palette.bg)
+            .background(palette.bg.ignoresSafeArea())
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

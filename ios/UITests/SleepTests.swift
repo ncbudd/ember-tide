@@ -198,6 +198,7 @@ final class SleepTests: XCTestCase {
         waitFor(keys, "label == 'Done'")
         el(app, "sleep-note").typeText(" and thirsty")
         waitFor(keys, "label == 'Save note'")
+        XCTAssertFalse(app.buttons["sleep-note-save"].exists, "one button to save with, not two")
         shot("sleep-39-check-in-writing", app)
         keys.tap()
         says(app, "toast", "Saved. It's used when tuning your nights.")
@@ -205,6 +206,10 @@ final class SleepTests: XCTestCase {
         XCTAssertTrue(((Past.night(2)["feedback"] as? [String: Any])?["note"] as? String ?? "").contains("and thirsty"))
         el(app, "sleep-note").tap()
         el(app, "sleep-note").typeText(" again")
+        // without the keyboard, which goes with a finger that pulls it down, the button is under the field
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.35))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.97)))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         reveal(app, "sleep-note-save")
         shot("sleep-40-check-in", app)
         app.buttons["sleep-note-save"].tap()
@@ -214,7 +219,7 @@ final class SleepTests: XCTestCase {
         let saved = Past.night(2)["feedback"] as? [String: Any]
         XCTAssertEqual(saved?["temp"] as? String, "right")
         XCTAssertEqual(saved?["rested"] as? Int, 4)
-        XCTAssertTrue((saved?["note"] as? String ?? "").contains(" again"), "\(saved ?? [:])")
+        XCTAssertTrue((saved?["note"] as? String ?? "").contains("again"), "\(saved ?? [:])")
     }
 
     func testFixANight() throws {

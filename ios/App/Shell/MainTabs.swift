@@ -90,7 +90,7 @@ struct Screen<Content: View>: View {
             .frame(maxWidth: 560, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .background(palette.bg)
+        .background(palette.bg.ignoresSafeArea())        // behind the keyboard too: it is rounded, and can have a bar above it
         // a tab's first screen has no bar, so what scrolls up must not show through under the clock
         .safeAreaInset(edge: .top, spacing: 0) {
             Color.clear.frame(height: 0).background(palette.bg, ignoresSafeAreaEdges: .top)
@@ -111,7 +111,7 @@ struct Page<Content: View>: View {
                 .frame(maxWidth: 560, alignment: .leading)
                 .frame(maxWidth: .infinity)
         }
-        .background(palette.bg)
+        .background(palette.bg.ignoresSafeArea())        // behind the keyboard too: it is rounded, and can have a bar above it
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
