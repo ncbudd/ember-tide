@@ -16,6 +16,7 @@ thing (e.g. "pause Alex's side for an hour") and expires after 12 hours.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import logging
 import secrets
@@ -1554,11 +1555,12 @@ class Notifier:
         return None
 
     def add_device(self, pid: str, endpoint: str, p256dh: str, auth: str, device: str | None, kind: str = "up",
-                   platform: str = "android") -> dict:
-        """kind "up": endpoint is a UnifiedPush URL on the owner's ntfy; kind "fcm": endpoint is the phone's FCM token."""
+                   platform: str = "android", sandbox: bool = False) -> dict:
+        """kind "up": endpoint is a UnifiedPush URL on the owner's ntfy; "fcm": the Android phone's FCM token; "apns": the iPhone's
+        device token (sandbox: of a development build, which Apple serves from another address)."""
         items = [d for d in self.devices(pid) if d["endpoint"] != endpoint]
         d = {"id": secrets.token_hex(6), "kind": kind, "endpoint": endpoint, "p256dh": p256dh, "auth": auth,
-             "device": (device or "Phone")[:60], "ts": time.time(), "platform": platform}
+             "device": (device or "Phone")[:60], "ts": time.time(), "platform": platform, **({"sandbox": True} if sandbox else {})}
         items.append(d)
         self.store.put(f"push:{pid}", items[-MAX_DEVICES:])
         fails = dict(self.store.get("notify_reach", {}) or {})
@@ -1596,12 +1598,12 @@ class Notifier:
                    "actions": [{"label": a.label, "act": a.act, "minutes": a.minutes, **({"ref": a.ref} if a.ref else {})}
                                for a in m.actions[:3] if a.act in APP_ACTS]}
         try:
-            body = webpush.encrypt(json.dumps(payload, separators=(",", ":")).encode(), d["p256dh"], d["auth"])
+            body = webpush.encrypt(webpush.fitted(payload), d["p256dh"], d["auth"])
         except Exception as e:  # noqa: BLE001
             log.warning("push: can't encrypt for %s: %s", d.get("device"), e)
             return False
-        if d.get("kind") == "fcm":
-            return await self._push_fcm(pid, d, m, body)
+        if d.get("kind") in ("fcm", "apns"):
+            return await self._push_phone(pid, d, m, body)
         headers = {"Content-Encoding": "aes128gcm", "TTL": "21600", "Urgency": "high" if m.priority >= 4 else "normal",
                    "Content-Type": "application/octet-stream"}
         tok = self.push_settings()["token"]
@@ -1795,20 +1797,29 @@ class Notifier:
     def fcm_ready(self) -> bool:
         return self.push_path() != "off"
 
-    async def _push_fcm(self, pid: str, d: dict, m: Message, body: bytes) -> bool:
-        assert not self.demo, "FCM push is disabled in demo mode"
+    async def _push_phone(self, pid: str, d: dict, m: Message, body: bytes) -> bool:
+        """Through Google (Android) or Apple (iPhone)."""
+        assert not self.demo, "phone push is disabled in demo mode"
+        iphone = d["kind"] == "apns"
         try:
-            sender = self.relay if self.push_path() == "relay" else self.fcm
-            res = await sender.send(d["endpoint"], body, urgent=True, ios=d.get("platform") == "ios")   # deliver promptly
+            if iphone:                                     # an update of a message already shown comes without a sound
+                if not self.relay.enabled:
+                    raise RuntimeError("the push relay is turned off, and iPhones need it")
+                res = await self.relay.send(d["endpoint"], body, urgent=not m.update, service="apns", sandbox=bool(d.get("sandbox")))
+            else:
+                res = await (self.relay if self.push_path() == "relay" else self.fcm).send(d["endpoint"], body, urgent=True)   # deliver promptly
             if res == "gone":
                 self.remove_device(pid, endpoint=d["endpoint"])
-                log.info("fcm: %s is gone, removed", d.get("device"))
+                log.info("push: %s is gone, removed", d.get("device"))
                 return False
             self._log_delivery({"provider": f"app · {d.get('device')}", "title": m.title, "ok": True})
             return True
         except Exception as e:  # noqa: BLE001
-            err = f"FCM: {getattr(getattr(e, 'response', None), 'text', '') or e}"[:200]
-            log.warning("fcm push to %s failed: %s", d.get("device"), err)
+            said = getattr(getattr(e, "response", None), "text", "") or str(e)
+            with contextlib.suppress(ValueError, TypeError, KeyError):
+                said = json.loads(said)["error"] + ""                    # the relay's own words (Google's "error" is an object)
+            err = f"{'iPhone push' if iphone else 'FCM'}: {said}"[:200]
+            log.warning("push to %s failed: %s", d.get("device"), err)
             self._log_delivery({"provider": f"app · {d.get('device')}", "title": m.title, "ok": False, "error": err})
             return False
 
