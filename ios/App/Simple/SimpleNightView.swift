@@ -92,6 +92,9 @@ struct SimpleNightView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dynamicTypeSize) private var textSize
+    /// What starts or changes something waits for the connection, as on Tonight; what turns something off can always be
+    /// tried.
+    @Environment(\.connectionLost) private var lost
 
     let person: PersonView
     let partner: PersonView?
@@ -100,11 +103,11 @@ struct SimpleNightView: View {
     let night: Bool
     let onExit: () -> Void
 
+    /// Quick taps on a side that is off add up.
+    @State private var asked = AskedTemp()
     @State private var nudges = 0
     @State private var bigTaps = 0
 
-    /// Quick taps on a side that is off add up.
-    @State private var asked = AskedTemp()
     /// The dial goes from 55 °F to 90 °F.
     private static let low = Fmt.fToC(55), high = Fmt.fToC(90)
 
@@ -140,10 +143,10 @@ struct SimpleNightView: View {
         .foregroundStyle(palette.text)
         .tint(palette.acc)
         .asGroup("night-screen")
+        .onChange(of: person.id) { asked = AskedTemp() }
         .sensoryFeedback(.selection, trigger: nudges)
         .sensoryFeedback(.impact(weight: .medium), trigger: bigTaps)
     }
-        .onChange(of: person.id) { asked = AskedTemp() }
 
     // MARK: Layout
 
@@ -280,6 +283,7 @@ struct SimpleNightView: View {
 
     /// One short line about what the side is doing.
     private var status: String {
+        if lost { return "Last updated \(Fmt.clock(snap.now, tz: snap.tz, style: Fmt.Clock(setting: person.settings.clock)))" }
         if let f = flash, let end = f.end {
             return "\(f.kind == "hot" ? "Hot" : "Cold") flash · \(Fmt.mmss(end - snap.now)) left"
         }
@@ -301,7 +305,7 @@ struct SimpleNightView: View {
 
     /// A quieter line under it, when + or − would do something one might not expect.
     private var hint: String? {
-        guard flash == nil else { return nil }
+        guard flash == nil, !lost else { return nil }
         if n.state == "paused" || (off && n.skip == true) { return "+ or − turns it back on" }
         return off ? "+ or − turns it on" : nil
     }
@@ -312,7 +316,7 @@ struct SimpleNightView: View {
         let extra = (flash?.kind == "cold" ? person.settings.coldFlash : person.settings.hotFlash)?.extendMin ?? 5
         return SimpleBigControls(
             flash: flash, moreLabel: "+\(Fmt.fixed(extra)) min", stopLabel: "Stop",
-            stepsOff: flash != nil, stepNames: false, stepWidth: 88, prefix: "night-",
+            flashesOff: lost, stepsOff: flash != nil || lost, stepNames: false, stepWidth: 88, prefix: "night-",
             onFlash: { kind in
                 bigTaps += 1
                 Task { await model.act("\(base)/flash", ["kind": .string(kind)]) }
@@ -348,9 +352,9 @@ struct SimpleNightView: View {
     private var foot: some View {
         FlowRow(spacing: 20, lineSpacing: 0) {
             if n.state == "paused" {
-                link("Resume now", "night-power") { await model.act("\(base)/tonight", ["action": "resume"]) }
+                link("Resume now", "night-power", off: lost) { await model.act("\(base)/tonight", ["action": "resume"]) }
             } else if n.skip == true {
-                link("Turn my side back on", "night-power") { await model.act("\(base)/tonight", ["action": "resume"]) }
+                link("Turn my side back on", "night-power", off: lost) { await model.act("\(base)/tonight", ["action": "resume"]) }
             } else {
                 link("Off tonight", "night-power") { await model.act("\(base)/tonight", ["action": "skip"]) }
             }
@@ -364,12 +368,13 @@ struct SimpleNightView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func link(_ title: String, _ id: String, _ action: @escaping @MainActor () async -> Void) -> some View {
+    private func link(_ title: String, _ id: String, off: Bool = false, _ action: @escaping @MainActor () async -> Void) -> some View {
         Button(title) {
             bigTaps += 1
             Task { await action() }
         }
         .buttonStyle(NightLinkStyle())
+        .disabled(off)
         .accessibilityIdentifier(id)
     }
 }
@@ -377,6 +382,7 @@ struct SimpleNightView: View {
 /// The quiet underlined choices at the foot of the night screen.
 private struct NightLinkStyle: ButtonStyle {
     @Environment(\.palette) private var palette
+    @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.subheadline)
@@ -385,5 +391,6 @@ private struct NightLinkStyle: ButtonStyle {
             .padding(.horizontal, 6)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .opacity(enabled ? 1 : 0.35)
     }
 }
