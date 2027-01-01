@@ -16,7 +16,7 @@ import Sheet from "../components/Sheet";
 import Glance from "../components/Glance";
 import { useLayout } from "../components/layout";
 import { useApp } from "../ctx";
-import { clock, contextText, deltaText, isNight, mins, mmss, personaColor, STATE_TEXT, shownC, stepC, tempNum, wakeSourceText } from "../format";
+import { clock, contextText, deltaText, isNight, mins, mmss, personaColor, stateText, shownC, stepC, tempNum, wakeSourceText } from "../format";
 import type { PersonView, View } from "../types";
 import Simple from "./Simple";
 import AwayNote from "../components/AwayNote";
@@ -246,7 +246,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
     : n.state === "away" && n.away ? (others ? `${target.name} is away` : "You're away")
     : phoneOnly && n.state === "waiting" ? "Getting your side ready"
     : phoneOnly && (n.state === "day" || (n.state === "done" && !n.started) || (n.state === "skipped" && skipOver)) ? "Off until tonight"          // set up this morning: no night has run yet
-    : STATE_TEXT[n.state] ?? n.state;
+    : stateText(n);
   const heroNext = flashOn ? (n.state === "rhythm" && n.phase_name ? `Then back to ${n.phase_name}` : (n.base_c ?? n.override?.temp_c) != null ? `Then back to ${tempNum((n.base_c ?? n.override?.temp_c)!, u)}°` : "Then off")
     : n.flash ? "Easing back after the flash"
     : manualOn ? (n.override?.end_ts ? `Until ${clock(n.override.end_ts, snap.tz)}, then off` : "Until your night starts")
@@ -354,7 +354,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
             <button key={p.id} className="side" aria-pressed={target.id === p.id} style={{ ["--selc" as string]: color(p) }} onClick={() => setActing(p.id)}>
               <span style={{ fontSize: 13 }}>{p.name}{p.persona !== "neutral" && <span className={`persona ${p.persona}`}>{p.persona}</span>}</span>
               <span className="t"><BigTemp c={shownC(p)} units={u} color={color(p)} /></span>
-              <small>{p.presence.present ? "In bed" : "Not in bed"} · {p.night.phase_name ?? STATE_TEXT[p.night.state]}</small>
+              <small>{p.presence.present ? "In bed" : "Not in bed"} · {p.night.phase_name ?? stateText(p.night)}</small>
             </button>
           ))}
         </div>

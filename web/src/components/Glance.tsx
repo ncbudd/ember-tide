@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLayout } from "./layout";
 import { api } from "../api";
-import { clock, mins, personaColor, STATE_TEXT, tempNum } from "../format";
+import { clock, mins, personaColor, stateText, tempNum } from "../format";
 import { useSolo } from "../solo";
 import type { PersonView, Snapshot } from "../types";
 import SettingLink from "../settings/SettingLink";
@@ -66,7 +66,7 @@ export default function Glance({ snap, me, partner }: { snap: Snapshot; me: Pers
     <div className="card gl-grid">
       <Stat k="Bed" v={me.bed.measured_c != null ? `${tempNum(me.bed.measured_c, u)}°` : "–"}
         sub={bedVsPlan == null ? undefined : Math.abs(bedVsPlan) < 0.3 ? "on plan" : `${bedVsPlan > 0 ? "+" : "−"}${u === "F" ? Math.round(Math.abs(bedVsPlan) * 9 / 5) : Math.abs(bedVsPlan).toFixed(1)}° vs plan`} />
-      {!blind && <Stat k="In bed" v={me.presence.present && n.in_bed ? mins(snap.now - n.in_bed) : me.presence.present ? "yes" : "no"} sub={n.phase_name ?? STATE_TEXT[n.state] ?? n.state} />}
+      {!blind && <Stat k="In bed" v={me.presence.present && n.in_bed ? mins(snap.now - n.in_bed) : me.presence.present ? "yes" : "no"} sub={n.phase_name ?? stateText(n)} />}
       {!blind && <><Stat k="Heart rate" v={me.presence.hr ? `${me.presence.hr}` : "–"} sub={me.presence.hr ? "bpm" : "no reading"} />
       <Stat k="Breathing" v={me.presence.br ? `${me.presence.br}` : "–"} sub={me.presence.br ? "per min" : "no reading"} /></>}
       {!solo && <Stat k="Room" v={sig.room_c != null ? `${tempNum(sig.room_c as number, u)}°` : "–"} sub={sig.humidity != null ? `${sig.humidity}% humidity` : "no sensor"} />}
@@ -78,7 +78,7 @@ export default function Glance({ snap, me, partner }: { snap: Snapshot; me: Pers
       <div className="card gl-partner">
         <span className="big num" style={{ fontSize: 40, color: personaColor(partner) }}>
           {partner.night.target_c != null ? <>{tempNum(partner.night.target_c, u)}<span className="deg">°</span></> : <span style={{ fontSize: 26 }}>Off</span>}</span>
-        <span><span>{partner.night.phase_name && partner.night.state === "rhythm" ? partner.night.phase_name : STATE_TEXT[partner.night.state] ?? partner.night.state}</span>
+        <span><span>{partner.night.phase_name && partner.night.state === "rhythm" ? partner.night.phase_name : stateText(partner.night)}</span>
           <small className="mute" style={{ display: "block" }}>{partner.presence.present ? "In bed" : partner.presence.present === false ? "Not in bed" : "Presence unknown"}
             {partner.night.flash ? ` · ${partner.night.flash.kind} flash` : ""}</small></span>
       </div>

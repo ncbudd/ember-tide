@@ -3,6 +3,7 @@ import { sideLower } from "./components/BedSidePicker";
 import { cToF, temp, tempLimit } from "./degrees";
 
 export { cToF, fToC, stepC, stepTemp, temp, tempLimit, tempNum } from "./degrees";
+export { STATE_TEXT, stateText } from "./stateText";
 
 /** Weights (pets, bed scales) are stored in kg; each person picks lb or kg ("auto" = lb with °F, kg with °C). */
 export type WeightUnit = "lb" | "kg";
@@ -60,12 +61,6 @@ export const agoText = (s: number) => s < 90 ? "just now" : s < 5400 ? `${Math.r
 /** What to show for a side: its target, or, for a side nobody has set up here, what it is running by itself. */
 export const shownC = (p: { night: { state: string; target_c: number | null }; bed: { on: boolean | null; setpoint_c: number | null } }) =>
   p.night.target_c ?? (p.night.state === "not_set_up" && p.bed.on ? p.bed.setpoint_c : null);
-
-export const STATE_TEXT: Record<string, string> = {
-  day: "Off until wind-down", waiting: "Pre-conditioning · ready for bed", rhythm: "Following the rhythm",
-  out_of_bed_hold: "Out of bed · side kept ready", out_of_bed: "Out of bed · side off", away: "Not home yet · pre-condition waits",
-  missed: "Pre-condition stopped · starts when you get in", guest: "Lent to a guest", whole_bed: "Whole bed in use", split_off: "Off for tonight", not_set_up: "Not set up yet", done: "Done for the night", skipped: "Off tonight", paused: "Paused", no_rhythm: "No rhythm set",
-};
 
 export const COLORS: { key: Exclude<ColorKey, "">; name: string }[] = [
   { key: "teal", name: "Teal" }, { key: "orange", name: "Orange" }, { key: "blue", name: "Blue" }, { key: "violet", name: "Violet" },
