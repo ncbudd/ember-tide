@@ -63,7 +63,7 @@ def main(build_at: Path, team: str | None) -> None:
         kinds = set(run("lipo", "-archs", str(binary)).split())
         check(kinds == ({"arm64", "arm64_32"} if on_watch else {"arm64"}), f"is built for {sorted(kinds)}")
         words = run("strings", "-a", str(binary))
-        left = sorted(set(re.findall(r"^--et-[a-z-]+$", words, re.M)))
+        left = sorted(set(re.findall(r"^-{0,2}et-[a-z-]+$", words, re.M)))
         check(not left, f"has no switch of the test builds {left or ''}")
         check("127.0.0.1:87" not in words, "knows no test server")
 

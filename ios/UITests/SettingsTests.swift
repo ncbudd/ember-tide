@@ -1090,6 +1090,26 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(called(), "Right", "their side is a fresh one")
     }
 
+    /// The phone was signed out from elsewhere while the page was open: nothing is deleted, and it doesn't look as if.
+    func testDeletingAfterBeingSignedOutElsewhere() throws {
+        let (app, name, password) = try signIn(role: "sleeper")
+        let owner = try Door.token(TestServer.username, TestServer.password)
+        undo.append { Door.call("POST", "/api/auth/logout", [:], owner) }
+        page("account", "Account", app)
+        tap("account-delete-account", app)
+        fill(password, into: "delete-password", app)
+        let elsewhere = try Door.token(name, password)
+        for s in Door.list("/api/auth/me/sessions", elsewhere) where s["current"] as? Bool != true {
+            Door.call("DELETE", "/api/auth/me/sessions/\(s["id"] as? String ?? "")", nil, elsewhere)
+        }
+        app.secureTextFields["delete-password"].typeText("\n")
+        tap("delete-my-account", app)
+        reads("form-error", "This phone has been signed out, so nothing was deleted. Sign in again and try once more.", app)
+        shot("set-80-delete-signed-out", app)
+        XCTAssertEqual(Door.status("POST", "/api/auth/login", ["username": name, "password": password]), 200, "the account is still there")
+        XCTAssertTrue(app.textFields["username"].waitForExistence(timeout: 60), "and the sign-in form comes by itself")
+    }
+
     /// The Simple app has it too, on Me: Apple asks for a way that is easy to find.
     func testDeleteAccountInTheSimpleApp() throws {
         let (app, _, password) = try signIn(role: "sleeper")

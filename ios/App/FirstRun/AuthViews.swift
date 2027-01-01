@@ -185,6 +185,7 @@ struct ConnectingView: View {
     var body: some View {
         FirstRunAuthFrame {
             Text(model.unreadable != nil ? "This app can't read what your server sends. Update the app, then the server."
+                 : model.down && model.stranger ? "A different Ember & Tide server answers at this address. If you set yours up again, tap the address below and choose it once more."
                  : model.down && model.downLong ? "Can't reach your server. Retrying…" : "Connecting…")
                 .foregroundStyle(palette.mute)
                 .multilineTextAlignment(.center)
@@ -192,7 +193,7 @@ struct ConnectingView: View {
                 .accessibilityIdentifier("connecting")
             if model.unreadable != nil {
                 ChangeServerButton()
-            } else if model.down && model.downLong {
+            } else if model.down && (model.downLong || model.stranger) {
                 Button(retrying ? "Trying…" : "Try again now") {
                     retrying = true
                     Task { await model.retryNow(); retrying = false }

@@ -132,7 +132,7 @@ final class WatchHandoffTests: XCTestCase {
         other.serverId = "two"
         let transport = server()
         let word = await keep(transport, session: other, watch: true, told: WatchHandoff.Receipt(WatchAccess(server: home, token: "et_d_old", person: "p1")), store: store)
-        XCTAssertEqual(word, .hand(WatchAccess(server: "https://sleep.example.com", token: "et_d_new", person: "p1")))
+        XCTAssertEqual(word, .hand(WatchAccess(server: "https://sleep.example.com", token: "et_d_new", person: "p1", serverId: "two")))
         XCTAssertEqual(transport.asked, ["POST https://sleep.example.com/api/auth/me/device-tokens"], "the old key is never sent to the new server")
         XCTAssertEqual(store.read()?.serverId, "two")
     }
@@ -144,7 +144,7 @@ final class WatchHandoffTests: XCTestCase {
         moved.serverId = "one"
         let transport = server(listed: ["t_new"])
         let word = await keep(transport, session: moved, watch: true, told: WatchHandoff.Receipt(handed), store: store)
-        XCTAssertEqual(word, .hand(WatchAccess(server: "https://sleep.example.com", token: "et_d_new", person: "p1")), "the watch learns the new address")
+        XCTAssertEqual(word, .hand(WatchAccess(server: "https://sleep.example.com", token: "et_d_new", person: "p1", serverId: "one")), "the watch learns the new address")
         XCTAssertFalse(transport.asked.contains { $0.hasPrefix("POST") })
         XCTAssertEqual(store.read()?.server, "https://sleep.example.com")
     }
@@ -220,6 +220,13 @@ final class WatchHandoffTests: XCTestCase {
         XCTAssertTrue(WatchHandoff.isLost(WatchHandoff.lost))
         XCTAssertFalse(WatchHandoff.isLost(sent))
         XCTAssertFalse(WatchHandoff.isLost([:]))
+    }
+
+    func testTheServersIdGoesAlongSoThatTheWatchCanTellItsServerFromAnother() {
+        let known = WatchAccess(server: home, token: "et_d_new", person: "p1", serverId: "one")
+        XCTAssertEqual(WatchHandoff.word(WatchHandoff.message(.hand(known))), .hand(known))
+        XCTAssertEqual(WatchHandoff.word(WatchHandoff.message(.hand(handed))), .hand(handed))
+        XCTAssertNotEqual(WatchHandoff.Receipt(known), WatchHandoff.Receipt(handed), "a watch that was not told the id yet is told")
     }
 
     func testWhatThePhoneNotesDownHasNoKeyInIt() throws {

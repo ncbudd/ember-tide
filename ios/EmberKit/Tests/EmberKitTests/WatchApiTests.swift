@@ -49,6 +49,26 @@ final class WatchApiTests: XCTestCase {
         XCTAssertEqual(r.allHTTPHeaderFields ?? [:], want, file: file, line: line)
     }
 
+    func testAPlainHomeAddressIsLookedAtBeforeTheKeyGoesThere() async throws {
+        let night = try text("snapshot-night")
+        let known = WatchAccess(server: watchAccess.server, token: watchAccess.token, person: "p1", serverId: "abc123")
+        let ours = FakeTransport { r in (200, r.url!.path == "/healthz" ? #"{"ok": true, "id": "abc123"}"# : night) }
+        let bed = api(ours, access: known)
+        _ = try await bed.snapshotWithAge()
+        _ = try await bed.call("POST", "/api/people/p1/flash", body: "{}")
+        XCTAssertEqual(ours.asked, ["GET http://192.168.1.20:8790/healthz", "GET http://192.168.1.20:8790/api/snapshot",
+                                    "POST http://192.168.1.20:8790/api/people/p1/flash"])
+        XCTAssertNil(ours.requests[0].value(forHTTPHeaderField: "Authorization"))
+
+        for answer in [#"{"ok": true, "id": "other"}"#, #"{"ok": true}"#, "<html></html>"] {
+            let stranger = FakeTransport { _ in (200, answer) }
+            do { _ = try await api(stranger, access: known).call("GET", "/api/snapshot"); XCTFail(answer) } catch {
+                XCTAssertEqual(error as? WatchApi.Failure, .unreachable, answer)
+            }
+            XCTAssertEqual(stranger.asked, ["GET http://192.168.1.20:8790/healthz"], answer)
+        }
+    }
+
     func testTheSnapshotIsAskedForWithTheWatchKey() async throws {
         let night = try text("snapshot-night")
         let transport = FakeTransport { _ in (200, night) }

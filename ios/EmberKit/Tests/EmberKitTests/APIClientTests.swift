@@ -89,25 +89,133 @@ final class APIClientTests: XCTestCase {
         return s
     }
 
-    func testHomeAddressStandsInWhenItIsTheSameServer() async throws {
-        let t = FakeTransport { r in
+    /// The person's own server at its home address, with the encrypted one out of reach: it proves that it knows the sign-in.
+    private func home(_ failure: URLError.Code = .cannotConnectToHost, proof: @escaping (String) -> (Int, String) = { nonce in
+        (200, #"{"proof": "\#(HomeProof.answer(to: nonce, token: "tok"))"}"#)
+    }) -> FakeTransport {
+        FakeTransport { r in
             let u = r.url!.absoluteString
-            if u.hasPrefix("https://") { throw URLError(.cannotConnectToHost) }
-            if u.hasSuffix("/healthz") { return (200, #"{"ok": true, "version": "0.1.55", "id": "abc123"}"#) }
+            if u.hasPrefix("https://") { throw URLError(failure) }
+            if u.hasSuffix("/healthz") { return (200, #"{"ok": true, "version": "0.1.61", "id": "abc123"}"#) }
+            if u.hasSuffix("/api/auth/proof") { return proof(try JSONValue(data: r.httpBody!)["nonce"].string!) }
             return (200, #"{"from": "home"}"#)
         }
+    }
+
+    func testTheProofIsTheOneTheServerWorksOut() {
+        // the same example as in the server's and the web app's tests
+        XCTAssertEqual(HomeProof.key("example-sign-in"), "864c7d48a7a3d561")
+        XCTAssertEqual(HomeProof.answer(to: "00112233445566778899aabbccddeeff", token: "example-sign-in"), "9c2911b9aa880052601618c6c9072e4d90981a0ced2d9dddccf978aa62d83e8a")
+        let a = HomeProof.nonce(), b = HomeProof.nonce()
+        XCTAssertNotEqual(a, b)
+        XCTAssertNotNil(a.range(of: "^[0-9a-f]{32}$", options: .regularExpression), a)
+    }
+
+    func testAHomeAddressThatCannotProveItGetsNothing() async {
+        // it knows the server's id, as anyone can, but not the sign-in; or it repeats an old answer; or it is too old to
+        let repeated = #"{"proof": "\#(HomeProof.answer(to: "00", token: "tok"))"}"#
+        let answers: [(what: String, answer: (Int, String))] = [
+            ("repeated", (200, repeated)), ("empty", (200, #"{"proof": ""}"#)), ("nothing", (200, "{}")),
+            ("old", (404, #"{"detail": "Not Found"}"#)), ("outside", (403, #"{"detail": "no"}"#)),
+        ]
+        for (what, answer) in answers {
+            let t = home { _ in answer }
+            let api = APIClient(session: fallbackSession(), transport: t)
+            do { _ = try await api.json("GET", "/api/snapshot"); XCTFail(what) } catch {}
+            XCTAssertEqual(t.asked, ["GET https://sleep.example.com/api/snapshot", "GET http://192.168.1.20:8790/healthz",
+                                     "POST http://192.168.1.20:8790/api/auth/proof"], what)
+            XCTAssertTrue(t.requests.dropFirst().allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == nil }, what)
+            XCTAssertFalse(t.requests.dropFirst().contains { $0.httpBody.map { String(decoding: $0, as: UTF8.self).contains("tok\"") } ?? false }, what)
+        }
+    }
+
+    func testAPasswordNeverGoesToTheHomeAddressInstead() async {
+        let t = home()
+        let s = fallbackSession()
+        s.token = ""
+        let api = APIClient(session: s, transport: t)
+        do { _ = try await api.json("POST", "/api/auth/login", body: ["username": "a", "password": "b"]); XCTFail("should have failed") } catch {}
+        XCTAssertEqual(t.asked, ["POST https://sleep.example.com/api/auth/login"])
+    }
+
+    func testAChangeIsSentToTheHomeAddressOnlyWhenItCannotHaveArrived() async throws {
+        for code in [URLError.Code.networkConnectionLost, .timedOut, .badServerResponse] {
+            let t = home(code)
+            let api = APIClient(session: fallbackSession(), transport: t)
+            do { _ = try await api.json("POST", "/api/people/p1/adjust", body: ["delta_c": 0.5]); XCTFail("\(code.rawValue)") } catch {}
+            XCTAssertEqual(t.asked, ["POST https://sleep.example.com/api/people/p1/adjust"], "\(code.rawValue)")
+            // only looking is fine any time
+            _ = try await api.json("GET", "/api/snapshot")
+        }
+        for code in [URLError.Code.cannotConnectToHost, .cannotFindHost, .notConnectedToInternet, .secureConnectionFailed] {
+            let t = home(code)
+            let api = APIClient(session: fallbackSession(), transport: t)
+            _ = try await api.json("POST", "/api/people/p1/adjust", body: ["delta_c": 0.5])
+            XCTAssertEqual(t.asked.last, "POST http://192.168.1.20:8790/api/people/p1/adjust", "\(code.rawValue)")
+        }
+    }
+
+    // MARK: a plain home address is looked at first
+
+    private func homeSession() -> Session {
+        let s = makeSession(server: "http://192.168.1.20:8790")
+        s.serverId = "abc123"
+        return s
+    }
+
+    func testAPlainAddressIsAskedWhoItIsBeforeAnythingGoesThere() async throws {
+        let t = home()
+        let api = APIClient(session: homeSession(), transport: t)
+        _ = try await api.json("POST", "/api/people/p1/health", body: ["hr": [60]])
+        _ = try await api.json("GET", "/api/snapshot")
+        XCTAssertEqual(t.asked, ["GET http://192.168.1.20:8790/healthz", "POST http://192.168.1.20:8790/api/people/p1/health",
+                                 "GET http://192.168.1.20:8790/api/snapshot"])
+        XCTAssertNil(t.requests[0].value(forHTTPHeaderField: "Authorization"))
+        await api.forgetLan()                                          // another network, perhaps
+        _ = try await api.json("GET", "/api/snapshot")
+        XCTAssertEqual(t.asked.filter { $0.hasSuffix("/healthz") }.count, 2)
+    }
+
+    func testSeveralAtOnceAskOnlyOnce() async {
+        let t = home()
+        let api = APIClient(session: homeSession(), transport: t)
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<6 { group.addTask { _ = try? await api.json("GET", "/api/snapshot") } }
+        }
+        XCTAssertEqual(t.asked.filter { $0.hasSuffix("/healthz") }.count, 1)
+        XCTAssertEqual(t.asked.filter { $0.hasSuffix("/api/snapshot") }.count, 6)
+    }
+
+    func testAStrangerAtThePlainAddressGetsNothing() async {
+        for (body, another) in [(#"{"ok": true, "version": "0.1.60", "id": "someone-else"}"#, true),          // another server
+                                (#"{"ok": true, "version": "0.1.60"}"#, false),                               // still starting
+                                ("<html>Welcome to your router</html>", false)] {
+            let t = FakeTransport { _ in (200, body) }
+            let api = APIClient(session: homeSession(), transport: t)
+            do { _ = try await api.json("POST", "/api/auth/login", body: ["password": "b"]); XCTFail(body) } catch let e as APIError {
+                XCTAssertEqual(e.isAnotherServer, another, body)
+                XCTAssertNil(e.status)
+            } catch { XCTFail("\(error)") }
+            XCTAssertEqual(t.asked, ["GET http://192.168.1.20:8790/healthz"], body)
+        }
+    }
+
+    func testHomeAddressStandsInWhenItIsTheSameServer() async throws {
+        let t = home()
         let api = APIClient(session: fallbackSession(), transport: t)
         let v = try await api.json("GET", "/api/snapshot")
         XCTAssertEqual(v["from"].string, "home")
         XCTAssertEqual(t.asked, ["GET https://sleep.example.com/api/snapshot", "GET http://192.168.1.20:8790/healthz",
-                                 "GET http://192.168.1.20:8790/api/snapshot"])
+                                 "POST http://192.168.1.20:8790/api/auth/proof", "GET http://192.168.1.20:8790/api/snapshot"])
         // the check that it is our server carries no sign-in
         XCTAssertNil(t.requests[1].value(forHTTPHeaderField: "Authorization"))
+        XCTAssertNil(t.requests[2].value(forHTTPHeaderField: "Authorization"))
         let active = await api.activeBase
         XCTAssertEqual(active, "http://192.168.1.20:8790")
         // within the minute the answer is trusted without asking again
         _ = try await api.json("GET", "/api/snapshot")
         XCTAssertEqual(t.asked.filter { $0.hasSuffix("/healthz") }.count, 1)
+        XCTAssertEqual(t.asked.filter { $0.hasSuffix("/proof") }.count, 1)
     }
 
     func testSessionNeverGoesToAStrangerAtTheHomeAddress() async {
@@ -157,6 +265,28 @@ final class APIClientTests: XCTestCase {
         let api = APIClient(session: makeSession(server: "http://192.168.1.20:8790"), transport: t)
         let offer = await api.secureAddressOffer()
         XCTAssertNil(offer)
+    }
+
+    func testOnlyHostAndPortOfAnOfferedAddressAreTakenOverAndOnlyFromThisServer() async {
+        for (said, id, expected) in [("https://sleep.example.com:8443/", "abc123", "https://sleep.example.com:8443"),
+                                     ("https://sleep.example.com@evil.example.com/x?y", "abc123", "https://evil.example.com"),
+                                     ("http://sleep.example.com", "abc123", nil), ("https://sleep.example.com", "other", nil)] as [(String, String, String?)] {
+            let t = FakeTransport { _ in (200, #"{"ok": true, "id": "\#(id)", "secure_url": "\#(said)"}"#) }
+            let s = makeSession(server: "http://192.168.1.20:8790")
+            s.serverId = "abc123"
+            let offer = await APIClient(session: s, transport: t).secureAddressOffer()
+            XCTAssertEqual(offer, expected, said)
+        }
+    }
+
+    func testAnotherServerAtTheEncryptedAddressIsNotMovedTo() async {
+        let t = FakeTransport { _ in (200, #"{"ok": true, "id": "other"}"#) }
+        let s = makeSession(server: "http://192.168.1.20:8790")
+        s.serverId = "abc123"
+        let moved = await APIClient(session: s, transport: t).switchToSecureAddress("https://sleep.example.com")
+        XCTAssertFalse(moved)
+        XCTAssertEqual(s.server, "http://192.168.1.20:8790")
+        XCTAssertEqual(s.serverId, "abc123")
     }
 
     func testMovingToTheEncryptedAddressKeepsTheHomeOne() async {

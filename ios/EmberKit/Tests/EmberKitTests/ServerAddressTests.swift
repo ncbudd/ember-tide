@@ -46,4 +46,21 @@ final class ServerAddressTests: XCTestCase {
             XCTAssertFalse(ServerAddress.isHome(h), h)
         }
     }
+
+    func testANameThatOnlyLooksLikeAHomeAddressIsNot() {
+        for h in ["10.example.com", "192.168.evil.com", "127.0.0.1.example.com", "172.16.example.com", "192.168.1", "192.168.1.256",
+                  "192.168.1.1.1", "010.0.0.1", "10.0.0.0x1", "10..0.1", "+10.0.0.1", "2130706433"] {
+            XCTAssertFalse(ServerAddress.isHome(h), h)
+            XCTAssertThrowsError(try tries("http://" + h), h)
+        }
+        XCTAssertEqual(try tries("https://10.example.com"), ["https://10.example.com"])
+    }
+
+    func testNothingHidesInAName() {
+        for typed in ["http://evil.com%2F.local", "http://evil.com%3F.local", "http://evil.com%23.local", "http://a%40evil.com%2F.lan", "http://evil.com%5C.local"] {
+            XCTAssertThrowsError(try tries(typed), typed)
+        }
+        // what comes before an @ is a user name, not the server
+        XCTAssertThrowsError(try tries("http://192.168.1.20@evil.com")) { XCTAssertEqual($0 as? ServerAddress.Problem, .needsHTTPS) }
+    }
 }

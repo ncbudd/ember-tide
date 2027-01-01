@@ -132,7 +132,9 @@ public enum WidgetAccess {
         var next = SharedAccess(server: server, lan: session.lan, serverId: session.serverId, person: me)
         guard auth.enabled == true else { return settle(next) }                 // no sign-in on this server: nothing to keep secret
         next.signIn = true
-        guard let account = auth.me else { return settle(next) }                // signed out: the server has dropped the key too
+        // signed out: the server has dropped the key too, or will, and here it goes at once. (With the server out of
+        // reach its last answer still names someone.)
+        guard let account = auth.me, !session.token.isEmpty else { return settle(next) }
 
         // the key made earlier, when the server still lists it for this session
         if let before, let key = before.key, !key.isEmpty, before.keyPerson == account.person, account.person != nil {
@@ -158,6 +160,11 @@ public enum WidgetAccess {
             next.keyPerson = nil
         }
 
+        // out of reach: what is there stands until the next time, unless it is the key of whoever was signed in before
+        func unmade() -> Bool {
+            if let old = before?.keyPerson, old != account.person { return settle(next) }
+            return false
+        }
         // a new one; the server replaces this session's earlier "phone" key with it
         do {
             let made = try await api.post("/api/auth/me/device-tokens", ["scope": "phone", "label": .string(keyLabel)], as: Made.self)
@@ -166,14 +173,14 @@ public enum WidgetAccess {
             next.keyId = made.id
             next.keyPerson = made.person ?? account.person
         } catch let e as APIError {
-            guard let status = e.status else { return false }                   // out of reach: try again next time
+            guard let status = e.status else { return unmade() }
             if status == 404 || status == 405 {
                 next.why = "Update your server to use widgets with a sign-in"   // a server from before device keys
             } else if status != 401 {
                 next.why = e.message                                            // "This account has no side of the bed, …"
             }
         } catch {
-            return false
+            return unmade()
         }
         return settle(next)
     }

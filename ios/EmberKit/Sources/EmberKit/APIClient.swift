@@ -13,6 +13,11 @@ public struct APIError: Error, LocalizedError, Equatable, Sendable {
         self.status = status
     }
     public var errorDescription: String? { message }
+
+    static let noAnswer = "can't reach your server right now"
+    static let another = "another server answers at this address"
+    /// An Ember & Tide server answered at the home address, but not the one this phone was connected to.
+    public var isAnotherServer: Bool { status == nil && message == APIError.another }
 }
 
 /// How a request leaves the phone. The real one is `URLSessionTransport`; tests put their own in.
@@ -116,13 +121,12 @@ func withTimeout<T: Sendable>(_ seconds: TimeInterval, _ work: @escaping @Sendab
 }
 
 /// Talks to the person's own server: every request goes to the address they chose, with their session as a bearer
-/// token. When the encrypted address is out of reach (the internet is down), the home address is used, but only after
-/// it has proved to be this same server.
+/// token. A plain home address has to show first that it is that server (`HomeDoor`). When the encrypted address is out
+/// of reach (the internet is down), the home address is used, but only after it has proved it (`HomeProof`).
 public actor APIClient {
     /// For answers that take a while (an AI model, working through a whole night again).
     public static let slow: TimeInterval = 270
     public static let usual: TimeInterval = 12
-    static let lanVerdictFor: TimeInterval = 60
 
     public let session: Session
     private let transport: HTTPTransport
@@ -130,8 +134,9 @@ public actor APIClient {
 
     /// The address the last request was answered from (the home address while it stands in).
     public private(set) var activeBase = ""
-    private var lanVerdict: (lan: String, ok: Bool, at: Date)?
-    private var lanGeneration = 0
+    private let door = HomeDoor()
+    private var proof: (lan: String, key: String, ok: Bool, at: Date)?
+    private var proofRound = 0
 
     public init(session: Session, transport: HTTPTransport = URLSessionTransport()) {
         self.session = session
@@ -142,10 +147,11 @@ public actor APIClient {
     public func whenSignedOut(_ handler: @escaping @Sendable () -> Void) { onSignedOut = handler }
 
     /// After a network change or a failed fallback: check the home address again before trusting it.
-    public func forgetLan() {
-        lanVerdict = nil
-        lanGeneration += 1
+    public func forgetLan() async {
+        proof = nil
+        proofRound += 1
         activeBase = ""
+        await door.forget()
     }
 
     // MARK: Requests
@@ -183,7 +189,7 @@ public actor APIClient {
     public func data(_ method: String, _ path: String, body: JSONValue? = nil, limit: TimeInterval = APIClient.usual) async throws -> Data {
         let write = method != "GET"
         let primary = session.server
-        guard !primary.isEmpty else { throw APIError("can't reach your server right now", write: write) }
+        guard !primary.isEmpty else { throw APIError(APIError.noAnswer, write: write) }
         let payload: Data?
         if let body { payload = try? body.data() } else { payload = nil }
         let token = session.token
@@ -210,31 +216,38 @@ public actor APIClient {
         do {
             let first = try request(primary)
             do {
-                answer = try await withTimeout(limit) { try await transport.send(first) }
+                if primary.hasPrefix("http://"), let id = session.serverId, !id.isEmpty {
+                    guard let found = try? await who(at: primary, id: id) else { throw APIError(APIError.noAnswer, write: write) }
+                    guard found == .ours else { throw APIError(APIError.another, write: write) }
+                }
+                answer = try await withTimeout(max(0.5, limit - Date().timeIntervalSince(started))) { try await transport.send(first) }
                 activeBase = primary
             } catch is TimedOut {
                 throw TimedOut()
             } catch {
                 // the encrypted address is out of reach: the home address still works on the home Wi-Fi, once it has
-                // proved it is this same server; otherwise the session never leaves for it
+                // proved it is this same server; otherwise the session never leaves for it. Something that changes the
+                // bed is only sent there when it can't have arrived already: a step warmer would be taken twice.
                 let left = limit - Date().timeIntervalSince(started)
                 guard primary.hasPrefix("https://"), let lan = session.lan, !lan.isEmpty, left > 0.5,
-                      await lanIsOurs(lan) else { throw error }
+                      !write || APIClient.neverLeft(error),
+                      !(write && token.isEmpty && path.hasPrefix("/api/auth/")),         // a password, and nothing to prove it with
+                      await lanIsOurs(lan, token: token) else { throw error }
                 let second = try request(lan)
                 do {
                     answer = try await withTimeout(max(0.5, limit - Date().timeIntervalSince(started))) { try await transport.send(second) }
                     activeBase = lan
                 } catch {
-                    forgetLan()
+                    await forgetLan()
                     throw error
                 }
             }
         } catch is TimedOut {
-            throw APIError(limit > APIClient.usual ? "it took too long to answer" : "can't reach your server right now", write: write)
+            throw APIError(limit > APIClient.usual ? "it took too long to answer" : APIError.noAnswer, write: write)
         } catch let e as APIError {
             throw e
         } catch {
-            throw APIError("can't reach your server right now", write: write)
+            throw APIError(APIError.noAnswer, write: write)
         }
 
         let (data, http) = answer
@@ -272,17 +285,57 @@ public actor APIClient {
         return try EmberJSON.decode(Health.self, from: data)
     }
 
-    /// The home address counts only after it has answered `/healthz` with the saved server id. That answer is kept for
-    /// a minute and asked again after a network change or a failure, so a session never goes in the clear to whatever
-    /// happens to sit at that address on another Wi-Fi.
-    func lanIsOurs(_ lan: String) async -> Bool {
-        guard let id = session.serverId, !id.isEmpty else { return false }
-        if let v = lanVerdict, v.lan == lan, Date().timeIntervalSince(v.at) < APIClient.lanVerdictFor { return v.ok }
-        let generation = lanGeneration
-        var ok = false
-        if let h = try? await health(at: lan, timeout: 2.5) { ok = h.ok == true && h.id == id }
-        if generation == lanGeneration { lanVerdict = (lan, ok, Date()) }      // a network change meanwhile: don't keep it
+    private func who(at base: String, id: String) async throws -> HomeDoor.Who {
+        try await door.who(at: base, id: id) { [self] in try await health(at: base, timeout: HomeDoor.patience) }
+    }
+
+    /// May the home address stand in for the encrypted one? It has to answer with the saved server id, and where there
+    /// is a sign-in also prove that it knows it. That is kept for a minute and asked again after a network change or a
+    /// failure. A server too old to prove it (before 0.1.61) is not used this way.
+    private func lanIsOurs(_ lan: String, token: String) async -> Bool {
+        guard let id = session.serverId, !id.isEmpty, (try? await who(at: lan, id: id)) == .ours else { return false }
+        if token.isEmpty { return true }                                          // no sign-in: there is nothing to give away
+        let key = HomeProof.key(token)
+        if let p = proof, p.lan == lan, p.key == key, Date().timeIntervalSince(p.at) < HomeDoor.holds { return p.ok }
+        let mine = proofRound
+        let ok = await proves(lan, token: token, key: key)
+        if mine == proofRound { proof = (lan, key, ok, Date()) }                  // a network change meanwhile: don't keep it
         return ok
+    }
+
+    private struct Proof: Decodable { let proof: String? }
+
+    private func proves(_ lan: String, token: String, key: String) async -> Bool {
+        let nonce = HomeProof.nonce()
+        guard let url = URL(string: lan + "/api/auth/proof"),
+              let question = try? JSONValue.object(["nonce": .string(nonce), "key": .string(key)]).data() else { return false }
+        var r = URLRequest(url: url)
+        r.httpMethod = "POST"
+        r.timeoutInterval = HomeDoor.patience
+        r.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        r.setValue("1", forHTTPHeaderField: "X-Embertide")
+        r.setValue("app", forHTTPHeaderField: "X-Embertide-Client")
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = question
+        let transport = self.transport
+        let request = r
+        guard let (data, http) = try? await withTimeout(HomeDoor.patience, { try await transport.send(request) }),
+              http.statusCode == 200, let answer = try? EmberJSON.decode(Proof.self, from: data).proof else { return false }
+        return answer == HomeProof.answer(to: nonce, token: token)
+    }
+
+    /// Is it certain that a request that failed like this never reached the server? Only then may it go to another
+    /// address when it changes something.
+    static func neverLeft(_ error: Error) -> Bool {
+        guard let e = error as? URLError else { return false }
+        switch e.code {
+        case .notConnectedToInternet, .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost, .internationalRoamingOff,
+             .dataNotAllowed, .callIsActive, .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
+             .serverCertificateNotYetValid, .serverCertificateHasUnknownRoot:
+            return true
+        default:
+            return false
+        }
     }
 
     // MARK: The encrypted address
@@ -293,24 +346,24 @@ public actor APIClient {
     public func secureAddressOffer() async -> String? {
         let current = session.server
         guard current.hasPrefix("http://") else { return nil }
-        guard let a = try? await health(at: current), let id = a.id, !id.isEmpty,
-              let raw = a.secureUrl, raw.hasPrefix("https://") else { return nil }
-        let secure = Session.trimmed(raw)
+        guard let a = try? await health(at: current), let id = a.id, !id.isEmpty, id == session.serverId ?? id,
+              let secure = a.secureUrl.flatMap(ServerAddress.secure) else { return nil }
         guard session.declinedSecure != secure else { return nil }
         guard let b = try? await health(at: secure), b.ok == true, b.id == id else { return nil }
-        return secure
+        return session.server == current ? secure : nil                           // another server was chosen meanwhile
     }
 
     /// The person said yes: move to the encrypted address, keeping the home one (and the server's id, from the
     /// encrypted answer) for when the internet is down.
     public func switchToSecureAddress(_ secure: String) async -> Bool {
-        guard let b = try? await health(at: secure), b.ok == true, let id = b.id, !id.isEmpty else { return false }
-        let current = session.server
+        let current = session.server, known = session.serverId
+        guard let b = try? await health(at: secure), b.ok == true, let id = b.id, !id.isEmpty, id == known ?? id,
+              session.server == current else { return false }
         session.serverId = id
         if current.hasPrefix("http://") { session.lan = current }
         session.declinedSecure = nil
-        forgetLan()
         session.server = secure
+        await forgetLan()
         return true
     }
 

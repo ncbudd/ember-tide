@@ -20,13 +20,27 @@ public enum ServerAddress {
     public static func isHome(_ host: String) -> Bool {
         let h = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
         if h == "localhost" || h == "::1" { return true }
-        if h.hasPrefix("127.") || h.hasPrefix("10.") || h.hasPrefix("192.168.") { return true }
-        if h.hasPrefix("172.") {
-            let parts = h.split(separator: ".")
-            if parts.count > 1, let second = Int(parts[1]), (16...31).contains(second) { return true }
+        if let n = numbers(h) {
+            return n[0] == 127 || n[0] == 10 || (n[0] == 192 && n[1] == 168) || (n[0] == 172 && (16...31).contains(n[1]))
         }
         return h.hasSuffix(".local") || h.hasSuffix(".lan") || h.hasSuffix(".home.arpa")
     }
+
+    /// The four numbers of an address like 192.168.1.20; nil for anything else, such as the name 10.example.com.
+    private static func numbers(_ host: String) -> [Int]? {
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        let n = parts.compactMap { p in p.allSatisfy { ("0"..."9").contains($0) } && String(Int(p) ?? -1) == p ? Int(p) : nil }
+        return parts.count == 4 && n.count == 4 && n.allSatisfy { $0 <= 255 } ? n : nil
+    }
+
+    /// The encrypted address a server says it has: only its host and port are taken over. Nil when it isn't one.
+    static func secure(_ said: String) -> String? {
+        guard said.lowercased().hasPrefix("https://"), let found = try? plan(for: said) else { return nil }
+        return found.tries.first
+    }
+
+    /// Written as %2F and the like these can hide in a name, which then reads differently once it is put together again.
+    private static let notInAHost = CharacterSet(charactersIn: "/\\?#@%<>\"'`^{}|").union(.whitespacesAndNewlines).union(.controlCharacters)
 
     public static func plan(for typed: String) throws -> Plan {
         var raw = typed.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -38,7 +52,8 @@ public enum ServerAddress {
         // some other kind of link (ftp://…, mailto:…): not a server address
         if bare && raw.contains("://") { throw Problem.notAnAddress }
         guard let parts = URLComponents(string: bare ? "http://" + raw : raw),
-              let host = parts.host, !host.isEmpty else { throw Problem.notAnAddress }
+              let host = parts.host, !host.isEmpty,
+              host.rangeOfCharacter(from: notInAHost) == nil else { throw Problem.notAnAddress }
         let scheme = (parts.scheme ?? "http").lowercased()
         guard scheme == "http" || scheme == "https" else { throw Problem.notAnAddress }
         // a pasted invite link has a path: keep only the server's scheme, host and port

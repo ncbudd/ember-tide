@@ -26,10 +26,12 @@ public enum WatchHandoff {
         public var person: String
         /// The first half of the key's SHA-256.
         public var key: String
+        public var serverId: String?
 
         public init(_ access: WatchAccess) {
             server = access.server
             person = access.person
+            serverId = access.serverId
             key = SHA256.hash(data: Data(access.token.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
         }
     }
@@ -100,7 +102,10 @@ public enum WatchHandoff {
     /// The dictionary sent to the watch. Signing out sends the same keys, empty.
     public static func message(_ word: Word) -> [String: Any] {
         switch word {
-        case .hand(let a): return ["server": a.server, "token": a.token, "person": a.person]
+        case .hand(let a):
+            var all = ["server": a.server, "token": a.token, "person": a.person]
+            if let id = a.serverId { all["id"] = id }
+            return all
         case .signOut: return ["server": "", "token": "", "person": ""]
         }
     }
@@ -109,7 +114,7 @@ public enum WatchHandoff {
     public static func word(_ message: [String: Any]) -> Word? {
         guard let server = message["server"] as? String, let token = message["token"] as? String,
               let person = message["person"] as? String else { return nil }
-        let access = WatchAccess(server: server, token: token, person: person)
+        let access = WatchAccess(server: server, token: token, person: person, serverId: message["id"] as? String)
         return access.ready ? .hand(access) : .signOut
     }
 
@@ -199,7 +204,7 @@ public enum WatchHandoff {
         }
 
         guard let k = kept else { return nil }
-        let access = WatchAccess(server: k.server, token: k.token, person: k.person)
+        let access = WatchAccess(server: k.server, token: k.token, person: k.person, serverId: session.serverId ?? k.serverId)
         return told == Receipt(access) ? nil : .hand(access)
     }
 }

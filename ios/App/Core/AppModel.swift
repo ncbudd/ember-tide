@@ -25,6 +25,8 @@ final class AppModel {
     private(set) var down = false
     /// ... and has not for a few seconds: only then is it worth saying so.
     private(set) var downLong = false
+    /// An Ember & Tide server answered at the home address, but not the one this phone was connected to.
+    private(set) var stranger = false
     private(set) var snapshot: Snapshot?
     private(set) var connected = false
     /// The server's answers cannot be read by this version of the app (the reason, for a support note).
@@ -58,6 +60,8 @@ final class AppModel {
     @ObservationIgnored private var lastAct: Task<Bool, Never>?
     /// Goes up when what was asked before no longer counts: signed out, another server, or a tap nobody answered.
     @ObservationIgnored private var round = 0
+    /// Deleting the account got no answer: it may be gone.
+    @ObservationIgnored private var maybeDeleted = false
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var longTask: Task<Void, Never>?
     @ObservationIgnored private var active = false
@@ -131,7 +135,14 @@ final class AppModel {
 
     func becameActive() {
         active = true
-        guard !needServer else { return }
+        if needServer {
+            if session.server.isEmpty {
+                session.token = ""                   // the Keychain outlives the app: a sign-in from before it was deleted
+                return
+            }
+            needServer = false                       // started before the phone's first unlock, when nothing could be read yet
+            meId = session.person
+        }
         if !hooked {
             hooked = true
             Task { await api.whenSignedOut { [weak self] in Task { @MainActor in await self?.probe() } } }
@@ -166,6 +177,7 @@ final class AppModel {
         do {
             let state = try await api.get("/api/auth/state", as: AuthState.self)
             auth = state
+            stranger = false
             down = false
             downLong = false
             longTask?.cancel()
@@ -181,6 +193,7 @@ final class AppModel {
             }
             return true
         } catch {
+            stranger = (error as? APIError)?.isAnotherServer == true
             down = true
             return false
         }
@@ -257,7 +270,11 @@ final class AppModel {
         longTask?.cancel()
         longTask = nil
         let held = session.held()
-        Task { await onLeaving?(held) }
+        Task {
+            await onLeaving?(held)
+            // the sign-in this phone had there ends too, and with it the keys made for its widgets and its watch
+            if !held.token.isEmpty { _ = try? await APIClient(session: held).json("POST", "/api/auth/logout", body: [:]) }
+        }
         session.forgetServer()
         Task { await api.forgetLan() }
         auth = nil
@@ -265,6 +282,7 @@ final class AppModel {
         meId = nil
         down = false
         downLong = false
+        stranger = false
         secureOffer = nil
         rhythmEdits.forget()
         tab = .tonight
@@ -295,8 +313,14 @@ final class AppModel {
             // (a sync that is storing something right now is waited for, so this may take longer than most things)
             _ = try await api.json("POST", "/api/auth/me/delete", body: ["password": .string(password), "erase": .bool(erase)], limit: 270)
         } catch let e as APIError where e.status == 401 {
-            // nobody is signed in any more: the account went with an earlier try whose answer never arrived
+            // nobody is signed in any more: the account went with an earlier try whose answer never arrived, or this
+            // phone was signed out from elsewhere, and then the account is still there
+            guard maybeDeleted else { throw Say("This phone has been signed out, so nothing was deleted. Sign in again and try once more.") }
+        } catch let e as APIError where e.status == nil {
+            maybeDeleted = true
+            throw e
         }
+        maybeDeleted = false
         // the server has already dropped this phone: this takes the keys and the messages still shown off the phone
         await onLeaving?(held)
         await signedOut()
@@ -305,6 +329,7 @@ final class AppModel {
     /// This phone forgets who was signed in. The watch follows (WatchLink), and so do the widgets (OutsideDesk).
     private func signedOut() async {
         round += 1
+        maybeDeleted = false
         session.token = ""
         live.stop()
         snapshot = nil

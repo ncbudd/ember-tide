@@ -420,6 +420,24 @@ final class SharedAccessTests: XCTestCase {
         XCTAssertEqual(k.transport.asked, [])
     }
 
+    func testSignedOutWithTheServerOutOfReachTheKeyGoesAllTheSame() async throws {
+        let k = kit { _ in throw URLError(.notConnectedToInternet) }
+        k.store.write(SharedAccess(server: "https://sleep.example.com", person: "p1", signIn: true, key: "et_d_old", keyId: "t_0", keyPerson: "p1"))
+        k.session.token = ""                                                     // and the server's last answer still names someone
+        let changed = await WidgetAccess.keep(session: k.session, api: k.api, auth: try auth(owner), me: nil, in: k.store)
+        XCTAssertTrue(changed)
+        XCTAssertEqual(SharedAccess.trouble(k.store.read()), .signIn)
+        XCTAssertEqual(k.transport.asked, [])
+    }
+
+    func testTheKeyOfWhoeverWasSignedInBeforeNeverStays() async throws {
+        let k = kit { _ in throw URLError(.notConnectedToInternet) }
+        k.store.write(SharedAccess(server: "https://sleep.example.com", person: "p2", signIn: true, key: "et_d_old", keyId: "t_0", keyPerson: "p2"))
+        let changed = await WidgetAccess.keep(session: k.session, api: k.api, auth: try auth(owner), me: "p1", in: k.store)
+        XCTAssertTrue(changed)
+        XCTAssertEqual(SharedAccess.trouble(k.store.read()), .signIn)
+    }
+
     func testAnAccountWithoutASideGetsTheServersOwnReason() async throws {
         let reason = "This account has no side of the bed, so there's nothing for a widget or watch to control."
         let k = kit { _ in (422, #"{"detail":"\#(reason)"}"#) }

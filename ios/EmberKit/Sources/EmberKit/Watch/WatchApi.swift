@@ -6,11 +6,14 @@ public struct WatchAccess: Codable, Equatable, Sendable {
     public var server: String
     public var token: String
     public var person: String
+    /// The server's own id: what answers at a plain home address has to have it (`HomeDoor`).
+    public var serverId: String?
 
-    public init(server: String = "", token: String = "", person: String = "") {
+    public init(server: String = "", token: String = "", person: String = "", serverId: String? = nil) {
         self.server = server
         self.token = token
         self.person = person
+        self.serverId = serverId
     }
 
     public static let none = WatchAccess()
@@ -92,6 +95,7 @@ public actor WatchApi {
     private var cachedKey = ""
     /// Counts the changes: a reading that was asked for before one of them is not kept after it.
     private var changes = 0
+    private let door = HomeDoor()
 
     /// `access` is asked before every request (the phone may have handed over something new); `clock` counts
     /// milliseconds that only go forward.
@@ -132,14 +136,32 @@ public actor WatchApi {
         let request = r
         let answer: (Data, HTTPURLResponse)
         do {
+            if a.server.hasPrefix("http://"), let id = a.serverId, !id.isEmpty {
+                guard try await isOurs(a.server, id: id) else { throw Failure.unreachable }
+            }
             answer = try await withTimeout(WatchApi.timeout) { try await transport.send(request) }
         } catch {
+            await door.forget()                                      // perhaps another network: look again who answers there
             throw Failure.unreachable
         }
         // a redirect is never followed (the key is never carried to wherever it points): it counts as no answer
         if (300..<400).contains(answer.1.statusCode) { throw Failure.unreachable }
         if answer.1.statusCode >= 400 { throw Failure.http(answer.1.statusCode) }
         return answer.0
+    }
+
+    private func isOurs(_ base: String, id: String) async throws -> Bool {
+        guard let url = URL(string: base + "/healthz") else { return false }
+        var r = URLRequest(url: url)
+        r.timeoutInterval = HomeDoor.patience
+        r.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        let transport = self.transport
+        let request = r
+        return try await door.who(at: base, id: id) {
+            let (data, http) = try await withTimeout(HomeDoor.patience) { try await transport.send(request) }
+            guard http.statusCode == 200 else { throw URLError(.badServerResponse) }
+            return try EmberJSON.decode(Health.self, from: data)
+        } == .ours
     }
 
     /// GET /api/snapshot, with how old it is in milliseconds (0 when it was just fetched).

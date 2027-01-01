@@ -20,7 +20,8 @@ public final class LiveConnection {
     private var pollIndex = 0
 
     static let pollDelays: [TimeInterval] = [4, 8, 15, 30]
-    static let pingEvery: TimeInterval = 25
+    /// The server sends one every second. With nothing for this long the connection is dead, whatever it says.
+    nonisolated static let silence: TimeInterval = 20
 
     public init(api: APIClient, session: Session, transport: URLSessionTransport) {
         self.api = api
@@ -77,6 +78,7 @@ public final class LiveConnection {
         while !Task.isCancelled {
             let opened = await connectOnce()
             if Task.isCancelled { return }
+            await api.forgetLan()                            // the phone may have changed network: a home address is looked at again
             onConnected?(false)
             fails = opened ? 1 : fails + 1
             if opened { pollIndex = 0 }
@@ -116,16 +118,14 @@ public final class LiveConnection {
             let task = transport.webSocket(with: url)
             socket = task
             task.resume()
-            // a socket can die without saying so (the phone changed network): a ping that gets no answer ends it
-            let pinger = Task { [weak task] in
-                while !Task.isCancelled {
-                    try? await Task.sleep(nanoseconds: UInt64(LiveConnection.pingEvery * 1_000_000_000))
-                    guard !Task.isCancelled, let task else { return }
-                    task.sendPing { error in if error != nil { task.cancel(with: .abnormalClosure, reason: nil) } }
-                }
-            }
-            defer { pinger.cancel() }
+            // a socket can die without saying so (the phone changed network, the server lost its power): then what is
+            // on screen would go on looking live
             while !Task.isCancelled {
+                let watch = Task { [weak task] in
+                    try? await Task.sleep(nanoseconds: UInt64(LiveConnection.silence * 1_000_000_000))
+                    if !Task.isCancelled { task?.cancel(with: .abnormalClosure, reason: nil) }
+                }
+                defer { watch.cancel() }
                 let message = try await task.receive()
                 let data: Data
                 switch message {

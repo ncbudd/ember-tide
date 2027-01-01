@@ -228,6 +228,39 @@ final class LinkToWatchTests: XCTestCase {
         shot("link-05-signed-out-out-of-reach", app)
     }
 
+    /// The phone on another Wi-Fi, where a different Ember & Tide server has the same address: it is not told anything,
+    /// and the app says what is the matter. Back home it goes on as if nothing had happened.
+    func testAnotherServerAtTheSameAddressIsToldNothing() throws {
+        _ = try ownersDoor()
+        let line = try Line(to: TestServer.signInAddress)
+        defer { line.cut() }
+        let app = XCUIApplication()
+        app.launchArguments += ["--et-reset", "--et-watch-link"]
+        app.launch()
+        signIn(app, at: "http://127.0.0.1:\(line.port)")
+        waitFor(said(app), "label BEGINSWITH 'hand 1 '", timeout: 30)
+        XCTAssertTrue(line.sent().contains("Bearer "), "the sign-in goes to the person's own server")
+        app.terminate()
+
+        try line.lead(to: TestServer.address)
+        let away = XCUIApplication()
+        away.launchArguments = ["--et-watch-link"]
+        away.launch()
+        let says = away.staticTexts["connecting"]
+        XCTAssertTrue(says.waitForExistence(timeout: 30))
+        waitFor(says, "label BEGINSWITH 'A different Ember & Tide server answers at this address.'", timeout: 30)
+        XCTAssertTrue(away.buttons["change-server"].exists)
+        shot("link-06-another-server", away)
+        Thread.sleep(forTimeInterval: 6)                                       // it has tried again meanwhile
+        let sent = line.sent()
+        XCTAssertTrue(sent.contains("/healthz"), "it was asked who it is")
+        XCTAssertFalse(sent.contains("Bearer ") || sent.contains("/api/"), "and told nothing else: \(sent)")
+
+        try line.lead(to: TestServer.signInAddress)
+        away.buttons["retry-now"].tap()
+        XCTAssertTrue(away.staticTexts["tonight-state"].waitForExistence(timeout: 30), "still signed in")
+    }
+
     /// No server at that address: nothing to hand over.
     func testAServerThatCannotBeReached() {
         let app = XCUIApplication()
@@ -263,31 +296,51 @@ final class LinkToWatchTests: XCTestCase {
 }
 
 /// The network between the app and the server, until it is cut.
+/// (Its other end can be moved, and it remembers what the app sent since then.)
 private final class Line: @unchecked Sendable {
     private let queue = DispatchQueue(label: "line")
     private let listener: NWListener
     private var open: [NWConnection] = []
+    private var end: (host: NWEndpoint.Host, port: NWEndpoint.Port)
+    private var heard = Data()
 
     var port: UInt16 { listener.port?.rawValue ?? 0 }
 
     init(to address: String) throws {
-        let parts = address.split(separator: ":")
-        let host = NWEndpoint.Host(String(parts[0])), port = try XCTUnwrap(NWEndpoint.Port(String(parts[1])))
+        end = try Self.place(address)
         listener = try NWListener(using: .tcp, on: .any)
         let ready = DispatchSemaphore(value: 0)
         listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
         listener.newConnectionHandler = { [weak self] app in
             guard let self else { return app.cancel() }
-            let server = NWConnection(host: host, port: port, using: .tcp)
+            let server = NWConnection(host: self.end.host, port: self.end.port, using: .tcp)
             self.open += [app, server]
             app.start(queue: self.queue)
             server.start(queue: self.queue)
-            self.pass(app, server)
+            self.pass(app, server, listen: true)
             self.pass(server, app)
         }
         listener.start(queue: queue)
         XCTAssertEqual(ready.wait(timeout: .now() + 10), .success, "the line is open")
     }
+
+    private static func place(_ address: String) throws -> (host: NWEndpoint.Host, port: NWEndpoint.Port) {
+        let parts = address.split(separator: ":")
+        return (NWEndpoint.Host(String(parts[0])), try XCTUnwrap(NWEndpoint.Port(String(parts[1]))))
+    }
+
+    /// From now on somebody else is at the other end.
+    func lead(to address: String) throws {
+        let place = try Self.place(address)
+        queue.sync {
+            end = place
+            for c in open { c.cancel() }
+            open = []
+            heard = Data()
+        }
+    }
+
+    func sent() -> String { queue.sync { String(decoding: heard, as: UTF8.self) } }
 
     func cut() {
         queue.sync {
@@ -297,11 +350,12 @@ private final class Line: @unchecked Sendable {
         }
     }
 
-    private func pass(_ a: NWConnection, _ b: NWConnection) {
+    private func pass(_ a: NWConnection, _ b: NWConnection, listen: Bool = false) {
         a.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, done, error in
             let over = done || error != nil
+            if listen, let data { self.heard.append(data) }
             b.send(content: data, completion: .contentProcessed { _ in
-                if over { a.cancel(); b.cancel() } else { self.pass(a, b) }
+                if over { a.cancel(); b.cancel() } else { self.pass(a, b, listen: listen) }
             })
         }
     }

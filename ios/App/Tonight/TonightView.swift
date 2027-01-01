@@ -67,8 +67,14 @@ struct TonightView: View {
 
     // MARK: Layout
 
-    /// The web app's `?layout=tablet`: the glance column on any screen (launch argument `-et-layout tablet`).
-    private var forcedWide: Bool { UserDefaults.standard.string(forKey: "et-layout") == "tablet" }
+    /// The web app's `?layout=tablet`, for the tests: the glance column on any screen (launch argument `-et-layout tablet`).
+    private var forcedWide: Bool {
+        #if DEBUG
+        return UserDefaults.standard.string(forKey: "et-layout") == "tablet"
+        #else
+        return false
+        #endif
+    }
 
     @ViewBuilder private func screen(_ state: TonightState) -> some View {
         if widthClass == .regular {
