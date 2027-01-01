@@ -280,7 +280,8 @@ struct HorizonView: View {
         )
 
         // Hour ticks
-        let wide: (Double) -> CGFloat = { t in ctx.resolve(Text(formatTick(t)).font(.caption2)).measure(in: size).width }
+        let ruler = ctx
+        let wide: (Double) -> CGFloat = { t in ruler.resolve(Text(formatTick(t)).font(.caption2)).measure(in: size).width }
         let atEdge: (CGFloat) -> Bool = { $0 > W - 26 }                     // there a label ends at its time
         let room = HorizonTicks.room(wake: Double(wide(domain.maxWake)), hour: Double(wide(domain.maxWake - 3600)),
                                      atEdge: atEdge(xOf(domain.maxWake)))
