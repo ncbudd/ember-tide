@@ -200,6 +200,7 @@ final class HealthWriteTests: XCTestCase {
         let strangers = with.plain.filter { $0.start == at }
         XCTAssertEqual(strangers.map(\.kind).sorted(), ["hr", "resp_rate", "sleep"])
         try same(with.written, want)
+        XCTAssertGreaterThan(with.written.filter { $0.kind == "hr" }.count, 2000, "more than is taken out at a time")
 
         // writing a night again deletes the writer's samples in its span first: the others in it stay
         writeAgain(app, nights: n)
