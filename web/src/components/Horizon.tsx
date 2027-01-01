@@ -91,11 +91,14 @@ export default function Horizon({ people, now, tz, units, height = 150, gradient
   const ticks = horizonTicks(hours, maxWake, X, fs * 4.8);
   const deg = (c: number, d?: number) => temp(c, units, d);
   // the words stand to the left of their line when a flash or the line of right now is where they would go, and there
-  // at the end the plan does not run through
+  // at the end the plan does not run through. Without room on that side (in bed right as the chart begins) there are
+  // none until that line has moved on: the line above the chart says "In bed 20 min" anyway
   const inBedWords = (p: PersonView, ix: number) => {
     const wide = fs * 3.2;
     const taken = [nowX, ...(p.night.flash ? [X(p.night.flash.start)] : [])].some(x => x >= ix - 2 && x < ix + wide + 12);
-    const left = (taken || ix + 3 + wide > W) && ix - 3 >= wide;
+    const room = ix - 3 >= wide;
+    if (taken && !room) return null;
+    const left = (taken || ix + 3 + wide > W) && room;
     const before = interp(p.curve, p.night.in_bed! - 600);
     const low = left && before != null && Y(before) < T + 26;
     return <text x={left ? Math.max(wide, ix - 11) : ix + 3} y={low ? H - B - 4 : T + fs} textAnchor={left ? "end" : "start"} fontSize={fs} fill={color(p)}>{feels ? "in bed" : "start"}</text>;
