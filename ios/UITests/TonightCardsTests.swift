@@ -527,13 +527,13 @@ final class TonightCardsTests: XCTestCase {
     /// The evening, last night's card still there: it makes room for the plan once you are in bed, and for a running
     /// flash, whose Stop button must not be below it.
     func testLastNightMakesRoomForTonight() throws {
-        Bed.sim(time: "22:30", left: false)
+        jump("22:30")
         let feed = """
             {"night":"2026-11-05","cards":[
              {"id":"night-2026-11-05","kind":"night","in_bed_min":486,"settle_min":10,"times_up":1,"feel":null}]}
             """
         let app = try openThrough { $0.hasSuffix("/p1/morning") ? (200, feed) : nil }
-        XCTAssertTrue(any(app, "morning-cards").waitForExistence(timeout: 60), "up, before bedtime")      // (the bed takes half a minute to be sure)
+        XCTAssertTrue(any(app, "morning-cards").waitForExistence(timeout: 60), "up, before bedtime")
         Bed.sim(left: true)
         until("in bed", within: 60) { night("p1")["state"] as? String == "waiting" && !any(app, "morning-cards").exists }
         shot("c29-in-bed-without-last-night", app)

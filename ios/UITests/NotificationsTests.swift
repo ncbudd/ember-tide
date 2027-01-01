@@ -241,10 +241,11 @@ final class NotificationsTests: XCTestCase {
         Bed.sim(speed: 300)
         tookThenHome(app)
         Bed.sim(speed: 1)
-        let it = notification("but nobody's in it")
-        XCTAssertTrue(it.label.contains("on, but nobody's in it"), it.label)
+        // the server says it in one of three ways each time; these words are in all of them
+        let words = "on by hand and has been empty"
+        _ = notification(words)
         shot("push-05-left-on", board)
-        let off = unfold("but nobody's in it", for: "Turn it off")
+        let off = unfold(words, for: "Turn it off")
         shot("push-06-left-on-buttons", board)
         off.tap()
         until("the side is off") { self.night()["target_c"] as? Double == nil }
