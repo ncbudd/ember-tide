@@ -224,7 +224,10 @@ final class AppModel {
     }
 
     /// "Try again now" on the can't-reach screen.
-    func retryNow() async { await probe() }
+    func retryNow() async {
+        await api.forgetLan()                        // now means now: what was found out a moment ago is asked again
+        await probe()
+    }
 
     // MARK: Choosing a server, signing in and out
 

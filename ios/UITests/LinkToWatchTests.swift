@@ -261,6 +261,52 @@ final class LinkToWatchTests: XCTestCase {
         XCTAssertTrue(away.staticTexts["tonight-state"].waitForExistence(timeout: 30), "still signed in")
     }
 
+    /// The encrypted address is out of reach (the internet is down): the home address stands in, after it has proved that
+    /// it knows this sign-in. Somebody in between, who knows the server's id and passes the question on from outside,
+    /// gets nothing.
+    func testTheHomeAddressStandsInOnceItHasProvedItself() throws {
+        _ = try ownersDoor()
+        let line = try Line(to: TestServer.signInAddress)
+        defer { line.cut() }
+        let app = XCUIApplication()
+        app.launchArguments += ["--et-reset", "--et-watch-link"]
+        app.launch()
+        signIn(app, at: "http://127.0.0.1:\(line.port)")
+        app.terminate()
+
+        // as after "yes" to the encrypted address, which nobody answers now
+        try line.lead(to: TestServer.signInAddress)
+        let down = XCUIApplication()
+        down.launchArguments = ["--et-watch-link", "-et.server", "https://127.0.0.1:9", "-et.lan", "http://127.0.0.1:\(line.port)"]
+        down.launch()
+        XCTAssertTrue(down.staticTexts["tonight-state"].waitForExistence(timeout: 40), "the home address stands in")
+        for _ in 0..<20 where !line.sent().contains("GET /api/live?ticket=") { Thread.sleep(forTimeInterval: 1) }
+        let sent = line.sent()
+        XCTAssertTrue(sent.contains("POST /api/live/ticket") && sent.contains("GET /api/live?ticket="), "live, and not only once")
+        let proof = try XCTUnwrap(sent.range(of: "POST /api/auth/proof"), "it was asked to prove itself")
+        let first = try XCTUnwrap(sent.range(of: "Bearer "))
+        XCTAssertLessThan(proof.lowerBound, first.lowerBound, "before it was told the sign-in")
+        shot("link-07-home-address", down)
+        down.terminate()
+
+        try line.lead(to: TestServer.signInAddress, outside: true)
+        down.launch()
+        let says = down.staticTexts["connecting"]
+        XCTAssertTrue(says.waitForExistence(timeout: 30))
+        waitFor(says, "label BEGINSWITH \"Can't reach your server\"", timeout: 30)
+        shot("link-08-no-proof", down)
+        down.buttons["retry-now"].tap()
+        Thread.sleep(forTimeInterval: 6)
+        let asked = line.sent()
+        XCTAssertGreaterThan(asked.components(separatedBy: "POST /api/auth/proof").count, 2, "asked again when told to")
+        XCTAssertFalse(asked.contains("Bearer "), "and told nothing: \(asked)")
+        XCTAssertFalse(down.staticTexts["tonight-state"].exists)
+
+        try line.lead(to: TestServer.signInAddress)
+        down.buttons["retry-now"].tap()
+        XCTAssertTrue(down.staticTexts["tonight-state"].waitForExistence(timeout: 30), "at home again")
+    }
+
     /// No server at that address: nothing to hand over.
     func testAServerThatCannotBeReached() {
         let app = XCUIApplication()
@@ -303,6 +349,7 @@ private final class Line: @unchecked Sendable {
     private var open: [NWConnection] = []
     private var end: (host: NWEndpoint.Host, port: NWEndpoint.Port)
     private var heard = Data()
+    private var outside = false
 
     var port: UInt16 { listener.port?.rawValue ?? 0 }
 
@@ -329,15 +376,22 @@ private final class Line: @unchecked Sendable {
         return (NWEndpoint.Host(String(parts[0])), try XCTUnwrap(NWEndpoint.Port(String(parts[1]))))
     }
 
-    /// From now on somebody else is at the other end.
-    func lead(to address: String) throws {
+    /// From now on somebody else is at the other end. `outside`: what goes there arrives as from outside the home, the way
+    /// a tunnel or a proxy passes it on.
+    func lead(to address: String, outside: Bool = false) throws {
         let place = try Self.place(address)
         queue.sync {
             end = place
+            self.outside = outside
             for c in open { c.cancel() }
             open = []
             heard = Data()
         }
+    }
+
+    private static func fromOutside(_ data: Data) -> Data {
+        guard let host = data.range(of: Data("\r\nHost: ".utf8)) else { return data }
+        return data[..<host.lowerBound] + Data("\r\nX-Forwarded-For: 203.0.113.9".utf8) + data[host.lowerBound...]
     }
 
     func sent() -> String { queue.sync { String(decoding: heard, as: UTF8.self) } }
@@ -354,7 +408,7 @@ private final class Line: @unchecked Sendable {
         a.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, done, error in
             let over = done || error != nil
             if listen, let data { self.heard.append(data) }
-            b.send(content: data, completion: .contentProcessed { _ in
+            b.send(content: listen && self.outside ? data.map(Self.fromOutside) : data, completion: .contentProcessed { _ in
                 if over { a.cancel(); b.cancel() } else { self.pass(a, b, listen: listen) }
             })
         }

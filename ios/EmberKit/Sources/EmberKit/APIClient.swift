@@ -290,13 +290,13 @@ public actor APIClient {
     }
 
     /// May the home address stand in for the encrypted one? It has to answer with the saved server id, and where there
-    /// is a sign-in also prove that it knows it. That is kept for a minute and asked again after a network change or a
-    /// failure. A server too old to prove it (before 0.1.61) is not used this way.
+    /// is a sign-in also prove that it knows it. That is kept for a minute (a wrong answer for ten seconds) and asked
+    /// again after a network change or a failure. A server too old to prove it (before 0.1.61) is not used this way.
     private func lanIsOurs(_ lan: String, token: String) async -> Bool {
         guard let id = session.serverId, !id.isEmpty, (try? await who(at: lan, id: id)) == .ours else { return false }
         if token.isEmpty { return true }                                          // no sign-in: there is nothing to give away
         let key = HomeProof.key(token)
-        if let p = proof, p.lan == lan, p.key == key, Date().timeIntervalSince(p.at) < HomeDoor.holds { return p.ok }
+        if let p = proof, p.lan == lan, p.key == key, Date().timeIntervalSince(p.at) < (p.ok ? HomeDoor.holds : 10) { return p.ok }
         let mine = proofRound
         let ok = await proves(lan, token: token, key: key)
         if mine == proofRound { proof = (lan, key, ok, Date()) }                  // a network change meanwhile: don't keep it
