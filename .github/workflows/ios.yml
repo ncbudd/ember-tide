@@ -214,7 +214,7 @@ jobs:
           mkdir -p build/out
           xcrun xcresulttool export attachments --path build/ui.xcresult --output-path build/out/shots || true
           cp "$RUNNER_TEMP"/server-*.log "$RUNNER_TEMP/kit.log" build/out/ || true
-          grep -E "error:|: error|XCTAssert|failed" build/log.txt | grep -v "^ *|" | awk '!seen[$0]++' | head -300 > build/out/errors.txt || true
+          grep -E "error:|: error|XCTAssert|failed" build/log.txt | grep -vE "^ *\||\] nw_[a-z_]+ " | awk '!seen[$0]++' | head -300 > build/out/errors.txt || true
           tail -300 build/log.txt > build/out/log-tail.txt || true
           ls build/out build/out/shots | head -80 || true
           python3 scripts/second-tries.py build/log.txt | tee build/out/second-tries.txt || true
@@ -352,7 +352,7 @@ jobs:
           while read -r UDID LABEL; do
             mkdir -p "build/out/$LABEL"
             xcrun xcresulttool export attachments --path "build/$LABEL.xcresult" --output-path "build/out/$LABEL/shots" < /dev/null || true
-            grep -E "error:|: error|XCTAssert|failed" "build/log-$LABEL.txt" | grep -v "^ *|" | awk '!seen[$0]++' | head -300 > "build/out/$LABEL/errors.txt" || true
+            grep -E "error:|: error|XCTAssert|failed" "build/log-$LABEL.txt" | grep -vE "^ *\||\] nw_[a-z_]+ " | awk '!seen[$0]++' | head -300 > "build/out/$LABEL/errors.txt" || true
             grep -E "Test Case .*(passed|failed)|Executed|\*\* " "build/log-$LABEL.txt" > "build/out/$LABEL/tests.txt" || true
             tail -300 "build/log-$LABEL.txt" > "build/out/$LABEL/log-tail.txt" || true
           done < build/watches.txt || true

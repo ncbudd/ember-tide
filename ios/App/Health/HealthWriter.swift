@@ -146,7 +146,12 @@ final class AppleHealthWriter: HealthWritePhone, @unchecked Sendable {
     }
 
     /// Samples looked at and deleted at a time: years of nights with a heart rate for every minute don't fit in memory.
-    private static let batch = 2000
+    private static var batch: Int {
+        #if DEBUG && targetEnvironment(simulator)
+        if let few = HealthAudit.batch { return few }
+        #endif
+        return 2000
+    }
 
     /// Delete what the writer saved of a kind and `which` picks out. Asked of Apple Health with `parts`, and then
     /// looked at once more one by one: nothing goes that does not come from this app, carry the writer's mark and fit.
@@ -157,7 +162,8 @@ final class AppleHealthWriter: HealthWritePhone, @unchecked Sendable {
         guard leave(kind) == .allowed else { throw HealthWriteProblem.notAllowed }
         try await calling(saving: false) {
             let mine = NSCompoundPredicate(andPredicateWithSubpredicates: [HKQuery.predicateForObjects(from: HKSource.default())] + parts)
-            let query = HKSampleQueryDescriptor(predicates: [.sample(type: type, predicate: mine)], sortDescriptors: [], limit: Self.batch)
+            let batch = Self.batch
+            let query = HKSampleQueryDescriptor(predicates: [.sample(type: type, predicate: mine)], sortDescriptors: [], limit: batch)
             let own = HKSource.default().bundleIdentifier
             var before: Set<UUID> = []
             while true {
@@ -169,7 +175,7 @@ final class AppleHealthWriter: HealthWritePhone, @unchecked Sendable {
                 let ids = Set(gone.map(\.uuid))
                 guard before.isDisjoint(with: ids) else { throw HealthWriteProblem.failed("it kept what was deleted") }
                 try await self.store.delete(gone)
-                if found.count < Self.batch { return }
+                if found.count < batch { return }
                 before = ids
             }
         }

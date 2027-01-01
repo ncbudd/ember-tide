@@ -187,8 +187,11 @@ final class HealthWriteTests: XCTestCase {
         let n = try count("sleep", "demo_ring")
         let night = try self.night(try XCTUnwrap(try over().first?["date"] as? String))
         let points = try XCTUnwrap(((night["hr"] as? [String: Any])?["bed"] as? [String: Any])?["points"] as? [[Double]])
-        let at = try XCTUnwrap(points.first?.first) + 20
-        let app = try open(["-et-health-probe", "unmarked", "-et-health-probe-at", "\(Int(at))"])
+        // (a moment of its own each time: what a try before this one left behind in Apple Health stays there)
+        let at = try XCTUnwrap(points.first?.first).rounded() + Double(Int.random(in: 1...59))
+        // taken out 50 at a time here, 2000 in the real app: that is more than these nights have
+        let batch = 50
+        let app = try open(["-et-health-probe", "unmarked", "-et-health-probe-at", "\(Int(at))", "-et-health-batch", "\(batch)"])
         fold(app, "health.write", open: true)
         for kind in ["sleep", "hr", "resp_rate"] { switchOn(app, kind) }
         says(app, "health-write-status", wrote([("breathing rate", n)]))
@@ -200,7 +203,7 @@ final class HealthWriteTests: XCTestCase {
         let strangers = with.plain.filter { $0.start == at }
         XCTAssertEqual(strangers.map(\.kind).sorted(), ["hr", "resp_rate", "sleep"])
         try same(with.written, want)
-        XCTAssertGreaterThan(with.written.filter { $0.kind == "hr" }.count, 2000, "more than is taken out at a time")
+        XCTAssertGreaterThan(with.written.filter { $0.kind == "hr" }.count, n * batch, "even one night is more than is taken out at a time")
 
         // writing a night again deletes the writer's samples in its span first: the others in it stay
         writeAgain(app, nights: n)

@@ -19,10 +19,13 @@ import EmberKit
 /// - `testdata`: saves one heart rate reading with the test mark at that moment. The reader reads it.
 /// - `wipe`: deletes everything this app saved that does not carry the writer's mark (what the two above left, and
 ///   the made-up data of other tests).
+///
+/// `-et-health-batch <n>` makes the writer take samples out n at a time, so that a few nights are several rounds.
 enum HealthAudit {
     static var address: String? { UserDefaults.standard.string(forKey: "et-health-audit") }
     private static var probe: String { UserDefaults.standard.string(forKey: "et-health-probe") ?? "" }
     private static var at: Double { UserDefaults.standard.double(forKey: "et-health-probe-at") }
+    static var batch: Int? { let n = UserDefaults.standard.integer(forKey: "et-health-batch"); return n > 0 ? n : nil }
 
     /// The probe is done once, the first time the button is tapped.
     @MainActor private static var disturbed = false
