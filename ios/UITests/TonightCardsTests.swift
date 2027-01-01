@@ -524,22 +524,28 @@ final class TonightCardsTests: XCTestCase {
         gone(any(app, "morning-cards"), "the cards, now that the night runs again")
     }
 
-    /// In bed before the night has begun, last night's card still there: a hot flash's Stop button must not be below it.
-    func testAFlashGoesBeforeLastNight() throws {
-        Bed.sim(time: "22:30", left: true)
+    /// The evening, last night's card still there: it makes room for the plan once you are in bed, and for a running
+    /// flash, whose Stop button must not be below it.
+    func testLastNightMakesRoomForTonight() throws {
+        Bed.sim(time: "22:30", left: false)
         let feed = """
             {"night":"2026-11-05","cards":[
              {"id":"night-2026-11-05","kind":"night","in_bed_min":486,"settle_min":10,"times_up":1,"feel":null}]}
             """
         let app = try openThrough { $0.hasSuffix("/p1/morning") ? (200, feed) : nil }
-        XCTAssertTrue(any(app, "morning-cards").waitForExistence(timeout: 20))
+        XCTAssertTrue(any(app, "morning-cards").waitForExistence(timeout: 20), "up, before bedtime")
+        Bed.sim(left: true)
+        until("in bed", within: 60) { night("p1")["state"] as? String == "waiting" && !any(app, "morning-cards").exists }
+        shot("c29-in-bed-without-last-night", app)
+        Bed.sim(left: false)
+        XCTAssertTrue(any(app, "morning-cards").waitForExistence(timeout: 60), "up again")
         app.buttons["hot-flash"].tap()
         says(app, "tonight-state", "label BEGINSWITH 'Hot flash'")
         gone(any(app, "morning-cards"), "last night's card, while the flash runs")
         let stop = app.buttons["flash-stop"]
         XCTAssertTrue(stop.waitForExistence(timeout: 10) && stop.isHittable, "Stop, without scrolling")
         XCTAssertTrue(app.frame.contains(stop.frame) && stop.frame.maxY <= app.buttons["hot-flash"].frame.minY + 1, "above the controls")
-        shot("c29-flash-before-last-night", app)
+        shot("c30-flash-without-last-night", app)
         stop.tap()
         XCTAssertTrue(any(app, "morning-cards").waitForExistence(timeout: 20), "and back afterwards")
     }

@@ -42,9 +42,6 @@ final class StoreShots: XCTestCase {
         app.terminate()
 
         app = at("light")
-        let away = app.buttons["morning-away-night"]         // (the dark one has last night's card; this one shows the plan)
-        if away.waitForExistence(timeout: 10) { away.tap() }
-        Thread.sleep(forTimeInterval: 2)
         shot("store-1-tonight", app)
         tab("Rhythm", app)
         shot("store-3-rhythm", app)

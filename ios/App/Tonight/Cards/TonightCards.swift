@@ -23,9 +23,12 @@ final class TonightCards {
 }
 
 extension TonightState {
-    /// The morning cards show between getting up and the next night starting. A running hot or cold flash goes first:
-    /// its time left and its Stop button belong on the screen, not below last night.
-    var betweenNights: Bool { me.night.state != "rhythm" && me.night.state != "out_of_bed_hold" && !flashOn }
+    /// The morning cards show between getting up and going to bed again. In bed for the night (it is about to begin) or
+    /// with a hot or cold flash running, tonight's buttons belong on the screen: last night would push them off it.
+    var betweenNights: Bool {
+        me.night.state != "rhythm" && me.night.state != "out_of_bed_hold"
+            && !(me.night.state == "waiting" && me.presence?.present == true) && !flashOn
+    }
     /// On your own view, and not while you are in bed.
     var asksAboutPets: Bool { mode == .me && me.presence?.present != true }
     /// The daytime note has its place above "Turn on", on your own side.
