@@ -31,6 +31,13 @@ a release waits for the maintainer's approval.
 - **Phone extras and the watch** use limited device keys (`et_d_...`) each person makes for themselves: the snapshot
   and a fixed list of own-side actions, tied to the phone's session (signing out ends them), revocable in Settings.
   The live feed opens with a single-use 30-second ticket, so no session goes in a URL.
+- **The home address as a backup.** An app that uses the `https://` address falls back to the plain `http://` home address
+  when the internet is down. Before it sends the sign-in there, that address has to prove that it is the same server: the app
+  sends a random number, and the answer (`POST /api/auth/proof`) takes the server's stored hash of that sign-in to work out.
+  The server answers only direct requests from the home network, never through a tunnel or proxy, so a fake address on
+  another Wi-Fi can't pass the question on. Signed out, the app sends no password to the home address in this way. Your proxy
+  must add a forwarding header (`X-Forwarded-For`; Caddy, Cloudflare Tunnel and Tailscale do, and so does the nginx
+  example in [remote-access.md](docs/remote-access.md)): without one its visitors look like they are at home.
 - **Run it behind HTTPS.** Put it behind a tunnel or reverse proxy that terminates TLS (Cloudflare Tunnel, Caddy,
   nginx, Tailscale), set `ET_PUBLIC_URL`, and set `ET_TRUST_PROXY=on` so limits count the visitor's address
   (headers are believed only from a private or loopback peer, Cloudflare's `CF-Connecting-IP` first, otherwise the

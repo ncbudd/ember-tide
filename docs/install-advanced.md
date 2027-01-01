@@ -77,7 +77,7 @@ without one, skip step 1's service user and the systemd steps and use "Try it in
    journalctl -u embertide -f          # logs
    ```
 
-   Check that it runs: `curl http://localhost:8790/healthz` should answer `{"ok":true,"version":"...","id":"..."}`.
+   Check that it runs: `curl http://localhost:8790/healthz` should answer `{"ok":true,"version":"...","proves":true,"id":"..."}`.
 
    **Try it in the foreground (no service user, no systemd).** Handy for a first look. It uses the built-in simulator and a throwaway data folder,
    so no bed is needed; stop it with Ctrl+C:
