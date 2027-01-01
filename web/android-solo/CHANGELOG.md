@@ -3,6 +3,18 @@
 Versions of the phone app that works without a server (tags `solo-v…`). The server and the normal app have their own
 [CHANGELOG](../../CHANGELOG.md).
 
+## 0.1.9
+
+Still **experimental**: tested on simulated beds only so far. Keep your bed's own app or remote at hand. Coming from 0.1.8? The update
+comes in the app. This version brings Solo level with version 0.1.59 of the server and the normal app, and adds one thing to it.
+
+- **In °C, temperatures show their half degrees everywhere.** The rhythm editor and several other pages rounded 34.7 °C to 35 and
+  20.5 °C to 21, so every second tap on + seemed to do nothing. Each tap on − or + now moves the number you see by half a degree.
+  What you had saved stays as it was.
+- **Last night's cards make room** once you are in bed for the night, and while a hot or cold flash runs, so that Stop is right under
+  the temperature. They come back afterwards.
+- On narrow phone screens, the + buttons of an open phase in Rhythm stay inside their card.
+
 ## 0.1.8
 
 Still **experimental**: tested on simulated beds only so far. Keep your bed's own app or remote at hand. Coming from 0.1.7? The update
