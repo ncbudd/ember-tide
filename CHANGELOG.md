@@ -5,6 +5,38 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.58
+
+Two fixes from one morning: a lie-in that ended with its sleeper still in bed. Update the server. The phone and watch
+apps have no changes of their own.
+
+- **Lying in no longer ends while you are still in bed because the bed lost sight of you for a few minutes.** With a
+  phone or watch that had confirmed you earlier in the night, the night could end a minute after the bed read empty.
+  Now you get the same time as everyone else: your side turns off after 3 minutes out of bed (or the number you set),
+  and the night goes on if you are back within 15 minutes after that. When you do get up, the night report therefore
+  comes about 18 minutes later instead of almost at once.
+- If you use a bed radar and it still sees you while the bed reads empty, your side stays on for up to 30 minutes.
+- A pet that takes your warm spot after you get up still ends the lie-in, after about 10 minutes at most.
+- "Settled in" no longer says 0 minutes when you put your phone on its charger by the bed later than that.
+
+## 0.1.57
+
+Your nights can now go to Health Connect on Android, and five fixes. Update the server and the phone app. The watch app
+has no changes of its own.
+
+- **Ember & Tide can write your nights to Health Connect on Android.** Sleep with stages, heart rate and breathing
+  rate, each with its own switch and, where there is a choice, the source it is taken from. It is off until you turn
+  it on under Settings, Watch or ring, "Write to Health Connect", and "Remove what Ember & Tide wrote" takes
+  everything back out. A night that changes is replaced, never written twice, and what the app wrote is not read back
+  as a watch's night. The server needs this version too.
+- After "Fix this night", the Sleep tab no longer says you were asleep longer than you were in bed.
+- Sleep stages from a watch, ring or the bed's maker that arrive a second time no longer overlap the first version, so
+  a night's stage totals are not counted twice.
+- After a single night, Sleep History shows that night's time in bed instead of "Last 1 nights … on average".
+- Autopilot no longer says "1 nights", and "Start over" names the number of learning nights you actually set.
+- In the app without a server, the "Tonight's plan" row in Your bed is readable on a phone again, and the practice bed
+  no longer says Orion moves it.
+
 ## 0.1.56
 
 Fixes from a full review of the app before 1.0, and one from a night a dog started. Update the server and the phone

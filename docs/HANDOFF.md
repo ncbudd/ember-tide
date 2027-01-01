@@ -543,9 +543,15 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
   side back first (`adjust` ticks once), so it is a change to the running phase, not a by-hand session.
 - Lie-in and "I'm up" (night.py): `tonight` action `end` ends the current night now (lie-in stops, `night_done`, side off;
   `skip_next` untouched; 409 when no night is running). `skip` in the wake phase or a lie-in means `end`, so a dial/watch
-  off press in the morning never cancels tonight. During a lie-in only, the phone and watch both vanishing from the
-  votes for `LIE_IN_PERSONAL_GONE_S` (after having voted earlier), with the pad empty `LIE_IN_GAP_S` or the watch and pad
-  disagreeing, end it ("your phone and watch left the bed"), even while a pet keeps the pad and radar present.
+  off press in the morning never cancels tonight. During a lie-in only, someone on the pad who isn't them ends it ("your
+  phone and watch left the bed", `_someone_else`), even while a pet keeps the pad and radar present: the phone and watch
+  both gone from the votes for `LIE_IN_PERSONAL_GONE_S` (after having voted earlier), and either the watch and pad
+  disagree, or (with a pet in the household) the pad was empty `LIE_IN_GAP_S` and nobody has vouched for whoever has been
+  on it since for `LIE_IN_PERSONAL_BACK_S`. While the pad reads empty the usual minutes out of bed count, never this.
+- The strip loses someone who is lying in (`_still_seen`): while their own radar (`radar_sees`, from `_radar_raw`; None
+  when what it sees may be the pet) has seen them since the pad went empty without a break of `LIE_IN_RADAR_BREAK_S`,
+  the side stays on up to `LIE_IN_SEEN_S` (30 min) instead of `LIE_IN_UP_S`, a lie-in also starts through such a gap,
+  and the gap doesn't count as leaving. tests/test_lie_in_strip_loses_you.py.
 - The bed maker's own sleep staging (bed_sleep.py `BedSleep`; today only the Orion cloud driver has `fetch_stages`): read
   by itself once a night is over (they got up, or the night passed), for last night and the one before, every 10 min
   with waits that grow while the maker has nothing (15 min up to 6 h), and also whenever someone opens that night.

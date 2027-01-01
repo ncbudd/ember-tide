@@ -89,6 +89,10 @@ class NightState:
     personal_seen: bool = False
     personal_gone_since: float | None = None
     personal_gap: bool = False
+    # out of bed as far as the bed can tell: since when their own bed radar has seen nobody either (None = it sees
+    # them), and whether that has lasted, so that they really left. Used only while lying in (see _still_seen)
+    radar_gone_since: float | None = None
+    radar_gone: bool = False
     empty_on_since: float | None = None  # when target became non-None while nobody was present
     empty_off: bool = False              # empty-side cutoff tripped (suppresses target until user/presence resets)
     events: list[dict] = field(default_factory=list)
@@ -126,6 +130,10 @@ class NightEngine:
         # the person's own devices this tick, set by the controller: {"voting": the phone by the bed or the watch says
         # they are in bed, "disagree": the watch and the pad clearly don't match}; None = no information
         self.personal: dict | None = None
+        # does the bed radar on this side see someone right now, set by the controller each tick (None = no radar, no
+        # reading, or what it sees is taken for the pet)
+        self.radar_sees: bool | None = None
+        self.has_pet = True                        # a pet lives here (the controller knows; without one, assume so)
 
     # ---------- actions ----------
     def flash(self, kind: str, now: float, minutes: int | None = None, source: str = "app") -> Flash:
@@ -453,10 +461,34 @@ class NightEngine:
     # bathroom, a look at a child). Still out when it has passed: they got up, the night is done
     LIE_IN_BACK_S = 15 * 60
     LIE_IN_UP_SNOOZE_S = 10 * 60  # while a snoozed alarm is still to come, the side stays on through a longer break
+    # ... and while their own bed radar still sees them: then the strip has lost them, they are not up. In real nights
+    # it kept seeing them through gaps of 6 to 32 minutes, and mostly saw nobody on mornings they really got up.
+    # Not for longer than this, so that a radar stuck on "someone" can't keep an empty bed warm
+    LIE_IN_SEEN_S = 30 * 60
+    LIE_IN_RADAR_BREAK_S = 60     # the radar seeing nobody this long means they left; a shorter blink doesn't
+
+    def _track_radar(self, now: float) -> None:
+        s = self.s
+        if s.absent_since is None:
+            s.radar_gone_since, s.radar_gone = None, False
+        elif self.radar_sees:
+            s.radar_gone_since = None
+        else:
+            s.radar_gone_since = s.radar_gone_since or now
+            if now - s.radar_gone_since >= self.LIE_IN_RADAR_BREAK_S:
+                s.radar_gone = True
+
+    def _still_seen(self, now: float) -> bool:
+        """The bed reads empty, but their own radar has seen them ever since (for LIE_IN_SEEN_S at most)."""
+        s = self.s
+        return (s.absent_since is not None and not s.radar_gone and self.radar_sees is not None
+                and now - s.absent_since < self.LIE_IN_SEEN_S)
 
     def _lie_in_up_s(self, now: float) -> float:
         own = getattr(self.person.settings, "lie_in_up_min", None)
         up = own * 60 if own else self.LIE_IN_UP_S
+        if self._still_seen(now):
+            up = max(up, self.LIE_IN_SEEN_S)
         sn = self.s.snoozed_until
         return max(up, self.LIE_IN_UP_SNOOZE_S) if sn and now < sn + self.LIE_IN_AFTER_ALARM_S else up
 
@@ -468,8 +500,24 @@ class NightEngine:
     # no usable diff). While asleep and present the personal votes also drop for 5-10 min at a time (watch batches),
     # so "gone" alone is not enough: the pad must also have been empty for LIE_IN_GAP_S, or the watch and pad
     # clearly disagree. Without any phone/watch signal earlier, nothing here applies.
+    # It is about something lying there that isn't them. While the pad reads empty the usual minutes count, as for
+    # everyone else (reported: a lie-in ended a minute after the strip lost its sleeper, whose phone was in their hand
+    # and whose watch was between two batches); a gap their radar saw them through is no departure; and whoever lies
+    # down after a real one gets a few minutes for the watch or phone to say it is them again (the bathroom). Without a
+    # pet in the household only a watch that clearly disagrees counts.
     LIE_IN_PERSONAL_GONE_S = 3 * 60   # both personal votes absent (or 0) this long
     LIE_IN_GAP_S = 60                 # the pad empty at least this long after they dropped out
+    LIE_IN_PERSONAL_BACK_S = 10 * 60  # someone on the pad again this long with neither speaking for them
+
+    def _someone_else(self, now: float, present: bool | None) -> bool:
+        s = self.s
+        if (present is False or not s.personal_seen or s.personal_gone_since is None
+                or now - s.personal_gone_since < self.LIE_IN_PERSONAL_GONE_S):
+            return False
+        if (self.personal or {}).get("disagree"):
+            return True
+        return (s.personal_gap and self.has_pet and s.presence_since is not None
+                and now - s.presence_since >= self.LIE_IN_PERSONAL_BACK_S)
 
     def _lie_in(self, now: float, n: ResolvedNight, present: bool | None, active: float | None, away: bool) -> bool:
         """Past the night's end but still in bed: keep the wake target going until they get up. Needs positive presence
@@ -489,8 +537,9 @@ class NightEngine:
             # seen empty only just now (the pad reads empty for a few seconds a dozen times a night; a turn onto the
             # other side): that is not "up" yet, as anywhere else in the night, so the answer waits a few minutes.
             # (Decided on that one reading, the lie-in never started: the side went off under someone asleep until ten.)
+            # Nor is it while their own radar still sees them.
             if (present is False and s.absent_since is not None and now < cap
-                    and now - s.absent_since < min(self._lie_in_up_s(now), self.LIE_IN_UP_S)):
+                    and (self._still_seen(now) or now - s.absent_since < min(self._lie_in_up_s(now), self.LIE_IN_UP_S))):
                 return True
             if not (present or active is not None) or now >= cap:
                 s.lie_in_over = True
@@ -518,8 +567,7 @@ class NightEngine:
             s.up_since = up_since
             self._ev(now, "lie_in_ended", reason="cap" if now >= cap else "got up", **({"up_since": up_since} if up_since else {}))
             return False
-        if (s.personal_seen and s.personal_gone_since is not None and now - s.personal_gone_since >= self.LIE_IN_PERSONAL_GONE_S
-                and (s.personal_gap or (self.personal or {}).get("disagree"))):
+        if self._someone_else(now, present):
             s.lie_in, s.lie_in_over, s.lie_in_off_since = False, True, None
             self._ev(now, "lie_in_ended", reason="your phone and watch left the bed")
             return False
@@ -577,7 +625,8 @@ class NightEngine:
             s.personal_seen, s.personal_gone_since, s.personal_gap = True, None, False
         elif s.personal_seen:
             s.personal_gone_since = s.personal_gone_since or now
-            if present is False and s.absent_since is not None and now - s.absent_since >= self.LIE_IN_GAP_S:
+            if (present is False and s.absent_since is not None and now - s.absent_since >= self.LIE_IN_GAP_S
+                    and not self._still_seen(now)):
                 s.personal_gap = True
 
     # ---------- tick ----------
@@ -727,6 +776,7 @@ class NightEngine:
             self._began(now, "schedule")
         n = self._sleep_tick(now, rhythm, d, n, present, active)
 
+        self._track_radar(now)
         self._track_personal(now, present)
         s_ended = self.s.ended
         base: float | None

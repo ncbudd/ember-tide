@@ -62,15 +62,16 @@ AWAKE_BEFORE_S = 30 * 60     # ... and not in the half hour before it: lying sti
 
 
 def awake_moments(events: list[dict], person_id: str) -> list[float]:
-    """When this person showed they were awake: they changed the bed themselves, or switched the bedroom light off
-    (the "lights went off" sign, engine/sleepsign.py: until then the light was on)."""
+    """When this person showed they were awake: they changed the bed themselves, switched the bedroom light off or put
+    their phone on the charger by the bed (the "lights went off" and "charger" signs, engine/sleepsign.py: until then
+    the light was on, the phone in their hand)."""
     out = []
     for e in events:
         if e.get("person") != person_id:
             continue
         if e["kind"] in BY_HAND_KINDS and e.get("source") and e["source"] not in NOT_BY_HAND:
             out.append(e["ts"])
-        elif e["kind"] == "sleep_anchor" and e.get("why") == "lights_off" and e.get("at"):
+        elif e["kind"] == "sleep_anchor" and e.get("why") in ("lights_off", "charger") and e.get("at"):
             out.append(float(e["at"]))
     return sorted(out)
 
@@ -551,8 +552,9 @@ def _summarize(store: Store, person: Person, d: date, tz: ZoneInfo, now: float, 
     settled = [r for r in occ_calm if r["status"] == 0 and r["hr"] and med and r["hr"] <= med + 2]
     # fell asleep (est.): first 10-minute window after getting in with ≥ 85% settled rows (after any active
     # stretch: that was before sleep). Lying still and awake looks the same to the bed, so what they did themselves
-    # counts too: no such window near a moment they changed the bed or switched the light off (reported: 1 minute to
-    # drift off on a night with the side turned off and on and 36 taps warmer twenty minutes after getting in)
+    # counts too: no such window near a moment they changed the bed, switched the light off or put the phone on its
+    # charger (reported: 1 minute to drift off on a night with the side turned off and on and 36 taps warmer twenty
+    # minutes after getting in; 0 minutes on one with the phone going on the charger nineteen minutes after)
     hand = awake_moments(events, person.id)
     fell = None
     if occ_calm and med:
