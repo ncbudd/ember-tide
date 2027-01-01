@@ -172,6 +172,17 @@ final class HealthTests: XCTestCase {
         XCTAssertEqual([watch, ring, pillow, phone].map(\.rank), [0, 0, 1, 2])
     }
 
+    /// The server takes 60 code points, and one emoji can be several of them.
+    func testALongNameFitsTheServer() {
+        func device(_ name: String) -> String { HealthSource(id: "org.example.app", name: name).device }
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}"      // seven code points, one character
+        XCTAssertEqual(family.count, 1)
+        XCTAssertEqual(device(String(repeating: family, count: 12)), String(repeating: family, count: 8))
+        XCTAssertEqual(device(String(repeating: "e\u{301}", count: 40)), String(repeating: "e\u{301}", count: 30))
+        XCTAssertEqual(device(String(repeating: "x", count: 57) + family), String(repeating: "x", count: 57), "never half a character")
+        XCTAssertEqual(device("a" + String(repeating: "\u{301}", count: 80)), "Another app", "not even the first one fits")
+    }
+
     func testOnePointForEachSecond() {
         let p = HealthBodies.points(.hr, [at(bedtime + 0.2, nil, 60, id: "b"), at(bedtime, nil, 61, id: "a"), at(bedtime + 2, nil, .nan)])
         XCTAssertEqual(p.map(\.t), [bedtime])
