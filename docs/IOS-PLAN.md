@@ -22,6 +22,10 @@ that no longer apply are marked.
 - **Distribution through TestFlight** needs the paid Apple Developer Program ($99 a year); so do push
   notifications. Until then the app runs in the simulator only.
 
+- **Left out on purpose** (the Android app has them for launchers and phones with keys): `embertide://do?q=…` links,
+  launcher commands and single-key shortcuts. Siri, Shortcuts, the widgets and Control Center do the same natively, and a
+  link that can change the bed is one more way in. Solo, the app with the server inside, is Android only.
+
 ### Where it stands
 
 | Part | State |

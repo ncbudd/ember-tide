@@ -30,8 +30,7 @@ final class BedCommandTests: XCTestCase {
             XCTAssertEqual(c.say, "Off for tonight")
         }
         // the reported case: "off tonight" run twice, the second time while the side is already off
-        guard case .bed(let again)? = SpokenCommand.parse("off tonight") else { return XCTFail("not understood") }
-        let second = try XCTUnwrap(cmd(again, try skipped()))
+        let second = try XCTUnwrap(cmd(.off, try skipped()))
         XCTAssertNotEqual(second.body.object?["action"], "resume")
         XCTAssertNotEqual(second.say, "Back on")
     }
@@ -145,19 +144,6 @@ final class BedCommandTests: XCTestCase {
         XCTAssertEqual(BedCommand.hold(50, to: 10...45), 45)
         XCTAssertEqual(BedCommand.hold(3, to: 10...45), 10)
         XCTAssertEqual(BedCommand.hold(20.006, to: 10...45), 20.01, accuracy: 0.000001)
-    }
-
-    func testTypedCommands() {
-        let says: [(String, SpokenCommand?)] = [
-            ("off tonight", .bed(.off)), ("turn off tonight", .bed(.off)), ("Turn off", .bed(.offNow)), ("switch off", .bed(.offNow)),
-            ("off", .bed(.off)), ("turn on", .bed(.on)), ("back on", .bed(.on)), ("resume", .bed(.on)), ("on", .bed(.on)),
-            ("tonight", .tonight), ("open", .tonight), ("hot flash", .bed(.hot)), ("I'm hot", .bed(.hot)), ("I\u{2019}m cold", .bed(.cold)),
-            ("cold", .bed(.cold)), ("hot", .bed(.hot)), ("warm me", .bed(.cold)), ("stop", .bed(.stop)), ("That's enough!", .bed(.stop)),
-            ("5 more", .bed(.extend)), ("+5", .bed(.extend)), ("warmer", .bed(.warmer)), ("+", .bed(.warmer)), ("cool down", .bed(.cooler)),
-            ("-", .bed(.cooler)), ("pause", .bed(.pause)), ("night screen", .nightScreen), ("  Turn   OFF,  please ", .bed(.offNow)),
-            ("", nil), ("   ", nil), ("sing", nil), ("button", nil), ("tonights", nil),
-        ]
-        for (text, want) in says { XCTAssertEqual(SpokenCommand.parse(text), want, text) }
     }
 
     func testTheLineIsWordedFromWhatTheSideDoesAfterwards() throws {

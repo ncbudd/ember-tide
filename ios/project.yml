@@ -38,6 +38,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.embertide
         PRODUCT_NAME: EmberTide
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
     info:
@@ -152,6 +153,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.embertide.watchkitapp
         PRODUCT_NAME: EmberTideWatch
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
     info:
       path: Watch/Info.plist
