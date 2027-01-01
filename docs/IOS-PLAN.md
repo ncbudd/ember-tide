@@ -31,12 +31,12 @@ that no longer apply are marked.
 | Tonight, Rhythm, Sleep | in progress |
 | Settings, first-time setup, Tonight's cards, the Simple app | next |
 | Apple Health | after the screens |
-| Push with buttons (APNs, Notification Service Extension) | after the screens; needs the developer account to try on a phone |
+| Push with buttons (APNs, Notification Service Extension) | done, tested in the simulator through the real push relay; needs the developer account to try on a phone ([`ios/Notifications/SETUP.md`](../ios/Notifications/SETUP.md)) |
 | Widgets, Live Activity, Control Center, Siri | after the screens (the command logic is done and tested) |
 | Apple Watch app | last |
 
 The older Swift sketches in `web/ios-native/` were written for the web-app shell and were never compiled. They stay
-as notes for the native pieces (push decryption, Health reading, widgets) and go away when those are built.
+as notes for the native pieces and go away when those are built (the push sketches are gone already).
 
 ## What it does (feature map)
 
@@ -44,7 +44,7 @@ as notes for the native pieces (push decryption, Health reading, widgets) and go
 |---|---|---|
 | The app (Tonight, Rhythm, Sleep, Settings, Simple app) | native SwiftUI | Capacitor Android |
 | Watch or ring data | **Apple Health** (HealthKit): Apple Watch, Oura, Withings… → same `/wearable` + `/stages` | Health Connect |
-| Push with buttons ("Turn it off", "Wait an hour") | FCM → APNs, decrypted in a Notification Service Extension, buttons via notification categories | FCM / UnifiedPush |
+| Push with buttons ("Turn it off", "Wait an hour") | Apple's own push (APNs) through the Ember & Tide push relay, no Firebase; decrypted in a Notification Service Extension, buttons via notification categories | FCM / UnifiedPush |
 | Running flash on the lock screen | **Live Activity** + Dynamic Island: countdown, "+5 min", "Stop" | ongoing notification |
 | Home / lock-screen widget | WidgetKit: temp, state, Hot flash + power buttons (iOS 17 interactive) | resizable widget |
 | One-tap hot flash anywhere | **Control Center control** (iOS 18) | Quick Settings tile |
@@ -63,8 +63,6 @@ as notes for the native pieces (push decryption, Health reading, widgets) and go
     - dedupes per metric and hour (keeps the app with most readings);
     - first sync 7 days, then incremental with a 2-hour overlap;
     - wakes in the background via `HKObserverQuery` + hourly background delivery.
-  - `EmberPushPlugin` registers the FCM token with this install's Web Push keys (`POST /api/notify/me/push`,
-    `kind: fcm`). Notification categories cover the server's fixed action set (`notify.py APP_ACTS`).
 - **Shared code** (`Shared/`): App Group defaults (server, person), Keychain (token), a tiny HTTP client that
   never follows redirects, and the same "view" logic as `wear/WearApi.kt`.
 - **Extensions:**
@@ -84,27 +82,21 @@ as notes for the native pieces (push decryption, Health reading, widgets) and go
   server-side fallback: it works from the iPhone web app today and fills in what Apple Health doesn't carry
   (temperature deviation, readiness). Duplicates between the two paths are dropped on import.
 
-## Server changes needed (not made yet; small)
+## Notifications
 
-1. **`fcm.py` `send()`, iOS messages:** today it sends data-only messages (`data.e` = ciphertext) with an
-   `android` block. iOS doesn't reliably deliver data-only pushes: they're silent, throttled, and dropped when the
-   app was swiped away. For iOS devices, add an `apns` block:
-   ```json
-   "apns": {"headers": {"apns-push-type": "alert", "apns-priority": "10"},
-            "payload": {"aps": {"alert": {"title": "Ember & Tide", "body": "Open to see what's up"},
-                                "mutable-content": 1, "sound": "default"}}}
-   ```
-   - The Notification Service Extension replaces the placeholder with the decrypted text.
-   - Keep `data.e` as is.
-   - Use priority 5 for low-priority messages, and set `apns-expiration` to match the 6 h TTL.
-2. **Push registration (`/api/notify/me/push`):** accept and store `platform: "ios"` (the iOS app sends it), so
-   `fcm.py` knows when to add the `apns` block. Simplest rule: always add it, since Android ignores `apns`, but the
-   placeholder alert must not show on Android. FCM's `android` block keeps data-only there.
-3. **Notification actions:** the iOS categories are fixed (`ET.manual_off`, `ET.skip`, `ET.pause60.skip.start_now`).
-   If `notify.py` adds a new action combination, add a matching category in `EmberPushPlugin.swift`.
-4. Optional, later: **push updates for the Live Activity** (`apns-push-type: liveactivity`, FCM HTTP v1 supports
-   it), so a flash started from the dial or watch shows on the iPhone lock screen. Not needed at first: the app
-   starts and ends the Live Activity itself, and the countdown runs on the phone.
+Built; how it fits together and what the owner of the developer account has to do is in
+[`ios/Notifications/SETUP.md`](../ios/Notifications/SETUP.md).
+
+- **No Firebase and nothing of Google's in the iPhone app.** The app registers the address Apple gives the phone with the
+  person's server (`kind: apns`). The server hands the encrypted message to the push relay, and the relay gives it to
+  Apple. Only whoever signs the app can hold Apple's sending key, so every server goes through the relay; there is no
+  "own key" path as on Android ([notifications.md](notifications.md#iphones)).
+- **A visible notification, always.** iOS holds back or drops silent pushes. Each push shows by itself as "Ember & Tide:
+  New message", and the extension replaces that with the decrypted words before it appears.
+- **Buttons come with the message.** iOS wants a set of buttons to be known beforehand, by name. The app makes the known
+  sets known when it starts; the extension adds any other set (a pet's name is in some of them) when it comes.
+- **Not done:** push updates for the Lock Screen card (`apns-push-type: liveactivity`), so that a flash started from the
+  dial or the watch shows on the iPhone. The app starts and ends the card itself.
 
 ## Onboarding, Apple Health and the wearable import (added 2026-11-07)
 
@@ -151,9 +143,9 @@ carry. The pieces are in place so the HealthKit plugin drops in exactly like Hea
 - **Background delivery:** `enableBackgroundDelivery(for:frequency: .hourly)` on sleep analysis and heart rate, plus
   an `HKObserverQuery` per type that calls the same sync as the button, and a `BGAppRefreshTask` as a backstop.
   Delivery is best-effort (iOS decides); the morning sync on app open covers the rest.
-- **APNs:** FCM with an `apns` block as above (Server changes, 1–2). The iPhone Home Screen web app's Web Push
-  (`web_push.py`) keeps working alongside; a person with both gets both, so the iPhone app should remove the web
-  subscription (`POST /api/notify/me/push/remove`) when it registers native push.
+- **The web app on the Home Screen** keeps its own notifications (`web_push.py`); a person with both gets every message
+  twice. The server can't tell whether the two are on one phone, so the app doesn't remove the web app's by itself:
+  Settings → On this phone says so and offers "Turn off there".
 - **The setup flow already branches on platform** (`web/src/screens/WearablePicker.tsx` `platform()`):
   `ios-app` (Capacitor reports `ios`) shows each brand's Apple Health step and a "Connect Apple Health" button that
   calls the same `EmberHealth.connect()` as Android; `ios-web` shows "Apple Health: available in the iPhone app" and
@@ -170,12 +162,11 @@ carry. The pieces are in place so the HealthKit plugin drops in exactly like Hea
 1. Install Xcode 26+, sign in with the Apple developer account (the owner types the password), clone/copy the repo.
 2. `cd web && npm ci && npm i @capacitor/ios@^8.6 && npm run build && npx cap add ios && npx cap sync ios`.
 3. Open `web/ios/App/App.xcodeproj`; follow `web/ios-native/README.md` steps 2–10 (signing, capabilities, add the
-   Swift files, Firebase Messaging package, `GoogleService-Info.plist`, extensions, watch targets).
-4. Build to a real iPhone (HealthKit and push need a device), sign in to the server, run the first-time setup: the
+   Swift files, extensions, watch targets).
+4. Build to a real iPhone (HealthKit needs a device), sign in to the server, run the first-time setup: the
    wearable step now shows Apple Health for each brand.
 5. Check: Settings → Watch or ring → Sync shows rows arriving with `platform: "ios"` in Studio → Devices → imports;
-   send a test notification; add the widget.
-6. Make the server changes above (apns block, platform on registration) in the same pass, with tests.
+   add the widget.
 
 ## Web app changes needed (not needed any more: the native app does not load the web app)
 
@@ -207,9 +198,9 @@ owner.
 1. Join the **Apple Developer Program** ($99/year) with an Apple ID (individual is fine).
 2. In App Store Connect, create the app (bundle id `app.embertide`), and create an **App Store Connect API key**
    for CI uploads if Codemagic or Xcode Cloud is used.
-3. In the Apple Developer site, create an **APNs key** (.p8). Upload it to the existing Firebase project (Project
-   settings → Cloud Messaging → Apple app configuration). Add an iOS app `app.embertide` there and download
-   `GoogleService-Info.plist`.
+3. In the Apple Developer site, create an **APNs key** (.p8) and give it to the push relay
+   ([`relay/README.md`](../relay/README.md)); nothing at Firebase
+   ([`ios/Notifications/SETUP.md`](../ios/Notifications/SETUP.md)).
 4. Pick the build route (table above) and sign in to it.
 5. Invite testers in TestFlight (internal testers need App Store Connect access; external testers need a short
    Beta App Review). Install TestFlight on the partner's iPhone and accept the invite.
@@ -220,8 +211,7 @@ owner.
 
 1. **Shell:** `cap add ios`, wire `EmberNativePlugin` and sign-in. Run the web app on an iPhone against the
    server: Tonight, Simple app, Settings. Fix CORS/ATS. (~1 session on a Mac.)
-2. **Push:** Firebase iOS app, APNs key, `EmberPushPlugin`, Notification Service Extension, the server's `apns`
-   block. Test "Turn it off" from a lock-screen notification.
+2. **Push:** APNs key for the relay, Notification Service Extension. Test "Turn it off" from a lock-screen notification.
 3. **Apple Health:** `HealthSync`, the toggles in Settings, background delivery. Verify Oura sleep stages and heart
    rate arrive and align (the server's alignment and dedupe already handle it).
 4. **Widgets, Live Activity, Control, Siri:** the widget extension. Test the flash countdown and buttons from the

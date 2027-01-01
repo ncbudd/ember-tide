@@ -108,6 +108,5 @@ class EmberBridgeViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(EmberNativePlugin())
         bridge?.registerPluginInstance(EmberHealthPlugin())
-        bridge?.registerPluginInstance(EmberPushPlugin())
     }
 }
