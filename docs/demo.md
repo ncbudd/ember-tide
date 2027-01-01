@@ -45,6 +45,6 @@ Anything that reaches outside the container, touches accounts or authentication,
 - AI provider settings, model lists, and connection tests (`/api/ai/settings*`)
 - Home Assistant connection settings and source tests (`/api/ha/*`, `/api/sources*`)
 - External webhooks, polls, cloud wearable accounts, dial beacons, and MCP keys/endpoint (`/api/integrations/*`, `/api/hooks/*`, `/api/cloud/*`, `/api/oura/*`, `/mcp`)
-- Sign-in, users, invites, tokens, password changes, and deleting an account (`/api/auth/*` except `/api/auth/state`)
+- Sign-in, users, invites, tokens, password changes, and deleting an account (`/api/auth/*` except `/api/auth/state`; `/api/auth/proof` answers `404`, as there is no sign-in to prove)
 - App error reports (`/api/client-error`, `/api/client-errors`)
 - Data export, wearable/stage imports, hub/care configuration, raw bed console, and simulator clock/fault triggers (`/api/export`, `/api/console`, `/api/sim`, `/api/hub/*`, `/api/care/*`)

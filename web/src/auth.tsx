@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useId, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { api, appServer, declineSecureAddress, forgetAppServer, isApp, learnServerId, rememberServerId, secureAddressOffer, setAppSession, switchToSecureAddress } from "./api";
+import { api, appServer, declineSecureAddress, forgetAppServer, isApp, learnServerId, secureAddressOffer, setAppSession, switchToSecureAddress } from "./api";
 import Sheet from "./components/Sheet";
 import { pushBack } from "./components/back";
 import { BrandMark, PersonaScene, useKeyboardRoom, usePauseWhenHidden } from "./components/FirstRunArt";
+import { rememberServer } from "./homeAddress";
 import { nativeBars, nativeSignedOut, pushBeforeSignOut } from "./native";
 import { disableWebPush } from "./pwa";
 
@@ -362,7 +363,7 @@ function ServerPick({ done }: { done: () => void }) {
         const r = await fetch(url + "/healthz", { credentials: "omit", signal: AbortSignal.timeout(8000) });
         const j = r.ok ? await r.json() : null;
         if (j && j.ok === true && typeof j.version === "string") {    // it really is an Ember & Tide server
-          forgetAppServer(); rememberServerId(j.id);                     // the server the person chose
+          forgetAppServer(); rememberServer(url, j);                     // the server the person chose
           setAppSession(url, null);
           done();                                                  // a home http address is offered its https one next
           return;
