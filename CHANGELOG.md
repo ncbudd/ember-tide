@@ -5,6 +5,24 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.60
+
+You can delete your own account, Tonight makes room for the buttons you need, and the night report counts more
+carefully. Update the server and the phone app. The watch app has no changes of its own.
+
+- **You can delete your own account** in Settings → Account, and your nights with it if you want.
+- **In bed, or while a hot or cold flash runs, last night's cards make room** for the buttons you need on Tonight.
+- **A night that starts long before your bedtime is reported from its real start.** Until now its first minutes were
+  missing, and "settled in" could say 0 minutes.
+- **"Too cold" or "Too warm" pressed on the morning message after midnight** counts for the night the message was about,
+  not for the one that has just begun.
+- A night during which the bed, the server or the phone was off no longer counts up to 10 minutes too much in bed.
+- Tonight's chart: the bed's line stays inside the chart, and "in bed" is no longer crossed by the line of right now.
+- In °C, Settings shows a flash's temperature and Autopilot's limits exactly as they are used, and each tap moves them
+  to the next half degree.
+- In Studio, questions such as "Restart the hub?" and "Add water" open on the part of the page you are looking at.
+- Clearer words in Rhythm for when a phase starts, and in Sleep for times up and for which night is shown.
+
 ## 0.1.59
 
 Temperatures in °C, and clearer words on the watch and the tablet. Update the server, the phone app and the watch app.
