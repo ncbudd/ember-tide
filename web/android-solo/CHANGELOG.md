@@ -3,6 +3,14 @@
 Versions of the phone app that works without a server (tags `solo-v…`). The server and the normal app have their own
 [CHANGELOG](../../CHANGELOG.md).
 
+## 0.1.11
+
+Still **experimental**: tested on simulated beds only so far. Keep your bed's own app or remote at hand. Coming from 0.1.10? The update
+comes in the app. This version brings Solo level with version 0.1.61 of the server and the normal app.
+
+- **Nothing you need to hurry for.** The security fix in 0.1.61 is about reaching a server over the internet, which Solo doesn't do.
+- Rhythm: an edit is no longer lost if the one before it was saved without an answer.
+
 ## 0.1.10
 
 Still **experimental**: tested on simulated beds only so far. Keep your bed's own app or remote at hand. Coming from 0.1.9? The update
