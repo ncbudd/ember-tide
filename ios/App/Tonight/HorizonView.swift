@@ -155,6 +155,7 @@ struct HorizonView: View {
         let maxWake: Double
         let lo: Double
         let hi: Double
+        func inside(_ v: Double) -> Double { min(hi, max(lo, v)) }
     }
 
     private func domain(of active: [PersonView]) -> Domain {
@@ -169,7 +170,7 @@ struct HorizonView: View {
     }
 
     /// Every other full hour (of the home's clock), and tonight's wake; an hour whose label would touch the wake
-    /// time's is left out. `room` is the width one label needs.
+    /// time's is left out. `room` is how far from the wake time's place an hour has to be.
     private func hourTicks(domain: Domain, width: CGFloat, room: CGFloat) -> [Double] {
         var hours: [Double] = []
         let zone = tz.flatMap { TimeZone(identifier: $0) } ?? .current
@@ -279,10 +280,13 @@ struct HorizonView: View {
         )
 
         // Hour ticks
-        let wakeLabel = ctx.resolve(Text(formatTick(domain.maxWake)).font(.caption2))
-        for tick in hourTicks(domain: domain, width: W, room: wakeLabel.measure(in: size).width + 8) {
+        let wide: (Double) -> CGFloat = { t in ctx.resolve(Text(formatTick(t)).font(.caption2)).measure(in: size).width }
+        let atEdge: (CGFloat) -> Bool = { $0 > W - 26 }                     // there a label ends at its time
+        let room = HorizonTicks.room(wake: Double(wide(domain.maxWake)), hour: Double(wide(domain.maxWake - 3600)),
+                                     atEdge: atEdge(xOf(domain.maxWake)))
+        for tick in hourTicks(domain: domain, width: W, room: CGFloat(room)) {
             let tx = xOf(tick)
-            let anchor: UnitPoint = tx > W - 26 ? .bottomTrailing : (tx < 22 ? .bottomLeading : .bottom)
+            let anchor: UnitPoint = atEdge(tx) ? .bottomTrailing : (tx < 22 ? .bottomLeading : .bottom)
             ctx.draw(
                 Text(formatTick(tick)).font(.caption2).foregroundStyle(palette.mute),
                 at: CGPoint(x: tx, y: H - 2),
@@ -309,7 +313,10 @@ struct HorizonView: View {
                     return CGPoint(x: xOf(pt.t), y: yOf(c))
                 }
                 if actPts.count > 1 {
-                    ctx.stroke(polylinePath(actPts), with: .color(palette.text.opacity(0.3)), lineWidth: 1)
+                    // a bed far from the plan (just filled, a cold room) leaves at the edge, not through the times below
+                    var plot = ctx
+                    plot.clip(to: Path(CGRect(x: 0, y: pads.t - 1, width: W, height: max(0, H - pads.t - pads.b + 2))))
+                    plot.stroke(polylinePath(actPts), with: .color(palette.text.opacity(0.3)), lineWidth: 1)
                 }
             }
 
@@ -397,7 +404,7 @@ struct HorizonView: View {
         for person in active {
             guard let c = person.night.targetC else { continue }
             let color = palette.person(person)
-            let cy = yOf(min(domain.hi, max(domain.lo, c)))
+            let cy = yOf(domain.inside(c))
             ctx.fill(Path(ellipseIn: CGRect(x: nowX - 9, y: cy - 9, width: 18, height: 18)), with: .color(color.opacity(0.15)))
             ctx.fill(Path(ellipseIn: CGRect(x: nowX - 4.5, y: cy - 4.5, width: 9, height: 9)), with: .color(single ? palette.text : color))
         }
@@ -419,7 +426,7 @@ struct HorizonView: View {
                     ctx.stroke(circle, with: .color(color), lineWidth: 2)
                 }
                 if t <= now, let bedC = nearest(person.actual ?? [], at: t, maxGap: 600) {
-                    let by = yOf(bedC)
+                    let by = yOf(domain.inside(bedC))
                     ctx.fill(Path(ellipseIn: CGRect(x: sx - 2.5, y: by - 2.5, width: 5, height: 5)), with: .color(palette.text))
                 }
             }

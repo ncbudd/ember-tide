@@ -35,6 +35,22 @@ final class HorizonTicksTests: XCTestCase {
         XCTAssertEqual(Array(clock(ticks(wake: 32)).suffix(2)), ["6:00", "8:00"])
     }
 
+    /// Wake at 8:00 at the right edge: that label ends at its time, so it reaches further back than half its width
+    /// ("7am8am" on a phone, where an hour is about 31 points).
+    func testTheWakeTimeAtTheEdgeKeepsTheHourBeforeItAway() {
+        let hours = (0..<11).map { Double(21 + $0) * hour }                                   // 21:00 … 7:00, so 7:00 is one to print
+        for (wake, before) in [(20.0, 20.0), (34, 30), (41, 36)] {                            // "8am" after "7am", and wider letters
+            let room = HorizonTicks.room(wake: wake, hour: before, atEdge: true)
+            let all = HorizonTicks.ticks(hours: hours, wake: 32 * hour, x: x, room: room)
+            XCTAssertEqual(clock(all), ["21:00", "23:00", "1:00", "3:00", "5:00", "8:00"])
+            for (a, b) in zip(all, all.dropFirst()) {
+                let end = x(a) + before / 2, start = x(b) - (b == 32 * hour ? wake : before / 2)
+                XCTAssertGreaterThan(start - end, 5, "\(clock([a, b]))")
+            }
+        }
+        XCTAssertLessThan(HorizonTicks.room(wake: 20, hour: 20, atEdge: false), 31)             // in the middle both fit
+    }
+
     func testWakeOnAnHourMarkIsPrintedOnce() {
         XCTAssertEqual(clock(ticks(wake: 30)), ["22:00", "0:00", "2:00", "4:00", "6:00"])
     }
