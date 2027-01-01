@@ -56,6 +56,12 @@ final class WatchCrownTests: XCTestCase {
         nextPage(app)
         nextPage(app)
         let version = any(app, "watch-version")
+        // the first thing done in a simulator that has just started: a swipe can get lost there, and two in a row swipe
+        // blindly. This is the last page, so one more does nothing if both arrived
+        if !version.waitForExistence(timeout: 10) {
+            shot("w18-not-in-the-settings-yet")
+            nextPage(app)
+        }
         XCTAssertTrue(version.waitForExistence(timeout: 20))
         let before = version.frame.minY
         XCUIDevice.shared.rotateDigitalCrown(delta: 2, velocity: 1)
