@@ -424,7 +424,14 @@ final class HealthTests: XCTestCase {
         let s = app.switches[id]
         waitFor(s, "isEnabled == true", timeout: 40, file: file, line: line)
         XCTAssertNotEqual(s.value as? String, value, id, file: file, line: line)
-        s.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        let knob = s.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5))
+        knob.tap()
+        // The simulator loses a tap now and then: the switch doesn't even twitch. Once more then, with a picture of it.
+        let moved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '\(value)' OR isEnabled == false"), object: s)
+        if XCTWaiter().wait(for: [moved], timeout: 15) != .completed {
+            shot("health-lost-tap-\(id)", app)
+            knob.tap()
+        }
         waitFor(s, "value == '\(value)' AND isEnabled == true", timeout: 40, file: file, line: line)
     }
 
