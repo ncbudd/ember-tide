@@ -161,7 +161,7 @@ class BedModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             lock.withLock {
                 val r = withContext(Dispatchers.IO) { runCatching { block() } }
-                if (r.isSuccess) say(r.getOrNull() ?: okText?.invoke() ?: "Done", true) else say("Couldn't reach it", false)
+                if (r.isSuccess) say(r.getOrNull() ?: okText?.invoke() ?: "Done", true) else say(WatchLogic.failed(r.exceptionOrNull()), false)
                 fetch()
                 withContext(Dispatchers.IO) { refreshOthers() }
             }
@@ -233,7 +233,7 @@ class BedModel(app: Application) : AndroidViewModel(app) {
         lock.withLock {
             val plan = WatchLogic.sendPlan(snap, steps) ?: return@withLock
             val r = withContext(Dispatchers.IO) { runCatching { WearApi.call(c, "POST", path("adjust"), WatchLogic.adjustBody(plan)) } }
-            if (r.isSuccess) say("Set", true) else say("Couldn't reach it", false)
+            if (r.isSuccess) say("Set", true) else say(WatchLogic.failed(r.exceptionOrNull()), false)
             fetch()
             withContext(Dispatchers.IO) { refreshOthers() }
         }

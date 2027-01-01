@@ -34,6 +34,9 @@ object WearApi {
         }
     }
 
+    /** The server answered, and said no. */
+    class HttpError(val code: Int) : IllegalStateException("HTTP $code")
+
     /** Blocking; call off the main thread. */
     fun call(c: Context, method: String, path: String, body: String? = null): String {
         if (method != "GET") invalidateSnapshot(c)    // any change (POST) drops the cached snapshot before the follow-up fetch
@@ -53,7 +56,7 @@ object WearApi {
             }
             val code = h.responseCode
             val text = (if (code < 400) h.inputStream else h.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
-            if (code >= 400) throw IllegalStateException("HTTP $code")
+            if (code >= 400) throw HttpError(code)
             return text
         } finally {
             h.disconnect()
