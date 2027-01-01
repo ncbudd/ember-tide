@@ -93,6 +93,11 @@ final class NotificationsTests: XCTestCase {
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5))
             let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: up ? 0.78 : 0.22))
             from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.2)
+            // iOS may ask only now whether to keep the password, over everything else
+            for it in [board, app] {
+                let later = it.buttons["Not Now"].firstMatch
+                if later.exists { later.tap(); break }
+            }
         }
         XCTFail("never came on screen: \(e)", file: file, line: line)
     }

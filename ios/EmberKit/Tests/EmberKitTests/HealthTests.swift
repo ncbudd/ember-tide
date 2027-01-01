@@ -622,16 +622,22 @@ final class HealthTests: XCTestCase {
         XCTAssertEqual(left(.sleep, by(pillow, night, later: 120), night).count, 4, "other times: its own")
         XCTAssertEqual(left(.sleep, by(pillow, night, later: day), night).count, 4, "another night")
 
-        let beats = (0..<60).map { at(bedtime + Double($0) * 60, bedtime + Double($0 + 1) * 60, 52 + Double(($0 * 7) % 9), us) }
-        let measured = (0..<12).map { at(bedtime + Double($0) * 300, nil, 52 + Double(($0 * 35) % 9)) }
+        // (spelled out: in one line these take the compiler longer than it is willing to spend)
+        func every(_ seconds: Double, _ count: Int, from first: Double, _ one: (Double, Int) -> HealthSample) -> [HealthSample] {
+            (0..<count).map { (i: Int) -> HealthSample in one(first + Double(i) * seconds, i) }
+        }
+        func rate(_ i: Int) -> Double { Double(52 + (i * 7) % 9) }
+        let beats = every(60, 60, from: bedtime) { start, i in at(start, start + 60, rate(i), us) }
+        let measured = every(300, 12, from: bedtime) { start, i in at(start, nil, rate(i * 5)) }
         XCTAssertEqual(left(.hr, by(pillow, beats) + measured, beats), measured)
-        let itsOwn = (0..<5).map { at(bedtime + 30 + Double($0) * 600, nil, 61, pillow) }
+        let itsOwn = every(600, 5, from: bedtime + 30) { start, _ in at(start, nil, 61, pillow) }
         XCTAssertEqual(left(.hr, by(pillow, beats) + itsOwn, beats), itsOwn, "what it measured itself stays")
         XCTAssertEqual(left(.hr, by(pillow, Array(beats.prefix(9))), beats).count, 9, "a few the same can be chance")
-        let mixed = by(ring, Array(beats.prefix(20))) + (0..<20).map { at(bedtime + 30 + Double($0) * 60, nil, 70, ring) }
+        let others = every(60, 20, from: bedtime + 30) { start, _ in at(start, nil, 70, ring) }
+        let mixed = by(ring, Array(beats.prefix(20))) + others
         XCTAssertEqual(left(.hr, mixed, beats).count, 40, "so can half of them")
         // night by night: one it copied does not touch what it measured in another
-        let before = (0..<40).map { at(bedtime - day + Double($0) * 60, nil, 66, pillow) }
+        let before = every(60, 40, from: bedtime - day) { start, _ in at(start, nil, 66, pillow) }
         XCTAssertEqual(left(.hr, before + by(pillow, beats), beats + by(us, beats, later: -day)), before)
     }
 
