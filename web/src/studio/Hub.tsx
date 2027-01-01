@@ -4,6 +4,7 @@ import Sheet from "../components/Sheet";
 import { CareSection, LightGuide, useCare } from "../components/Care";
 import { LightControl, QuietFanControl, useHubState } from "../components/HubControls";
 import { useApp } from "../ctx";
+import { sideRunning } from "../hubBusy";
 import { sideWord } from "./deviceKinds";
 import BedConnection from "./BedConnection";
 
@@ -33,7 +34,7 @@ export default function Hub() {
   const [busy, setBusy] = useState(false);
   if (!snap) return null;
   const caps = snap.system.capabilities;
-  const running = snap.people.some(p => ["rhythm", "out_of_bed_hold"].includes(p.night.state));
+  const running = sideRunning(snap);
   const untried = d?.untried ?? [];
   const run = async (what: "restart" | "fill") => {
     setBusy(true);
@@ -117,7 +118,7 @@ export default function Hub() {
       {sheet === "restart" && <Sheet onClose={() => setSheet(null)} locked={busy} role="alertdialog" aria-labelledby="tw-title" aria-describedby="tw-desc">
         <h2 id="tw-title" style={{ fontSize: 20 }}>Restart the hub?</h2>
         <p id="tw-desc" className="mute" style={{ fontSize: 14 }}>The hub restarts and is back in about a minute. Temperatures resume afterwards.</p>
-        {running && <p className="mute" style={{ fontSize: 13.5 }}>A night is running, so both sides pause heating and cooling for that minute.</p>}
+        {running && <p className="mute" style={{ fontSize: 13.5 }}>Someone's side is running, so both sides pause heating and cooling for that minute.</p>}
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 6 }}>
           <button className="btn" disabled={busy} onClick={() => setSheet(null)}>Cancel</button>
           <button className="btn pri" disabled={busy} onClick={() => run("restart")}>{running ? "Restart anyway" : "Restart"}</button>
@@ -132,7 +133,7 @@ export default function Hub() {
           <li>Stop when it's full, then check the status here.</li>
         </ol>
         {untried.includes("water_fill") && <p style={{ fontSize: 13.5 }}>Not tried on this setup yet. Go slowly, and stop if anything looks wrong.</p>}
-        {running && <p className="mute" style={{ fontSize: 13.5 }}>A night is running. Filling now interrupts it.</p>}
+        {running && <p className="mute" style={{ fontSize: 13.5 }}>Someone's side is running. Filling now interrupts it.</p>}
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 6 }}>
           <button className="btn" disabled={busy} onClick={() => setSheet(null)}>Cancel</button>
           <button className="btn pri" disabled={busy} onClick={() => run("fill")}>{running ? "Start anyway" : "Start fill mode"}</button>
