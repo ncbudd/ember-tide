@@ -30,6 +30,12 @@ servers: part 1 the classes named in the workflow's `FIRST` (artifact `ios-simul
 (`ios-simulator-2`), part 3 every other class (`ios-simulator-3`). The servers' clocks start at noon of the day the run began (`ios/scripts/serve.py`) and
 the tests use that one day throughout (`TestServer.day`), so a run gives the same result at any hour.
 
+A UI test waits for the state itself (on the server, or on the screen), never for a time: the runners can be half as
+fast from one run to the next. What is gone again after a moment stays longer when the test asks for it (`-et-curve-stay 12`
+for the values over Tonight's curve; debug builds only). Now and then the simulator drops a tap, in Apple's own Settings too.
+Where a test taps once more it first makes sure that nothing came of the first tap, and it leaves a picture called
+`…lost-tap…`, so that it can be seen how often that happens.
+
 The watch app has a job of its own in the same workflow (`watch`, artifact `ios-watch`): `swift test`, then the
 watch's UI tests in the smallest and the largest watch simulator of the newest watchOS on the runner and in one of
 the oldest, about 50 minutes in all. `[only:Watch]` at the end of a commit message runs that job alone,
