@@ -106,10 +106,6 @@ final class RhythmTests: XCTestCase {
         XCTAssertEqual(start("in_bed", 40).text(feels: false), "40 min after your night starts")
         XCTAssertEqual(start("wake", -30).text(), "30 min before wake")
         XCTAssertEqual(start("wake", 0).text(), "at wake")
-
-        XCTAssertEqual(start("in_bed", 40).stepText(), "40 min after in bed")
-        XCTAssertEqual(start("in_bed", 0).stepText(feels: false), "at the start")
-        XCTAssertEqual(start("bedtime", -45).stepText(), "45 min before bedtime")
-        XCTAssertEqual(start("wake", 15).stepText(), "15 min after wake")
+        XCTAssertEqual(start("wake", 15).text(), "15 min after wake")
     }
 }

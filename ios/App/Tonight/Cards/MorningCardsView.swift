@@ -140,7 +140,7 @@ private struct MorningNight: View {
         stats {
             stat(SleepWords.hoursHistory(card.inBedMin), "in bed", id: "in-bed")
             if let settle = card.settleMin { stat("\(SleepWords.number(settle)) min", "to settle", id: "settle") }
-            stat(SleepWords.number(card.timesUp), "times up", id: "times-up")
+            stat(SleepWords.number(card.timesUp), SleepWords.timesUp(card.timesUp), id: "times-up")
         }
         Text(card.feel.flatMap { Self.thanks[$0] } ?? Self.question)
             .font(.footnote).foregroundStyle(card.feel == nil ? palette.faint : palette.good)

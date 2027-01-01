@@ -83,7 +83,7 @@ struct RhythmPhasesCard: View {
                     QuarterStepper(id: "\(id(p))-start", spoken: "", step: { minutes in
                         editor.phase(p.id) { $0.start.offsetMin += minutes }
                     }) {
-                        Text(p.start.stepText(feels: feels)).font(.subheadline).monospacedDigit()
+                        Text(p.start.text(feels: feels, clock: clock)).font(.subheadline).monospacedDigit()
                             .multilineTextAlignment(.center)
                             .frame(idealWidth: startWidth, maxWidth: startWidth)     // the buttons stay put when the words change
                             .accessibilityIdentifier("\(id(p))-start")

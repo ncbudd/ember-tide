@@ -435,7 +435,7 @@ final class SettingsTests: XCTestCase {
         shot("set-14-units-changed", app)
         back(app)
         row("units", says: "°C · lb · 24 h", app)
-        row("flash", says: "Hot 13.0° · Cold 30.0° · 15 min", app)
+        row("flash", says: "Hot 12.8° · Cold 30° · 15 min", app)
         let plan = app.buttons["settings-rhythm"].label                    // another bedtime on Fridays and Saturdays
         XCTAssertNotNil(plan.range(of: #"2[23]:\d\d – 0\d:\d\d"#, options: .regularExpression), plan)
     }

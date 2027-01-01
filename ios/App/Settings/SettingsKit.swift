@@ -172,17 +172,19 @@ struct SettingSteps: View {
     let low: Double
     let high: Double
     let step: Double
+    /// °C as it is saved, which need not be a half degree: a tap goes to the next one.
+    var halves = false
     let text: (Double) -> String
     let set: (Double) -> Void
 
     var body: some View {
         HStack(spacing: 2) {
-            button("minus", "Less", "less", value - step, off: value <= low)
+            button("minus", "Less", "less", halves ? Fmt.stepTemp(value, warmer: false, fahrenheit: false) : value - step, off: value <= low)
             Text(text(value)).font(.body.weight(.medium)).monospacedDigit().foregroundStyle(palette.text)
                 .lineLimit(1).fixedSize()
                 .frame(minWidth: 66)
                 .accessibilityIdentifier("\(id)-value")
-            button("plus", "More", "more", value + step, off: value >= high)
+            button("plus", "More", "more", halves ? Fmt.stepTemp(value, warmer: true, fahrenheit: false) : value + step, off: value >= high)
         }
         .sensoryFeedback(.selection, trigger: value)
     }

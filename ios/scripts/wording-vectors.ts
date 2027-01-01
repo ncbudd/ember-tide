@@ -3,9 +3,10 @@
 //
 // Run from web/ after a change to format.ts:
 //   npx esbuild ../ios/scripts/wording-vectors.ts --bundle --platform=node --format=cjs --outfile=../ios/build/wv.cjs
-//   TZ=UTC LANG=en_US.UTF-8 node ../ios/build/wv.cjs
+//   TZ=UTC LANG=en_US.UTF-8 node -r ../ios/scripts/wording-vectors-shim.js ../ios/build/wv.cjs
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { shownTemp } from "../../web/src/degrees";
 import * as F from "../../web/src/format";        // (and what it takes from degrees.ts)
 
 type V = { f: string; a: unknown[]; o: unknown };
@@ -24,7 +25,7 @@ for (const c of temps) for (const u of ["F", "C"] as const) {
   add("temp", [c, u], F.temp(c, u));
   add("tempNum", [c, u], F.tempNum(c, u));
   if (c > 5) {
-    add("tempLimit", [c, u], F.tempLimit(c, u));
+    add("shownTemp", [c, u], shownTemp(c, u));
     for (const d of [1, -1] as const) add("stepTemp", [c, d, u], F.stepTemp(c, d, u).toFixed(6));
   }
 }
@@ -32,6 +33,7 @@ add("temp", [null, "F", 0], F.temp(null, "F", 0));
 
 const deltas = [0, 0.05, -0.05, 0.25, -0.25, 0.5, -0.5, 5 / 9, -5 / 9, 10 / 9, -10 / 9, 1, -1, 1.5, -1.5, 2.2, -2.2, 0.28, -0.28, 0.03, -0.03, 3.33, -3.33, 10, -10, 0.75, -0.75];
 for (const dc of deltas) for (const u of ["F", "C"] as const) add("deltaText", [dc, u], F.deltaText(dc, u));
+for (const dc of deltas) if (dc >= 0) for (const u of ["F", "C"] as const) add("degDiff", [dc, u], F.degDiff(dc, u));
 
 for (const s of [-5, 0, 1, 29, 30, 31, 59, 60, 89, 90, 91, 119, 150, 599, 600, 3569, 3570, 3600, 3629, 3630, 5399, 5400, 7200, 7230, 9000, 86400, 172799, 172800, 400000, 0.4, 0.5, 59.5]) {
   add("mins", [s], F.mins(s));

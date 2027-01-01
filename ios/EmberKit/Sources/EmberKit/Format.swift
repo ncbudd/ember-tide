@@ -48,9 +48,14 @@ public enum Fmt {
         return text.hasSuffix(".0") ? String(text.dropLast(2)) : text
     }
 
-    /// A limit (Autopilot's floor or ceiling) as its setting shows it: whole °F or half °C.
-    public static func tempLimit(_ c: Double, fahrenheit: Bool) -> Double {
-        fahrenheit ? (cToF(c) + 0.5).rounded(.down) : (c * 2 + 0.5).rounded(.down) / 2
+    /// A temperature as a number, the way it is shown: for comparing what two settings say.
+    public static func shownTemp(_ c: Double, fahrenheit: Bool) -> Double {
+        Double(tempNumber(c, fahrenheit: fahrenheit)) ?? c
+    }
+
+    /// A difference between two temperatures, without its sign: whole °F, °C with the tenth that is there ("1.5", "2").
+    public static func degreeDifference(_ c: Double, fahrenheit: Bool) -> String {
+        fahrenheit ? fixed((c * 9 / 5 + 0.5).rounded(.down)) : tempNumber(c, fahrenheit: false)
     }
 
     /// One step on the controls: 1 °F or 0.5 °C, in °C.

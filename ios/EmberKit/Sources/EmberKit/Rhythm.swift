@@ -159,7 +159,7 @@ extension Rhythm.Start {
         offsetMin == 0 ? "at \(what)" : "\(abs(offsetMin)) min \(offsetMin < 0 ? "before" : "after") \(what)"
     }
 
-    /// Under a phase's name: "at 3:00 AM", "45 min before bedtime", "when you get in bed". `feels`: this bed notices
+    /// Under a phase's name, and between the two buttons that move it: "at 3:00 AM", "45 min before bedtime", "when you get in bed". `feels`: this bed notices
     /// someone getting in (without that, the night starts by itself).
     public func text(feels: Bool = true, clock: Fmt.Clock = .auto, locale: Locale = .current) -> String {
         switch kind {
@@ -170,10 +170,5 @@ extension Rhythm.Start {
             return away(from: feels ? "getting in bed" : "your night starts")
         default: return away(from: "wake")
         }
-    }
-
-    /// Between the two buttons that move it: "40 min after in bed", "at bedtime".
-    public func stepText(feels: Bool = true) -> String {
-        away(from: kind == "in_bed" ? (feels ? "in bed" : "the start") : kind == "wake" ? "wake" : "bedtime")
     }
 }

@@ -48,7 +48,7 @@ final class SleepTests: XCTestCase {
 
         XCTAssertEqual(el(app, "stat-asleep").label, "\(hours(night["settled_min"])) asleep, about")
         XCTAssertEqual(el(app, "stat-drift").label, "\(hours(night["time_to_settle_min"])) to drift off")
-        XCTAssertEqual(el(app, "stat-ups").label, "1 times up · 10 min in all")
+        XCTAssertEqual(el(app, "stat-ups").label, "1 time up · 10 min in all")
         XCTAssertEqual(el(app, "stat-heart").label, "\(plain(night["hr_avg"])) heart rate, average · lowest \(plain(night["hr_low"]))")
         XCTAssertEqual(el(app, "stat-breath").label, "\(plain(night["br_avg"])) breaths a minute")
         XCTAssertTrue(el(app, "stat-tracking").label.hasPrefix("±0."), el(app, "stat-tracking").label)

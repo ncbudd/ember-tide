@@ -317,7 +317,7 @@ final class RhythmTests: XCTestCase {
         tap("Cooler, Deep", app)
         tap("phase-deep-start-later", app)
         reads("phase-deep", "Deep, 55 min after getting in bed, 65°", app)
-        XCTAssertEqual(app.staticTexts["phase-deep-start"].label, "55 min after in bed")
+        XCTAssertEqual(app.staticTexts["phase-deep-start"].label, "55 min after getting in bed")
         tap("phase-deep-ramp-0", app)
         waitFor(app.buttons["phase-deep-ramp-0"], "isSelected == true")
         XCTAssertEqual(app.buttons["phase-deep-ramp-0"].label, "now")

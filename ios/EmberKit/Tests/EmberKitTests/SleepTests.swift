@@ -121,6 +121,13 @@ final class SleepNightTests: XCTestCase {
         XCTAssertEqual(c?.spoken(fahrenheit: false), "plan 20° to 22°")
     }
 
+    func testOnceUpIsOneTime() {
+        XCTAssertEqual(SleepWords.timesUp(1), "time up")
+        XCTAssertEqual(SleepWords.timesUp(0), "times up")
+        XCTAssertEqual(SleepWords.timesUp(2), "times up")
+        XCTAssertEqual(SleepWords.timesUp(1, away: true), "time awake")
+    }
+
     func testStageSources() throws {
         func s(_ id: String, _ label: String, _ kind: String, _ agree: Double? = nil) -> StageSource {
             StageSource(id: id, label: label, kind: kind, segments: [], totals: nil, agreeWithFirst: agree)

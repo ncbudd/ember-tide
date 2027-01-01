@@ -71,7 +71,7 @@ enum SettingsSummary {
         let f = s.fahrenheit
         func one(_ x: FlashSettings, _ word: String) -> String {
             x.relative == true ? "\(SettingsDegrees.difference(x.deltaC ?? 0, fahrenheit: f)) \(word)"
-                : SettingsDegrees.temperature(x.targetC ?? 0, fahrenheit: f)
+                : Fmt.temp(x.targetC ?? 0, fahrenheit: f)
         }
         return "Hot \(one(hot, "cooler")) · Cold \(one(cold, "warmer")) · \(SettingsWords.minutes(hot.durationMin ?? 0))"
     }
@@ -103,17 +103,10 @@ enum SettingsSummary {
     }
 }
 
-/// Temperatures on the Settings steppers: whole degrees Fahrenheit, half degrees Celsius.
+/// Temperatures on the Settings steppers: whole degrees Fahrenheit, Celsius as it is saved.
 enum SettingsDegrees {
-    static func half(_ c: Double) -> Double { (c * 2 + 0.5).rounded(.down) / 2 }
     static func whole(_ f: Double) -> Double { (f + 0.5).rounded(.down) }
 
-    /// "55°" or "12.5°"
-    static func temperature(_ c: Double, fahrenheit: Bool) -> String {
-        fahrenheit ? "\(Fmt.fixed(whole(Fmt.cToF(c))))°" : "\(Fmt.fixed(half(c), 1))°"
-    }
-    /// The same for how much warmer or cooler.
-    static func difference(_ c: Double, fahrenheit: Bool) -> String {
-        fahrenheit ? "\(Fmt.fixed(whole(c * 9 / 5)))°" : "\(Fmt.fixed(half(c), 1))°"
-    }
+    /// "10°" or "5.5°": how much warmer or cooler.
+    static func difference(_ c: Double, fahrenheit: Bool) -> String { Fmt.degreeDifference(c, fahrenheit: fahrenheit) + "°" }
 }

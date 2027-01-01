@@ -100,8 +100,9 @@ struct TemperatureSteps: View {
             SettingSteps(id: id, label: label, value: SettingsDegrees.whole(Fmt.cToF(c)), low: low, high: high, step: 1,
                          text: { "\(Fmt.fixed($0))°" }) { set(Fmt.fToC($0)) }
         } else {
-            SettingSteps(id: id, label: label, value: SettingsDegrees.half(c), low: (Fmt.fToC(low) * 2).rounded(.up) / 2,
-                         high: (Fmt.fToC(high) * 2).rounded(.down) / 2, step: 0.5, text: { "\(Fmt.fixed($0, 1))°" }) { set($0) }
+            SettingSteps(id: id, label: label, value: c, low: (Fmt.fToC(low) * 2).rounded(.up) / 2,
+                         high: (Fmt.fToC(high) * 2).rounded(.down) / 2, step: 0.5, halves: true,
+                         text: { Fmt.temp($0, fahrenheit: false) }) { set($0) }
         }
     }
 }
@@ -119,8 +120,8 @@ private struct DifferenceSteps: View {
             SettingSteps(id: id, label: label, value: SettingsDegrees.whole(c * 9 / 5), low: 1, high: 15, step: 1,
                          text: { "\(Fmt.fixed($0))°" }) { set($0 * 5 / 9) }
         } else {
-            SettingSteps(id: id, label: label, value: SettingsDegrees.half(c), low: 0.5, high: 8, step: 0.5,
-                         text: { "\(Fmt.fixed($0, 1))°" }) { set($0) }
+            SettingSteps(id: id, label: label, value: c, low: 0.5, high: 8, step: 0.5, halves: true,
+                         text: { SettingsDegrees.difference($0, fahrenheit: false) }) { set($0) }
         }
     }
 }

@@ -9,6 +9,10 @@ public enum SleepWords {
     public static func number(_ n: Double) -> String {
         n.isFinite && n == n.rounded() && abs(n) < 1e15 ? String(Int64(n)) : "\(n)"
     }
+    /// Under the number of times someone got up in a night (away from the bed a watch can only tell that they woke).
+    public static func timesUp(_ n: Double, away: Bool = false) -> String {
+        "\(n == 1 ? "time" : "times") \(away ? "awake" : "up")"
+    }
     /// JavaScript's Math.round: a half goes up.
     static func round(_ n: Double) -> Int { n.isFinite ? Int((n + 0.5).rounded(.down)) : 0 }
 

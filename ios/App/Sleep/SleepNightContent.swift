@@ -242,7 +242,7 @@ struct SleepNumbers: View {
         if n.isMeasured { all.append(Number(id: "asleep", value: SleepWords.hours(n.settledMin), label: "asleep, about", tip: SleepWords.asleepTip(n))) }
         if n.timeToSettleMin != nil { all.append(Number(id: "drift", value: SleepWords.hours(n.timeToSettleMin), label: "to drift off")) }
         let up = n.upMinutes.flatMap { $0 == 0 ? nil : " · \(plain($0)) min in all" } ?? ""
-        all.append(Number(id: "ups", value: plain(n.timesUp ?? 0), label: (n.sleptAway == true ? "times awake" : "times up") + up))
+        all.append(Number(id: "ups", value: plain(n.timesUp ?? 0), label: SleepWords.timesUp(n.timesUp ?? 0, away: n.sleptAway == true) + up))
         if let hr = n.hrAvg {
             all.append(Number(id: "heart", value: plain(hr), label: "heart rate, average" + (n.hrLow.map { " · lowest \(plain($0))" } ?? "")))
         }

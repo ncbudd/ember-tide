@@ -135,17 +135,16 @@ private struct AutopilotLimits: View {
 
     var body: some View {
         let most = ap.maxDeltaC ?? 1.7, floor = ap.floorC ?? 14.5, ceiling = ap.ceilingC ?? 26.5
-        let biggest = fahrenheit ? SettingsDegrees.whole(most * 9 / 5) : SettingsDegrees.half(most)
         Fold(id: "settings.autopilot.limits", title: "Limits",
-             summary: "±\(fahrenheit ? Fmt.fixed(biggest) : Fmt.fixed(most, 1))° · \(ap.maxActions ?? 4) a night") {
+             summary: "±\(SettingsDegrees.difference(most, fahrenheit: fahrenheit)) · \(ap.maxActions ?? 4) a night") {
             VStack(alignment: .leading, spacing: 0) {
                 SettingRow(id: "max-change", title: "Biggest change from your rhythm") {
                     if fahrenheit {
-                        SettingSteps(id: "max-change", label: "change", value: biggest, low: 1, high: 6, step: 1,
+                        SettingSteps(id: "max-change", label: "change", value: SettingsDegrees.whole(most * 9 / 5), low: 1, high: 6, step: 1,
                                      text: { "±\(Fmt.fixed($0))°" }) { v in change { $0.maxDeltaC = v * 5 / 9 } }
                     } else {
-                        SettingSteps(id: "max-change", label: "change", value: biggest, low: 0.5, high: 3.5, step: 0.5,
-                                     text: { "±\(Fmt.fixed($0, 1))°" }) { v in change { $0.maxDeltaC = v } }
+                        SettingSteps(id: "max-change", label: "change", value: most, low: 0.5, high: 3.5, step: 0.5, halves: true,
+                                     text: { "±\(SettingsDegrees.difference($0, fahrenheit: false))" }) { v in change { $0.maxDeltaC = v } }
                     }
                 }
                 RowLine()
