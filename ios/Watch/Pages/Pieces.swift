@@ -103,7 +103,7 @@ struct StepButton: View {
 
 /// Turning the Digital Crown changes the temperature by whole steps, gathered like the taps. It goes around
 /// WatchPages' pages and not on the first of them: the crown belongs to what has the focus, and with the other pages
-/// next to it that page was never given it, however often it asked (watchOS 26.2; WatchCrownTests looks at this).
+/// next to it that page was never given it, however often it asked (watchOS 11.5 and 26.2; see WatchCrownTests).
 struct CrownSteps: ViewModifier {
     let on: Bool
     var step: (Int) -> Void
