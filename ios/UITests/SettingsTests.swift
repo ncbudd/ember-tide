@@ -343,6 +343,10 @@ final class SettingsTests: XCTestCase {
         page("updates", "App version", app)
         XCTAssertTrue(app.staticTexts["version-number"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["version-number"].label.isEmpty)
+        back(app)
+        // (not opened: that would leave the app for the browser)
+        reveal(app.descendants(matching: .any)["privacy"].firstMatch, app)
+        shot("set-06-this-phone", app)
     }
 
     // MARK: You
