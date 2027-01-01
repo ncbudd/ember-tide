@@ -14,6 +14,7 @@ final class HealthTests: XCTestCase {
     override func setUp() {
         super.setUp()
         continueAfterFailure = false
+        Bed.keepTonightAtNight()
         Self.round += 1
         woke = Self.morning.timeIntervalSince1970 - Double(Self.round * 5)
     }

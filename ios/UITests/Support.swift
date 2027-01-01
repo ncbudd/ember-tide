@@ -157,7 +157,7 @@ enum Bed {
     /// new server), and most tests here look at Tonight itself at night. So before the first request of a run it is
     /// switched off for both people; SimpleTests switches it on where it looks at it, and off again.
     private static var nightScreenOff = false
-    private static func keepTonightAtNight() {
+    static func keepTonightAtNight() {
         guard !nightScreenOff else { return }
         nightScreenOff = true
         for person in ["p1", "p2"] {

@@ -17,6 +17,7 @@ final class HealthWriteTests: XCTestCase {
     override func setUp() {
         super.setUp()
         continueAfterFailure = false
+        Bed.keepTonightAtNight()
     }
 
     override func tearDown() {
