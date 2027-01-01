@@ -21,26 +21,29 @@ interface Entry {
   done: Promise<void>;             // when that one has ended
   again: boolean;                  // newer edits are due as soon as it has
   wait: (() => void) | null;       // cancels the short pause after the last edit
-  unsure: boolean;                 // a save failed on the way: it may or may not have arrived
+  sent: Rhythm[];                  // what was in saves that failed on the way: any of them may have arrived
   refused: boolean;
 }
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /** What the person changed (`from` → `mine`), put on a newer copy. What was changed there since stays as it is there.
- *  (The tab changes only the schedule and the phases.) */
-function onto(from: Rhythm, mine: Rhythm, newer: Rhythm): Rhythm {
-  const pick = <T extends object>(a: T, b: T, c: T): T => {
+ *  (The tab changes only the schedule and the phases.)
+ *  `sent`: older copies of `mine` whose saves got no answer. Each may have arrived all the same, so a value from one of them
+ *  is no change made elsewhere: the newest edit goes on top of it, also when that is how it was in the beginning. */
+function onto(from: Rhythm, mine: Rhythm, newer: Rhythm, sent: Rhythm[]): Rhythm {
+  const known = [from, ...sent];
+  const pick = <T extends object>(ours: T[], b: T, c: T): T => {
     const out = { ...c };
-    for (const k of Object.keys(b) as (keyof T)[]) if (!same(a[k], b[k]) && same(a[k], c[k])) out[k] = b[k];
+    for (const k of Object.keys(b) as (keyof T)[]) if (!same(b[k], c[k]) && ours.some(a => same(a[k], c[k]))) out[k] = b[k];
     return out;
   };
   return {
     ...newer,
-    schedule: pick(from.schedule, mine.schedule, newer.schedule),
+    schedule: pick(known.map(r => r.schedule), mine.schedule, newer.schedule),
     phases: newer.phases.map(p => {
-      const a = from.phases.find(x => x.id === p.id), b = mine.phases.find(x => x.id === p.id);
-      return a && b ? pick(a, b, p) : p;
+      const b = mine.phases.find(x => x.id === p.id);
+      return b ? pick(known.flatMap(r => r.phases.filter(x => x.id === p.id)), b, p) : p;
     }),
   };
 }
@@ -57,18 +60,18 @@ export function createRhythmEdits(link: RhythmLink, pauseMs = 700) {
     e.wait?.();
     e.wait = null;
     if (e.sending) { e.again = e.latest !== e.sending; return; }
-    if (!e.unsure && same(e.latest, e.stored)) { e.latest = e.stored; link.saved(); return; }      // changed and changed back
+    if (!e.sent.length && same(e.latest, e.stored)) { e.latest = e.stored; link.saved(); return; }      // changed and changed back
     const r = e.sending = e.latest;
     turn++;
     e.done = (async () => {
       try {
         await link.save(e.pid, r);
         e.stored = r;
-        e.unsure = false;
+        e.sent = [];
         if (e.latest === r) link.saved();                  // with newer edits waiting, their save says it
       } catch (x) {
         const no = link.refused(x);
-        if (!no) e.unsure = true;
+        if (!no && !e.sent.includes(r)) e.sent.push(r);
         e.refused = no && e.latest === r;
         link.failed(x as Error);                           // the edit stays in `latest`: the next save has it too
       }
@@ -83,13 +86,13 @@ export function createRhythmEdits(link: RhythmLink, pauseMs = 700) {
     return list.map(r => {
       const e = entries.get(key(pid, r.id));
       if (!e || !open(e)) {
-        entries.set(key(pid, r.id), { pid, stored: r, latest: r, sending: null, done: Promise.resolve(), again: false, wait: null, unsure: false, refused: false });
+        entries.set(key(pid, r.id), { pid, stored: r, latest: r, sending: null, done: Promise.resolve(), again: false, wait: null, sent: [], refused: false });
         return r;
       }
-      const mine = onto(e.stored, e.latest, r);
+      const mine = onto(e.stored, e.latest, r, e.sent);
       e.stored = r;
       e.latest = same(mine, r) ? r : mine;
-      e.unsure = false;
+      e.sent = [];
       if (!e.wait && open(e)) send(e);                     // couldn't be saved before: try again
       return e.latest;
     });
