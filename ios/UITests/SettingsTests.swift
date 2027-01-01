@@ -935,7 +935,8 @@ final class SettingsTests: XCTestCase {
     // MARK: The account
 
     /// Signs the app in on the server that asks for it, as an account made for this test (or as the owner).
-    private func signIn(role: String?, _ arguments: [String] = []) throws -> (app: XCUIApplication, name: String, password: String) {
+    private func signIn(role: String?, _ arguments: [String] = [], at address: String = TestServer.signInAddress) throws
+        -> (app: XCUIApplication, name: String, password: String) {
         try XCTSkipIf(TestServer.password.isEmpty, "no sign-in server in this run")
         var name = TestServer.username, password = TestServer.password
         if let role {
@@ -951,7 +952,7 @@ final class SettingsTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["--et-reset"] + arguments
         app.launch()
-        typeServer(app, TestServer.signInAddress)
+        typeServer(app, address)
         let user = app.textFields["username"]
         XCTAssertTrue(user.waitForExistence(timeout: 20))
         user.tap()
@@ -1112,21 +1113,27 @@ final class SettingsTests: XCTestCase {
 
     /// The phone was signed out from elsewhere while the page was open: nothing is deleted, and it doesn't look as if.
     func testDeletingAfterBeingSignedOutElsewhere() throws {
-        let (app, name, password) = try signIn(role: "sleeper")
+        try XCTSkipIf(TestServer.password.isEmpty, "no sign-in server in this run")
+        let relay = try NetRelay(to: TestServer.signInAddress)
+        defer { relay.stop() }
+        let (app, name, password) = try signIn(role: "sleeper", at: "127.0.0.1:\(relay.port)")
         let owner = try Door.token(TestServer.username, TestServer.password)
         undo.append { Door.call("POST", "/api/auth/logout", [:], owner) }
         page("account", "Account", app)
         tap("account-delete-account", app)
-        fill(password, into: "delete-password", app)
+        fill(password + "\n", into: "delete-password", app)
+        // the app hears within seconds that it is signed out, and leaves this page: here it only hears it from the button
+        relay.rule = { ["POST /api/auth/me/delete", "GET /healthz"].contains($0) ? .pass : .hold }
         let elsewhere = try Door.token(name, password)
         for s in Door.list("/api/auth/me/sessions", elsewhere) where s["current"] as? Bool != true {
             Door.call("DELETE", "/api/auth/me/sessions/\(s["id"] as? String ?? "")", nil, elsewhere)
         }
-        app.secureTextFields["delete-password"].typeText("\n")
         tap("delete-my-account", app)
         reads("form-error", "This phone has been signed out, so nothing was deleted. Sign in again and try once more.", app)
         shot("set-80-delete-signed-out", app)
         XCTAssertEqual(Door.status("POST", "/api/auth/login", ["username": name, "password": password]), 200, "the account is still there")
+        relay.rule = { _ in .pass }
+        relay.release()
         XCTAssertTrue(app.textFields["username"].waitForExistence(timeout: 60), "and the sign-in form comes by itself")
     }
 
