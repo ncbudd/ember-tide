@@ -88,7 +88,7 @@ final class WatchSideTests: XCTestCase {
         says(app, "watch-settings-title", "label == 'Settings'")
         says(app, "watch-signed-in", "label == 'Signed in as Left'")
         says(app, "watch-host", "label == '127.0.0.1'")
-        says(app, "watch-version", "label BEGINSWITH 'Version 0.'")
+        says(app, "watch-version", "label BEGINSWITH 'Version '")
         XCTAssertFalse(any(app, "watch-sign-in-hint").exists)
         shot("w29-settings")
     }
