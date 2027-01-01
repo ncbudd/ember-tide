@@ -332,11 +332,11 @@ final class WatchBedTests: XCTestCase {
         XCTAssertEqual(bed.infoLine(since: 0, crown: true)?.text, "Couldn't reach it", "that comes first")
         XCTAssertEqual(bed.bedLine(since: 0), WatchBed.Line(text: "Couldn't reach it", tone: .problem))
         XCTAssertFalse(bed.busy)
-        // the server said no (a view-only account's watch): the same words
+        // the server answered and said no (a leak sensor keeps the bed off; a view-only account's watch): not "unreachable"
         script.change(403, #"{"detail":"This account can only look."}"#)
         bed.stopFlash()
         await bed.settled()
-        XCTAssertEqual(bed.toast?.text, "Couldn't reach it")
+        XCTAssertEqual(bed.toast?.text, "Not now. See the app")
         XCTAssertEqual(buzzes, [false, false])
     }
 

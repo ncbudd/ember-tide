@@ -198,7 +198,7 @@ public final class WatchBed {
                 try await block()
                 self.say(okText(), true)
             } catch {
-                self.say("Couldn't reach it", false)
+                self.say(WatchLogic.failed(error), false)
             }
             await self.fetch()
             self.onChanged?()
@@ -282,7 +282,7 @@ public final class WatchBed {
                 try await WatchActions.adjust(api, plan)
                 self.say("Set", true)
             } catch {
-                self.say("Couldn't reach it", false)
+                self.say(WatchLogic.failed(error), false)
             }
             await self.fetch()
             self.onChanged?()

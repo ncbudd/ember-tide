@@ -206,6 +206,15 @@ public enum WatchLogic {
         return whole > 0 ? whole : nil
     }
 
+    /// Why a change didn't happen, in a few words. The server may well have answered and said no: a leak sensor keeps the
+    /// bed off, the side is lent or follows the other one. The reason is longer than a watch has room for; the phone app
+    /// shows it.
+    public static func failed(_ error: Error) -> String {
+        guard case WatchApi.Failure.http(let status) = error else { return "Couldn't reach it" }
+        if status == 401 { return "Sign in on your phone" }
+        return status < 500 ? "Not now. See the app" : "Couldn't reach it"
+    }
+
     public static func moreTime(_ min: Int?) -> String {
         guard let min else { return BedAction.extend.title }
         return min == 1 ? "1 more minute" : "\(min) more minutes"

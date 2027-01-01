@@ -474,7 +474,7 @@ public extension WatchActions {
                 return (try await togglePower(api, person: access.person), true)
             }
         } catch {
-            return ("Couldn't reach it", false)
+            return (WatchLogic.failed(error), false)
         }
     }
 }
