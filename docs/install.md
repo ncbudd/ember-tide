@@ -313,6 +313,9 @@ The first seven nights are a **calibration week**: Autopilot watches, then start
 Locked out later? Tap **Forgot password?** on the sign-in screen (at home) and enter the code it writes to the server log. Or run
 `docker exec -it ember-tide python -m embertide reset-password <username>` on the server.
 
+Deleting the only account (**Settings, Account, Delete account**) brings the server back to this first screen. It then writes a new
+setup code to its log; the old one stays useless.
+
 ### Point the bed at your server
 
 Open **Studio, Bed hub, Bed connection**, pick your bed, paste its key or address, and press **Connect**. There is no file to edit.

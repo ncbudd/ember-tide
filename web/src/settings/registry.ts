@@ -234,6 +234,7 @@ export const SETTINGS: Setting[] = [
   { id: "account", section: "account", title: "Account", keywords: "sign in signed in log out sign out" },
   { id: "password", section: "account", title: "Change password", keywords: "password reset login" },
   { id: "signed-in-devices", section: "account", title: "Signed-in devices", keywords: "devices sessions sign out everywhere" },
+  { id: "delete-account", section: "account", title: "Delete account", keywords: "delete remove close my account erase my data nights privacy leave" },
   { id: "app-version", section: "updates", title: "App version", keywords: "update upgrade version apk new release", app: true },
   { id: "move-in", section: "setup", title: "I'm moving from my phone", keywords: "without a server move import bring nights code phone only transfer" },
   { id: "setup-again", section: "setup", title: "Run first-time setup again", keywords: "welcome onboarding restart setup questions start over" },

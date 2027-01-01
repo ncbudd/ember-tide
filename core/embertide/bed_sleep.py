@@ -79,11 +79,14 @@ class BedSleep:
         return got
 
     async def _read(self, fetch, key: str, p, d, win, auto: bool) -> bool:
+        was = self.c.erased.get(p.id)
         try:
             segs = await fetch(d.isoformat(), p.zone, win)
         except Exception as e:  # noqa: BLE001
             log.debug("the bed maker's sleep staging for %s could not be read: %s", key, e)
             segs = None
+        if self.c.erased.get(p.id) != was:            # they deleted everything about themselves meanwhile (erase.py)
+            return False
         if segs is not None:
             (self.recording.add if getattr(segs, "in_progress", False) else self.recording.discard)(key)
             if key in self.recording:

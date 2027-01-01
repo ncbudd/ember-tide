@@ -187,9 +187,12 @@ class Generic:
         assert not getattr(self.c, "demo", False), "cloud polling is disabled in demo mode"
         now = self.c.clock.now_ts()
         c = self.client or httpx.AsyncClient(timeout=15, follow_redirects=False)
+        was = self.c.erased.get(src["person"])
         try:
             r = await c.get(src["url"], headers={"User-Agent": "EmberTide/1", "Accept": "application/json", **(src.get("headers") or {})})
-            if r.status_code == 429:
+            if self.c.erased.get(src["person"]) != was:        # they deleted everything about themselves meanwhile (erase.py)
+                res = {"ok": False, "stored": 0, "error": "this source is gone"}
+            elif r.status_code == 429:
                 res = {"ok": False, "stored": 0, "error": "the service is busy (429)", "backoff_until": now + 1800}
             elif r.status_code >= 400:
                 res = {"ok": False, "stored": 0, "error": f"answered {r.status_code}"}

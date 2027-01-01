@@ -163,7 +163,7 @@ Studio on a computer or tablet:
 ## Privacy and security
 
 - **Runs at home:** No account with anyone is needed; your sleep data stays in one database file on your home server.
-- **Accounts and roles:** The owner account is created from home with a one-time setup code; sleepers control their own side and viewers can only look.
+- **Accounts and roles:** The owner account is created from home with a one-time setup code; sleepers control their own side and viewers can only look. Everyone can delete their own account in Settings, with their nights if they want.
 - **Safe limits:** Temperatures stay inside the bed's own range (10–45 °C on Orion) with rate limits; firmware and low-level hardware commands are blocked.
 - **Nothing leaves unless you turn it on:** Data only goes out if you enable push notifications (Google push or ntfy), wearable clouds, or an external AI model.
 - **Away from home:** Use HTTPS for remote access, and keep the bed's local network connection inside your home. See [Remote access](docs/remote-access.md) and [SECURITY.md](SECURITY.md).

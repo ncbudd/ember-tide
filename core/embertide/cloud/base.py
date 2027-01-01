@@ -151,7 +151,10 @@ class CloudConnector:
         return s
 
     async def finish(self, code: str, st: dict) -> None:
+        was = self.c.erased.get(st["pid"])
         tok = await self._token_request({"grant_type": "authorization_code", "code": code, "redirect_uri": st["redirect_uri"]})
+        if self.c.erased.get(st["pid"]) != was:          # they deleted everything about themselves meanwhile (erase.py)
+            raise CloudError("This sign-in is no longer wanted.")
         self._save_token(st["pid"], tok, connected=True)
         self._status(st["pid"], needs_reconnect=False, last_error=None)
         await self.after_connect(st["pid"], tok)
@@ -164,6 +167,10 @@ class CloudConnector:
             t = self.token(pid)
             self.store.put(self.k("token", pid), None)
             self.store.put(self.k("status", pid), {})
+        await self.revoke(t)
+
+    async def revoke(self, t: dict | None) -> None:
+        """Tell the provider that we no longer use this sign-in, where it has a way to hear it."""
         if t and t.get("access_token") and self.revoke_url:
             try:
                 async with self._http() as c:

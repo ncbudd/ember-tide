@@ -46,6 +46,7 @@ Settings.
 | Be told less | Settings → **Notifications**: Quiet while I sleep and four switches (Morning summary, Reminders and questions, Problems, Care reminders), with every single kind still under **Choose one by one** |
 | Follow the care schedule | Settings → **Care** |
 | Get my data out | Studio → **Data export** (CSV or JSON Lines) |
+| Delete my account | Settings → **Account** → **Delete account**. Your nights stay on the server unless you switch on **Also delete my nights and what was learned about me**. The only owner first makes someone else an owner, or removes the other accounts |
 
 ## Autopilot
 

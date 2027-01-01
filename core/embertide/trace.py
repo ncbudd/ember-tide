@@ -18,6 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 log = logging.getLogger("embertide.trace")
+PENDING = "erase_traces"
 EVERY_S = 15.0
 KEEP_DAYS = 14
 
@@ -111,10 +112,70 @@ def frame(ctl) -> dict:
     return out
 
 
+def folder(data_dir: Path) -> Path:
+    return Path(data_dir) / "traces"
+
+
+def without(line: dict, pid: str) -> dict:
+    """A trace line without one person: their row, and everything about the side they were on at that moment."""
+    zones = {p.get("zone") for p in line.get("people") or [] if p.get("id") == pid}
+    out = {**line, "people": [p for p in line.get("people") or [] if p.get("id") != pid]}
+    for k in ("pads", "fused", "bed"):
+        if isinstance(out.get(k), dict):
+            out[k] = {z: v for z, v in out[k].items() if z not in zones}
+    if zones and (out.get("maker") or {}).get("side") not in {p.get("zone") for p in out["people"]}:
+        out.pop("maker", None)                     # the maker's own word about "in bed": only if it is surely the other one's
+    return out
+
+
+def forget(data_dir: Path, pid: str, until: float) -> None:
+    """Take one person out of every line up to `until` (erase.py). A line that can't be read goes; a file that can't be
+    rewritten goes as a whole. The files keep their date, so they are still thrown away on time."""
+    for f in folder(data_dir).glob("trace-*.jsonl"):
+        tmp = f.with_suffix(".tmp")
+        try:
+            was = f.stat()
+            with open(f, encoding="utf-8", errors="replace") as src, open(tmp, "w", encoding="utf-8") as dst:
+                for raw in src:
+                    try:
+                        line = json.loads(raw)
+                        if line.get("ts", 0) <= until:
+                            line = without(line, pid)
+                    except (ValueError, AttributeError, TypeError):
+                        continue
+                    dst.write(json.dumps(line, separators=(",", ":")) + "\n")
+            os.replace(tmp, f)
+            os.utime(f, (was.st_atime, was.st_mtime))
+        except OSError:
+            log.exception("trace %s could not be cleaned; deleting it", f.name)
+            tmp.unlink(missing_ok=True)
+            f.unlink(missing_ok=True)
+
+
+def _files(ctl) -> asyncio.Lock:
+    """Held while a trace file is written or rewritten."""
+    return ctl.__dict__.setdefault("_trace_files", asyncio.Lock())
+
+
+async def finish_forgetting(ctl, data_dir: Path) -> None:
+    """The traces of people who deleted everything about themselves: kv `erase_traces` = {person id: up to when}, written
+    together with the rest of the deletion and cleared once the files are done, so a restart in between finishes it."""
+    store = ctl.store
+    while todo := store.get(PENDING) or {}:
+        pid, until = next(iter(todo.items()))
+        async with _files(ctl):                    # not while a line is being added
+            await asyncio.to_thread(forget, data_dir, pid, until)
+        store.put(PENDING, {k: v for k, v in (store.get(PENDING) or {}).items() if (k, v) != (pid, until)})
+
+
 async def run(ctl, data_dir: Path) -> None:
+    try:
+        await finish_forgetting(ctl, data_dir)
+    except Exception:  # noqa: BLE001
+        log.exception("taking someone out of the traces failed")
     if os.environ.get("ET_TRACE", "on").lower() in ("off", "0", "false"):
         return
-    d = Path(data_dir) / "traces"
+    d = folder(data_dir)
     d.mkdir(parents=True, exist_ok=True)
     last_prune = last_ask = 0.0
     while True:
@@ -125,8 +186,9 @@ async def run(ctl, data_dir: Path) -> None:
                 await ask()
             line = json.dumps(frame(ctl), separators=(",", ":"), default=str)
             day = datetime.now().strftime("%Y-%m-%d")
-            with open(d / f"trace-{day}.jsonl", "a", encoding="utf-8") as fh:
-                fh.write(line + "\n")
+            async with _files(ctl):
+                with open(d / f"trace-{day}.jsonl", "a", encoding="utf-8") as fh:
+                    fh.write(line + "\n")
             if time.time() - last_prune > 3600:
                 last_prune = time.time()
                 for f in d.glob("trace-*.jsonl"):
