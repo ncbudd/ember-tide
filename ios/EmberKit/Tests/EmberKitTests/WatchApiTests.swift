@@ -201,6 +201,11 @@ final class WatchApiTests: XCTestCase {
             let failed = await WatchActions.press(button, api: api(silent), access: watchAccess)
             XCTAssertEqual(failed?.note, "Couldn't reach it", button.rawValue); XCTAssertEqual(failed?.ok, false)
         }
+        // the server answered and said no; something in front of a server that is down did
+        for (status, words) in [(409, "Not now. See the app"), (401, "Sign in on your phone"), (502, "Couldn't reach it")] {
+            let no = await WatchActions.press(.hot, api: api(FakeTransport { _ in (status, #"{"detail":"no"}"#) }), access: watchAccess)
+            XCTAssertEqual(no?.note, words); XCTAssertEqual(no?.ok, false)
+        }
         // more time, but the reading after it failed: just "More time"
         let once = FakeTransport { r in
             if r.httpMethod == "GET" { throw URLError(.timedOut) }
