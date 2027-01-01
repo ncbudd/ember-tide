@@ -55,7 +55,9 @@ final class AppModel {
 
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     /// The tap that was sent last: the next one waits for its answer.
-    @ObservationIgnored private var lastAct: Task<Void, Never>?
+    @ObservationIgnored private var lastAct: Task<Bool, Never>?
+    /// Goes up when what was asked before no longer counts: signed out, another server, or a tap nobody answered.
+    @ObservationIgnored private var round = 0
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var longTask: Task<Void, Never>?
     @ObservationIgnored private var active = false
@@ -248,6 +250,7 @@ final class AppModel {
 
     /// "Server: … · change": forget this server and start from the first screen.
     func changeServer() {
+        round += 1
         live.stop()
         retryTask?.cancel()
         retryTask = nil
@@ -278,6 +281,7 @@ final class AppModel {
     }
 
     func signOut() async {
+        round += 1
         await onLeaving?(session.held())
         _ = try? await api.json("POST", "/api/auth/logout", body: [:])
         await signedOut()
@@ -300,6 +304,7 @@ final class AppModel {
 
     /// This phone forgets who was signed in. The watch follows (WatchLink), and so do the widgets (OutsideDesk).
     private func signedOut() async {
+        round += 1
         session.token = ""
         live.stop()
         snapshot = nil
@@ -319,15 +324,29 @@ final class AppModel {
     /// A tap that changes something: the server answers with the new snapshot, shown at once. Taps go out one after
     /// the other, in the order they were made: two quick presses of Warmer sent side by side could be answered the
     /// wrong way round, and the screen then showed the first one's answer, one step short, until the bed's next news.
-    func act(_ path: String, _ body: JSONValue = [:]) async {
-        let before = lastAct
-        let mine = Task { [weak self] in
-            await before?.value
-            guard let self else { return }
-            do { self.snapshot = try await self.api.post(path, body, as: Snapshot.self) } catch { self.say("Couldn't do that: \(error.localizedDescription)") }
+    ///
+    /// True when the server took it: say "done" only then. When a tap gets no answer, the ones waiting behind it are
+    /// dropped with it (`round`): carried out a minute later, by a server that is back, they would surprise whoever is
+    /// in the bed by then.
+    @discardableResult
+    func act(_ path: String, _ body: JSONValue = [:]) async -> Bool {
+        let before = lastAct, mine = round
+        let tap = Task { [weak self] () -> Bool in
+            _ = await before?.value
+            guard let self, self.round == mine else { return false }
+            do {
+                let answer = try await self.api.post(path, body, as: Snapshot.self)
+                if self.round == mine { self.snapshot = answer }
+                return true
+            } catch {
+                guard self.round == mine else { return false }
+                if (error as? APIError)?.status == nil { self.round += 1 }
+                self.say("Couldn't do that: \(error.localizedDescription)")
+                return false
+            }
         }
-        lastAct = mine
-        await mine.value
+        lastAct = tap
+        return await tap.value
     }
 
     /// A change made elsewhere than through `act` was answered with the new snapshot: show it at once.
@@ -335,8 +354,10 @@ final class AppModel {
 
     /// Save a few of this person's settings.
     func saveSettings(_ changes: JSONValue, for person: String) async {
+        let mine = round
         do {
-            snapshot = try await api.patch("/api/people/\(person)/settings", changes, as: Snapshot.self)
+            let answer = try await api.patch("/api/people/\(person)/settings", changes, as: Snapshot.self)
+            if round == mine { snapshot = answer }
             say("Saved")
         } catch { say("Couldn't save: \(error.localizedDescription)") }
     }
