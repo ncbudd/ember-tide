@@ -540,6 +540,13 @@ final class TonightCardsTests: XCTestCase {
         Bed.sim(left: false)
         XCTAssertTrue(any(app, "morning-cards").waitForExistence(timeout: 60), "up again")
         app.buttons["hot-flash"].tap()
+        // Twice this press lit the button up and did nothing. 1200 more, a hundred of them right here, all worked, so it
+        // is taken for a tap the simulator lost; the picture tells when it happens again.
+        let heard = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH 'Hot flash'"), object: any(app, "tonight-state"))
+        if XCTWaiter().wait(for: [heard], timeout: 15) != .completed {
+            shot("lost-tap-hot-flash", app)
+            app.buttons["hot-flash"].tap()
+        }
         says(app, "tonight-state", "label BEGINSWITH 'Hot flash'")
         gone(any(app, "morning-cards"), "last night's card, while the flash runs")
         let stop = app.buttons["flash-stop"]
