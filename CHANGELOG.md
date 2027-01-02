@@ -5,6 +5,15 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.62
+
+A small update: lying down for a few minutes no longer counts as a night. Update the server and the phone app. The watch app has no
+changes of its own.
+
+- **A few minutes in bed are not a night.** If you lie down for less than half an hour and then sleep somewhere else, the app no
+  longer says good morning with "20 min in bed", asks how the temperature felt, or reviews that night. It is still listed under Sleep.
+- The Simple app doesn't ask how you slept after only a few minutes in bed either.
+
 ## 0.1.61
 
 A security fix for the phone app. Update the server and the phone app. The watch app has no changes of its own.
