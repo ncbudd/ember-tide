@@ -5,6 +5,16 @@ minor versions, and each entry says what to check when upgrading.
 
 ## Unreleased
 
+## 0.1.63
+
+A small update. Update the server and the phone app. The watch app has no changes of its own.
+
+- **Up while your dog stays in bed.** With a bed radar: if you got up with your phone while a pet stayed on your side, the phone's
+  last message ("on the charger by the bed") could keep you "in bed" until the phone reported again, sometimes for hours. That
+  message now stops counting once the bed has read empty for 20 minutes without hearing from your phone.
+- An empty side no longer shows a heart rate for a moment.
+- The server address field looks like the other fields.
+
 ## 0.1.62
 
 A small update: lying down for a few minutes no longer counts as a night. Update the server and the phone app. The watch app has no
