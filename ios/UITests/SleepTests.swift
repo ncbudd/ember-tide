@@ -109,7 +109,13 @@ final class SleepTests: XCTestCase {
         let chart = el(app, "night-chart")
         XCTAssertTrue((chart.value as? String ?? "").hasPrefix("plan "), "\(chart.value ?? "")")
         slide(chart)
-        waitFor(chart, "value CONTAINS 'in bed, plan '", timeout: 3)
+        waitFor(chart, "value MATCHES '.+, (in|out of) bed, plan .+'", timeout: 3)
+        // where the finger ends up in the night changes with the date, and it may be in the ten minutes out of bed
+        let said = (chart.value as? String ?? "").components(separatedBy: ", ")
+        let points = Past.night(1)["series"] as? [[String: Any]] ?? []
+        let point = points.first { clock($0["ts"] as? Double ?? 0) == said.first }
+        XCTAssertEqual(said.dropFirst().first, (point?["occupied"] as? Double ?? -1) > 0.5 ? "in bed" : "out of bed", "\(said) \(point ?? [:])")
+        XCTAssertNotNil(point, "\(said)")
         shot("sleep-12-chart-slide", app)
     }
 
@@ -681,12 +687,15 @@ final class SleepTests: XCTestCase {
     }
     private func plain(_ v: Any?) -> String { (v as? NSNumber)?.stringValue ?? "?" }
     private func clock(_ night: [String: Any], moment i: Int) -> String {
+        let moments = night["moments"] as? [[String: Any]] ?? []
+        return clock((moments.indices.contains(i) ? moments[i]["ts"] as? Double : nil) ?? 0)
+    }
+    private func clock(_ ts: Double) -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = TimeZone(identifier: "America/New_York")
         f.dateFormat = "h:mm a"
-        let moments = night["moments"] as? [[String: Any]] ?? []
-        return f.string(from: Date(timeIntervalSince1970: (moments.indices.contains(i) ? moments[i]["ts"] as? Double : nil) ?? 0))
+        return f.string(from: Date(timeIntervalSince1970: ts))
     }
     private func json(_ value: Any) -> String { String(decoding: (try? JSONSerialization.data(withJSONObject: value)) ?? Data(), as: UTF8.self) }
 }
