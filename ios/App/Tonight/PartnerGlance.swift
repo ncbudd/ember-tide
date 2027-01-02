@@ -47,7 +47,7 @@ struct PartnerGlance: View {
 
     private var rightNow: some View {
         let n = me.night, room = autopilot?.live?.signals
-        let hr = me.presence?.hr ?? 0, br = me.presence?.br ?? 0
+        let hr = me.presence?.shownHR ?? 0, br = me.presence?.shownBR ?? 0
         let here = me.presence?.present == true
         return grid {
             fact("Bed", me.bed?.measuredC.map { state.temp($0) } ?? "–", againstPlan)

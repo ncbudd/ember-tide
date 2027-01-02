@@ -1,4 +1,4 @@
-import type { NightView } from "./types";
+import type { NightView, PersonView } from "./types";
 
 /** What each state means, in a few words. */
 export const STATE_TEXT: Record<string, string> = {
@@ -13,3 +13,8 @@ export function stateText(n: Pick<NightView, "state" | "target_c" | "override">)
   if (n.override?.manual && n.target_c != null) return n.override.back ? "Back in bed" : "On by hand";
   return STATE_TEXT[n.state] ?? n.state;
 }
+
+/** Heart rate and breathing to show for a side. Beds now and then report a single odd reading from an empty side: it must
+ *  not stand next to "Not in bed". */
+export const vitals = (p: Pick<PersonView["presence"], "present" | "hr" | "br">): { hr: number | null; br: number | null } =>
+  p.present === false ? { hr: null, br: null } : { hr: p.hr || null, br: p.br || null };

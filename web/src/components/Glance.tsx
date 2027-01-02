@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLayout } from "./layout";
 import { api } from "../api";
-import { clock, mins, personaColor, stateText, tempNum } from "../format";
+import { clock, mins, personaColor, stateText, tempNum, vitals } from "../format";
 import { useSolo } from "../solo";
 import type { PersonView, Snapshot } from "../types";
 import SettingLink from "../settings/SettingLink";
@@ -60,6 +60,7 @@ export default function Glance({ snap, me, partner }: { snap: Snapshot; me: Pers
   const live = ap?.live;
   const lean = live?.direction === "cooler" ? "leaning cooler" : live?.direction === "warmer" ? "leaning warmer" : "no change needed";
   const pct = live ? Math.min(100, Math.round((Math.abs(live.score) / Math.max(0.01, live.threshold)) * 100)) : 0;
+  const { hr, br } = vitals(me.presence);
 
   return <aside className="glance" aria-label="Tonight at a glance">
     <div className="k">Right now</div>
@@ -67,8 +68,8 @@ export default function Glance({ snap, me, partner }: { snap: Snapshot; me: Pers
       <Stat k="Bed" v={me.bed.measured_c != null ? `${tempNum(me.bed.measured_c, u)}°` : "–"}
         sub={bedVsPlan == null ? undefined : Math.abs(bedVsPlan) < 0.3 ? "on plan" : `${bedVsPlan > 0 ? "+" : "−"}${u === "F" ? Math.round(Math.abs(bedVsPlan) * 9 / 5) : Math.abs(bedVsPlan).toFixed(1)}° vs plan`} />
       {!blind && <Stat k="In bed" v={me.presence.present && n.in_bed ? mins(snap.now - n.in_bed) : me.presence.present ? "yes" : "no"} sub={n.phase_name ?? stateText(n)} />}
-      {!blind && <><Stat k="Heart rate" v={me.presence.hr ? `${me.presence.hr}` : "–"} sub={me.presence.hr ? "bpm" : "no reading"} />
-      <Stat k="Breathing" v={me.presence.br ? `${me.presence.br}` : "–"} sub={me.presence.br ? "per min" : "no reading"} /></>}
+      {!blind && <><Stat k="Heart rate" v={hr ? `${hr}` : "–"} sub={hr ? "bpm" : "no reading"} />
+      <Stat k="Breathing" v={br ? `${br}` : "–"} sub={br ? "per min" : "no reading"} /></>}
       {!solo && <Stat k="Room" v={sig.room_c != null ? `${tempNum(sig.room_c as number, u)}°` : "–"} sub={sig.humidity != null ? `${sig.humidity}% humidity` : "no sensor"} />}
       <Stat k="Next" v={me.next ? (me.next.temp_c != null ? `${tempNum(me.next.temp_c, u)}°` : "off") : "–"} sub={me.next ? `${me.next.name} · ${clock(me.next.at, snap.tz)}` : undefined} />
     </div>

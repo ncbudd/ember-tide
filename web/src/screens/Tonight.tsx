@@ -16,7 +16,7 @@ import Sheet from "../components/Sheet";
 import Glance from "../components/Glance";
 import { useLayout } from "../components/layout";
 import { useApp } from "../ctx";
-import { clock, contextText, deltaText, isNight, mins, mmss, personaColor, stateText, shownC, stepC, tempNum, wakeSourceText } from "../format";
+import { clock, contextText, deltaText, isNight, mins, mmss, personaColor, stateText, shownC, stepC, tempNum, vitals, wakeSourceText } from "../format";
 import type { PersonView, View } from "../types";
 import Simple from "./Simple";
 import AwayNote from "../components/AwayNote";
@@ -340,7 +340,7 @@ export default function Tonight({ setSimpleOn }: { setSimpleOn: (v: boolean) => 
               ? <span><span className="dot" />In bed{n.in_bed ? ` ${mins(snap.now - n.in_bed)}` : ""}</span>
               : !(phoneOnly && !phoneOnly.s.bed.feels_you) && <span className="faint">{focus.presence.present === false ? "Not in bed" : "In bed: not known yet"}</span>}
             {focus.bed.measured_c != null && <span>Bed {tempNum(focus.bed.measured_c, u)}°</span>}
-            {focus.presence.hr && <span>Heart rate {focus.presence.hr}</span>}
+            {vitals(focus.presence).hr && <span>Heart rate {vitals(focus.presence).hr}</span>}
             {(() => { const t = contextText(n, snap.now, snap.tz); return t ? <span>{t}</span> : null; })()}
             {focus.schedule && (() => {
               const src = wakeSourceText(focus.schedule.wake_source);
