@@ -154,6 +154,8 @@ private struct PushFor: Equatable {
     let auth: AuthState?
     let me: String?
     let front: Bool
+    /// The server has answered since then.
+    let visit: Int
 }
 
 private struct PushGo: Equatable {
@@ -171,7 +173,7 @@ private struct FollowsPush: ViewModifier {
     func body(content: Content) -> some View {
         content
             // each time the app comes to the front: allowed or not may have changed in the iPhone's Settings meanwhile
-            .onChange(of: PushFor(server: model.session.server, auth: model.auth, me: model.meId, front: phase == .active), initial: true) { _, now in
+            .onChange(of: PushFor(server: model.session.server, auth: model.auth, me: model.meId, front: phase == .active, visit: model.visits), initial: true) { _, now in
                 guard now.front else { return }
                 Task {
                     await desk.sync()

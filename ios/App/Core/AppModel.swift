@@ -35,6 +35,10 @@ final class AppModel {
     private(set) var leftOut: [String] = []
     private(set) var meId: String?
     private(set) var toast: String?
+    /// Goes up once each time the app comes to the front, when the server has answered. A phone that was just unlocked
+    /// often has no connection yet; what is looked after whenever the app is opened (the keys of the watch and the
+    /// widgets, this phone's place on the list for notifications) is looked after once more then.
+    private(set) var visits = 0
     /// The tab that is showing.
     var tab = Tab.tonight
     /// The night screen is up in place of Tonight: the whole app is black for as long.
@@ -65,6 +69,8 @@ final class AppModel {
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var longTask: Task<Void, Never>?
     @ObservationIgnored private var active = false
+    /// In front, and the server has not answered since.
+    @ObservationIgnored private var arriving = false
     @ObservationIgnored private var hooked = false
 
     init(session: Session, transport: URLSessionTransport = URLSessionTransport()) {
@@ -135,6 +141,7 @@ final class AppModel {
 
     func becameActive() {
         active = true
+        arriving = true
         if needServer {
             if session.server.isEmpty {
                 session.token = ""                   // the Keychain outlives the app: a sign-in from before it was deleted
@@ -158,6 +165,7 @@ final class AppModel {
     /// Battery: no live connection while the app is in the background.
     func becameInactive() {
         active = false
+        arriving = false
         retryTask?.cancel()
         retryTask = nil
         longTask?.cancel()
@@ -190,6 +198,10 @@ final class AppModel {
                 snapshot = nil
                 rhythmEdits.forget()
                 tab = .tonight                       // whoever signs in next starts there, not where the last one was
+            }
+            if arriving {
+                arriving = false
+                visits += 1
             }
             return true
         } catch {

@@ -176,6 +176,8 @@ private struct WatchFor: Equatable {
     }
     let who: Who
     let front: Bool
+    /// The server has answered since the app came to the front.
+    let visit: Int
 }
 
 private struct FollowsWatch: ViewModifier {
@@ -186,7 +188,7 @@ private struct FollowsWatch: ViewModifier {
         content
             // app start, sign-in, sign-out, another server, and each time the app comes to the front (a key revoked
             // elsewhere is made again; a watch paired since then gets its first)
-            .onChange(of: WatchFor(who: .init(server: model.session.server, auth: model.auth, me: model.meId), front: phase == .active),
+            .onChange(of: WatchFor(who: .init(server: model.session.server, auth: model.auth, me: model.meId), front: phase == .active, visit: model.visits),
                       initial: true) { was, now in
                 if now.front || was.who != now.who { WatchLink.shared.keep(model) }
             }

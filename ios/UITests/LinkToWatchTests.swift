@@ -47,6 +47,9 @@ final class LinkToWatchTests: XCTestCase {
     private func signIn(_ app: XCUIApplication, at address: String = TestServer.signInAddress) {
         typeServer(app, address)
         let user = app.textFields["username"]
+        if !user.waitForExistence(timeout: 20), app.staticTexts["form-error"].exists {
+            app.buttons["server-continue"].tap()     // a runner that stalls for many seconds: try again, as anyone would
+        }
         XCTAssertTrue(user.waitForExistence(timeout: 20))
         user.tap()
         user.typeText(TestServer.username)
@@ -82,9 +85,10 @@ final class LinkToWatchTests: XCTestCase {
     }
 
     /// The watch keys the server has for this account.
-    private func watchKeys(_ owner: String) -> [[String: Any]] {
-        WatchDoor.list("/api/auth/me/device-tokens", owner).filter { $0["scope"] as? String == "watch" }
-    }
+    private func watchKeys(_ owner: String) -> [[String: Any]] { allKeys(owner).filter { $0["scope"] as? String == "watch" } }
+
+    /// Those of its watches and its widgets.
+    private func allKeys(_ owner: String) -> [[String: Any]] { WatchDoor.list("/api/auth/me/device-tokens", owner) }
 
     /// Signing in on the phone hands the watch a key of its own; a key revoked on the server is made again when the app
     /// comes to the front; signing out on the phone signs the watch out.
@@ -132,6 +136,35 @@ final class LinkToWatchTests: XCTestCase {
         waitFor(said(app), "label == 'sign out 3'", timeout: 30)
         XCTAssertEqual(watchKeys(owner).count, 0)
         shot("link-02-watch-signed-out", app)
+    }
+
+    /// The app is opened while the phone has no connection yet, as right after unlocking it: the keys that were taken
+    /// away meanwhile are made again as soon as the server answers, not only the next time the app is opened.
+    func testOpenedBeforeTheConnectionIsBack() throws {
+        let owner = try ownersDoor()
+        let line = try Line(to: TestServer.signInAddress)
+        defer { line.cut() }
+        let app = XCUIApplication()
+        app.launchArguments += ["--et-reset", "--et-watch-link"]
+        app.launch()
+        signIn(app, at: "http://127.0.0.1:\(line.port)")
+        waitFor(said(app), "label BEGINSWITH 'hand 1 '", timeout: 30)
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 3)
+
+        line.shut()
+        for key in allKeys(owner) { WatchDoor.call("DELETE", "/api/auth/me/device-tokens/\(key["id"] as? String ?? "")", nil, owner) }
+        XCTAssertEqual(allKeys(owner).count, 0)
+        app.activate()
+        XCTAssertTrue(app.staticTexts["tonight-state"].waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 6)
+        XCTAssertTrue(said(app).label.hasPrefix("hand 1 "), "no connection, no key: \(said(app).label)")
+
+        try line.lead(to: TestServer.signInAddress)
+        waitFor(said(app), "label BEGINSWITH 'hand 2 '", timeout: 45)
+        XCTAssertEqual(watchKeys(owner).count, 1)
+        for _ in 0..<20 where allKeys(owner).count < 2 { Thread.sleep(forTimeInterval: 1) }
+        XCTAssertEqual(allKeys(owner).compactMap { $0["scope"] as? String }.sorted(), ["phone", "watch"], "the widgets have one again too")
     }
 
     /// The app is put on the watch later, while the phone's app is closed: the next time that is opened the watch gets
@@ -350,6 +383,7 @@ private final class Line: @unchecked Sendable {
     private var end: (host: NWEndpoint.Host, port: NWEndpoint.Port)
     private var heard = Data()
     private var outside = false
+    private var closed = false
 
     var port: UInt16 { listener.port?.rawValue ?? 0 }
 
@@ -360,6 +394,10 @@ private final class Line: @unchecked Sendable {
         listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
         listener.newConnectionHandler = { [weak self] app in
             guard let self else { return app.cancel() }
+            guard !self.closed else {
+                app.start(queue: self.queue)
+                return app.cancel()
+            }
             let server = NWConnection(host: self.end.host, port: self.end.port, using: .tcp)
             self.open += [app, server]
             app.start(queue: self.queue)
@@ -383,6 +421,7 @@ private final class Line: @unchecked Sendable {
         queue.sync {
             end = place
             self.outside = outside
+            closed = false
             for c in open { c.cancel() }
             open = []
             heard = Data()
@@ -395,6 +434,15 @@ private final class Line: @unchecked Sendable {
     }
 
     func sent() -> String { queue.sync { String(decoding: heard, as: UTF8.self) } }
+
+    /// Nothing gets through for now: every connection ends at once, until the line leads somewhere again.
+    func shut() {
+        queue.sync {
+            closed = true
+            for c in open { c.cancel() }
+            open = []
+        }
+    }
 
     func cut() {
         queue.sync {
