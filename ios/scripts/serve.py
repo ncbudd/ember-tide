@@ -7,7 +7,11 @@ empty: a server that has yet to be told its zone); everything else is `python -m
 It also takes a message to send to a person's phones, so that a test need not wait for a night to bring one about:
 `POST /api/notify/me/push/say?person=p1 {"kind", "title", "body", "actions": [{"label", "act"}], …}`. From there on it is
 the server's own notifier. `expires_in` (seconds from now) stands in for the end of the night.
+
+Without a time the clock is left alone: that is how the public demo (ET_DEMO=on) is started. The demo undoes what its
+visitors changed every hour, and a run of these tests takes longer than that, so here it waits a day.
 """
+import functools
 import os
 import runpy
 import sys
@@ -15,7 +19,7 @@ import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from embertide import clock, notify_api
+from embertide import clock, demo, notify_api
 from embertide.notify import Action, Message
 
 
@@ -37,7 +41,7 @@ def say_router(make):
     return build
 
 
-def main(when: str) -> None:
+def set_clock(when: str) -> None:
     at = datetime.fromisoformat(when).replace(tzinfo=ZoneInfo(os.environ.get("ET_TZ") or "America/New_York")).timestamp()
     made = clock.Clock.__init__
 
@@ -46,10 +50,16 @@ def main(when: str) -> None:
         if type(self) is clock.Clock:                      # the running clock, not a test's fixed one
             self.jump_to(at)
     clock.Clock.__init__ = at_that_time
+
+
+def main(when: str = "") -> None:
+    if when:
+        set_clock(when)
+    demo.demo_reset_loop = functools.partial(demo.demo_reset_loop, every_s=24 * 3600)
     notify_api.build_notify_router = say_router(notify_api.build_notify_router)
     sys.argv = ["embertide"]
     runpy.run_module("embertide", run_name="__main__")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(*sys.argv[1:2])
