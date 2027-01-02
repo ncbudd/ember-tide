@@ -226,6 +226,7 @@ class SoloPhone:
             self.keeper.forget()
             self.link.practice = None
             self._other_bed()
+            self.bed._asked.clear()                                  # none of it reached Orion, whose limit this counts for
             mark = self.store.get(PRACTICE)
             self.store.put(PRACTICE, None)
             clean(self.controller)

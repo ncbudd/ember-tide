@@ -307,6 +307,17 @@ def test_nothing_from_the_practice_bed_stays(app, tmp_path, monkeypatch, by):
     assert not [x for x in app.orion.log if "thermal-relief" in x[2]]
 
 
+def test_what_the_practice_bed_was_asked_does_not_count_at_orion(app):
+    """Orion takes so many requests a minute, and the coming nights wait while many were made. None of these were."""
+    app.open()
+    app.post("/api/solo/practice")
+    app.post("/api/solo/start", {"feel": "cold"})
+    app.phone.bed._asked += [time.time()] * 60                       # a minute of trying everything
+    app.post("/api/solo/key", {"key": "os_good_key_123"})
+    assert app.phone.bed.busy() < 20
+    assert app.post("/api/solo/start", {"feel": "hot"})["plan"]["waiting"] > 5
+
+
 def test_a_phone_that_only_watches_changes_nothing(app):
     app.open()
     app.post("/api/solo/key", {"key": "os_good_key_123"})
