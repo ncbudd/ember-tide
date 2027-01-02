@@ -38,6 +38,7 @@ private struct WidgetsFor: Equatable {
     let auth: AuthState?
     let me: String?
     let front: Bool
+    let visit: Int
 }
 
 /// This person's side as the widgets show it, once the app knows it (or knows there is nothing to show).
@@ -55,8 +56,10 @@ struct FollowsOutside: ViewModifier {
         let mine = model.me.flatMap { me in model.snapshot.map { BedStatus(snapshot: $0, person: me) } }
         let known = model.snapshot != nil || model.stage == .needServer || model.stage == .signIn
         content
-            // also each time the app comes to the front: a key revoked elsewhere is made again
-            .onChange(of: WidgetsFor(server: model.session.server, auth: model.auth, me: model.meId, front: phase == .active), initial: true) { _, _ in
+            // also each time the app comes to the front, and once the server has answered then: a key revoked elsewhere
+            // is made again
+            .onChange(of: WidgetsFor(server: model.session.server, auth: model.auth, me: model.meId, front: phase == .active, visit: model.visits),
+                      initial: true) { _, _ in
                 desk.keep(model)
             }
             // while the app does not know yet (it is still asking the server), the card on the Lock Screen is left alone
