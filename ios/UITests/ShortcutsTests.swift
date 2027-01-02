@@ -138,6 +138,9 @@ final class ShortcutsTests: XCTestCase {
     /// Both sides running tonight's rhythm, as on the evening the test server starts on (both in bed at 10:20 PM).
     /// The clock is left alone: the tests after these count on the day it shows.
     private func asleep(file: StaticString = #filePath, line: UInt = #line) {
+        // the tests before these may have left the bed empty, and then the night is on hold
+        let lying = (Bed.get("/api/sim") as? [String: Any])?["presence"] as? [String: Bool] ?? [:]
+        if lying["left"] != true || lying["right"] != true { Bed.sim(left: true, right: true, file: file, line: line) }
         for person in ["p1", "p2"] where state(person) != "rhythm" {
             Bed.post("/api/people/\(person)/tonight", ["action": "start_now"], file: file, line: line)
         }

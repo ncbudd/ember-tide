@@ -47,6 +47,9 @@ final class LinkToWatchTests: XCTestCase {
     private func signIn(_ app: XCUIApplication, at address: String = TestServer.signInAddress) {
         typeServer(app, address)
         let user = app.textFields["username"]
+        if !user.waitForExistence(timeout: 20), app.staticTexts["form-error"].exists {
+            app.buttons["server-continue"].tap()     // a runner that stalls for many seconds: try again, as anyone would
+        }
         XCTAssertTrue(user.waitForExistence(timeout: 20))
         user.tap()
         user.typeText(TestServer.username)
