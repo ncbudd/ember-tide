@@ -3,6 +3,15 @@
 Versions of the phone app that works without a server (tags `solo-v…`). The server and the normal app have their own
 [CHANGELOG](../../CHANGELOG.md).
 
+## 0.1.12
+
+Still **experimental**: tested on simulated beds only so far. Keep your bed's own app or remote at hand. Coming from 0.1.11? The update
+comes in the app. This version brings Solo level with version 0.1.62 of the server and the normal app.
+
+- **A few minutes in bed are not a night.** If you lie down for less than half an hour and then sleep somewhere else, the app no
+  longer says good morning with "20 min in bed" or asks how you slept. The night is still listed under Sleep.
+- **From the practice bed to your own.** Your bed gets the plans for the coming nights right away, instead of up to a minute later.
+
 ## 0.1.11
 
 Still **experimental**: tested on simulated beds only so far. Keep your bed's own app or remote at hand. Coming from 0.1.10? The update
