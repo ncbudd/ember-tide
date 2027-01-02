@@ -296,13 +296,8 @@ struct SimpleHomeView: View {
     }
 
     private func loadLastNight(_ person: String) async {
-        guard let nights = try? await model.api.get("/api/people/\(person)/nights?count=2", as: [SimpleNightItem].self) else { return }
-        // only the newest night, once it is over: never ask about the night before by mistake
-        if let n = nights.first, n.inProgress != true, n.hasData == true, let date = n.date {
-            lastNight = (date, n.feedback?.temp)
-        } else {
-            lastNight = nil
-        }
+        guard let nights = try? await model.api.get("/api/people/\(person)/nights?count=2", as: [SleepNight].self) else { return }
+        lastNight = SleepNight.toAskAbout(nights).map { ($0.date, $0.feedback?.temp) }
     }
 
     private func rate(_ base: String, _ date: String, _ temp: String) async {

@@ -62,6 +62,25 @@ final class SleepNightTests: XCTestCase {
         return n
     }
 
+    /// The Simple app's "How did you sleep?" (tests/askNight.test.mjs on the web).
+    func testTheNightTheSimpleAppAsksAbout() {
+        let before = night { $0.date = "2026-12-27"; $0.hasData = true; $0.inBedMin = 480 }
+        func asks(_ change: (inout SleepNight) -> Void) -> String? {
+            SleepNight.toAskAbout([night { $0.hasData = true; $0.inBedMin = 460; change(&$0) }, before])?.date
+        }
+        XCTAssertEqual(asks { _ in }, "2026-12-28")
+        XCTAssertEqual(asks { $0.inBedMin = 30 }, "2026-12-28")
+        XCTAssertNil(asks { $0.inProgress = true }, "not over yet, and never the one before")
+        XCTAssertNil(asks { $0.hasData = false })
+        XCTAssertNil(SleepNight.toAskAbout([]))
+        XCTAssertNil(asks { $0.inBedMin = 29 }, "a few minutes in bed")
+        XCTAssertNil(asks { $0.inBedMin = 1 })
+        XCTAssertNil(asks { $0.sleptAway = true })
+        XCTAssertNil(asks { $0.inBedMin = 0; $0.idle = true }, "the bed never ran")
+        XCTAssertEqual(asks { $0.inBedMin = 0 }, "2026-12-28", "a bed that can't tell who is in it")
+        XCTAssertEqual(asks { $0.inBedMin = nil }, "2026-12-28")
+    }
+
     func testTheListOfNights() throws {
         let all = try nights()
         XCTAssertEqual(all.count, 14)

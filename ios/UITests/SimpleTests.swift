@@ -513,6 +513,26 @@ final class SimpleTests: XCTestCase {
         XCTAssertFalse(again.buttons["simple-rate-right"].waitForExistence(timeout: 6))
     }
 
+    /// In bed for ten minutes and then gone for the night: nothing to ask about.
+    func testHomeAfterAFewMinutesInBedAsksNothing() {
+        asleep(from: "22:20")
+        let start = now
+        Bed.sim(speed: 60)
+        until("ten minutes in bed") { now > start + 600 }
+        Bed.sim(speed: 1)
+        jump("8:00", left: false, right: false, anyDay: true)
+        until("the night over") { night("p1")["state"] as? String == "done" }
+        func last() -> [String: Any] { (Bed.get("\(Self.me)/nights?count=2") as? [[String: Any]])?.first ?? [:] }
+        until("the night in the books") { last()["in_progress"] as? Bool == false && last()["has_data"] as? Bool == true }
+        let minutes = last()["in_bed_min"] as? Double ?? 0
+        XCTAssertTrue(minutes > 0 && minutes < 30, "in bed for \(minutes) minutes")
+
+        let app = simple()
+        says(app, "simple-line", "label == 'All done · see you tonight'")
+        XCTAssertFalse(app.buttons["simple-rate-right"].waitForExistence(timeout: 8), "no question about ten minutes")
+        shot("s14b-home-after-a-few-minutes", app)
+    }
+
     // MARK: Schedule
 
     func testScheduleTimesAndOverallTemperature() {

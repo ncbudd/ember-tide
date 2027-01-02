@@ -33,20 +33,6 @@ extension Palette {
     func nightPerson(_ p: PersonView?) -> Color { self == .amoledRed ? text : person(p) }
 }
 
-// MARK: What the server answers
-
-/// One of `GET /api/people/{id}/nights?count=2`, as far as the morning's "How did you sleep?" needs it.
-struct SimpleNightItem: Decodable, Hashable, Sendable {
-    var date: String?
-    var inProgress: Bool?
-    var hasData: Bool?
-    var feedback: Feedback?
-
-    struct Feedback: Decodable, Hashable, Sendable {
-        var temp: String?
-    }
-}
-
 // MARK: What a side is doing, in a few friendly words (`describe` in SimpleApp.tsx)
 
 struct SimpleDescription: Equatable {

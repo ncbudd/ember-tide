@@ -283,6 +283,15 @@ extension SleepNight {
 
     /// The history lists a night that can be opened: someone was in bed (not away, not an empty side).
     public var canOpen: Bool { hasData == true && (inBedMin ?? 0) > 0 && away != true }
+
+    /// The night the Simple app asks about in the morning (`askNight` on the web): only the newest, once it is over,
+    /// never the one before it by mistake. Not a night slept somewhere else, one in which the bed never ran, or one
+    /// with only a few minutes in bed. 0 minutes still counts: a bed that can't tell who is in it has no time in bed.
+    public static func toAskAbout(_ nights: [SleepNight]) -> SleepNight? {
+        guard let n = nights.first, n.inProgress != true, n.hasData == true, n.idle != true, n.sleptAway != true else { return nil }
+        let min = n.inBedMin ?? 0
+        return min > 0 && min < 30 ? nil : n
+    }
 }
 
 extension StageSource {
