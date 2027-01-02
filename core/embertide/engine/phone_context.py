@@ -324,6 +324,7 @@ def _near_side(store, seen: list, ts: float, now: float) -> str | None:
 
 
 PHONE_FRESH_S = 20 * 60        # the phone must have checked in this recently to say anything about where its owner is
+PICK_UP_S = 2 * 60             # getting up, a phone may still lie on its charger this long
 SCAN_RECHECK_S = 90            # a report this long after the dial scan, with no new scan: the phone was picked up since
 
 
@@ -398,9 +399,23 @@ def gone_quiet(cur: dict | None, now: float) -> bool:
     return bool(cur and cur.get("seen") and now - float(cur["seen"]) > PHONE_FRESH_S)
 
 
-def bedside_vote(store, household, zone: str, now: float) -> float | None:
-    """1.0 when the phone of the person on `zone` is lying by that side's dial; otherwise no vote at all."""
+def silent_since(cur: dict | None, empty_since: float | None, now: float) -> bool:
+    """The strip has read empty for PHONE_FRESH_S and the phone's last word is from before that, or from the moments in
+    which its owner was only just getting up (PICK_UP_S)."""
+    return bool(cur and empty_since is not None and now - empty_since >= PHONE_FRESH_S
+                and float(cur.get("seen") or 0) < empty_since + PICK_UP_S)
+
+
+def bedside_vote(store, household, zone: str, now: float, empty_since: float | None = None) -> float | None:
+    """1.0 when the phone of the person on `zone` is lying by that side's dial; otherwise no vote at all.
+    `empty_since`: since when the bed strip reads empty there. A phone that has said nothing since then can't know
+    whether they left with it, so after PHONE_FRESH_S it stops vouching. (In two weeks of real nights the strip lost
+    someone who was still there 16 times for more than three minutes. Unless it found them again before that, their
+    phone reported within about ten minutes.)"""
     p = next((x for x in household.people if x.zone == zone), None)
     if p is None:
         return None
-    return 1.0 if bedside_side(store, latest(store, p.id), now) == zone else None
+    cur = latest(store, p.id)
+    if silent_since(cur, empty_since, now):
+        return None
+    return 1.0 if bedside_side(store, cur, now) == zone else None
