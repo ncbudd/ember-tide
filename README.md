@@ -186,6 +186,7 @@ Studio on a computer or tablet:
 | [Demo mode](docs/demo.md) | Run a resettable simulated copy |
 | [Configuration](docs/configuration.md) | Environment variables, data folder, ports |
 | [Troubleshooting](docs/troubleshooting.md) | Fixes for bed connection, push, Home Assistant, Health Connect |
+| [Privacy](docs/privacy.md) | What the apps handle, where it is kept, and the few things that ever leave your home |
 | [Wearables and integrations](docs/integrations.md), [AI models](docs/ai-models.md), [Care](docs/care.md) | Optional extras |
 | [All documentation](docs/README.md) | Every page, including the developer ones |
 

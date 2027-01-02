@@ -22,6 +22,7 @@
 | [Configuration](configuration.md) | Environment variables, data folder, ports |
 | [Demo mode](demo.md) | A simulated copy that resets itself |
 | [Troubleshooting](troubleshooting.md) | Fixes for common problems |
+| [Privacy](privacy.md) | What the apps handle, and where it goes |
 
 ## For developers
 

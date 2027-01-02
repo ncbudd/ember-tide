@@ -1,0 +1,139 @@
+name: iOS release
+
+# Builds the iPhone and Apple Watch app for the App Store, signed, and uploads it to App Store Connect, where it shows
+# up under TestFlight. It never submits anything for review: that is a button in App Store Connect.
+#
+# Only by hand (Actions, iOS release, Run workflow) and only from main. Without "upload" it does everything up to the
+# signed app, looks it over and stops: good for a first try.
+#
+# Secrets, in the `app-store` environment (who has to approve a run is set there too): ASC_KEY_ID, ASC_ISSUER_ID and
+# ASC_KEY_P8, an App Store Connect API key with the role Admin (only that one may use Apple's own certificate for the
+# App Store). Variable: APPLE_TEAM_ID. How to get them: ios/SUBMIT.md.
+#
+# The archive is built unsigned and gets its rights from scripts/give-rights.py; only the export is signed. So no
+# development certificate is made, and the account needs no registered iPhone or watch.
+#
+# The logs of this repository are public, and Xcode names the account's owner in the certificates. So only errors are
+# shown, with such names cut out (scripts/quiet.sed), nothing of the build is kept as an artifact, and the optional
+# secret APPLE_OWNER_NAME (the name as Apple has it) makes GitHub black it out wherever it still turns up.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version for the App Store, for example 1.0.0"
+        required: true
+        type: string
+      upload:
+        description: "Upload to App Store Connect (TestFlight)"
+        required: true
+        default: false
+        type: boolean
+
+permissions: {}
+
+concurrency:
+  group: ios-release
+  cancel-in-progress: false
+
+env:
+  XCODEGEN_VERSION: "2.49.1"
+  XCODEGEN_SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+
+jobs:
+  app:
+    name: Signed app${{ inputs.upload && ', uploaded' || '' }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    environment: app-store
+    permissions:
+      contents: read
+    timeout-minutes: 90
+    env:
+      APPLE_OWNER_NAME: ${{ secrets.APPLE_OWNER_NAME }}       # only so that it is masked
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Is everything here?
+        env:
+          VERSION: ${{ inputs.version }}
+          TEAM: ${{ vars.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          KEY: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::The version has to look like 1.0.0."; exit 1; }
+          [[ "$TEAM" =~ ^[A-Z0-9]{10}$ ]] || { echo "::error::APPLE_TEAM_ID is missing or not ten letters and digits."; exit 1; }
+          [[ "$KEY_ID" =~ ^[A-Z0-9]{8,12}$ && "$ISSUER" =~ ^[0-9a-f-]{36}$ ]] || { echo "::error::ASC_KEY_ID or ASC_ISSUER_ID is missing or misread."; exit 1; }
+          umask 077
+          mkdir "$RUNNER_TEMP/asc"
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/asc/key.p8"
+          openssl pkey -in "$RUNNER_TEMP/asc/key.p8" -noout 2>/dev/null || { echo "::error::ASC_KEY_P8 is not the text of a .p8 file."; exit 1; }
+          {
+            echo "VERSION=$VERSION"
+            echo "BUILD=$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+            echo "TEAM=$TEAM"
+            echo "ASC_KEY_ID=$KEY_ID"
+            echo "ASC_ISSUER_ID=$ISSUER"
+            echo "ASC_KEY_FILE=$RUNNER_TEMP/asc/key.p8"
+          } >> "$GITHUB_ENV"
+
+      - name: Use the newest finished Xcode on this runner
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app | grep -viE "beta|candidate" | sort -V | tail -1)
+          echo "Using $XC"
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+
+      - name: Archive
+        working-directory: ios
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild archive -project EmberTide.xcodeproj -scheme EmberTide -configuration Release \
+            -destination "generic/platform=iOS" -archivePath build/EmberTide.xcarchive -derivedDataPath build/dd \
+            CODE_SIGNING_ALLOWED=NO AppIdentifierPrefix="$TEAM." MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" \
+            2>&1 | tee build/log.txt | grep -E "error:|\*\* " | sort -u | tail -60
+          python3 scripts/give-rights.py build/EmberTide.xcarchive "$TEAM"
+          python3 scripts/check-release.py build/EmberTide.xcarchive "$TEAM"
+
+      - name: Sign for the App Store
+        working-directory: ios
+        run: |
+          set -o pipefail
+          for where in export upload; do
+            /usr/libexec/PlistBuddy -c "Add :method string app-store-connect" -c "Add :destination string $where" \
+              -c "Add :teamID string $TEAM" -c "Add :signingStyle string automatic" -c "Add :uploadSymbols bool true" \
+              -c "Add :manageAppVersionAndBuildNumber bool false" "build/$where.plist"
+          done
+          cat > build/for-apple.sh <<'END'
+          xcodebuild -exportArchive -archivePath build/EmberTide.xcarchive -exportOptionsPlist "build/$1.plist" \
+            -exportPath "build/$1" -allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_FILE" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            2>&1 | tee "build/$1-log.txt" | grep -E "error:|\*\* |rror |Upload" | sed -E -f scripts/quiet.sed | sort -u | tail -60
+          END
+          bash -o pipefail build/for-apple.sh export
+          ditto -x -k build/export/*.ipa build/unpacked
+          python3 scripts/check-release.py build/unpacked "$TEAM"
+          echo "Version $VERSION, build $BUILD: signed and looked over" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload to App Store Connect
+        if: inputs.upload
+        working-directory: ios
+        run: |
+          bash -o pipefail build/for-apple.sh upload
+          echo "Uploaded. It shows up under TestFlight once Apple has gone over it." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Put away the key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"

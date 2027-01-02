@@ -1,0 +1,211 @@
+{
+ "active_kcal": {
+  "body": {
+   "device": "Apple Health",
+   "metric": "active_kcal",
+   "platform": "ios",
+   "points": [
+    [
+     1798574400,
+     63.4
+    ]
+   ]
+  },
+  "route": "wearable"
+ },
+ "body_temp": {
+  "body": {
+   "device": "Withings",
+   "metric": "body_temp",
+   "platform": "ios",
+   "points": [
+    [
+     1798632000,
+     36.78
+    ]
+   ],
+   "unit": "C"
+  },
+  "route": "wearable"
+ },
+ "caffeine": {
+  "body": {
+   "device": "Apple Health",
+   "metric": "caffeine_mg",
+   "platform": "ios",
+   "points": [
+    [
+     1798578000,
+     80
+    ]
+   ]
+  },
+  "route": "wearable"
+ },
+ "exercise": {
+  "body": {
+   "device": "Apple Watch",
+   "metric": "exercise_min",
+   "platform": "ios",
+   "points": [
+    [
+     1798596000,
+     45
+    ]
+   ]
+  },
+  "route": "wearable"
+ },
+ "hr": {
+  "body": {
+   "device": "Apple Watch",
+   "metric": "hr",
+   "platform": "ios",
+   "points": [
+    [
+     1798603200,
+     58
+    ],
+    [
+     1798603500,
+     57
+    ],
+    [
+     1798603830,
+     60.3
+    ]
+   ]
+  },
+  "route": "wearable"
+ },
+ "resp_rate": {
+  "body": {
+   "device": "Apple Watch",
+   "metric": "resp_rate",
+   "platform": "ios",
+   "points": [
+    [
+     1798605000,
+     14.5
+    ]
+   ]
+  },
+  "route": "wearable"
+ },
+ "resting_hr": {
+  "body": {
+   "device": "Apple Watch",
+   "metric": "resting_hr",
+   "platform": "ios",
+   "points": [
+    [
+     1798520400,
+     54
+    ],
+    [
+     1798606800,
+     52
+    ]
+   ]
+  },
+  "route": "wearable"
+ },
+ "skin_temp": {
+  "body": {
+   "device": "Apple Watch",
+   "metric": "temp_dev",
+   "platform": "ios",
+   "points": [
+    [
+     1798632000,
+     0.35
+    ]
+   ]
+  },
+  "route": "wearable"
+ },
+ "sleep": {
+  "body": {
+   "label": "Apple Watch · Apple Health",
+   "segments": [
+    {
+     "end": 1798605600,
+     "stage": "light",
+     "start": 1798603800
+    },
+    {
+     "end": 1798608600,
+     "stage": "deep",
+     "start": 1798605600
+    },
+    {
+     "end": 1798608900,
+     "stage": "awake",
+     "start": 1798608600
+    },
+    {
+     "end": 1798612500,
+     "stage": "rem",
+     "start": 1798608900
+    },
+    {
+     "end": 1798632000,
+     "stage": "light",
+     "start": 1798612500
+    }
+   ],
+   "source": "apple-health"
+  },
+  "route": "stages"
+ },
+ "spo2": {
+  "body": {
+   "device": "Apple Watch",
+   "metric": "spo2",
+   "platform": "ios",
+   "points": [
+    [
+     1798605600,
+     97
+    ],
+    [
+     1798607400,
+     95.5
+    ]
+   ]
+  },
+  "route": "wearable"
+ },
+ "steps": {
+  "body": {
+   "device": "Apple Health",
+   "metric": "steps",
+   "platform": "ios",
+   "points": [
+    [
+     1798574400,
+     1204
+    ],
+    [
+     1798578000,
+     377
+    ]
+   ]
+  },
+  "route": "wearable"
+ },
+ "weight": {
+  "body": {
+   "device": "Withings",
+   "metric": "weight_kg",
+   "platform": "ios",
+   "points": [
+    [
+     1798545600,
+     72.5
+    ]
+   ]
+  },
+  "route": "wearable"
+ }
+}

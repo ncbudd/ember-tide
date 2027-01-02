@@ -1,0 +1,16 @@
+{
+ "enabled": false,
+ "setup_needed": false,
+ "demo": false,
+ "solo": false,
+ "me": {
+  "kind": "open",
+  "id": "open",
+  "name": "Everyone",
+  "role": "owner",
+  "person": null
+ },
+ "proxy_denied": null,
+ "tz_missing": false,
+ "people": null
+}

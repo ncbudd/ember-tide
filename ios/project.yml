@@ -1,0 +1,298 @@
+# The Xcode project is generated from this file with XcodeGen (`xcodegen generate` in ios/), so it is never edited
+# by hand and never committed. Sources are picked up by folder: a new Swift file needs no change here.
+name: EmberTide
+options:
+  bundleIdPrefix: app.embertide
+  deploymentTarget:
+    iOS: "17.0"
+    watchOS: "10.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+  generateEmptyDirectories: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    # the App Store's numbers; .github/workflows/ios-release.yml sets both for an upload
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+packages:
+  EmberKit:
+    path: EmberKit
+targets:
+  EmberTide:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+      # Siri, widgets, Control Center: what the app shares with its widget extension (see Intents/SETUP.md)
+      - path: Intents
+        excludes: ["*.md"]
+      - path: Widgets/Views
+      # debug builds only (see EXCLUDED_SOURCE_FILE_NAMES): a simulator does not start the extension for a push, so the
+      # UI tests have the app run the extension's own class (PushDesk, "--et-push-stand-in")
+      - path: Notifications/NotificationService.swift
+      - path: PrivacyInfo.xcprivacy
+        buildPhase: resources
+    dependencies:
+      - package: EmberKit
+      - target: EmberTideWidgets
+      - target: EmberTideNotifications
+      # the Apple Watch app travels inside the iPhone app (Watch/SETUP.md)
+      - target: EmberTideWatch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.embertide
+        PRODUCT_NAME: EmberTide
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+      configs:
+        Release:
+          EXCLUDED_SOURCE_FILE_NAMES: NotificationService.swift
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Ember & Tide
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        UIApplicationSupportsIndirectInputEvents: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # The server is the person's own, usually on the home network over plain http (the app itself only accepts
+        # plain http for home addresses, see EmberKit ServerAddress).
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: Ember & Tide connects to your own server on your home network.
+        # Siri, widgets, Control Center: the Lock Screen card while a flash runs, the name Siri also hears, and the
+        # Keychain group the widgets read their key for one side from
+        NSSupportsLiveActivities: true
+        INAlternativeAppNames:
+          - INAlternativeAppName: Ember and Tide
+        ETSharedKeychainGroup: $(AppIdentifierPrefix)app.embertide.shared
+        # Apple Health is read (App/Health/AppleHealth.swift), and written only when the person turned that on: their
+        # own nights, each kind with a switch of its own (App/Health/HealthWriter.swift). iOS wakes the app when there
+        # is something new to read; the refresh is there for when it doesn't, and for the writing. (A debug build's
+        # tests also write made-up data into the simulator's Apple Health: App/Health/WrittenHealth.swift.)
+        NSHealthShareUsageDescription: Ember & Tide sends what you choose here (such as sleep stages and heart rate) to your own server, to show it next to your nights and to tune your bed's temperature. It goes no further, unless the server's owner connects an outside service such as an AI model.
+        NSHealthUpdateUsageDescription: Ember & Tide writes your nights from your own server into Apple Health (your sleep, heart rate and breathing rate), only what you switch on here, so other health apps can use them.
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - app.embertide.health-sync
+    # Written to this path by XcodeGen, like the Info.plist. In the simulator these need no developer account; on a
+    # phone the app id must have HealthKit with Background Delivery switched on.
+    entitlements:
+      path: App/EmberTide.entitlements
+      properties:
+        # the app's own group first: its sign-in stays where only the app can read it
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)app.embertide
+          - $(AppIdentifierPrefix)app.embertide.shared
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.background-delivery: true
+        # Notifications (Notifications/SETUP.md). "development" is right for builds from Xcode; an export for
+        # TestFlight or the App Store puts "production" there by itself.
+        aps-environment: development
+        com.apple.developer.usernotifications.time-sensitive: true
+  # Home Screen and Lock Screen widgets, Control Center buttons and the Lock Screen card while a flash runs
+  EmberTideWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+      - path: Intents
+        excludes: ["*.md"]
+      # the app's own palette: one copy of the colours for the app and its widgets
+      - path: App/Core/Theme.swift
+      - path: PrivacyInfo.xcprivacy
+        buildPhase: resources
+    dependencies:
+      - package: EmberKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.embertide.widgets
+        PRODUCT_NAME: EmberTideWidgets
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Ember & Tide
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+        ETSharedKeychainGroup: $(AppIdentifierPrefix)app.embertide.shared
+    entitlements:
+      path: Widgets/EmberTideWidgets.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)app.embertide.shared
+  # Runs for each push before iOS shows it: decrypts the message and puts its words and buttons in (Notifications/SETUP.md)
+  EmberTideNotifications:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Notifications
+        excludes: ["*.md"]
+      - path: PrivacyInfo.xcprivacy
+        buildPhase: resources
+    dependencies:
+      - package: EmberKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.embertide.notifications
+        PRODUCT_NAME: EmberTideNotifications
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+    info:
+      path: Notifications/Info.plist
+      properties:
+        CFBundleDisplayName: Ember & Tide
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+        # the keys the messages are encrypted for: the app puts them there, this only reads them
+        ETSharedKeychainGroup: $(AppIdentifierPrefix)app.embertide.shared
+    entitlements:
+      path: Notifications/EmberTideNotifications.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)app.embertide.shared
+  EmberTideUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: EmberTide
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.embertide.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: EmberTide
+  # The Apple Watch app: your side of the bed on your wrist (Watch/SETUP.md). The phone app signs it in.
+  EmberTideWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - path: Watch
+        excludes: ["*.md"]
+      # the widgets' views and buttons: the app's test builds show them on a page of their own
+      - path: WatchWidgets/Shared
+      - path: PrivacyInfo.xcprivacy
+        buildPhase: resources
+    dependencies:
+      - package: EmberKit
+      - target: EmberTideWatchWidgets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.embertide.watchkitapp
+        PRODUCT_NAME: EmberTideWatch
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: YES
+    info:
+      path: Watch/Info.plist
+      properties:
+        CFBundleDisplayName: Ember & Tide
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: app.embertide
+        # the server is the person's own, usually on the home network over plain http
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+        # the Keychain group the watch app shares with its own widgets: the watch key lives there
+        ETSharedKeychainGroup: $(AppIdentifierPrefix)app.embertide.watch.shared
+    entitlements:
+      path: Watch/EmberTideWatch.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)app.embertide.watchkitapp
+          - $(AppIdentifierPrefix)app.embertide.watch.shared
+  # The Smart Stack widget and the watch-face complications
+  EmberTideWatchWidgets:
+    type: app-extension
+    platform: watchOS
+    sources:
+      - path: WatchWidgets
+      - path: Watch/Shared
+      - path: PrivacyInfo.xcprivacy
+        buildPhase: resources
+    dependencies:
+      - package: EmberKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.embertide.watchkitapp.widgets
+        PRODUCT_NAME: EmberTideWatchWidgets
+        GENERATE_INFOPLIST_FILE: YES
+    info:
+      path: WatchWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Ember & Tide
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+        ETSharedKeychainGroup: $(AppIdentifierPrefix)app.embertide.watch.shared
+    entitlements:
+      path: WatchWidgets/EmberTideWatchWidgets.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)app.embertide.watch.shared
+  EmberTideWatchUITests:
+    type: bundle.ui-testing
+    platform: watchOS
+    sources:
+      - path: WatchUITests
+    dependencies:
+      - target: EmberTideWatch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.embertide.watchkitapp.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: EmberTideWatch
+schemes:
+  EmberTide:
+    build:
+      targets:
+        EmberTide: all
+        EmberTideUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - EmberTideUITests
+  # the Apple Watch app with its own UI tests, in a watch simulator (the `watch` job of .github/workflows/ios.yml)
+  EmberTideWatch:
+    build:
+      targets:
+        EmberTideWatch: all
+        EmberTideWatchUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - EmberTideWatchUITests
