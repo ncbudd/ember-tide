@@ -129,10 +129,10 @@ jobs:
           echo "::add-mask::$CODE"
           echo "TEST_RUNNER_ET_TEST_SETUP_CODE=$CODE" >> "$GITHUB_ENV"
           echo "TEST_RUNNER_ET_TEST_SETUP_LOG=$RUNNER_TEMP/server-8793.log" >> "$GITHUB_ENV"
-          # the public demo, as anybody meets it
+          # the public demo, as anybody meets it (only its hourly clean-up waits: it would come in the middle of a test)
           mkdir -p "$RUNNER_TEMP/data-8794"
           ET_DEMO=on ET_TZ=America/New_York ET_DATA_DIR="$RUNNER_TEMP/data-8794" ET_PORT=8794 ET_HOST=127.0.0.1 \
-            nohup "$RUNNER_TEMP/venv/bin/python" -m embertide > "$RUNNER_TEMP/server-8794.log" 2>&1 &
+            nohup "$RUNNER_TEMP/venv/bin/python" ../ios/scripts/serve.py > "$RUNNER_TEMP/server-8794.log" 2>&1 &
           for i in $(seq 1 40); do curl -sf http://127.0.0.1:8794/healthz > /dev/null && break; sleep 1; done
           curl -sf http://127.0.0.1:8794/healthz; echo
           # everybody else has been through the welcome (FirstRunFlowTests asks for it again)
