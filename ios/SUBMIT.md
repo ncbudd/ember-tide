@@ -106,7 +106,7 @@ Install TestFlight on an iPhone, add yourself as an internal tester, and go thro
 - [ ] With an Apple Watch: open the phone app once while signed in, then the watch app. Change the temperature, start
       and stop a flash, add the Smart Stack widget and a complication.
 - [ ] Hot flash on Tonight, a few times, also right after getting out of bed: it starts at every press. (In the simulator
-      one press in more than a thousand lit the button up and did nothing; nobody could make it happen again.)
+      two presses in about 3,500 lit the button up and did nothing; the cause was not found.)
 - [ ] One whole night.
 
 ## 9. Send it in
