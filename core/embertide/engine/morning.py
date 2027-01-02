@@ -66,6 +66,14 @@ def dismiss(c, pid: str, card: str, now: float) -> str:
     return night
 
 
+BARELY_MIN = 30                  # in bed for less than this all night: not a night to sum up, review or ask about
+
+
+def barely_in_bed(s: dict | None) -> bool:
+    """The night has a time in bed, but only a few minutes of it (they lay down and then slept somewhere else)."""
+    return bool(s) and 0 < (s.get("in_bed_min") or 0) < BARELY_MIN
+
+
 REVIEW_WAIT_S = 15 * 60          # how long "Reviewing your night…" shows before giving up on a review that never came
 
 
@@ -82,12 +90,13 @@ def feed(c, p, now: float) -> dict:
         return out
     gone = dismissed(c, p.id)
     s = shown_night(c.store, p, night, c.clock.tz, now)
-    if s and s.get("has_data") and s.get("in_bed_min") and not s.get("in_progress") and not s.get("slept_away") and f"night-{d}" not in gone:
+    barely = barely_in_bed(s) and not s.get("in_progress")
+    if s and s.get("has_data") and s.get("in_bed_min") and not barely and not s.get("in_progress") and not s.get("slept_away") and f"night-{d}" not in gone:
         fb = c.store.get(f"feedback:{p.id}:{d}") or {}
         out["cards"].append({"id": f"night-{d}", "kind": "night", "line": summary_line(s), "in_bed_min": s.get("in_bed_min"),
                              "settle_min": s.get("time_to_settle_min"), "times_up": s.get("times_up") or 0, "feel": fb.get("temp")})
     pol = p.settings.autopilot
-    if pol.ai_review and f"review-{d}" not in gone and not c.store.get(f"ai_review_dismissed:{p.id}:{d}"):
+    if pol.ai_review and not barely and f"review-{d}" not in gone and not c.store.get(f"ai_review_dismissed:{p.id}:{d}"):
         rv = c.store.get(f"ai_review:{p.id}:{d}") or {}
         started = c.store.get(f"ai_review_started:{p.id}:{d}")
         if rv.get("answer"):
