@@ -224,7 +224,8 @@ adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
   (server kv `dial_beacons`, `PUT /api/dial-beacons`). The app listens 8 s, low-power, filtered on that UUID, only
   19:00–11:00 and only while charging, in bedtime mode or with the screen off; reports median RSSI per dial.
   Server: phone by its owner's own dial (≥ −70 dBm, or 8 dB clearer than the other) + charging/bedtime = a 0.15
-  in-bed vote; never a "not in bed" vote. BLUETOOTH_SCAN is NOT `neverForLocation`: Android filters iBeacons
+  in-bed vote; never a "not in bed" vote. Once the strip has read empty for 20 min without a word from the phone since,
+  its old report no longer votes (`silent_since`): it can't know whether they left with it. BLUETOOTH_SCAN is NOT `neverForLocation`: Android filters iBeacons
   out of scan results when that flag is set.
 - Emulator testing: geo fixes only arrive while GPS is listening, and Play services' fused provider keeps
   replaying an old spot, so use a mock fused provider:

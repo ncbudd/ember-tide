@@ -184,7 +184,7 @@ class Controller:
                 votes.append((key, self.sources.vote_weight(cfg) if cfg else w.get(key.split(":")[0], 0.3), v))   # each device's own weight
         # PHONE BY THE BED (phone_context.py): the person's phone lying by this side's dial at night, a weak hint
         from .phone_context import BEDSIDE_WEIGHT, bedside_vote
-        bv = bedside_vote(self.store, self.household, zone, self.clock.now_ts())
+        bv = bedside_vote(self.store, self.household, zone, self.clock.now_ts(), self._strip_empty_since(zone))
         if bv is not None:
             votes.append(("phone:bedside", BEDSIDE_WEIGHT, bv))
         votes, crosstalk = self._crosstalk(zone, votes)
@@ -238,6 +238,11 @@ class Controller:
             self.fused[zone]["watch"]["held"] = ("not_me" if ep.get("not_me") else
                                                  ("me" if ep.get("me_seen") and not ep.get("said_me") else None))
         return present
+
+    def _strip_empty_since(self, zone: str) -> float | None:
+        """Since when the bed strip on this side has read empty; None while it sees someone or says nothing."""
+        s = self.presence.sides.get(zone)
+        return s.since if s is not None and s.occupied is False and not s.stale else None
 
     def _personal_signals(self, zone: str) -> dict | None:
         """The person's own phone and watch for the night engine (lie-in only): do they vouch for this side, and do the
