@@ -3,6 +3,14 @@
 Versions of the phone app that works without a server (tags `solo-v…`). The server and the normal app have their own
 [CHANGELOG](../../CHANGELOG.md).
 
+## 0.1.13
+
+Still **experimental**: tested on simulated beds only so far. Keep your bed's own app or remote at hand. Coming from 0.1.12? The update
+comes in the app. This version brings Solo level with version 0.1.63 of the server and the normal app.
+
+- An empty side no longer shows a heart rate for a moment.
+- The other fixes in 0.1.63 are about a bed radar and the server's address, which Solo doesn't have.
+
 ## 0.1.12
 
 Still **experimental**: tested on simulated beds only so far. Keep your bed's own app or remote at hand. Coming from 0.1.11? The update
