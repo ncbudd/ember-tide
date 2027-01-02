@@ -9,6 +9,7 @@ import { useApp } from "../ctx";
 import { clock, colorKey, COLORS, fToC, mmss, personaColor, stepC, tempNum } from "../format";
 import type { PersonSettings, PersonView, Rhythm, Snapshot } from "../types";
 import AwayNote from "../components/AwayNote";
+import { askNight, type AskNight } from "../components/askNight";
 import LeakBanner from "../components/LeakBanner";
 import { SoloNote, useSolo } from "../solo";
 import DeleteAccount from "./DeleteAccount";
@@ -63,9 +64,8 @@ function Home() {
   const morning = snap ? (() => { const h = Number(new Intl.DateTimeFormat("en-US", { hour: "numeric", hour12: false, timeZone: snap.tz }).format(new Date(snap.now * 1000))); return h >= 5 && h < 13; })() : false;
   useEffect(() => {
     if (!me || !morning) return;
-    api.get<{ date: string; in_progress: boolean; has_data: boolean; feedback: { temp?: string } | null }[]>(`/api/people/${me.id}/nights?count=2`)
-      // only the newest night, once it's over: never ask about the night before by mistake
-      .then(ns => { const n = ns[0]; setLastNight(n && !n.in_progress && n.has_data ? { date: n.date, temp: n.feedback?.temp } : null); })
+    api.get<AskNight[]>(`/api/people/${me.id}/nights?count=2`)
+      .then(ns => { const n = askNight(ns); setLastNight(n && { date: n.date, temp: n.feedback?.temp }); })
       .catch(() => {});
   }, [me?.id, morning, snap ? Math.floor(snap.now / 600) : 0]);
   if (!snap || !me) return null;
