@@ -352,6 +352,12 @@ public struct PresenceState: Sparable, Hashable, Sendable {
     public var br: Double?
     public var status: Double?
     public var statusText: String?
+
+    /// Heart rate and breathing to show. Beds now and then report a single odd reading from an empty side: it must not
+    /// stand next to "Not in bed".
+    public var shownHR: Double? { shown(hr) }
+    public var shownBR: Double? { shown(br) }
+    private func shown(_ v: Double?) -> Double? { present == false ? nil : v.flatMap { $0 > 0 ? $0 : nil } }
 }
 
 public struct ScheduleView: Sparable, Hashable, Sendable {

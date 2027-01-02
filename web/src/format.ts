@@ -3,7 +3,7 @@ import { sideLower } from "./components/BedSidePicker";
 import { cToF, shownTemp, temp } from "./degrees";
 
 export { cToF, degDiff, fToC, stepC, stepTemp, temp, tempNum } from "./degrees";
-export { STATE_TEXT, stateText } from "./stateText";
+export { STATE_TEXT, stateText, vitals } from "./stateText";
 
 /** Weights (pets, bed scales) are stored in kg; each person picks lb or kg ("auto" = lb with °F, kg with °C). */
 export type WeightUnit = "lb" | "kg";

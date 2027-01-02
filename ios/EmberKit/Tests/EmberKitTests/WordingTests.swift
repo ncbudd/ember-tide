@@ -39,6 +39,17 @@ final class WordingTests: XCTestCase {
         XCTAssertEqual(Fmt.colorKey(emptyPick), "teal")
     }
 
+    func testAnOddReadingFromAnEmptySideIsNotShown() {
+        func at(_ present: Bool?, _ hr: Double?, _ br: Double?) -> [Double?] {
+            let p = PresenceState(present: present, hr: hr, br: br)
+            return [p.shownHR, p.shownBR]
+        }
+        XCTAssertEqual(at(false, 60, 14), [nil, nil])
+        XCTAssertEqual(at(true, 60, 14), [60, 14])
+        XCTAssertEqual(at(nil, 60, nil), [60, nil])
+        XCTAssertEqual(at(true, 0, 0), [nil, nil])
+    }
+
     func testIsNight() {
         let wake = 10_000.0
         let rhythm = PersonView(

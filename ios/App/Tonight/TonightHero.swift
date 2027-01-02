@@ -89,7 +89,7 @@ struct TonightHero: View {
             if let m = person.bed?.measuredC {
                 Text("Bed \(state.temp(m))").accessibilityIdentifier("tonight-bed")
             }
-            if let hr = person.presence?.hr, hr > 0 {
+            if let hr = person.presence?.shownHR {
                 Text("Heart rate \(Fmt.fixed(hr))").accessibilityIdentifier("tonight-hr")
             }
             if let line = Fmt.contextText(person.night, now: state.snap.now, tz: state.snap.tz, style: state.clockStyle),
