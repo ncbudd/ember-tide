@@ -93,8 +93,11 @@ extension XCTestCase {
 
     /// Wait until an element's label satisfies a predicate format such as "label BEGINSWITH 'Hot flash'".
     func waitFor(_ element: XCUIElement, _ format: String, timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
-        let e = XCTNSPredicateExpectation(predicate: NSPredicate(format: format), object: element)
-        XCTAssertEqual(XCTWaiter().wait(for: [e], timeout: timeout), .completed, "waited for \(format)", file: file, line: line)
+        let asked = NSPredicate(format: format)
+        let e = XCTNSPredicateExpectation(predicate: asked, object: element)
+        if XCTWaiter().wait(for: [e], timeout: timeout) == .completed { return }
+        // XCTest looks less and less often while it waits (measured: a change was seen up to five seconds late), so look once more at the end
+        XCTAssertTrue(element.exists && asked.evaluate(with: element), "waited for \(format)", file: file, line: line)
     }
 
     /// To one of the tabs. In a simulator that has only just started, a tap on iOS's own tab bar now and then does

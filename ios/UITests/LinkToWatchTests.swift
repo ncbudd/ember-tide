@@ -253,7 +253,8 @@ final class LinkToWatchTests: XCTestCase {
         // out of reach alone changes nothing for the watch
         XCUIDevice.shared.press(.home)
         app.activate()
-        Thread.sleep(forTimeInterval: 4)
+        // after five seconds the app says so at the top, and everything under it moves down: not while the button is pressed
+        waitFor(app.descendants(matching: .any)["banner"].firstMatch, "label BEGINSWITH 'Lost the connection'", timeout: 30)
         XCTAssertTrue(said(app).label.hasPrefix("hand 1 "))
         reveal(out, app)
         out.tap()
